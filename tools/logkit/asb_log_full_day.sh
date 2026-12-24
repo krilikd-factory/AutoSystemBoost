@@ -934,6 +934,9 @@ EOF_LKPD
 lk_phase_ledger_flush() {
   lk_phase_ledger_row >> "$LK_OUT_DIR/phase_ledger.tsv" 2>/dev/null || return 0
   rm -f "$LK_OUT_DIR/.phase_live.tsv" 2>/dev/null
+  # Closed means closed: the final report asks for the open phase next, and got this one again -
+  # a night of 430 min was printed as 860 min at half its real drain (24.12).
+  LK_CUR_PHASE=""
 }
 
 lk_phase_ledger_live() {

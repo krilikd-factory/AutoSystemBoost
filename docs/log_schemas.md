@@ -792,8 +792,8 @@ listed here because Device diagnostics, the WebUI and host fixtures consume them
   This avoids treating hook presence or one cold outlier as proof of an energy/performance
   cause; it does not manage LSPosed or remove the ordinary cold-start response.
 - Guard status adds `sessions_required=2` and dry-run rows
-  `pending|PKG|SESSIONS|STARTS|WHY|APPROVED`, where `WHY=loop|waker|loop_on`. Pending evidence is in tmpfs at
-  `/dev/.asb/zygisk_guard.pending`; explicit package approvals are persistent in
+  `pending|PKG|SESSIONS|STARTS|WHY|APPROVED`, where `WHY=loop|waker|loop_on`. Pending evidence is kept across
+  reboots for 7 days in `/data/adb/asb/zygisk_guard_pending`; explicit package approvals are persistent in
   `/data/adb/asb/zygisk_guard_approved`. Approval alone and first-session evidence do not write
   AppOps. After the required evidence and approval, the existing active row, baseline, readback
   and exact-restore contract applies. `release PKG` restores that package immediately and removes

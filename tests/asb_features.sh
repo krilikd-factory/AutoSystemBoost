@@ -8023,7 +8023,10 @@ out="$(PATH="$T/bin:$PATH" LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T/none" sh -c '
   # The rows carry wall time; give them the spans the fake BOOTTIME had.
   awk -F"\t" -v OFS="\t" "BEGIN { split(\"1000 33400 33400 37000 37000 44200 44200 44800 44800 48400\", t, \" \") }
     /^#/ { print; next } { n++; \$2 = t[2 * n - 1]; \$3 = t[2 * n]; print }" "$LK_OUT_DIR/phase_ledger.tsv" > "$T/l" && mv "$T/l" "$LK_OUT_DIR/phase_ledger.tsv"
-  LK_CUR_PHASE=""
+  # The last close must leave nothing open: the final report adds the open phase to the ledger,
+  # and printed the phase it had just closed twice (a 430 min night as 860 min).
+  lk_phase_ledger_snapshot_open
+  [ -s "$LK_OUT_DIR/.phase_open.tsv" ] && echo "closed phase still open: $(cat "$LK_OUT_DIR/.phase_open.tsv")"
   lk_emit_phase_summary
   cat "$LK_OUT_DIR/phase_summary.txt"
 ' "$C" "$T" 2>&1)"
@@ -8033,6 +8036,7 @@ exp="$(printf 'sleep\t261\t12\tcc\nidle\t150\t45\tcc\nidle\t150\t50\tsoc\nactive
 sum="$(printf '%s\n' "$out" | sed -n '/^--- summary/,$p')"
 printf '%s\n' "$sum" | grep -E '^sleep +540\.0 +2 +0\.22~? +12 ' >/dev/null || f "summary mA is not the counter drain: $sum"
 printf '%s\n' "$sum" | grep -E '^night\(longest\) +720\.0 +4 +0\.33 +21 ' >/dev/null || f "night row mA: $sum"
+printf '%s\n' "$sum" | grep -F 'closed phase still open' >/dev/null && f "a closed phase is counted twice: $sum"
 printf '%s\n' "$sum" | grep -F 'mA source by phase time: charge counter 600 min, battery % x capacity 120 min, sampled current_now 10 min' >/dev/null || f "source line: $sum"
 printf '%s\n' "$sum" | grep -F 'charge counter over the phase' >/dev/null || f "legend: $sum"
 [ "$fail" = 0 ] && echo "PASS phase drain counter: charge counter (uAh and mAh) over BOOTTIME first, SOC x capacity, then sampled current, charging marked; summary and night row read it"
@@ -13917,6 +13921,10 @@ echo screen=1 > "$T/state"; run tick; echo screen=0 > "$T/state"; run tick
 sed -i "1s/^t .*/t $(( $(date +%s) - 300 ))/" "$T/tmp/zygisk_guard.base"
 ledger 30; age_prev 300; run tick
 [ "$(mode com.loop.app)" = ignore ] || fail "a confirmed two-session looping app was not restricted"
+grep -q '^com.exact.app|2|' "$T/d/zygisk_guard_pending" || fail "session evidence is not in the persistent folder: $(cat "$T/d/zygisk_guard_pending" 2>/dev/null)"
+printf 'com.stale.app|1|1000|7|loop|1|0\n' >> "$T/d/zygisk_guard_pending"
+run status | grep -q '^pending|com.stale.app|' && fail 'evidence older than a week was kept'
+run status | grep -q '^pending|com.exact.app|2|' || fail 'dropping stale evidence took fresh evidence with it' 
 for p in com.exact.app com.fgs.app com.nl.app; do
   [ "$(mode "$p")" = ignore ] && fail "positive runtime safety evidence ignored for $p"
 done
@@ -13941,16 +13949,16 @@ echo screen=1 > "$T/state"; run tick
 [ -e "$T/d/zygisk_guard_active" ] && fail "the active list survived screen-on"
 grep -q '|com.loop.app|7|lifted_screen_on|10$' "$T/d/zygisk_guard_log" || fail "lift not logged"
 [ "$(mode com.already.app)" = ignore ] || fail "the owner's own restriction was lifted"
-echo screen=0 > "$T/state"; run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/tmp/zygisk_guard.pending"; ledger 60; age_prev 300; run tick
+echo screen=0 > "$T/state"; run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/d/zygisk_guard_pending"; ledger 60; age_prev 300; run tick
 [ "$(mode com.loop.app)" = ignore ] || fail "second loop not restricted"
 [ "$(run release com.loop.app)" = result=released ] && [ "$(mode com.loop.app)" = default ] || fail 'emergency per-package release failed'
 run screen_on; [ "$(mode com.loop.app)" = default ] || fail "screen_on hook did not lift"
-run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/tmp/zygisk_guard.pending"; run approve com.loop.app >/dev/null; ledger 80; age_prev 300; run tick; [ "$(mode com.loop.app)" = ignore ] || fail "third loop"
+run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/d/zygisk_guard_pending"; run approve com.loop.app >/dev/null; ledger 80; age_prev 300; run tick; [ "$(mode com.loop.app)" = ignore ] || fail "third loop"
 out="$(run disable)"; [ "$out" = result=disabled ] && [ "$(mode com.loop.app)" = default ] && [ ! -e "$T/d/zygisk_guard" ] || fail "disable: $out"
-run enable >/dev/null; run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/tmp/zygisk_guard.pending"; ledger 100; age_prev 300; run tick; [ "$(mode com.loop.app)" = ignore ] || fail "fourth loop"
+run enable >/dev/null; run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/d/zygisk_guard_pending"; ledger 100; age_prev 300; run tick; [ "$(mode com.loop.app)" = ignore ] || fail "fourth loop"
 echo 999999 > "$T/govpid"; run tick
 [ "$(mode com.loop.app)" = default ] || fail "with the governor stopped (Stock) its last screen state kept a restriction"
-echo "$_gov" > "$T/govpid"; run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/tmp/zygisk_guard.pending"; ledger 120; age_prev 300; run tick; [ "$(mode com.loop.app)" = ignore ] || fail "fifth loop"
+echo "$_gov" > "$T/govpid"; run tick; printf 'com.loop.app|1|0|0|loop|0|0\n' > "$T/d/zygisk_guard_pending"; ledger 120; age_prev 300; run tick; [ "$(mode com.loop.app)" = ignore ] || fail "fifth loop"
 run restore-all; [ "$(mode com.loop.app)" = default ] || fail "uninstall left a restriction"
 [ -e "$T/d/zygisk_guard" ] || [ -e "$T/d/zygisk_guard_active" ] || [ -e "$T/d/zygisk_guard_log" ] && fail "uninstall left guard files"
 grep -q 'asb_zygisk_guard.sh" tick' "$ROOT/service.sh" || fail "no service tick"
@@ -14009,7 +14017,7 @@ echo screen=1 > "$T/state"; run tick; [ -e "$T/tmp/zygisk_guard.base" ] && fail 
 [ "$(run enable wakers)" = result=enabled ] && run status | grep -x 'level=wakers' >/dev/null && run status | grep -x 'waker_min=8' >/dev/null || fail "wakers level"
 echo screen=0 > "$T/state"; led 20 5 20 60; run tick
 [ -s "$T/tmp/zygisk_guard.base" ] || fail "no baseline at the first screen-off sample"
-printf 'com.feed.app|1|0|0|waker|0|0\n' > "$T/tmp/zygisk_guard.pending"; run approve com.feed.app >/dev/null
+printf 'com.feed.app|1|0|0|waker|0|0\n' > "$T/d/zygisk_guard_pending"; run approve com.feed.app >/dev/null
 led 24 6 24 70; age prev 1200; run tick
 [ "$(mode com.feed.app)" = ignore ] && fail "4 starts in a screen-off period were treated as a waker"
 led 28 7 28 90; age prev 1200; run tick
@@ -14127,7 +14135,7 @@ run enable loops >/dev/null
 echo screen=1 > "$T/state"
 led 2 2 2 2 2 1 1 1 1 2; run tick
 [ -s "$T/tmp/zygisk_guard.prev_on" ] || fail "no screen-on sample"
-printf 'com.spin.app|1|0|0|loop_on|0|0\ncom.own.app|1|0|0|loop_on|0|0\n' > "$T/tmp/zygisk_guard.pending"
+printf 'com.spin.app|1|0|0|loop_on|0|0\ncom.own.app|1|0|0|loop_on|0|0\n' > "$T/d/zygisk_guard_pending"
 run approve com.spin.app >/dev/null; run approve com.own.app >/dev/null
 led 10 10 12 12 9 1 1 1 1 9; age prev_on 300; run tick
 [ "$(mode com.spin.app)" = ignore ] || fail "a background restart loop with the screen on was not restricted"

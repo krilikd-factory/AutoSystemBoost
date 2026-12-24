@@ -15,7 +15,10 @@ PREV="$TMPD/zygisk_guard.prev"
 PREVON="$TMPD/zygisk_guard.prev_on"
 BASE="$TMPD/zygisk_guard.base"
 SEEN="$TMPD/zygisk_guard.seen"
-PEND="$TMPD/zygisk_guard.pending"
+# Kept across reboots: in tmpfs the second session never came on a phone restarted every day, and
+# one app was "seen once" eight times in a week (24.12). Rows older than PEND_MAX_S are dropped.
+PEND="$D/zygisk_guard_pending"
+PEND_MAX_S="${ASB_ZG_PENDING_MAX_S:-604800}"
 ONSESS="$TMPD/zygisk_guard.session_on"
 APPROVED="$D/zygisk_guard_approved"
 KEEP="${ASB_DOZE_KEEP:-$D/doze_whitelist_keep}"
@@ -137,11 +140,19 @@ _pending_drop() {
   awk -F'|' -v p="$1" '$1 != p' "$PEND" > "$PEND.tmp" 2>/dev/null || return 0
   if [ -s "$PEND.tmp" ]; then mv -f "$PEND.tmp" "$PEND"; else rm -f "$PEND" "$PEND.tmp"; fi
 }
+_pending_age() {
+  [ -s "$PEND" ] || return 0
+  _pan="$(_now)"
+  awk -F'|' -v n="$_pan" -v m="$PEND_MAX_S" '$3 ~ /^[0-9]+$/ && $3 > 0 && n - $3 > m { x = 1 } END { exit !x }' "$PEND" 2>/dev/null || return 0
+  awk -F'|' -v n="$_pan" -v m="$PEND_MAX_S" '!($3 ~ /^[0-9]+$/ && $3 > 0 && n - $3 > m)' "$PEND" > "$PEND.tmp" 2>/dev/null || return 0
+  if [ -s "$PEND.tmp" ]; then mv -f "$PEND.tmp" "$PEND"; else rm -f "$PEND" "$PEND.tmp"; fi
+}
 _guard_admit() {
   _gp="$1"; _gn="$2"; _gw="$3"; _gt="$4"; _gx="$5"; _gs="$6"
   grep -q "^$_gp|" "$ACT" 2>/dev/null && return 0
   grep -q "^$_gp|" "$GHOST" 2>/dev/null && return 0
   case "$_gs" in ''|*[!0-9]*) _gs=0 ;; esac
+  _pending_age
   _gns=1; _gpr="$(grep -m1 "^$_gp|" "$PEND" 2>/dev/null)"
   if [ -n "$_gpr" ]; then
     _gns="$(printf '%s' "$_gpr" | cut -d'|' -f2)"
@@ -149,7 +160,7 @@ _guard_admit() {
     case "$_gns" in ''|*[!0-9]*) _gns=1 ;; esac
     [ "$_gls" = "$_gs" ] || _gns=$(( _gns + 1 ))
   fi
-  mkdir -p "$TMPD" 2>/dev/null
+  mkdir -p "$D" 2>/dev/null
   awk -F'|' -v p="$_gp" '$1 != p' "$PEND" 2>/dev/null > "$PEND.tmp" 2>/dev/null || true
   printf '%s|%s|%s|%s|%s|%s|%s\n' "$_gp" "$_gns" "$_gs" "$_gn" "$_gw" "$_gt" "$_gx" >> "$PEND.tmp" 2>/dev/null && mv -f "$PEND.tmp" "$PEND"
   if [ "$_gns" -lt "$MINSESS" ]; then
@@ -420,6 +431,7 @@ _status() {
   echo "ghost_days=$GDAYS"
   echo "history_days10=$(_hist_days10)"
   echo "sessions_required=$MINSESS"
+  _pending_age
   if [ -s "$PEND" ]; then
     while IFS='|' read -r _pp _ps _pl _pn _pw _pt _px; do
       _pkgok "$_pp" || continue
