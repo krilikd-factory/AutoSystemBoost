@@ -4670,6 +4670,14 @@ html.asb-rest :not(.asb-cosmic-loading):not(.asb-cosmic-loading *)::after { anim
 .camx-status.is-applied { color: #7dffc4; border-color: rgba(96,242,178,.40); background: rgba(46,214,140,.08); }
 .camx-status.is-waiting, .camx-status.is-reboot, .camx-status.is-pending { color: #ffd27a; border-color: rgba(255,200,90,.38); background: rgba(255,180,40,.07); }
 .camx-status.is-peek, .camx-status.is-run { color: #8fe3ff; border-color: rgba(90,200,255,.38); background: rgba(0,170,230,.07); }
+.camx-now { display: grid; gap: 7px; margin: 0 0 10px; }
+.camx-now:empty { display: none; }
+.camx-now-row { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: 12px; border: 1px solid rgba(96,242,178,.40); background: rgba(46,214,140,.08); }
+.camx-now-row.is-saved { border-color: rgba(255,200,90,.38); background: rgba(255,180,40,.07); }
+.camx-now-lbl { font-size: 11px; line-height: 1.3; color: var(--text-secondary); }
+.camx-now-name { font: 700 14px/1.3 var(--sans); overflow-wrap: anywhere; }
+.camx-now-vals { font: 500 11px/1.4 var(--mono); color: var(--text-secondary); }
+.camx-style.is-active .camx-style-name::after { content: ' ✓'; color: #60f2b2; }
 .camx-styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 10px; }
 .camx-style-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .camx-style { flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; min-height: 64px; padding: 10px 11px;
@@ -4677,6 +4685,7 @@ html.asb-rest :not(.asb-cosmic-loading):not(.asb-cosmic-loading *)::after { anim
 .camx-style.is-active { border-color: rgba(96,242,178,.65); background: rgba(46,214,140,.10); box-shadow: inset 0 0 0 1px rgba(96,242,178,.25); }
 .camx-style:disabled { opacity: .55; cursor: default; }
 .camx-style-name { font: 700 13px/1.25 var(--sans); overflow-wrap: anywhere; }
+html[data-asb-theme="light"] .camx-style.is-active .camx-style-name::after { color: #06704f; }
 .camx-style-what { font-size: 11.5px; line-height: 1.35; color: var(--text-secondary); }
 .camx-style-vals { font: 500 10px/1.3 var(--mono); color: var(--text-tertiary); }
 .camx-style-del { min-height: 30px; padding: 4px 10px; border-radius: 10px; font: 650 11.5px/1.2 var(--sans); cursor: pointer; }
@@ -19772,7 +19781,7 @@ function camxVerdict() {
   }
   if (pending) return { kind: 'pending', chip: T('camx_chip_pending', 'Not applied'), text: T('camx_st_pending', 'Saved, not applied yet. Press Apply now.') };
   if (g.state === 'applied' && g.restart === 'slow') return { kind: 'applied', chip: T('camx_chip_applied', 'Applied'), text: T('camx_st_applied_slow', 'Applied. The camera service took longer than usual to restart: if the first photo looks unchanged, close and reopen the camera.') };
-  return { kind: 'applied', chip: T('camx_chip_applied', 'Applied'), text: T('camx_st_applied', 'Applied: the camera already uses these settings.') };
+  return { kind: 'applied', chip: T('camx_chip_applied', 'Applied'), text: T('camx_st_applied', 'Applied. What the camera uses now is written below.') };
 }
 /* The slider rows keep their old badge until the next full paint; after a live apply that
  * badge must not keep saying "applies after reboot". */
@@ -19942,7 +19951,7 @@ function camxTile(host, name, what, v, active, onPick, onDelete) {
   b.setAttribute('aria-pressed', active ? 'true' : 'false');
   b.appendChild(bfxEl('span', 'camx-style-name', name));
   if (what) b.appendChild(bfxEl('span', 'camx-style-what', what));
-  b.appendChild(bfxEl('span', 'camx-style-vals', bfxT('camx_vals', 'Grade {l} · Contrast {c} · Grain {g} · Portrait {p} · Low-light {n}', { l: v[0], c: v[1], g: v[2], p: v[3], n: v[4] })));
+  b.appendChild(bfxEl('span', 'camx-style-vals', camxValsText(v)));
   b.disabled = _camx.busy || _camx.peekBusy;
   b.onclick = onPick;
   wrap.appendChild(b);
@@ -19952,6 +19961,40 @@ function camxTile(host, name, what, v, active, onPick, onDelete) {
     wrap.appendChild(d);
   }
   host.appendChild(wrap);
+}
+function camxValsText(v) {
+  return bfxT('camx_vals', 'Grade {l} · Contrast {c} · Grain {g} · Portrait {p} · Low-light {n}', { l: v[0], c: v[1], g: v[2], p: v[3], n: v[4] }).replace(/ (\d+)/g, '\u00a0$1');
+}
+/* The five values the camera table carries now: its marker, stock without one or while the
+ * factory table is up for a comparison; null until the marker was read. */
+function camxInCamera(v) {
+  if (!_camx.marked || !ASB_GRADE || v.kind === 'na' || v.kind === 'unknown' || v.kind === 'run') return null;
+  if (v.kind === 'peek' || v.kind === 'off' || ASB_GRADE.CAMERA_LEVEL === undefined) return CAMX_STOCK;
+  const a = CAMX_KEYS.map(function (k) { return parseInt(ASB_GRADE[k], 10); });
+  return a.some(isNaN) ? null : a;
+}
+function camxNameOf(v) {
+  const eq = function (a) { return a.every(function (n, i) { return n === v[i]; }); };
+  const own = _camx.styles.find(function (s) { return eq(s.v); });
+  if (own) return own.name;
+  const st = CAMX_STYLES.find(function (s) { return eq(s[1]); });
+  return st ? camxStyleText(st[0])[0] : T('camx_now_own', 'Your own sliders - they match none of the styles');
+}
+function camxNowPaint(v) {
+  const host = _el('camxNow');
+  if (!host) return;
+  host.textContent = '';
+  const now = camxInCamera(v), cur = camxCur();
+  if (!now) return;
+  const add = function (label, x, cls) {
+    const r = bfxEl('div', 'camx-now-row' + cls);
+    r.appendChild(bfxEl('span', 'camx-now-lbl', label));
+    r.appendChild(bfxEl('span', 'camx-now-name', camxNameOf(x)));
+    r.appendChild(bfxEl('span', 'camx-now-vals', camxValsText(x)));
+    host.appendChild(r);
+  };
+  add(T('camx_now', 'In the camera now'), now, '');
+  if (cur.some(function (n, i) { return n !== now[i]; })) add(T('camx_now_saved', 'Saved, not in the camera yet'), cur, ' is-saved');
 }
 function camxStylePaint() {
   const card = _el('camxStyleCard');
@@ -19964,6 +20007,7 @@ function camxStylePaint() {
   }
   const st = _el('camxStatus');
   if (st) { st.className = 'camx-status is-' + v.kind; st.textContent = v.text; }
+  camxNowPaint(v);
   const cur = camxCur();
   const same = function (a) { return a.every(function (n, i) { return n === cur[i]; }); };
   const grid = _el('camxStyles'), na = v.kind === 'na';
@@ -20007,6 +20051,7 @@ function cfgRenderCameraStyleCard(list) {
   card.appendChild(bfxEl('div', 'bfx-desc', T('camx_style_summary', 'One tap sets the five sliders below. Each style says what changes in the photo; fine-tune the sliders afterwards.')));
   kernelMoreBlock(card, 'camxStyleCard', [bfxEl('div', 'bfx-desc', T('camx_style_desc', 'A style moves only the five processing sliders below. When this phone allows it, ASB swaps the camera table at once and restarts the camera service while the camera is closed; nothing is restarted under an open viewfinder. Otherwise the change waits for a reboot and the status line says why. Stock for 90 seconds shows the factory processing for one comparison photo.'))]);
   const st = bfxEl('div', 'camx-status is-unknown'); st.id = 'camxStatus'; st.setAttribute('role', 'status'); st.setAttribute('aria-live', 'polite'); card.appendChild(st);
+  const nw = bfxEl('div', 'camx-now'); nw.id = 'camxNow'; card.appendChild(nw);
   const grid = bfxEl('div', 'camx-styles'); grid.id = 'camxStyles'; card.appendChild(grid);
   const sv = bfxEl('div', 'camx-save'); sv.id = 'camxSaveRow';
   const inp = bfxEl('input', 'kernel-input'); inp.id = 'camxName'; inp.type = 'text'; inp.maxLength = 24;

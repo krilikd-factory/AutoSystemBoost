@@ -1838,13 +1838,16 @@ static int      g_smooth_lean = 0;          /* x1000, the smoothness lean for th
 static uint64_t g_smooth_win_hash = 0;      /* app the current window belongs to */
 static char     g_smooth_win_pkg[64];
 static long     g_smooth_win_frames = -1, g_smooth_win_janky = -1;
+static long     g_smooth_win_gn = -1, g_smooth_win_g8 = -1;   /* the GPU histogram at the window's start */
 static int      g_smooth_win_arm = -1;      /* arm in force since the window began, -1 = mixed */
 static long     g_smooth_probe_ts = 0;      /* when the last probe was asked for */
 static long     g_smooth_gfx_seen = 0;      /* mtime of the gfx file last parsed */
 static unsigned long g_smooth_probes = 0, g_smooth_windows = 0;
 
 /* "frames janky" of one package in the probe file; 0 found, -1 not. */
+static long g_gfx_gn = -1, g_gfx_g8 = -1;  /* of the last package read: frames with a GPU time, those of 8 ms or more; -1 = no histogram */
 static int asb_gfx_read_pkg(const char *pkg, long *frames, long *janky) {
+    g_gfx_gn = g_gfx_g8 = -1;
     FILE *f = fopen(ASB_GFX_FILE, "r");
     if (!f || !pkg || !*pkg) { if (f) fclose(f); return -1; }
     char line[256];
@@ -1852,9 +1855,11 @@ static int asb_gfx_read_pkg(const char *pkg, long *frames, long *janky) {
     int rc = -1;
     while (fgets(line, sizeof(line), f)) {
         if (strncmp(line, pkg, pl) == 0 && line[pl] == ' ') {
-            long fr = -1, jk = -1;
-            if (sscanf(line + pl + 1, "%ld %ld", &fr, &jk) == 2 && fr >= 0 && jk >= 0) {
+            long fr = -1, jk = -1, gn = -1, g8 = -1;
+            int c = sscanf(line + pl + 1, "%ld %ld %ld %ld", &fr, &jk, &gn, &g8);
+            if (c >= 2 && fr >= 0 && jk >= 0) {
                 *frames = fr; *janky = jk; rc = 0;
+                if (c == 4 && gn >= 0 && g8 >= 0 && g8 <= gn) { g_gfx_gn = gn; g_gfx_g8 = g8; }
             }
             break;
         }
@@ -1867,6 +1872,7 @@ static void asb_smooth_window_reset(uint64_t hash, const char *pkg) {
     g_smooth_win_hash = hash;
     snprintf(g_smooth_win_pkg, sizeof(g_smooth_win_pkg), "%s", pkg ? pkg : "");
     g_smooth_win_frames = -1; g_smooth_win_janky = -1;
+    g_smooth_win_gn = g_smooth_win_g8 = -1;
     g_smooth_win_arm = -1;
 }
 
@@ -2058,6 +2064,7 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
         g_smooth_gfx_seen = (long)st.st_mtime;
         long fr = -1, jk = -1;
         if (asb_gfx_read_pkg(g_smooth_win_pkg, &fr, &jk) == 0) {
+            long gn = g_gfx_gn, g8 = g_gfx_g8;
             /* Smart V8 (U5/R4): every window of the app is diagnosed (the GPU-floor test keeps its
              * own arm bookkeeping); the smoothness arms only decide the A/B below. */
             if (g_smooth_win_frames >= 0 && fr >= g_smooth_win_frames && jk >= g_smooth_win_janky) {
@@ -2066,6 +2073,8 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
                 asb_au_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky, now);
                 asb_un_frames(fr - g_smooth_win_frames, jk - g_smooth_win_janky);   /* Smart V8 stage 5 (U12 G3) */
                 if (g_au_event_new) { asb_log("%s", g_au_event); g_au_event_new = 0; }
+                if (g_smooth_win_gn >= 0 && gn >= g_smooth_win_gn && g8 >= g_smooth_win_g8)
+                    asb_jd_gpu_frames(gn - g_smooth_win_gn, g8 - g_smooth_win_g8);
                 asb_jd_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky,
                               _sa ? _sa->state : 0, now);
                 if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
@@ -2090,6 +2099,7 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
                 }
             }
             g_smooth_win_frames = fr; g_smooth_win_janky = jk;
+            g_smooth_win_gn = gn; g_smooth_win_g8 = g8;
             /* The next window runs under whatever arm is in force from now on. */
             g_smooth_lean = asb_smooth_offset_for(h, now);
             g_smooth_win_arm = (g_smooth_lean != 0) ? 1 : 0;

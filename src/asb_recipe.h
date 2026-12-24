@@ -102,6 +102,12 @@
 #define ASB_JD_PSI_SOME     1000          /* PSI memory some avg10 x100: 10 % of the time stalled */
 #define ASB_JD_PSI_FULL     300           /* ... full avg10 x100: 3 % with every task waiting */
 #define ASB_JD_GPU_BUSY     70
+/* The load is an average over seconds and stays low on an app that draws 60 frames a second, while
+ * each of those frames can still wait for a GPU left at its lowest clock. OP15R 23.12: YouTube, GPU
+ * at 195 MHz, 29-40 % of its frames with 8 ms or more of GPU work, 242 of 313 windows janky - and
+ * not one put down to the GPU. So the per-frame GPU times decide first where Android keeps them. */
+#define ASB_JD_GPU_GE8      0.20
+#define ASB_JD_RECENT       60u           /* causes remembered per app: older ones fade */
 #define ASB_JD_CEIL_SHARE   0.25
 #define ASB_JD_VERDICT_MIN  3
 #define ASB_JD_EARLY_MIN_FR 20
@@ -220,6 +226,7 @@ static int  g_rcp_gpu_arm_now = 0;        /* the R4 arm in force for the app in 
 static int    g_jd_n = 0, g_jd_ceil = 0, g_jd_therm = 0, g_jd_gpu_n = 0, g_jd_psi_n = 0, g_jd_mw_n = 0;
 static long   g_jd_gpu_sum = 0, g_jd_psi_some = 0, g_jd_psi_full = 0;
 static double g_jd_mw_sum = 0.0;
+static long   g_jd_hn = 0, g_jd_h8 = 0;   /* the window's frames with a GPU time, and those of 8 ms or more */
 static int    g_jd_t0_dc = -10000, g_jd_tl_dc = -10000, g_jd_arm = -1;
 static long   g_jd_t0 = 0, g_jd_tl = 0;
 static int    g_jd_cfg_gpu = 1, g_jd_cfg_smart = 0, g_jd_soc = 100, g_rcp_transfer_cfg = 1;
@@ -588,6 +595,7 @@ static void asb_jd_reset(void) {
     g_jd_n = g_jd_ceil = g_jd_therm = g_jd_gpu_n = g_jd_psi_n = g_jd_mw_n = 0;
     g_jd_gpu_sum = g_jd_psi_some = g_jd_psi_full = 0;
     g_jd_mw_sum = 0.0;
+    g_jd_hn = g_jd_h8 = 0;
     g_jd_t0_dc = g_jd_tl_dc = -10000; g_jd_t0 = g_jd_tl = 0;
     g_jd_arm = -1;
 }
@@ -609,11 +617,29 @@ static void asb_jd_sample(int at_ceiling, int gpu, int psi_some, int psi_full, i
     else if (g_jd_arm != g_rcp_gpu_arm_now) g_jd_arm = -2;
 }
 
+/* The window's GPU histogram, given just before asb_jd_window. */
+static void asb_jd_gpu_frames(long n, long ge8) {
+    if (n < 0 || ge8 < 0 || ge8 > n) return;
+    g_jd_hn = n; g_jd_h8 = ge8;
+}
+/* One cause for an app: the last ASB_JD_RECENT or so decide, so a verdict can still change. */
+static void asb_jd_count(asb_jd_app_t *a, int c) {
+    a->cause[c]++;
+    g_rcp.jd_total[c]++;
+    for (;;) {
+        unsigned tot = 0;
+        for (int i = 0; i < JD_N; i++) tot += a->cause[i];
+        if (tot <= ASB_JD_RECENT) break;
+        for (int i = 0; i < JD_N; i++) a->cause[i] /= 2;
+    }
+}
+
 static int asb_jd_cause(int smooth_state) {
     double n = g_jd_n > 0 ? (double)g_jd_n : 1.0;
     if (g_jd_therm / n >= ASB_JD_THERM_SHARE) return JD_THERMAL;
     if (g_jd_psi_n > 0 && (g_jd_psi_some / g_jd_psi_n >= ASB_JD_PSI_SOME || g_jd_psi_full / g_jd_psi_n >= ASB_JD_PSI_FULL))
         return JD_MEMORY;
+    if (g_jd_hn >= ASB_JD_MIN_FRAMES && (double)g_jd_h8 >= ASB_JD_GPU_GE8 * (double)g_jd_hn) return JD_RENDER;
     if (g_jd_gpu_n * 2 >= g_jd_n && g_jd_gpu_n > 0 && g_jd_gpu_sum / g_jd_gpu_n >= ASB_JD_GPU_BUSY) return JD_RENDER;
     int c = (g_jd_ceil / n >= ASB_JD_CEIL_SHARE) ? JD_CPU : JD_UNCLEAR;
     /* more headroom was tested and did not help: what is left is the app's own */
@@ -679,9 +705,8 @@ static void asb_jd_window(uint64_t hash, const char *pkg, long df, long dj, int 
     if ((double)dj >= ASB_JD_JANKY * (double)df) {
         int c = asb_jd_cause(smooth_state);
         a->janky++;
-        a->cause[c]++;
-        g_rcp.jd_total[c]++;
-        if (a->janky > 4000) { a->janky /= 2; a->windows /= 2; for (int i = 0; i < JD_N; i++) a->cause[i] /= 2; }
+        asb_jd_count(a, c);
+        if (a->janky > 4000) { a->janky /= 2; a->windows /= 2; }
         asb_jd_verdict(a);
         /* R4: a render window of a recipe app. Report: count it. Auto: start the test. */
         if (c == JD_RENDER && a->verdict == JD_RENDER && a->gstate == GS_NONE && g_jd_cfg_gpu && g_jd_cfg_smart &&
@@ -716,7 +741,7 @@ static void asb_jd_early(const char *pkg, long df, long dj) {
     a->early_janky++;
     /* the steady windows mostly clean: under a quarter janky over three or more */
     if (a->windows >= 3 && a->janky * 4u < a->windows) {
-        a->cause[JD_WAKE]++; g_rcp.jd_total[JD_WAKE]++;
+        asb_jd_count(a, JD_WAKE);
         asb_jd_verdict(a);
     }
     g_rcp_dirty = 1; g_rcp_sum_dirty = 1;

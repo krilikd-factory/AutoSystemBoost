@@ -7315,6 +7315,11 @@ chmod +x "$T/bin/dumpsys"
 PATH="$T/bin:$PATH" ASB_GFX_OUT="$T/gfx.txt" ASB_GFX_LOCK="$T/gfx.lock" sh "$P" com.example.feed
 [ "$(cat "$T/gfx.txt")" = "com.example.feed 15000 1050" ] || fail "probe parse: $(cat "$T/gfx.txt")"
 [ ! -d "$T/gfx.lock" ] || fail "probe left its lock"
+# The GPU histogram of both entries is summed; 8 ms and more is the second figure.
+sed 's/^Janky frames: 960.*/&\nHISTOGRAM: 5ms=11000 30ms=1000\nGPU HISTOGRAM: 1ms=7000 7ms=1000 8ms=3000 25ms=1000/; s/^Janky frames: 90 .*/&\nGPU HISTOGRAM: 1ms=2900 9ms=100/' "$T/bin/dumpsys" > "$T/bin/d2"
+mkdir -p "$T/bin2"; mv "$T/bin/d2" "$T/bin2/dumpsys"; chmod +x "$T/bin2/dumpsys"
+PATH="$T/bin2:$PATH" ASB_GFX_OUT="$T/gfxh.txt" ASB_GFX_LOCK="$T/gfx.lock" sh "$P" com.example.feed com.other.app
+[ "$(cat "$T/gfxh.txt")" = "$(printf 'com.example.feed 15000 1050 15000 4100\ncom.other.app 999 500')" ] || fail "GPU histogram: $(cat "$T/gfxh.txt")"
 PATH="$T/bin:$PATH" ASB_GFX_OUT="$T/gfx2.txt" ASB_GFX_LOCK="$T/gfx.lock" sh "$P" 'com.x;rm -rf /'
 [ ! -e "$T/gfx2.txt" ] || fail "a bad package name reached dumpsys"
 mkdir "$T/gfx.lock"
@@ -12091,6 +12096,16 @@ static void t_u5(void) {
     asb_rcp_summary_write(w);
     CHK(has(ASB_RCP_SUMMARY, "jdiag|com.render.app|windows=3|janky=3|cpu=0|render=3|") && has(ASB_RCP_SUMMARY, "verdict=render")
         && has(ASB_RCP_SUMMARY, "jdtotal|cpu=3|render=3|memory=3|wake=3|thermal=3|app=4|unclear=0"), "summary");
+    /* OP15R 23.12: the load stays low, a third of the frames wait for a GPU at its lowest clock */
+    for (int i = 0; i < 200; i++) win(108, "com.video.app", 0, 20, 200, 0, 0, 1000, 100, 3, w += 200);
+    V(108, JD_APP, "the old verdict");
+    x = asb_jd_find(108, NULL, 0, 0); CHK(x && x->cause[JD_APP] <= 60 && x->janky == 200, "old causes never fade");
+    for (int i = 0; i < 45; i++) { asb_jd_gpu_frames(1000, 330); win(108, "com.video.app", 0, 20, 200, 0, 0, 1000, 100, 3, w += 200); }
+    V(108, JD_RENDER, "slow GPU frames are not render");
+    for (int i = 0; i < 3; i++) { asb_jd_gpu_frames(1000, 120); win(109, "com.chat.app", 1, 20, 200, 0, 0, 1000, 100, 0, w += 200); }
+    V(109, JD_CPU, "12 % of slow GPU frames called render");
+    asb_jd_gpu_frames(1000, 900); asb_jd_window_drop();
+    CHK(g_jd_hn == 0 && g_jd_h8 == 0, "a dropped window leaves its GPU frames to the next");
 }
 
 /* ---- R4: the GPU floor ---- */

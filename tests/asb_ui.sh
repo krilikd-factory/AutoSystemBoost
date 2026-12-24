@@ -15297,7 +15297,7 @@ const fs=require('fs'),h=fs.readFileSync(process.argv[2],'utf8');
 const x=h.slice(h.indexOf('/* Camera → Styles, live apply, stock for a minute'),h.indexOf('/* Camera → Camera Tools (dev59).'));
 const b=h.slice(h.indexOf('/* Camera → Camera Tools (dev59).'),h.indexOf('// null = the hub is showing'));
 function el(tag){const n={tag,children:[],className:'',disabled:false,hidden:false,style:{},_t:'',id:'',attrs:{},value:'',
- set textContent(v){this._t=String(v);this.children=[];},get textContent(){return this._t+this.children.map(c=>c.textContent).join(' ');},
+ set textContent(v){this._t=String(v);this.children=[];},get textContent(){return (this._t+this.children.map(c=>c.textContent).join(' ')).replace(/\u00a0/g,' ');},
  set innerHTML(v){this._html=v;},setAttribute(k,v){this.attrs[k]=String(v);},getAttribute(k){return k in this.attrs?this.attrs[k]:null;},
  appendChild(c){this.children.push(c);return c;}};return n;}
 global.document={createElement:el,querySelectorAll:()=>[]};
@@ -15332,7 +15332,15 @@ const activeName=()=>tiles().filter(t=>t.className.includes('is-active')).map(t=
  replies[' passport']='camtools|passport_cam|id=0|facing=back|res=8192x6144|mp=50.3|fps=60|hs=240|ois=1|eis=1|raw=1|logical=0|eq_mm=24\ncamtools|passport_cam|id=1|facing=front|res=3840x2160|mp=8.3|fps=30|hs=0|ois=0|eis=0|raw=0|logical=0|eq_mm=0\ncamtools|passport|state=ok|cameras=2\ncamtools|coverage|src=stock|matrix=Main1x+UW|blend=4|sharp=0|grain=12|contrast=5|portrait=0|lowlight=3';
  replies[' thermal']='camtools|thermal|state=ok|status=1|sensor=shell_back|temp=38.0|limit=40.5|headroom=2.5';
  cfgRenderCameraStyleCard(list); await settle(); await settle();
- if(_el('camxChip').textContent!=='Applied'||!/already uses these settings/.test(_el('camxStatus').textContent))throw Error('applied status: '+_el('camxStatus').textContent);
+ if(_el('camxChip').textContent!=='Applied'||!/What the camera uses now is written below/.test(_el('camxStatus').textContent))throw Error('applied status: '+_el('camxStatus').textContent);
+ const nowT=()=>_el('camxNow').children.map(r=>r.textContent).join(' || ');
+ if(nowT()!=='In the camera now Stock Grade 0 · Contrast 3 · Grain 3 · Portrait 0 · Low-light 0')throw Error('what is in the camera: '+nowT());
+ /* The owner's screenshot: sliders that match no style said only "already uses these settings". */
+ mark=[3,4,2,0,1]; _cfgVals.CAMERA_LEVEL='3';_cfgVals.CAMERA_CONTRAST='4';_cfgVals.CAMERA_GRAIN='2';_cfgVals.CAMERA_LOWLIGHT='1'; await camxLoad(false);
+ if(!/^In the camera now Your own sliders - they match none of the styles Grade 3 · Contrast 4 · Grain 2 · Portrait 0 · Low-light 1$/.test(nowT())||activeName()!=='')throw Error('own sliders: '+nowT());
+ mark=[4,6,5,1,2]; await camxLoad(false);
+ if(!/^In the camera now Мой Grade 4 .* \|\| Saved, not in the camera yet Your own sliders/.test(nowT()))throw Error('saved but not in the camera: '+nowT());
+ mark=null; _cfgVals.CAMERA_LEVEL='0';_cfgVals.CAMERA_CONTRAST='3';_cfgVals.CAMERA_GRAIN='3';_cfgVals.CAMERA_LOWLIGHT='0'; await camxLoad(false); cmds=cmds.slice(0,1);
  if(tiles().length!==7)throw Error('six styles plus one custom: '+tiles().length);
  if(activeName()!=='Stock')throw Error('active stock tile: '+activeName());
  if(tiles()[6].children[0].textContent!=='Мой'||!/Grade 4 · Contrast 6 · Grain 5 · Portrait 1 · Low-light 2/.test(tiles()[6].textContent))throw Error('custom tile '+tiles()[6].textContent);
@@ -15393,6 +15401,7 @@ const activeName=()=>tiles().filter(t=>t.className.includes('is-active')).map(t=
  await camxPeekStart(); await settle();
  if(!cmds.some(c=>/ peek start 90; /.test(c)))throw Error('peek seconds');
  if(_el('camxChip').textContent!=='Stock'||!_el('camxPeek').hidden||_el('camxPeekEnd').hidden)throw Error('peek buttons');
+ if(!/^In the camera now Stock .* \|\| Saved, not in the camera yet Film /.test(nowT()))throw Error('peek shows what is in the camera: '+nowT());
  if(!/Factory processing for 89 s/.test(_el('camxStatus').textContent))throw Error('countdown text '+_el('camxStatus').textContent);
  const before=timers.length; for(let i=0;i<5;i++){const t=timers.shift();t[0]();}
  if(!/Factory processing for 85 s/.test(_el('camxStatus').textContent)||timers.some(t=>t[1]!==1000))throw Error('ticks '+_el('camxStatus').textContent);
@@ -17662,6 +17671,13 @@ printf '%s\n' "$out" | grep -E '^  com\.example\.feed +800 ' >/dev/null || f "th
 printf '%s\n' "$out" | grep '^com.android.systemui missed deadlines in 14 of 14 screen-on intervals, whatever app was in front' >/dev/null \
   || f "a steady SystemUI redraw hidden behind a burstier app: $out"
 printf '%s\n' "$out" | grep '^com.example.feed missed deadlines' >/dev/null && f "a 4-of-14 burst called a steady redraw: $out"
+
+# OP15R 24.12: an app used for the whole capture janks in every interval - it is in front, not steady.
+mkdir -p "$T/a3"; J="$T/a3/jank_trace.tsv"; i=0
+echo "# header" > "$J"
+for k in 1 2 3 4 5 6 7 8 9 10; do row MODERATE 3000 10 "com.instagram.android:10:2900"; done
+out="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$T/a3" 2>&1)"
+printf '%s\n' "$out" | grep 'missed deadlines in' >/dev/null && f "the app in front called a steady redraw: $out"
 
 # --- 2. no floor: janky frames only where much is drawn ---------------------------------------
 mkdir -p "$T/b"; J="$T/b/jank_trace.tsv"; i=0

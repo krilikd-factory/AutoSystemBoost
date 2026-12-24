@@ -1702,6 +1702,9 @@ if [ -f "$_RPT" ]; then
         if (j < 30) return "few"
         if (gpu_explains(g16[k], k)) return "gpu"
         if (ui[k] * 100 >= j * 40) return "ui"
+        # The RenderThread also waits for the GPU inside "slow draw": where a fifth of all frames
+        # carry 8 ms or more of GPU work, the GPU is named, not the CPU side of drawing.
+        if (g8[k] * 5 >= gn[k] && gpu_explains(g8[k], k)) return "gpu8"
         if (dr[k] * 100 >= j * 40) return "draw"
         if (gpu_explains(g8[k], k)) return "gpu8"
         if (gn[k] == 0) return "unknown"

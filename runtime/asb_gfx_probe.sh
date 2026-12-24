@@ -1,9 +1,10 @@
 #!/system/bin/sh
 # asb_gfx_probe.sh <package> - frame statistics of one app, for Smart's smoothness check (fix185).
 #
-# Writes /dev/.asb/gfx.txt: one line "package frames janky" - the app's rendered and janky
-# frame totals as Android's GraphicsStatsService counts them - or an empty file when the
-# app has none. The governor asks at most every three minutes of screen-on time, for the
+# Writes /dev/.asb/gfx.txt: one line "package frames janky [gpu_frames gpu_ge8]" - the app's
+# rendered and janky frame totals as Android's GraphicsStatsService counts them, and, where the
+# app has a GPU histogram, the frames in it and those whose GPU work alone took 8 ms or more -
+# or an empty file when the app has none. The governor asks at most every three minutes of screen-on time, for the
 # app in front only, and takes the difference between two answers as one window.
 #
 # Why graphicsstats: system_server reads the counters from a buffer each HWUI app shares
@@ -52,7 +53,14 @@ $_to nice -n 10 dumpsys graphicsstats 2>/dev/null | nice -n 10 awk -v want="$PKG
   !(p in w) { next }
   /^[[:space:]]*Total frames rendered: / { t[p] += $4; seen[p] = 1; next }
   /^[[:space:]]*Janky frames: / { j[p] += $3; next }
-  END { for (i = 1; i <= n; i++) { q = order[i]; if (q in seen) printf "%s %.0f %.0f\n", q, t[q], j[q] } }
+  /^[[:space:]]*GPU HISTOGRAM: / {
+    for (i = 3; i <= NF; i++) if (split($i, b, "ms=") == 2 && b[1] ~ /^[0-9]+$/ && b[2] ~ /^[0-9]+$/) {
+      gn[p] += b[2]; if (b[1] + 0 >= 8) g8[p] += b[2] }
+    next }
+  END { for (i = 1; i <= n; i++) { q = order[i]; if (q in seen) {
+    printf "%s %.0f %.0f", q, t[q], j[q]
+    if (gn[q] > 0) printf " %.0f %.0f", gn[q], g8[q]
+    printf "\n" } } }
 ' > "$OUT.tmp" 2>/dev/null
 mv -f "$OUT.tmp" "$OUT" 2>/dev/null
 exit 0

@@ -1712,6 +1712,7 @@ lk_emit_jank_summary() {
           for (x = 1; x <= m; x++) {
             if (split(kk[x], z, ":") < 3) continue
             gj[z[1]] += z[2]; gf[z[1]] += z[3]; gn[z[1]]++
+            if (NF >= 16 && $16 == z[1]) gfg[z[1]]++
             if (fb == 1) { qj[z[1]] += z[2]; QJ += z[2] }
           }
         }
@@ -1821,7 +1822,9 @@ lk_emit_jank_summary() {
           if (qb != "") printf "the floor: %s drew %s of the janky frames in the quiet intervals.\n", qb, pct(qv, QJ)
         }
         sr = ""; sv = -1; sjv = -1
-        for (a in gj) if (gn[a] * 10 >= n17 * 8 && (gn[a] > sv || (gn[a] == sv && gj[a] > sjv))) { sr = a; sv = gn[a]; sjv = gj[a] }
+        # An app that was itself in front in most of those intervals is no background redraw
+        # (OP15R 24.12: a feed used for the whole capture was called one).
+        for (a in gj) if (gn[a] * 10 >= n17 * 8 && gfg[a] * 2 <= gn[a] && (gn[a] > sv || (gn[a] == sv && gj[a] > sjv))) { sr = a; sv = gn[a]; sjv = gj[a] }
         if (sr != "") top1 = sr
         if (sr != "") {
           printf "%s missed deadlines in %d of %d screen-on intervals, whatever app was in front: a steady redraw.\n", top1, gn[top1], n17
@@ -1921,6 +1924,9 @@ lk_emit_jank_why() {
       if (j < 30) return "few"
       if (gpu_explains(g16[k], k)) return "gpu"
       if (ui[k] * 100 >= j * 40) return "ui"
+      # The RenderThread also waits for the GPU inside "slow draw": where a fifth of all frames
+      # carry 8 ms or more of GPU work, the GPU is named, not the CPU side of drawing.
+      if (g8[k] * 5 >= gn[k] && gpu_explains(g8[k], k)) return "gpu8"
       if (dr[k] * 100 >= j * 40) return "draw"
       if (gpu_explains(g8[k], k)) return "gpu8"
       if (gn[k] == 0) return "unknown"
