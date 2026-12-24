@@ -50,7 +50,7 @@ ICONS = {k: jpeg_uri(HERE / f"icon_{k}.png", (160, 160), 86) for k in ("kernel",
 
 NODES = (  # key, centre x, name, line under the name
     ("kernel", 286, "KRILIKD Kernel", "GKI · KernelSU-Next · SUSFS"),
-    ("krizygisk", 836, "KriZygisk", "Zygisk API v5 + ZN API v4"),
+    ("krizygisk", 836, "KriZygisk", "Zygisk + ZN API · hiding"),
     ("asb", 1386, "AutoSystemBoost", "Smart mode · DSP · thermal"),
 )
 CARD_W, CARD_H, CARD_Y = 440, 124, 996
@@ -144,7 +144,7 @@ def motion_dot(path, dur, begin=0, r=9):
 
 def krizygisk_fx():
     # The cover is the Telegram release banner (docs/assets/banner-post.png: helix and icon raised,
-    # five feature pills a side), so the light keeps to the title, the helix and the icon and the
+    # six feature pills a side), so the light keeps to the title, the helix and the icon and the
     # particles to the free space between the pills.
     out = [title_sweep(440, 75, 800, 190), title_sweep(540, 250, 600, 60, 1.2)]
     # signal travelling along the double helix (lights the strands and the rungs it passes)

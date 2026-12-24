@@ -77,11 +77,12 @@ LAYERS = [
         'Hi-Res DSP · 192 kHz Bluetooth', 'LTPO refresh control', 'Doze · wakelock control',
         'TCP · qdisc per network', 'Evolution: measured tuning']),
     ('icon_krizygisk.png', 'KriZygisk', 'ZYGOTE RUNTIME', 'kz', '.8s', [
-        'Zygisk API v5 + ZN API v4', '3 PLT engines: YukiPLT · LSPlt · ByteHook',
-        'crash + boot-loop guard', 'modules by app', 'KernelSU · APatch · Magisk', '≈605 KB']),
+        'Zygisk API v5 + ZN API v4', 'PLT: YukiPLT · LSPlt · ByteHook',
+        'hiding: mounts · maps · sockets', 'crash + boot guard', 'modules by app',
+        'root settings at once', 'KernelSU · APatch · Magisk', '≈690 KB']),
     ('icon_kernel.png', 'KRILIKD Kernel', 'KERNEL SPACE', 'kernel', '0s', [
-        'KernelSU-Next + SUSFS', 'BORE scheduler', 'ADIOS I/O', 'Re-Kernel',
-        'exec gate', 'wakeup blocker']),
+        'KernelSU-Next + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
+        'calmer sleep', 'exec gate', 'Re-Kernel', 'wakeup blocker', 'boot check in every build']),
 ]
 
 
