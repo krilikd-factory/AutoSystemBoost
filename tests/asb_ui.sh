@@ -416,7 +416,7 @@ os.environ.update({'TG_TOKEN': 't', 'TG_CHAT': '@c', 'TG_TOPIC': '2', 'RUN_URL':
 sys.argv = ['telegram_post.py', 'release', z, 'V9']
 assert post.main() == 0
 assert [c[0] for c in calls] == ['sendPhoto', 'sendDocument'], calls
-assert calls[0][2] == 'photo' and calls[0][3].endswith('docs/assets/banner.png') and 'reply_markup' in calls[0][1], calls[0]
+assert calls[0][2] == 'photo' and calls[0][3].endswith('social/asb-telegram.png') and 'reply_markup' in calls[0][1], calls[0]
 assert json.loads(calls[1][1]['reply_parameters'])['message_id'] == 42 and calls[1][3] == z, calls[1]
 assert '/releases/tag/9' in calls[1][1]['reply_markup'], calls[1]
 calls.clear(); post.upload = lambda *a: fake(*a, ok_photo=False)

@@ -56,14 +56,25 @@ ICONS = {
     "thermal": '<path d="M24 8a5 5 0 0 1 5 5v14.5a9 9 0 1 1-10 0V13a5 5 0 0 1 5-5z"/><path d="M24 20v12"/><circle cx="24" cy="35" r="3.2" fill="currentColor"/>',
     "network": '<path d="M8 20a23 23 0 0 1 32 0"/><path d="M14 26.5a14 14 0 0 1 20 0"/><path d="M20 33a5.5 5.5 0 0 1 8 0"/><circle cx="24" cy="38" r="2.4" fill="currentColor"/>',
     "dsp": '<path d="M8 24h4M14 16v16M20 10v28M26 18v12M32 13v22M38 21v6M42 24h-2"/>',
+    "governor": '<rect x="13" y="13" width="22" height="22" rx="5"/><path d="M19 7v6M29 7v6M19 35v6M29 35v6M7 19h6M7 29h6M35 19h6M35 29h6"/><path d="M20 27l3-5 2.5 4 2.5-5"/>',
+    "infirmary": '<rect x="8" y="8" width="32" height="32" rx="9"/><path d="M24 16v16M16 24h16" stroke-width="4"/>',
+    "display": '<rect x="14" y="6" width="20" height="36" rx="5"/><path d="M21 11h6"/><path d="M24 19v10M19.5 24h9"/>',
+    "log": '<path d="M24 24c-3.500-5-6.500-7.500-10-7.500a7.500 7.500 0 0 0 0 15c3.500 0 6.500-2.500 10-7.500s6.500-7.500 10-7.500a7.500 7.500 0 0 1 0 15c-3.500 0-6.500-2.500-10-7.500z"/>',
     "camera": '<rect x="7" y="13" width="34" height="25" rx="6"/><path d="M17 13l3-5h8l3 5"/><circle cx="24" cy="25.5" r="7.5"/><circle cx="24" cy="25.5" r="2.5" fill="currentColor"/>',
 }
 if V == "card":
     TILES = [("smart", "Smart", "adaptive mode", "l", 300), ("battery", "Battery", "&amp; sleep", "l", 560),
              ("network", "Network", "&amp; Wi-Fi", "r", 300), ("dsp", "DSP", "built-in audio", "r", 560)]
 else:
-    TILES = [("smart", "Smart mode", "learns your day", "l", 300), ("battery", "Battery &amp; sleep", "Doze, wakelocks, night", "l", 520), ("thermal", "Thermal", "cooler under load", "l", 740),
-             ("network", "Network", "TCP &amp; Wi-Fi tuning", "r", 300), ("dsp", "Built-in DSP", "loudness, bass, clarity", "r", 520), ("camera", "Camera", "grade &amp; sharpness", "r", 740)]
+    # ten features, five tiles a side
+    ys = (266, 384, 502, 620, 738)
+    left = (("smart", "Smart mode", "learns your day"), ("governor", "Native governor", "limits from your chip"),
+            ("battery", "Battery &amp; sleep", "Doze, wakelocks, night"), ("thermal", "Thermal", "cooler under load"),
+            ("infirmary", "Infirmary", "one-tap repairs"))
+    right = (("network", "Network", "TCP &amp; Wi-Fi tuning"), ("dsp", "Built-in DSP", "loudness, bass, clarity"),
+             ("camera", "Camera", "grade &amp; sharpness"), ("display", "Display", "LTPO, DC dimming"),
+             ("log", "Infinite Log", "survives reboots"))
+    TILES = [(k, t, u, side, y) for side, col in (("l", left), ("r", right)) for y, (k, t, u) in zip(ys, col)]
 TW, TH, TX = (300 if V == "card" else 344) * S, 104 * S, 64 * S
 tiles, traces = [], []
 for key, title, sub, side, ty in TILES:
@@ -76,10 +87,11 @@ for key, title, sub, side, ty in TILES:
     yy = y + TH / 2
     x0 = x + TW if side == "l" else x
     d = 1 if side == "l" else -1
-    xm = x0 + d * 70 * S
-    xe = ux - d * (SAUCER_W * 0.56)
-    ye = uy + (yy - uy) * 0.35
-    traces.append(f'<polyline points="{f(x0)},{f(yy)} {f(xm)},{f(yy)} {f(xm + d*60*S)},{f(ye)} {f(xe)},{f(ye)}" fill="none" stroke="#00f0b4" stroke-opacity=".55" stroke-width="{f(2*S)}" filter="url(#glow)"/>')
+    xm = x0 + d * 34 * S
+    ye = uy + (yy - uy) * 0.22
+    # the end stops short of the saucer's outline (an ellipse, 11.5 of 41 units high)
+    xe = ux - d * (SAUCER_W / 2 * max(0.0, 1 - ((ye - uy) / (SAUCER_W * 0.16)) ** 2) ** 0.5 + 10 * S)
+    traces.append(f'<polyline points="{f(x0)},{f(yy)} {f(xm)},{f(yy)} {f(xm + d*44*S)},{f(ye)} {f(xe)},{f(ye)}" fill="none" stroke="#00f0b4" stroke-opacity=".55" stroke-width="{f(2*S)}" filter="url(#glow)"/>')
     traces.append(f'<circle cx="{f(xm)}" cy="{f(yy)}" r="{f(5*S)}" fill="#04140e" stroke="#65efc9" stroke-width="{f(2*S)}"/>')
     traces.append(f'<circle cx="{f(xe)}" cy="{f(ye)}" r="{f(4*S)}" fill="#65efc9"/>')
 # edge traces for depth

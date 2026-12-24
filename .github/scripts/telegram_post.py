@@ -225,7 +225,7 @@ def main():
     keys = buttons(kind, run_url, token, release_url)
     base = {'chat_id': chat, 'message_thread_id': topic, 'parse_mode': 'HTML'}
     posted_id, ok = '', False
-    banner = os.environ.get('TG_BANNER', 'docs/assets/banner.png').strip()
+    banner = os.environ.get('TG_BANNER', 'docs/assets/brand/social/asb-telegram.png').strip()
     if kind == 'release' and banner and os.path.isfile(banner):
         # Release: the banner carries the text and the buttons, the zip follows as a reply.
         # The post looks the same in every client and no longer depends on the preview card
