@@ -7741,6 +7741,28 @@ grep -q '^static void asb_fg_classify_tick' "$G" || fail "no manual-profile clas
 grep -q 'if (g_smart_rt.enabled && g_smart_store_loaded) return;' "$G" || fail "Smart must keep owning the classification"
 awk '/^static void asb_fg_classify_tick/,/^}/' "$G" > "$T/f.c"
 grep -q 'asb_fg_classify_tick' "$T/f.c" || fail "extraction failed"
+# V67-test14: heat can make an app a game only after it has been in front for a while (the die
+# and the GPU still carry the app before it); the real helper is run by itself below.
+{ grep '^#define ASB_GAME_INFER_FRONT_S ' "$G"; awk '/^static int asb_game_infer_settled/,/^}/' "$G"; } > "$T/settle.c"
+grep -q 'return now - _since >= ASB_GAME_INFER_FRONT_S;' "$T/settle.c" || fail "no settle time before the heat inference"
+[ "$(grep -c 'int infer_ok = asb_game_infer_settled(m->misc.screen_on ? g_smart_rt.app_hash : 0, now);' "$G")" -eq 2 ] || fail "both inference twins must wait for the app to settle"
+cat > "$T/s.c" <<'C'
+#include <stdio.h>
+#include <stdint.h>
+#include <time.h>
+#include "settle.c"
+int main(void) {
+    time_t t = 1800000000;
+    if (asb_game_infer_settled(7, t) || asb_game_infer_settled(7, t + 44)) { puts("settled too early"); return 1; }
+    if (!asb_game_infer_settled(7, t + 45)) { puts("not settled after the time"); return 1; }
+    if (asb_game_infer_settled(8, t + 50) || asb_game_infer_settled(8, t + 90)) { puts("a new app inherited the old one's time"); return 1; }
+    if (!asb_game_infer_settled(8, t + 95)) { puts("the new app never settles"); return 1; }
+    if (asb_game_infer_settled(0, t + 100) || asb_game_infer_settled(8, t + 101)) { puts("screen off did not restart the count"); return 1; }
+    if (asb_game_infer_settled(8, t + 60)) { puts("a clock step back was not a restart"); return 1; }
+    puts("ok"); return 0;
+}
+C
+"$CC" -std=gnu11 -Wall -Werror -o "$T/s" "$T/s.c" -I"$T" && "$T/s" >/dev/null || fail "settle helper behaviour"
 cat > "$T/t.c" <<'C'
 #include <stdio.h>
 #include <string.h>
@@ -7781,6 +7803,8 @@ static asb_pkg_status_t asb_smart_detect_foreground_pkg(
 static int asb_smart_pkg_is_media_candidate(const char *pkg) { (void)pkg; return g_det_media; }
 /* The table's not-a-game verdict (asb_thermal.h): here, a LIGHT messenger. */
 static int asb_th_never_game(const char *pkg) { return pkg && !strcmp(pkg, "org.telegram.messenger"); }
+static int g_settled = 1;
+static int asb_game_infer_settled(uint64_t hash, time_t now) { (void)now; return hash && g_settled; }
 #include "f.c"
 static asb_metrics_t M; static asb_fsm_t F;
 static void det(const char *pkg, int hint, asb_pkg_status_t st, int media) {
@@ -7813,6 +7837,14 @@ int main(void) {
      * GAMING even though the table calls it medium - this is how Smart treats it too. */
     det("com.newgame.unlisted", ASB_APP_MEDIUM, ASB_PKG_OK, 0);
     F.state = ASB_STATE_SUSTAINED; M.therm.cpu_max_c = 60; M.gpu.load_pct = 45; M.cpu.load1 = 6.0f;
+    /* ... but not in its first seconds in front: that heat may be the app's before it. */
+    g_settled = 0;
+    asb_fg_classify_tick(&M, &F);
+    if (g_smart_rt.app_hint == ASB_APP_GAMING || g_smart_rt.app_hint_inferred) { puts("an app just opened on a hot phone was inferred as a game"); bad = 1; }
+    F.state = ASB_STATE_GAMING;
+    asb_fg_classify_tick(&M, &F);
+    if (g_smart_rt.app_hint == ASB_APP_GAMING) { puts("an app just opened inherited the GAMING state as a game hint"); bad = 1; }
+    F.state = ASB_STATE_SUSTAINED; g_settled = 1;
     asb_fg_classify_tick(&M, &F);
     if (g_smart_rt.app_hint != ASB_APP_GAMING) { puts("a hot GPU-busy unknown was not inferred as a game"); bad = 1; }
     if (g_smart_rt.app_hint_inferred != 1) { puts("heat/GPU inference lost its provenance"); bad = 1; }
@@ -14776,6 +14808,9 @@ t_thermal_game_slots_purge_test39() (
 # unit is compiled: at load a root manager, an app store or a light app of the package table loses
 # its slot (unless a point is applied or a guard holds), a gallery too; a real game and an unknown app keep theirs,
 # and two minutes of GAMING in Telegram no longer make it a game; a table game still is one.
+# V67-test14: an owner's table held twelve plain and system apps, none with a session. A slot that
+# taught nothing goes at load and is not listed as a game; a guessed game (the heat inference)
+# needs two minutes in front like the GAMING state; the system's own apps are never one by a guess.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL thermal game slots purge: $*" >&2; exit 1; }
@@ -14806,6 +14841,9 @@ int main(void) {
     put(4, 15, "com.oneplus.gallery", 0);
     put(5, 16, "com.whatsapp", 2);
     put(6, 17, "com.example.unknownapp", 0);
+    put(7, 18, "com.example.opened.once", 0); g_th.g[7].sessions = 0;
+    put(8, 19, "com.android.settings", 0);
+    put(9, 20, "com.example.five.minutes", 0); g_th.g[9].sessions = 0; g_th.g[9].len_n = 1; g_th.g[9].len_min = 6;
     g_th_loaded = 1; g_th_dirty = 1;
     CHECK(asb_th_save(1800000000L, 1) == 0, "store not written");
     g_th_loaded = 0; memset(&g_th, 0, sizeof(g_th)); g_th_purged = 0;
@@ -14815,7 +14853,10 @@ int main(void) {
     CHECK(!has("com.oneplus.gallery"), "a gallery kept its game slot");
     CHECK(has("com.example.unknownapp"), "an app no list knows was purged");
     CHECK(has("com.whatsapp"), "a slot with an applied point was dropped");
-    CHECK(g_th_purged == 4 && g_th_dirty, "purged %d", g_th_purged);
+    CHECK(!has("com.example.opened.once"), "a slot that taught nothing survived the restart");
+    CHECK(!has("com.android.settings"), "Settings kept its game slot");
+    CHECK(has("com.example.five.minutes"), "a game with a session for the habit was purged");
+    CHECK(g_th_purged == 6 && g_th_dirty, "purged %d", g_th_purged);
     asb_th_in_t in; memset(&in, 0, sizeof(in));
     in.cfg = 1; in.smart = 1; in.screen_on = 1; in.gaming_state = 1; in.temp_dc = -1; in.line_dc = -1; in.norm_rest_dc = -1;
     in.hash = 21; in.pkg = "org.telegram.messenger";
@@ -14824,6 +14865,37 @@ int main(void) {
     in.hash = 22; in.pkg = "com.example.newgame"; in.game_hint = 1;
     for (long w = 1800000400L; w <= 1800000460L; w += 10) { in.wall = w; asb_th_tick(&in); }
     CHECK(asb_th_find(22) >= 0, "a table game no longer gets a slot");
+    /* a guess is a game only after two minutes of the same app in front */
+    in.hash = 23; in.pkg = "com.example.hotapp"; in.game_hint = 1; in.inferred = 1; in.gaming_state = 0;
+    for (long w = 1800001000L; w <= 1800001110L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(23) < 0, "a guessed game took a slot before two minutes");
+    for (long w = 1800001120L; w <= 1800001140L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(23) >= 0, "a guessed game never takes a slot");
+    in.hash = 24; in.pkg = "com.android.settings";
+    for (long w = 1800002000L; w <= 1800002300L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(24) < 0, "Settings became a game by a guess");
+    in.hash = 25; in.pkg = "com.google.android.googlequicksearchbox"; in.game_hint = 0; in.inferred = 0; in.gaming_state = 1;
+    for (long w = 1800003000L; w <= 1800003300L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(25) < 0, "the Google app became a game by the GAMING state");
+    /* what the page and asbdiag list: games that taught something, and the one in front */
+    in.hash = 0; in.pkg = NULL; in.game_hint = 0; in.gaming_state = 0;
+    for (long w = 1800004000L; w <= 1800004100L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    {
+        char *buf = NULL; size_t n = 0; FILE *m = open_memstream(&buf, &n);
+        asb_th_lines(m, 1800004100L); fclose(m);
+        CHECK(strstr(buf, "game|com.tencent.ig|"), "a game with sessions is not listed");
+        CHECK(strstr(buf, "game|com.example.five.minutes|"), "a game with a habit session is not listed");
+        CHECK(!strstr(buf, "game|com.example.hotapp|") && !strstr(buf, "game|com.example.newgame|"), "a slot that taught nothing is listed as a game:\n%s", buf);
+        free(buf);
+    }
+    in.hash = 22; in.pkg = "com.example.newgame"; in.game_hint = 1; in.inferred = 0;
+    in.wall = 1800004200L; asb_th_tick(&in);
+    {
+        char *buf = NULL; size_t n = 0; FILE *m = open_memstream(&buf, &n);
+        asb_th_lines(m, 1800004200L); fclose(m);
+        CHECK(strstr(buf, "game|com.example.newgame|"), "the game in front is not listed");
+        free(buf);
+    }
     if (bad) return 1;
     printf("ok\n");
     return 0;
@@ -14833,7 +14905,82 @@ X
   || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
 out="$("$T/t")" || fail "$out"
 [ "$out" = ok ] || fail "$out"
-echo "PASS thermal game slots purge: root managers, app stores and light apps leave the stage-6 game table at load and never re-enter it from GAMING; real games, unknown apps and applied points stay"
+echo "PASS thermal game slots purge: root managers, app stores, light and system apps and slots that taught nothing leave the stage-6 game table at load and never re-enter it from GAMING; a guess needs two minutes in front; only games that taught something and the one in front are listed; real games, unknown apps and applied points stay"
+)
+
+t_smart_stage3_yes_test14() (
+# V67-test14: the stage-3 levers (compress cold apps, room before a heavy start, memory policy;
+# background windows) waited for smart_memory=2 / smart_background=2, which nothing on the phone
+# writes: two owners' logs showed 17 days of "would" and nothing acted. The desk class next to
+# the lever on Autopilot is the yes; 0 stays off, report and ask levels stay report/ask.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL smart stage3 yes: $*" >&2; exit 1; }
+G="$ROOT/src/asb_governor.c"
+grep -q '_bi.cfg = asb_s3_cfg(g_asb_cfg.smart_background, g_asb_cfg.smart_bg_apps);' "$G" || fail "background windows do not take the desk's Autopilot as the yes"
+grep -q '_mi.cfg = asb_s3_cfg(g_asb_cfg.smart_memory, g_asb_cfg.smart_cached_procs);' "$G" || fail "the memory levers do not take the desk's Autopilot as the yes"
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP smart stage3 yes: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{ echo '#include <stdio.h>'; awk '/^static int asb_s3_cfg/,/^}/' "$ROOT/src/asb_memory.h"; cat <<'X'
+int main(void) {
+    int bad = 0;
+    for (int d = 0; d <= 3; d++) if (asb_s3_cfg(0, d) != 0) { puts("off was overridden by the desk"); bad = 1; }
+    if (asb_s3_cfg(1, 0) != 1 || asb_s3_cfg(1, 1) != 1 || asb_s3_cfg(1, 2) != 1) { puts("report/ask on the desk acted"); bad = 1; }
+    if (asb_s3_cfg(1, 3) != 2) { puts("Autopilot on the desk is not the yes"); bad = 1; }
+    if (asb_s3_cfg(2, 0) != 2 || asb_s3_cfg(5, 1) != 2) { puts("the explicit yes was lost"); bad = 1; }
+    if (!bad) puts("ok");
+    return bad;
+}
+X
+} > "$T/t.c"
+"$CC" -std=gnu11 -Wall -Werror -o "$T/t" "$T/t.c" || fail "fixture does not compile"
+[ "$("$T/t")" = ok ] || fail "$("$T/t")"
+for f in tools/asb_diag.sh system/bin/asbdiag; do
+  grep -q 'yes = class cached on Autopilot' "$ROOT/$f" && grep -q 'yes = class background on Autopilot' "$ROOT/$f" || fail "$f does not say where the yes comes from"
+done
+echo "PASS smart stage3 yes: the desk class on Autopilot lets the stage-3 memory levers and background windows act, off stays off, report and ask stay"
+)
+
+t_g3_warm_guard_noise_test14() (
+# V67-test14: two owners' asbdiag showed "cached procs ... granted 0 · guard warm_returns". The
+# warm-return guard fired on a 10-point drop over as few as 8 returns, whose own scatter is 17
+# points, and it is asked again at every pass. The REAL asb_guard.h: a drop inside the scatter of
+# that many returns is not a breach, a drop beyond it still is, and with many returns the 10
+# points decide as before.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL g3 warm guard noise: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP g3 warm guard noise: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#include "asb_guard.h"
+static int chk(long bw, long bc, long sw, long sc) {
+    asb_g3_read_t b, a, n;
+    asb_g3_unknown(&b); asb_g3_unknown(&a); asb_g3_unknown(&n);
+    b.warm = bw; b.cold = bc; a.warm = bw; a.cold = bc; n.warm = bw + sw; n.cold = bc + sc;
+    return asb_g3_check(G3C_MEMORY, &b, &a, &n);
+}
+int main(void) {
+    int bad = 0;
+#define CHECK(c, m) do { if (!(c)) { printf("FAIL %s\n", m); bad = 1; } } while (0)
+    CHECK(chk(903, 489, 4, 4) == -1, "8 returns at 50 % against 65 %: inside their own scatter, yet a breach");
+    CHECK(chk(903, 489, 4, 3) == -2, "7 returns were judged");
+    CHECK(chk(903, 489, 1, 7) == G3_WARM_RETURN, "1 warm of 8 against 65 % is not a breach");
+    CHECK(chk(903, 489, 11, 9) == -1, "20 returns at 55 %: inside their scatter, yet a breach");
+    CHECK(chk(903, 489, 104, 96) == G3_WARM_RETURN, "200 returns 13 points lower is not a breach");
+    CHECK(chk(903, 489, 120, 80) == -1, "200 returns 5 points lower is a breach");
+    CHECK(chk(5, 5, 1, 9) == G3_WARM_RETURN, "a day at 10 % after a day at 50 % is not a breach");
+    CHECK(chk(903, 489, 7, 1) == -1, "more warm returns is a breach");
+    if (!bad) printf("ok\n");
+    return bad;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -o "$T/t" "$T/t.c" 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS g3 warm guard noise: a warm-return drop inside the scatter of that many returns is not a breach, a drop beyond it is, many returns decide by the 10 points"
 )
 
 t_odm_camera_yield_runtime() (

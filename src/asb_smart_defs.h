@@ -41,9 +41,12 @@
 /* Engine generation shown on the Smart badge. It is bumped when the engine itself grows,
  * not only when the store layout does: V8 (V66) is the Smart plan stages 0-6 - situations and
  * recipes, several tasks at once, permissions, goal and proof, games, heat and the kernel
- * counter. The store schema above stays 7, so a store moves between this build and an older
- * one without losing what it learned (a store newer than the build is refused). */
-#define ASB_SMART_ENGINE_GEN  8
+ * counter. V9 (V67): only real games reach the game table (a guess needs the app in front for
+ * a while, the system's own apps are never one), the warm-return guard no longer fires on the
+ * scatter of a few returns, and the stage-3 memory and background levers act once their desk
+ * class is on Autopilot. The store schema above stays 7, so a store moves between this build
+ * and an older one without losing what it learned (a store newer than the build is refused). */
+#define ASB_SMART_ENGINE_GEN  9
 #define ASB_SMART_MAGIC       0x41534253u
 #define ASB_SMART_BUCKETS     12
 #define ASB_SMART_DAYPARTS    6

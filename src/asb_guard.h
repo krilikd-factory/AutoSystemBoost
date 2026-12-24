@@ -16,8 +16,8 @@
  * T1 store's own), so the comparison is between rates, never between totals.
  *
  * Nothing is judged on thin evidence: a warm-return verdict needs ASB_G3_MIN_RET classified
- * returns on both sides, a jank verdict ASB_G3_MIN_FR frames; until then the answer is "not
- * judged yet" (-2). A guard nobody can measure on this phone (notification delay has no cheap
+ * returns on both sides and a drop beyond their own scatter, a jank verdict ASB_G3_MIN_FR
+ * frames; until then the answer is "not judged yet" (-2). A guard nobody can measure on this phone (notification delay has no cheap
  * local signal) is listed but never fires; asbdiag says so. Every check, breach and revert is
  * counted per lever with the guard that fired and when, for asbdiag and the state file; the
  * lever itself puts its old value back and keeps its own persistent record of why. */
@@ -94,7 +94,13 @@ static int asb_g3_check(int cls, const asb_g3_read_t *base, const asb_g3_read_t 
         if (bn >= ASB_G3_MIN_RET && sn >= ASB_G3_MIN_RET) {
             judged = 1;
             double bp = 100.0 * (double)base->warm / (double)bn, sp = 100.0 * (double)sw / (double)sn;
-            if (sp <= bp - ASB_G3_WARM_DROP) return G3_WARM_RETURN;
+            /* ... and by more than that many returns scatter by themselves: the standard error of
+             * the difference at the one-sided 5 % line (z 1.64). Eight returns of a 65 % share
+             * scatter by 17 points and the guard is asked again at every pass, so the bare 10
+             * points stopped the cached-process lever on both phones that granted it. */
+            double pp = (double)(base->warm + sw) / (double)(bn + sn);
+            double var = 10000.0 * pp * (1.0 - pp) * (1.0 / (double)bn + 1.0 / (double)sn);
+            if (sp <= bp - ASB_G3_WARM_DROP && (bp - sp) * (bp - sp) >= 2.7 * var) return G3_WARM_RETURN;
         }
     }
     if ((m & G3B(G3_POST_SWITCH_JANK)) && base->jank_frames > 0 && base->jank_janky >= 0 && at->jank_frames >= 0 &&

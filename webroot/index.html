@@ -4405,10 +4405,43 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .profile-details-summary{gap:6px;margin:0 0 6px}.profile-details-summary .inf-t{flex-basis:40%;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 7px;padding:7px 10px;border-radius:13px}.profile-details-summary .inf-t b{grid-area:1/1;margin:0;font-size:16px}.profile-details-summary i{grid-column:1/-1;height:3px}
 .sl-pg{--cat:#00e1c8;--evolution-accent:var(--cat);--evolution-rim:rgba(0,225,200,.32);--evolution-tint:rgba(0,225,200,.08);--evolution-tint-strong:rgba(0,225,200,.17);--sl-i:#9ef2e4;--evolution-ink:var(--sl-i);--evolution-glow:rgba(0,225,200,.14);--evolution-emblem:var(--sl-i)}
 html[data-asb-theme="light"] .sl-pg{--cat:#007c63;--evolution-accent:var(--cat);--evolution-rim:rgba(0,124,99,.42);--evolution-tint:#e6f6f1;--evolution-tint-strong:#d5efe7;--sl-i:#00513f;--evolution-ink:var(--sl-i);--evolution-emblem:var(--cat)}
-.sl-lv{margin-top:6px;padding:7px 8px;border:1px solid var(--border);border-radius:14px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.01))}
-.sl-lv-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;margin:0 2px 5px;font-size:11px;color:var(--text-tertiary)}
-.sl-lv-h b{font-size:13px;color:var(--text)}
-.sl-lv .cfg-seg{display:flex;min-height:0}.sl-lv .cfg-seg button{padding:5px 4px;min-height:30px;font-size:12px}
+.sl-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.sl-tile{appearance:none;-webkit-appearance:none;display:flex;flex-direction:column;gap:2px;min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.035);color:var(--text-secondary);font:600 11px/1.3 var(--sans);text-align:start;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sl-tile:active{transform:scale(.97)}
+.sl-tile b{color:var(--text);font:800 19px/1.15 var(--sans);font-variant-numeric:tabular-nums}
+.sl-tile.warn{border-color:rgba(244,189,97,.5);background:rgba(244,189,97,.09)}.sl-tile.warn b{color:#f4bd61}
+.sl-top .inf-hero{margin:0}
+.sl-help{margin:0 0 2px}.sl-help summary{display:inline-block;padding:4px 0;color:var(--sl-i);font:700 12px/1.3 var(--sans);cursor:pointer;list-style:none}
+.sl-help summary::-webkit-details-marker{display:none}.sl-help summary::after{content:' \203A'}.sl-help[open] summary::after{content:' \2212'}
+.sl-gh{margin:12px 2px 2px;color:var(--text-tertiary);font:750 10.5px/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.sl-lv{margin-top:6px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.03);overflow:hidden}
+.sl-lv-h{appearance:none;-webkit-appearance:none;display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sl-lv-x{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.sl-lv-x b{font:700 13.5px/1.3 var(--sans);color:var(--text)}
+.sl-lv-x span{font:500 11px/1.4 var(--sans);color:var(--text-tertiary)}
+.sl-lv-h .inf-lg{flex:0 0 auto}
+button.sl-lv-h::after{content:'';flex:0 0 auto;width:7px;height:7px;margin-top:-4px;border-inline-end:2px solid var(--text-tertiary);border-bottom:2px solid var(--text-tertiary);transform:rotate(45deg);transition:transform .15s}
+.sl-lv.open button.sl-lv-h::after{transform:rotate(-135deg);margin-top:4px}
+.sl-lv .cfg-seg{display:none;margin:0 8px 8px;min-height:0}.sl-lv.open .cfg-seg{display:flex}
+.sl-lv .cfg-seg button{padding:7px 4px;min-height:36px;font-size:12px}
+.sl-ask.has{border-color:rgba(244,189,97,.45);box-shadow:inset 3px 0 0 rgba(244,189,97,.7)}
+.sl-ask.has .lgr-sec-t{color:#f4bd61}
+.sl-ask .rpt-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}
+.sl-ask .rpt-actions .live-chip{width:auto;height:40px;font-size:12.5px}
+html:root .sl-pg .sl-ask .rpt-actions .sl-accept{background:var(--cat) !important;border-color:transparent !important;color:#04110e !important;font-weight:800}
+.sl-ch{padding:8px 0;border-top:1px solid rgba(150,180,170,.1)}.sl-log>.sl-ch:first-of-type{border-top:0;padding-top:0}
+.sl-ch .rpt-actions{flex-wrap:wrap;margin-top:4px}
+.sl-more-b{display:block;width:100%;height:38px;margin:8px 0 0}
+.sl-pg .lgr-row.sl-long{flex-direction:column;align-items:stretch;gap:1px;padding:5px 0}
+.sl-pg .lgr-row.sl-long .lgr-k{flex:none;font-size:11.5px;color:var(--text-tertiary)}
+.sl-pg .lgr-row.sl-long .lgr-v{max-width:100%;text-align:start;font-weight:550;line-height:1.45}
+.sl-pg :is(.sl-ch .lgr-row:not([data-sl-after]),.sl-ask .lgr-row,.lgr-row[data-s6-game]){flex-direction:column;align-items:stretch;gap:1px;padding:5px 0}
+.sl-pg :is(.sl-ch .lgr-row:not([data-sl-after]),.sl-ask .lgr-row,.lgr-row[data-s6-game]) .lgr-k{flex:none;font-size:13.5px;font-weight:700;color:var(--text)}
+.sl-pg :is(.sl-ch .lgr-row:not([data-sl-after]),.sl-ask .lgr-row,.lgr-row[data-s6-game]) .lgr-v{max-width:100%;text-align:start;font-size:12px;font-weight:500;line-height:1.45;color:var(--text-secondary)}
+.sl-pg .lgr-row[data-s6-game]{border-top:1px solid rgba(150,180,170,.1);margin-top:3px}
+html[data-asb-theme="light"] .sl-tile{background:rgba(0,0,0,.025)}html[data-asb-theme="light"] .sl-lv{background:rgba(255,255,255,.6)}
+html[data-asb-theme="light"] .sl-tile.warn b,html[data-asb-theme="light"] .sl-ask.has .lgr-sec-t{color:#8a5700}
+html:root[data-asb-theme="light"] .sl-pg .sl-ask .rpt-actions .sl-accept{color:#fff !important}
 .inf-t { display: flex; flex: 1 1 112px; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 11px; border-radius: 16px; border: 1px solid var(--border); text-align: start;
   background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015)); color: var(--text-secondary); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .12s ease; }
 .inf-t:active { transform: scale(.97); }
@@ -7345,6 +7378,36 @@ html[data-asb-theme="light"] .profile-details-hero { background:radial-gradient(
 html[data-asb-theme="light"] .profile-details-hero-name { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-entry { background:rgba(255,255,255,.55); }
 @media (max-width:360px) { .profile-details-row { grid-template-columns:minmax(100px,.9fr) minmax(0,1.1fr); } }
+/* test14 (owner: the window may be larger): on a tall screen the sheet takes the height it has -
+ * bigger type, rows and counters; the compact sizes above stay for short screens. */
+/* the page is zoomed by --asb-ui-scale, a dvh is not: 92dvh was three quarters of a 360 px screen */
+.profile-details-sheet { width:min(100%,600px); max-height:calc(96vh / var(--asb-ui-scale,1)); max-height:calc(96dvh / var(--asb-ui-scale,1)); }
+.profile-details-scroll { max-height:calc(96vh / var(--asb-ui-scale,1)); max-height:calc(96dvh / var(--asb-ui-scale,1)); }
+@media (min-height:820px) {
+  .profile-details-head { padding:14px 16px 12px; }
+  .profile-details-kicker { font-size:10.5px; }
+  .profile-details-title { font-size:23px; }
+  .profile-details-close,.profile-details-refresh { width:40px; height:40px; border-radius:14px; }
+  .profile-details-sheet .inf-hero { margin-top:10px; padding:10px 14px; gap:14px; }
+  .profile-details-sheet .inf-hero-emblem { width:62px; height:62px; border-radius:17px; }
+  .profile-details-sheet .inf-hero-emblem svg { width:44px; height:44px; }
+  .profile-details-sheet .inf-hero-big { font-size:38px; }
+  .profile-details-hero { margin-top:8px; padding:9px 14px; }
+  .profile-details-hero-sub { font-size:13px; }
+  .profile-details-more { font-size:12.5px; }
+  .profile-details-now { margin:8px 0; padding:10px 14px 6px; }
+  .profile-details-now-t { margin-bottom:6px; font-size:15px; }
+  .profile-details-now-row { padding:5px 0; gap:10px; }
+  .profile-details-now-k { font-size:12.5px; line-height:1.4; }
+  .profile-details-now-v { font-size:13.5px; line-height:1.4; }
+  .profile-details-link { min-height:36px; padding:7px 12px; font-size:12.5px; }
+  .profile-details-summary { gap:8px; margin:0 0 8px; }
+  .profile-details-summary .inf-t { padding:10px 12px; border-radius:15px; }
+  .profile-details-summary .inf-t span { font-size:12.5px; }
+  .profile-details-summary .inf-t b { font-size:21px; }
+  .profile-details-section { margin:6px 0; border-radius:16px; }
+  .profile-details-section > summary { padding:12px 14px; font-size:14.5px; }
+}
 @media (prefers-reduced-motion:reduce) { .profile-details-sheet { animation:none !important; } }
 
 /* dev63: reduced effects preserve the palette, selected states and interaction feedback, but
@@ -10712,10 +10775,10 @@ function profileDetailsSmartNow(box, e) {
   if (a && a.ok) {
     const pend = a.p.filter(function (x) { return x.state === 'pending'; }).length;
     const pr = profileDetailsNowRow(box, T('pd_pending', 'Waiting for your answer'), String(pend));
-    if (pend > 0) pr.classList.add('warn');
     const link = profileDetailsNode('button', 'profile-details-link', T('pd_open_smartlog', 'What Smart changed'));
     link.type = 'button';
     link.onclick = function () { profileDetailsClose(); openConfigPage(); cfgOpenSmartLog(); };
+    if (pend > 0) { pr.classList.add('warn'); pr.onclick = link.onclick; }
     box.firstChild.appendChild(link);
   }
 }
@@ -17055,7 +17118,7 @@ function evoxPct(v) { const n = evoxNum(v, -1, 10); return n === null ? null : (
  * the user's yes, every change in the journal (Evolution's format) with what, when, why and what
  * was measured after, one-tap undo and "don't touch this app". Every action goes through the same
  * desk script; the levels are config keys written by cfgSet. Text only through textContent. */
-const _slPg = { entry: 0, readEntry: -1, seq: 0, busy: '', data: null, err: '', at: 0, msg: '' };
+const _slPg = { entry: 0, readEntry: -1, seq: 0, busy: '', data: null, err: '', at: 0, msg: '', openLv: '', logAll: false };
 const SL_CLASSES = [
   ['refresh', 'smart_refresh', 'sl_c_refresh', 'Refresh ceiling per app'],
   ['background', 'smart_bg_apps', 'sl_c_background', 'Background apps'],
@@ -17073,6 +17136,8 @@ const SL_CLASSES = [
   ['quiet_charge_night', 'smart_quiet_charge', 'sl_c_quiet_charge_night', 'Quiet night charging']
 ];
 SL_CLASSES.forEach(function (c) { SNAP_KEYS.push(c[1]); }); SNAP_KEYS.push('smart_trust');
+const SL_GROUPS = [['sl_g_screen', 'Screen and speed', ['refresh', 'warm', 'thermal']], ['sl_g_bg', 'Background and memory', ['background', 'cached', 'zram']],
+  ['sl_g_night', 'Night and charging', ['doze', 'quiet_night', 'charging', 'quiet_charge_night', 'morning']], ['sl_g_day', 'Network and the day', ['radio', 'unusual']]];
 const SL_LEVELS = [['sl_l0', 'Off'], ['sl_l1', 'Report only'], ['sl_l2', 'Ask'], ['sl_l3', 'Autopilot']];
 const SL_KINDS = { apply: 'Changed', restore: 'Undone', rollback: 'Rolled back', verdict: 'Measured', proposal: 'Proposed', consent: 'Your answer', window: 'Night recipe' };
 const SL_WHY = {
@@ -17285,23 +17350,64 @@ function smartLogPaint() {
   const sv = evoxEl('button', 'live-chip', T('page_save', 'Save')); sv.type = 'button'; sv.id = 'slSave';
   sv.disabled = !!_slPg.busy; sv.onclick = function () { asbSavePage('smart'); }; ra.appendChild(sv); meta.appendChild(ra);
   root.appendChild(meta);
-  /* 1. Authority per class */
-  const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
-  /* 13.12: the lever hero, then one card per lever with its levels as one segment, the chosen one lit. */
-  slHero(au, g);
-  evoxNote(au, T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.'));
-  SL_CLASSES.forEach(function (c) {
-    if (c[4] === 's6' && !g.cls[c[0]]) return;
-    if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return;
-    if (c[0] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return;
-    if (c[0] === 'cached' && g.kv.cached_hidden) return;
-    const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), m = [];
+  /* test14 (owner): the page reads top-down - three counters that jump, the answers first when
+   * there are any, the levers as a short list (a lever opens to its levels), the journal, then
+   * what Smart measured; the bottom dock of the other pages moves between them. */
+  const pend = g.p.filter(function (p) { return p.state === 'pending'; });
+  const shown = g.j.filter(function (e) { return ['apply', 'restore', 'rollback', 'verdict', 'window'].indexOf(e.kind) >= 0; }).slice(-30).reverse();
+  const top = evoxSec(root, T('sl_title', 'What Smart changed'), 'sl-top'); top.id = 'sl-top';
+  slHero(top, g);
+  const tiles = evoxEl('div', 'sl-tiles');
+  [['sl-ask', pend.length, T('sl_t_ask', 'waiting for you'), pend.length ? 'warn' : '', T('sl_h_ask', 'Waiting for your answer')],
+   ['sl-log', (g.kv.daily_used || '0') + ' / ' + (g.kv.daily_limit || '0'), T('sl_t_day', 'changes in 24 h'), '', T('sl_daily', 'Automatic changes in 24 h')],
+   ['sl-log', shown.length, T('sl_t_log', 'in the journal'), '', T('sl_h_log', 'Changes')]].forEach(function (x) {
+    const b = evoxEl('button', 'sl-tile ' + x[3]); b.type = 'button'; b.title = x[4];
+    b.appendChild(evoxEl('b', '', x[1])); b.appendChild(evoxEl('span', '', x[2]));
+    b.onclick = function () { slJump(x[0]); }; tiles.appendChild(b);
+  });
+  top.appendChild(tiles);
+  /* Proposals waiting for the user's answer: first while there are any */
+  const slAsk = function () {
+    const ask = evoxSec(root, T('sl_h_ask', 'Waiting for your answer'), 'sl-ask' + (pend.length ? ' has' : '')); ask.id = 'sl-ask';
+    if (!pend.length) evoxNote(ask, T('sl_none_ask', 'No proposals.'));
+    pend.forEach(function (p) {
+      const r = evoxRow(ask, slClassName(p.cls) + (p.target ? ' · ' + slTarget(p.target) : ''), slWhy(p.why) + ' · ' + slWhen(p.ts));
+      r.setAttribute('data-sl-prop', p.id);
+      const a = evoxEl('div', 'rpt-actions');
+      a.appendChild(slBtn(T('sl_accept', 'Accept'), ['accept', p.id], 'sl-accept'));
+      a.appendChild(slBtn(T('sl_decline', 'Decline'), ['decline', p.id], 'sl-decline'));
+      ask.appendChild(a);
+    });
+  };
+  if (pend.length) slAsk();
+  /* Authority per class: a row per lever with its level; the row opens to the four levels */
+  const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'sl-auth'); au.id = 'sl-auth';
+  const help = evoxEl('details', 'sl-help'); help.appendChild(evoxEl('summary', '', T('sl_help', 'What the levels mean')));
+  help.appendChild(evoxEl('div', 'lgr-note', T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.')));
+  au.appendChild(help);
+  const LK = ['off', 'wait', 'run', 'ok'];
+  const lvRow = function (c) {
+    if (!c || (c[4] === 's6' && !g.cls[c[0]])) return null;
+    if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return null;
+    if (c[0] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return null;
+    if (c[0] === 'cached' && g.kv.cached_hidden) return null;
+    const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), cf = Math.max(0, Math.min(3, st.cfg)), m = [];
     if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
     if (st.cfg >= 2 && st.eff < 2) m.push(T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need)));
     if (c[0] === 'radio') m.push(T('sl_radio_only', 'screen off: Wi-Fi power save, never during a call or tethering'));
+    if (c[0] === 'background') m.push(T('sl_bg_also', 'Autopilot also trims the background share while a heavy app is in front'));
+    if (c[0] === 'cached') m.push(T('sl_cached_also', 'Autopilot also lets the memory levers act: cold apps are compressed, not closed (KRILIKD kernel)'));
     if (st.would > 0) m.push(Tn('sl_would', 'would have changed %s time(s)', st.would).replace('%s', String(st.would)));
-    const card = evoxEl('div', 'sl-lv'), hd = evoxEl('div', 'sl-lv-h'); card.setAttribute('data-sl-class', c[0]);
-    hd.appendChild(evoxEl('b', '', T(c[2], c[3]))); if (m.length) hd.appendChild(evoxEl('span', '', m.join(' · ')));
+    const open = _slPg.openLv === c[0];
+    const card = evoxEl('div', 'sl-lv' + (open ? ' open' : '')), hd = evoxEl('button', 'sl-lv-h'), tx = evoxEl('span', 'sl-lv-x'); hd.type = 'button';
+    card.setAttribute('data-sl-class', c[0]); hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+    tx.appendChild(evoxEl('b', '', T(c[2], c[3]))); if (m.length) tx.appendChild(evoxEl('span', '', m.join(' · ')));
+    hd.appendChild(tx); hd.appendChild(evoxEl('span', 'inf-lg is-' + LK[cf], T(SL_LEVELS[cf][0], SL_LEVELS[cf][1])));
+    hd.onclick = function () {
+      const o = !card.classList.contains('open');
+      au.querySelectorAll('.sl-lv.open:not(.sl-trust)').forEach(function (x) { x.classList.remove('open'); x.firstChild.setAttribute('aria-expanded', 'false'); });
+      card.classList.toggle('open', o); hd.setAttribute('aria-expanded', o ? 'true' : 'false'); _slPg.openLv = o ? c[0] : '';
+    };
     const chips = evoxEl('div', 'cfg-seg sl-levels');
     for (let l = 0; l <= 3; l++) {
       const b = evoxEl('button', st.cfg === l ? 'on' : '', T(SL_LEVELS[l][0], SL_LEVELS[l][1])); b.type = 'button';
@@ -17309,55 +17415,50 @@ function smartLogPaint() {
       b.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet(c[1], String(l), b) !== false) smartLogLoad(); };
       chips.appendChild(b);
     }
-    card.appendChild(hd); card.appendChild(chips); au.appendChild(card);
+    card.appendChild(hd); card.appendChild(chips);
+    return card;
+  };
+  SL_GROUPS.forEach(function (gr) {
+    const rows = gr[2].map(function (id) { return lvRow(SL_CLASSES.filter(function (c) { return c[0] === id; })[0]); }).filter(Boolean);
+    if (!rows.length) return;
+    au.appendChild(evoxEl('div', 'sl-gh', T(gr[0], gr[1])));
+    rows.forEach(function (r) { au.appendChild(r); });
   });
-  const trc = evoxEl('div', 'sl-lv'), trh = evoxEl('div', 'sl-lv-h'), trs = evoxEl('div', 'cfg-seg sl-levels'), tr = g.kv.trust === '1' ? 1 : 0;
+  const trc = evoxEl('div', 'sl-lv sl-trust open'), trh = evoxEl('div', 'sl-lv-h'), trx = evoxEl('span', 'sl-lv-x'), trs = evoxEl('div', 'cfg-seg sl-levels'), tr = g.kv.trust === '1' ? 1 : 0;
   trc.setAttribute('data-sl-trust', String(tr));
-  trh.appendChild(evoxEl('b', '', T('sl_trust', 'Full trust'))); trh.appendChild(evoxEl('span', '', T('sl_trust_note', 'no 14 report days, up to 10 changes a day; your own settings still win')));
+  trx.appendChild(evoxEl('b', '', T('sl_trust', 'Full trust'))); trx.appendChild(evoxEl('span', '', T('sl_trust_note', 'no 14 report days, up to 10 changes a day; your own settings still win')));
+  trh.appendChild(trx);
   [0, 1].forEach(function (v) {
     const b = evoxEl('button', tr === v ? 'on' : '', v ? T('sl_trust', 'Full trust') : T(SL_LEVELS[0][0], SL_LEVELS[0][1])); b.type = 'button';
     b.setAttribute('aria-pressed', tr === v ? 'true' : 'false');
     b.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet('smart_trust', String(v), b) !== false) smartLogLoad(); };
     trs.appendChild(b);
   });
+  au.appendChild(evoxEl('div', 'sl-gh', T('sl_trust', 'Full trust')));
   trc.appendChild(trh); trc.appendChild(trs); au.appendChild(trc);
-  evoxRow(au, T('sl_daily', 'Automatic changes in 24 h'), (g.kv.daily_used || '0') + ' / ' + (g.kv.daily_limit || '0'));
-  /* Smart V8 stage 5: the goal and the proof (U9/U10), the battery's goal (A3), habits (U4),
-   * the unusual day (U12), the morning (A10), the fleet's order (U11). One read, no timer. */
-  slGoalSection(root, g);
-  /* Smart V8 stage 6: games and heat (A6/R10, A7), night zram, cached processes, warm start. */
-  slHeatSection(root, g);
-  /* 2. Proposals waiting for the user's answer */
-  const pend = g.p.filter(function (p) { return p.state === 'pending'; });
-  const ask = evoxSec(root, T('sl_h_ask', 'Waiting for your answer'), 'sl-ask');
-  if (!pend.length) evoxNote(ask, T('sl_none_ask', 'No proposals.'));
-  pend.forEach(function (p) {
-    const r = evoxRow(ask, slClassName(p.cls) + (p.target ? ' · ' + slTarget(p.target) : ''), slWhy(p.why) + ' · ' + slWhen(p.ts));
-    r.setAttribute('data-sl-prop', p.id);
-    const a = evoxEl('div', 'rpt-actions');
-    a.appendChild(slBtn(T('sl_accept', 'Accept'), ['accept', p.id], 'sl-accept'));
-    a.appendChild(slBtn(T('sl_decline', 'Decline'), ['decline', p.id], 'sl-decline'));
-    ask.appendChild(a);
-  });
+  if (!pend.length) slAsk();
   /* 3. The journal: what, when, why, measured after; undo and don't touch */
-  const log = evoxSec(root, T('sl_h_log', 'Changes'), 'sl-log');
-  const shown = g.j.filter(function (e) { return ['apply', 'restore', 'rollback', 'verdict', 'window'].indexOf(e.kind) >= 0; }).slice(-30).reverse();
+  const log = evoxSec(root, T('sl_h_log', 'Changes'), 'sl-log'); log.id = 'sl-log';
+  /* the latest eight at once, the rest behind one button */
+  const more = evoxEl('div', 'sl-more'); more.hidden = !_slPg.logAll;
+  let nCh = 0;
   if (!shown.length) evoxNote(log, T('sl_none_log', 'Smart has changed nothing yet.'));
   /* test64: one row for the nights (the latest, counted of all), each with its drain or why it was left out */
   const nights = shown.filter(function (e) { return e.f.class === 'night'; }), nOk = nights.filter(function (e) { return e.f.result !== 'skipped'; }).length;
   shown.forEach(function (e) {
     const f = e.f, cls = f.class || '', tgt = f.target || '';
     if (cls === 'night' && e !== nights[0]) return;
+    const box = evoxEl('div', 'sl-ch'); (nCh++ < 8 ? log : more).appendChild(box);
     const what = T('sl_k_' + e.kind, SL_KINDS[e.kind] || e.kind) + ': ' + slClassName(cls) + (tgt ? ' · ' + slTarget(tgt) : '');
     const by = f.by === 'smart' ? T('sl_by_smart', 'by Smart') : f.by === 'user' ? T('sl_by_user', 'by you') : '';
     let why = f.why ? slWhy(f.why) : (f.result ? slWhy(f.result) : '');
     if (cls === 'night') why = (f.result === 'skipped' ? T('sl_night_skip', 'not counted: screen on %s min').replace('%s', String(Math.round((+f.screen_on_s || 0) / 60)))
       : slMah(f.uah_per_h) + ' ' + T('sl_mah_h', 'mAh/h') + (f.mode === 'smart' ? ' · ' + T('sl_by_smart', 'by Smart') : '')) + ' · ' + T('sl_nights_ok', '%1 of %2 nights counted').replace('%1', String(nOk)).replace('%2', String(nights.length));
-    const r = evoxRow(log, what, [slWhen(e.ts), by, why].filter(Boolean).join(' · '), e.kind === 'rollback');
+    const r = evoxRow(box, what, [slWhen(e.ts), by, why].filter(Boolean).join(' · '), e.kind === 'rollback');
     r.setAttribute('data-sl-seq', e.seq);
     if (e.kind === 'apply') {
       const m = slMeasured(g, cls, tgt);
-      if (m) evoxRow(log, T('sl_after', 'Measured after'), m).setAttribute('data-sl-after', e.seq);
+      if (m) evoxRow(box, T('sl_after', 'Measured after'), m).setAttribute('data-sl-after', e.seq);
       const live = g.g.filter(function (x) { return x.seq === e.seq; })[0];
       const a = evoxEl('div', 'rpt-actions');
       if (live) a.appendChild(slBtn(T('sl_undo', 'Undo'), ['undo', e.seq], 'sl-undo'));
@@ -17365,9 +17466,18 @@ function smartLogPaint() {
         const nt = g.n.indexOf(tgt) >= 0;
         a.appendChild(slBtn(nt ? T('sl_notouch_off', 'Allow changes again') : T('sl_notouch_on', 'Don’t touch this app'), ['notouch', tgt, nt ? 'off' : 'on'], 'sl-notouch'));
       }
-      if (a.firstChild) log.appendChild(a);
+      if (a.firstChild) box.appendChild(a);
     }
   });
+  if (more.firstChild) {
+    log.appendChild(more);
+    if (!_slPg.logAll) { const mb = evoxEl('button', 'live-chip sl-more-b', T('sl_more_log', 'Show %s more').replace('%s', String(more.childNodes.length))); mb.type = 'button'; mb.onclick = function () { _slPg.logAll = true; more.hidden = false; mb.remove(); }; log.appendChild(mb); }
+  }
+  /* Smart V8 stage 5: the goal and the proof (U9/U10), the battery's goal (A3), habits (U4),
+   * the unusual day (U12), the morning (A10), the fleet's order (U11). One read, no timer. */
+  slGoalSection(root, g);
+  /* Smart V8 stage 6: games and heat (A6/R10, A7), night zram, cached processes, warm start. */
+  slHeatSection(root, g);
   if (g.n.length) {
     const nt = evoxSec(root, T('sl_h_notouch', 'Apps Smart leaves alone'), 'sl-nt');
     g.n.forEach(function (p) {
@@ -17394,11 +17504,27 @@ function smartLogPaint() {
       .replace('%1', g.r8.screen_off_wifi_passes || '0').replace('%2', g.r8.would_wifi_powersave || '0').replace('%3', g.r8.would_lte || '0')
       .replace('%4', g.r8.blocked_call || '0').replace('%5', g.r8.blocked_tethering || '0'));
   }
+  [['sl-heat', '.sl-heat'], ['sl-goal', '.sl-goal'], ['sl-a8', '.sl-a8']].forEach(function (x) { const e = root.querySelector(x[1]); if (e) e.id = x[0]; });
+  /* a long value under its name, not squeezed into a column beside it */
+  root.querySelectorAll('.lgr-row').forEach(function (r) { const v = r.querySelector('.lgr-v'); if (v && v.textContent.length > 26) r.classList.add('sl-long'); });
+  const list = root.parentNode;
+  if (list && typeof asbPageJump === 'function') {
+    Array.prototype.slice.call(list.children).forEach(function (n) { if (n.classList && n.classList.contains('cfg-page-nav')) list.removeChild(n); });
+    const items = [['sl-top', T('sl_nav_top', 'Overview'), 'smart'], ['sl-ask', T('sl_nav_ask', 'Answers'), 'whitelist'], ['sl-auth', T('sl_nav_auth', 'Levers'), 'switches'],
+      ['sl-log', T('sl_nav_log', 'Changes'), 'log_detail'], ['sl-heat', T('sl_nav_heat', 'Games'), 'thermal_point'], ['sl-goal', T('sl_nav_goal', 'Goal'), 'balance_spark'],
+      ['sl-a8', T('sl_nav_bat', 'Battery'), 'battery_cell']].filter(function (it) { return _el(it[0]); })
+      .sort(function (x, y) { return _el(x[0]).compareDocumentPosition(_el(y[0])) & 4 ? -1 : 1; });
+    list.appendChild(asbPageJump(items, T('dev_nav_title', 'Jump to'), 'cfg-page-nav'));
+  }
+}
+function slJump(id) {
+  const b = document.querySelector('.cfg-page-nav [aria-controls="' + id + '"]'), t = _el(id);
+  if (b) b.click(); else if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start' });
 }
 const S5_HB = { heavy: 'Heavy session or game', commute: 'Commute', away: 'Long day away from a charger' };
 function slGoalSection(root, g) {
   const s5 = g.s5 || {}, pf = s5.proof, go = s5.goal || {}, bu = s5.budget || {}, un = s5.unusual || {}, mo = s5.morning || {}, fl = s5.fleet || {};
-  const sec = evoxSec(root, T('s5_h', 'Goal and proof'), 'evo-hero sl-goal');
+  const sec = evoxSec(root, T('s5_h', 'Goal and proof'), 'sl-goal');
   if (!pf) { evoxNote(sec, T('s5_none', 'Smart has not written its goal summary yet (Smart profile, after the first minutes).')); return; }
   const pr = evoxRow(sec, T('s5_proof_row', 'Proof of benefit'), slProofText(pf), pf.verdict === 'costs');
   pr.setAttribute('data-s5', 'proof');

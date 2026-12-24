@@ -347,6 +347,17 @@ static int asb_ws_size_for(long kb) {
 }
 
 /* ---- the authority ladder of the memory class --------------------------------------------- */
+/* The yes of a stage-3 lever. smart_memory / smart_background = 2 was the only yes, and nothing
+ * on the phone could write it: after 17 days two owners' logs read "would page out 952 app(s),
+ * paged out 0" and "background cap would_s=32351 acted_s=0" with every class on Autopilot. The
+ * desk class next to the lever is the answer the owner did give: Autopilot there is the yes
+ * (memory: Cached processes by RAM; background windows: Background apps). 0 stays off, the 14
+ * report days and every guard stay as they are. */
+__attribute__((unused))
+static int asb_s3_cfg(int cfg, int desk_level) {
+    if (cfg <= 0) return 0;
+    return cfg >= 2 || desk_level >= 3 ? 2 : 1;
+}
 static int asb_mem_mode(int cfg) {
     if (cfg <= 0) return MM_OFF;
     if (g_mem.days < ASB_MEM_REPORT_DAYS) return MM_REPORT;

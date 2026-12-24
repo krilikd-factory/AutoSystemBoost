@@ -6061,8 +6061,8 @@ fail() { echo "FAIL webui Smart engine badge: $*" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "SKIP webui Smart engine badge: no node"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 grep -q '^#define ASB_SMART_VER         7$' "$D" || fail "native Smart engine is not V7"
-# The badge shows the engine generation (V8: Smart plan stages 0-6), not the store schema (7).
-grep -q '^#define ASB_SMART_ENGINE_GEN  8$' "$D" || fail "Smart engine generation is not 8"
+# The badge shows the engine generation (V9; V8 was the Smart plan stages 0-6), not the store schema (7).
+grep -q '^#define ASB_SMART_ENGINE_GEN  9$' "$D" || fail "Smart engine generation is not 9"
 grep -A20 'smart_engine_ver=%d' "$ROOT/src/asb_governor.c" | grep -q 'ASB_SMART_ENGINE_GEN, ASB_SMART_VER);' || fail "the governor does not report the engine generation for the badge"
 grep -q 'id="smartEngineTag" style="display:none"></span>' "$H" || fail "badge is not empty and initially hidden"
 {
@@ -21957,11 +21957,33 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
     if (!v) { await s.close(); continue; }
     chk(v.reads === 1, lang + ': entry read ' + v.reads + ' times');
     chk(v.accept.join() === 'accept:7,accept:8' && v.decline === 2, lang + ': proposals ' + v.accept);
+    /* test14 (owner): three counters that jump, the answers first while there are any, a lever
+     * is one row that opens to its levels (one open at a time), and the page has the dock. */
+    await p.waitForTimeout(150);
+    const n14 = await p.evaluate(() => {
+      const r = document.getElementById('slPageRoot'), secs = [...r.children].filter(e => e.classList.contains('lgr-sec')).map(e => e.id || e.className);
+      const seg = c => getComputedStyle(r.querySelector('[data-sl-class="' + c + '"] .cfg-seg')).display;
+      const before = [seg('refresh'), seg('doze')];
+      r.querySelector('[data-sl-class="refresh"] .sl-lv-h').click(); const one = [seg('refresh'), seg('doze')];
+      r.querySelector('[data-sl-class="doze"] .sl-lv-h').click(); const two = [seg('refresh'), seg('doze')];
+      r.querySelector('[data-sl-class="doze"] .sl-lv-h').click();
+      const long = [...r.querySelectorAll('.sl-heat .lgr-row.sl-long .lgr-v')].map(e => getComputedStyle(e).textAlign);
+      return { secs, tiles: [...r.querySelectorAll('.sl-tile')].map(b => b.className.trim() + '=' + b.querySelector('b').textContent), before, one, two,
+        pill: [...r.querySelectorAll('.sl-lv-h > .inf-lg')].length, groups: r.querySelectorAll('.sl-gh').length, help: !!r.querySelector('details.sl-help:not([open])'),
+        dock: [...document.querySelectorAll('.cfg-page-nav .lgr-jump-btn')].map(b => b.getAttribute('aria-controls')), long,
+        green: r.querySelector('.sl-auth').classList.contains('evo-hero') };
+    });
+    chk(n14.secs[0] === 'sl-top' && n14.secs[1] === 'sl-ask' && n14.secs[2] === 'sl-auth' && n14.secs.indexOf('sl-log') === 3, lang + ': test14 order ' + n14.secs);
+    chk(n14.tiles.length === 3 && n14.tiles[0] === 'sl-tile warn=2' && /=1 \/ 2$/.test(n14.tiles[1]), lang + ': test14 counters ' + n14.tiles);
+    chk(n14.before.join() === 'none,none' && n14.one.join() === 'flex,none' && n14.two.join() === 'none,flex', lang + ': test14 a lever does not open alone: ' + JSON.stringify([n14.before, n14.one, n14.two]));
+    chk(n14.pill === 8 && n14.groups >= 4 && n14.help && !n14.green, lang + ': test14 lever rows ' + JSON.stringify(n14));
+    chk(n14.dock.length >= 5 && n14.dock.join().indexOf('sl-top,sl-ask,sl-auth,sl-log') === 0, lang + ': test14 dock ' + n14.dock);
     chk(v.undo.slice().sort().join() === 'undo:3,undo:5', lang + ': undo only for changes in force: ' + v.undo);
     chk(v.nt.indexOf('notouch:com.reader.app:on') >= 0 && v.nt.indexOf('notouch:com.left.alone:off') >= 0 && !v.nt.some(x => /img/.test(x)), lang + ': notouch ' + v.nt);
     chk(v.img === 0 && /<img src=x onerror=alert\(1\)>/.test(v.txt), lang + ': hostile text not inert');
     chk(v.lv.filter(x => /^radio:/.test(x)).join() === 'radio:0,radio:1,radio:2,radio:3' && v.lv.filter(x => /^refresh:/.test(x)).length === 4, lang + ': level chips ' + v.lv);
-    chk(v.pressed.join() === 'refresh:3,background:2,doze:2,charging:2,quiet_night:0,radio:1,unusual:2,morning:3', lang + ': pressed ' + v.pressed);
+    /* test14: the levers stand in their groups (screen, background, night, day) */
+    chk(v.pressed.join() === 'refresh:3,background:2,doze:2,quiet_night:0,charging:2,morning:3,radio:1,unusual:2', lang + ': pressed ' + v.pressed);
     chk(!/%[1-5s]/.test(v.txt) && !/\bsl_[a-z_]+/.test(v.txt), lang + ': raw key or placeholder: ' + v.txt.slice(0, 300));
     if (lang === 'en') {
       chk(/What Smart changed|How far Smart may go/.test(v.txt) && /report day 3 of 14/.test(v.txt) && /would have changed 4 time/.test(v.txt), 'en: authority rows: ' + v.txt.slice(0, 300));
@@ -22184,7 +22206,7 @@ for k in thermal:smart_thermal_point zram:smart_zram_recomp cached:smart_cached_
 done
 awk '/^const S6_ENV = /,/^\/\* An actual entry/' "$H" | grep -Eq 'innerHTML|setInterval|setTimeout' && fail "the heat section uses innerHTML or a timer"
 grep -q '^  slHeatSection(root, g);$' "$H" || fail "the page does not paint the heat section"
-grep -q "c\[0\] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return;" "$H" || fail "quiet_charge_night is shown without a B6 node"
+grep -q "c\[0\] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return null;" "$H" || fail "quiet_charge_night is shown without a B6 node"
 grep -q "'smart_quiet_charge','smart_trust'\]" "$H" || fail "smart_quiet_charge is not live"
 command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui smart heat (DOM part): no node/playwright'; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -22910,7 +22932,9 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # Raised again from 2.54 MB for the eternal log plan (KPI table, epochs, settings verdicts,
 # event timeline, HTML export and private mode: about 38 KB of source with their comments).
 # L12 (owner, 12.12: a little over 2.6 MB is fine): +10 KB for the report truth fixes.
-if len(H.encode()) > 2640000: bad.append('index.html is %d bytes (budget 2.64 MB of source)' % len(H.encode()))
+# Raised again from 2.64 MB (owner, 24.12): the Smart pages' new layout with its dock, the larger
+# profile sheet and the category artwork in the app icon's style.
+if len(H.encode()) > 2700000: bad.append('index.html is %d bytes (budget 2.7 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)

@@ -4637,14 +4637,14 @@ else
 fi
 # Smart V8 stage 3: the multitasking levers - memory (R7: working set, compress instead of kill,
 # room before a heavy start, memory policy), two apps on screen, background windows, restart
-# loops. Report first, then they ask (smart_memory=2 / smart_background=2 is the user's yes).
+# loops. Report first; the yes is the desk class on Autopilot (cached / background) or smart_memory=2 / smart_background=2.
 _mmf=/dev/.asb/smart_memory.txt
 if [ -r "$_mmf" ]; then
   _mml() { sed -n "s/^$1|//p" "$_mmf" | head -1; }
   _mmv() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
   _mm="$(_mml mem)"; _ma="$(_mml accept)"; _mc="$(_mml cmp)"; _mh="$(_mml heavy)"
-  P "  Multitasking levers (stage 3, memory class: ask): $(_mmv "$_mm" mode) (smart_memory=$(cfg smart_memory)) · $(_mmv "$_mm" days) of $(_mmv "$_mm" need_days) report day(s) · RAM $(_mmv "$_mm" ram_gb) GB: working set of $(_mmv "$_mm" ws_size) app(s)"
-  [ "$(_mmv "$_mm" mode)" = report ] && NOTE "report only: counts what it would do; after 14 days it asks - smart_memory=2 lets it act; nothing is ever killed"
+  P "  Multitasking levers (stage 3, yes = class cached on Autopilot, smart_cached_procs=$(cfg smart_cached_procs)): $(_mmv "$_mm" mode) (smart_memory=$(cfg smart_memory)) · $(_mmv "$_mm" days) of $(_mmv "$_mm" need_days) report day(s) · RAM $(_mmv "$_mm" ram_gb) GB: working set of $(_mmv "$_mm" ws_size) app(s)"
+  [ "$(_mmv "$_mm" mode)" = report ] && NOTE "report only: counts what it would do; after 14 days it acts when the class Cached processes by RAM is on Autopilot (or smart_memory=2); nothing is ever killed"
   _mws="$(awk -F'|' '$1 == "ws" { printf "%s%s (%s, %s)", n++ ? ", " : "", $2, $3, $7 }' "$_mmf")"
   P "  working set          : ${_mws:-empty} · pins: $(_mml pins | tr '|' ' ')"
   NOTE "the working set in force (your pins always; Smart's picks once it acts) is in /data/adb/asb/smart_working_set: background trimming and the restart guard leave it alone, R5 asks before it"
@@ -4670,7 +4670,7 @@ if [ -r "$_bgf" ]; then
   _bc="$(_bgl compound)"; _bw="$(_bgl bw)"; _bl="$(_bgl loops)"
   P "  two apps on screen   : now $(_bgv "$_bc" now) $(_bgv "$_bc" apps) (demanding: $(_bgv "$_bc" demanding)) · seen $(_bgv "$_bc" events | tr ',' ' ') · time $(_bgv "$_bc" secs | tr ',' ' ') s · music $(_bgv "$_bc" audio_s) s, navigation $(_bgv "$_bc" nav_s) s · $(_bgv "$_bc" asks) task read(s)"
   NOTE "split screen, a floating window or picture in picture is a situation of its own (multi_window) in the recipes; the window mode comes from one dumpsys read on that switch, at most every 10 min (device check pending)"
-  P "  background windows   : $(_bgv "$_bw" mode) (smart_background=$(cfg smart_background), class background: ask) · $(_bgv "$_bw" days) day(s) · now $(_bgv "$_bw" now), applied $(_bgv "$_bw" apply) · guard $(_bgv "$_bw" guard)"
+  P "  background windows   : $(_bgv "$_bw" mode) (smart_background=$(cfg smart_background), yes = class background on Autopilot, smart_bg_apps=$(cfg smart_bg_apps)) · $(_bgv "$_bw" days) day(s) · now $(_bgv "$_bw" now), applied $(_bgv "$_bw" apply) · guard $(_bgv "$_bw" guard)"
   awk -F'|' '$1 == "bwsec" { printf "    %-18s %s %s %s\n", $2, $3, $4, $5 }' "$_bgf" | while IFS= read -r _ml; do P "$_ml"; done
   NOTE "heavy app in front: background tier at most $(_bgv "$_bw" cap) %; charging with the screen off while an app compile runs: the deep-idle clamp opens to $(_bgv "$_bw" lift) % - never under a thermal cap; the writer applies it, nothing is started"
   P "  restart loops (R5 candidates): source $(_bgv "$_bl" src) · $(_bgv "$_bl" n) app(s) listed, $(_bgv "$_bl" candidates) candidate(s) (at least $(_bgv "$_bl" min) background starts and $(_bgv "$_bl" per_day) a day)"

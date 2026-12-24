@@ -7956,6 +7956,17 @@ static void asb_smart_night_awake(int screen_on, int daypart, int is_weekend, ti
  * the camera and media guards, the same wake-edge re-read (fix186). The no-signal
  * fallback keeps Smart's load heuristic - and like Smart's, it never invents GAMING.
  * With Smart active this function is a no-op: Smart owns the classification. */
+/* The heat inference reads the die and the GPU, and for a while after a switch both still carry
+ * the app before: Settings opened after a stress test was "a game" at once, with the loosest
+ * rails ASB has. An app has to be in front this long before heat can make it one. */
+#define ASB_GAME_INFER_FRONT_S 45
+static int asb_game_infer_settled(uint64_t hash, time_t now) {
+    static uint64_t _h = 0;
+    static time_t _since = 0;
+    if (!hash) { _h = 0; _since = 0; return 0; }
+    if (hash != _h || now < _since) { _h = hash; _since = now; }
+    return now - _since >= ASB_GAME_INFER_FRONT_S;
+}
 static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
     if (!m) return;
     if (g_smart_rt.enabled && g_smart_store_loaded) return;
@@ -8037,7 +8048,8 @@ static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
          * not either, and the boot grace keeps early boot storms out. A package the table
          * already names as not-a-game (LIGHT, root UI, app store) never infers GAMING: the
          * inferred hint bypassed the thermal game table's never_game guard (14.12 diag). */
-        if (g_smart_rt.app_hint < ASB_APP_GAMING && fsm && m->misc.screen_on &&
+        int infer_ok = asb_game_infer_settled(m->misc.screen_on ? g_smart_rt.app_hash : 0, now);
+        if (g_smart_rt.app_hint < ASB_APP_GAMING && fsm && m->misc.screen_on && infer_ok &&
             !asb_th_never_game(g_smart_rt.app_pkg_cached)) {
             int fresh_pkg = (pst == ASB_PKG_OK);
             int boot_grace = (g_gov_start_ts > 0 &&
@@ -8214,8 +8226,9 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
                 else if (m->cpu.load1 >= 6.0f) g_smart_rt.app_hint = ASB_APP_MEDIUM;
                 else g_smart_rt.app_hint = ASB_APP_LIGHT;
             }
+            int infer_ok = asb_game_infer_settled(m->misc.screen_on ? g_smart_rt.app_hash : 0, now);
             if (g_smart_rt.app_hint < ASB_APP_GAMING &&
-                m->misc.screen_on && fsm &&
+                m->misc.screen_on && fsm && infer_ok &&
                 !asb_th_never_game(g_smart_rt.app_pkg_cached)) {   /* see the twin above */
                 int fresh_pkg = (pst == ASB_PKG_OK);
                 /*
@@ -11969,6 +11982,7 @@ int main(int argc, char **argv) {
                     _ti.screen_on = metrics.misc.screen_on;
                     _ti.charging = metrics.bat.charging;
                     _ti.game_hint = _real6 && g_smart_rt.app_hint == ASB_APP_GAMING;
+                    _ti.inferred = _ti.game_hint && g_smart_rt.app_hint_inferred;
                     _ti.gaming_state = _real6 && fsm.state == ASB_STATE_GAMING;
                     _ti.heavy = metrics.misc.screen_on && (fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED ||
                                                            fsm.state == ASB_STATE_GAMING);
@@ -12035,7 +12049,7 @@ int main(int argc, char **argv) {
                     _ci.wall = _sw;
                     asb_bw_in_t _bi;
                     memset(&_bi, 0, sizeof(_bi));
-                    _bi.cfg = g_asb_cfg.smart_background;
+                    _bi.cfg = asb_s3_cfg(g_asb_cfg.smart_background, g_asb_cfg.smart_bg_apps);
                     _bi.smart = _smart;
                     _bi.screen_on = metrics.misc.screen_on;
                     _bi.charging = metrics.bat.charging;
@@ -12052,7 +12066,7 @@ int main(int argc, char **argv) {
                     if (!_psi_ts || _sw - _psi_ts >= 30 || _sw < _psi_ts) { _psi_ts = _sw; _psi = asb_read_mem_psi_x100(); }
                     asb_mem_in_t _mi;
                     memset(&_mi, 0, sizeof(_mi));
-                    _mi.cfg = g_asb_cfg.smart_memory;
+                    _mi.cfg = asb_s3_cfg(g_asb_cfg.smart_memory, g_asb_cfg.smart_cached_procs);
                     _mi.smart = _smart;
                     _mi.screen_on = metrics.misc.screen_on;
                     _mi.idle = _ri.idle_state;

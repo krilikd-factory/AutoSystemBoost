@@ -141,6 +141,12 @@ static int asb_mn_load(void) {
         fclose(f);
     }
     if (rc) { asb_mn_init(); g_mn_dirty = 1; }
+    /* test14: a warm-return guard held from before the guard learned the scatter of a few returns
+     * (asb_guard.h) is let go once; `pad` is the store's own note that it was done */
+    if (g_mn.pad < 1) {
+        for (int i = MNL_ZRAM; i <= MNL_CACHED; i++) if (g_mn.lv[i].guard == G3_WARM_RETURN) { g_mn.lv[i].guard = -1; g_mn.lv[i].guard_ts = 0; }
+        g_mn.pad = 1; g_mn_dirty = 1;
+    }
     g_mn_g3[MNL_ZRAM] = asb_g3_lever("zram_recomp", G3C_MEMORY);
     g_mn_g3[MNL_CACHED] = asb_g3_lever("cached_procs", G3C_MEMORY);
     g_mn_g3[MNL_WARM] = asb_g3_lever("warm_start", G3C_LIFT);

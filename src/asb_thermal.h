@@ -145,6 +145,7 @@ typedef struct {
     int         hold;           /* a proof holdout session: the default recipes only */
     int         screen_on, charging;
     int         game_hint;      /* the app in front is a game of the table */
+    int         inferred;       /* ...or only looks like one (heat and a busy GPU): a guess, like the state below */
     int         gaming_state;   /* the FSM is in its GAMING state */
     int         heavy;          /* heavy use in front (the budget's long session) */
     uint64_t    hash;           /* the real app in front, 0 none */
@@ -202,8 +203,25 @@ static void asb_th_init(void) {
 /* test39: a root manager, an app store or an app the package table calls light is never a game.
  * An owner's table still held the KernelSU Next manager and Telegram from before the GPU-latch
  * exclusion (asb_smart_pkg_no_gpu_latch); they showed as games in asbdiag for good. */
+/* The system's own apps (Settings, the installer, the Google app, the maker's tools) are never a
+ * game by a guess either: an owner's table held twelve of them and of plain apps, none with a
+ * session, after the heat of the app before them was read as theirs. A game the table names is
+ * not asked here. */
+static int asb_th_system_pkg(const char *pkg) {
+    static const char *const P[] = { "com.android.", "com.google.android.", "com.oplus.", "com.coloros.", "com.oneplus.",
+                                     "com.heytap.", "com.nearme.", "com.qualcomm.", "com.qti.", "com.miui.", "com.xiaomi.",
+                                     "com.samsung.android.", "com.sec.android.", "android", NULL };
+    for (int i = 0; P[i]; i++) if (!strncmp(pkg, P[i], strlen(P[i]))) return 1;
+    return 0;
+}
 static int asb_th_never_game(const char *pkg) {
-    return pkg && *pkg && (asb_smart_pkg_no_gpu_latch(pkg) || asb_smart_app_hint_from_pkg(pkg) <= ASB_APP_LIGHT);
+    return pkg && *pkg && (asb_smart_pkg_no_gpu_latch(pkg) || asb_smart_app_hint_from_pkg(pkg) <= ASB_APP_LIGHT ||
+                           (asb_smart_app_hint_from_pkg(pkg) < ASB_APP_GAMING && asb_th_system_pkg(pkg)));
+}
+/* A slot that taught nothing: no counted session, no session long enough for the habit, no point,
+ * no grant, no guard. Such a slot is not shown as a game and does not survive a restart. */
+static int asb_th_slot_empty(const asb_th_game_t *x) {
+    return !x->sessions && !x->len_n && !x->applied && !x->granted && !(x->flags & TH_F_GUARD);
 }
 static int g_th_purged = 0;
 static int asb_th_load(void) {
@@ -220,8 +238,10 @@ static int asb_th_load(void) {
                 if (g_th.g[i].applied >= ASB_TH_LEVELS) g_th.g[i].applied = 0;
                 if (g_th.g[i].want >= ASB_TH_LEVELS) g_th.g[i].want = 0;
                 g_th.g[i].granted = 0;           /* re-read from the desk */
-                /* test39: stale slots of apps that are never a game go, unless a point is applied or a guard holds */
-                if (g_th.g[i].hash && asb_th_never_game(g_th.g[i].pkg) && !g_th.g[i].applied && !(g_th.g[i].flags & TH_F_GUARD)) {
+                /* test39: stale slots of apps that are never a game go, unless a point is applied or a guard holds;
+                 * so does a slot that taught nothing (a real game takes its place again in two minutes) */
+                if (g_th.g[i].hash && ((asb_th_never_game(g_th.g[i].pkg) && !g_th.g[i].applied && !(g_th.g[i].flags & TH_F_GUARD)) ||
+                                       asb_th_slot_empty(&g_th.g[i]))) {
                     memset(&g_th.g[i], 0, sizeof(g_th.g[i]));
                     g_th.g[i].guard = -1;
                     g_th_purged++;
@@ -611,16 +631,18 @@ static void asb_th_tick(const asb_th_in_t *in) {
     g_th_tick_wall = wall;
     g_th_cfg = in->cfg;
     asb_th_env_tick(in, dt);
-    /* which app is a game: the table's, or two minutes of the GAMING state */
+    /* which app is a game: the table's at once; a guess (the heat inference, the GAMING state) only
+     * after two minutes of the same app in front, since the heat may be the app's before it */
     int game = 0;
     if (in->screen_on && in->hash && in->pkg && *in->pkg) {
-        if (in->game_hint) game = 1;
-        else if (in->gaming_state) {
+        int named = in->game_hint && !in->inferred;
+        if (named) game = 1;
+        else if (in->gaming_state || in->game_hint) {
             if (g_th_gs_hash != in->hash) { g_th_gs_hash = in->hash; g_th_gs_since = wall; }
             if (wall - g_th_gs_since >= ASB_TH_STATE_S) game = 1;
         } else { g_th_gs_hash = 0; g_th_gs_since = 0; }
         if (!game && asb_th_find(in->hash) >= 0 && g_th_cur >= 0 && g_th.g[g_th_cur].hash == in->hash) game = 1;
-        if (game && !in->game_hint && asb_th_never_game(in->pkg)) game = 0;   /* test39 */
+        if (game && !named && asb_th_never_game(in->pkg)) game = 0;   /* test39 */
     }
     if (in->cfg <= 0) {
         if (g_th_cur >= 0) g_th_cur = -1;
@@ -718,7 +740,7 @@ static void asb_th_lines(FILE *f, long wall) {
             g_th.guards, g_th.points, g_th.would);
     for (int i = 0; i < ASB_TH_GAMES; i++) {
         const asb_th_game_t *x = &g_th.g[i];
-        if (!x->hash) continue;
+        if (!x->hash || (asb_th_slot_empty(x) && i != g_th_cur)) continue;
         char l0[64], l1[64], l2[64], l3[64];
         asb_th_lv_str(&x->lv[0], l0, sizeof(l0)); asb_th_lv_str(&x->lv[1], l1, sizeof(l1));
         asb_th_lv_str(&x->lv[2], l2, sizeof(l2)); asb_th_lv_str(&x->lv[3], l3, sizeof(l3));
@@ -740,7 +762,7 @@ static void asb_th_lines(FILE *f, long wall) {
 }
 static void asb_th_state(FILE *f) {
     int games = 0, points = 0;
-    for (int i = 0; i < ASB_TH_GAMES; i++) if (g_th.g[i].hash) { games++; if (g_th.g[i].applied) points++; }
+    for (int i = 0; i < ASB_TH_GAMES; i++) if (g_th.g[i].hash && (!asb_th_slot_empty(&g_th.g[i]) || i == g_th_cur)) { games++; if (g_th.g[i].applied) points++; }
     fprintf(f, "th_env=%s\nth_rest_dc=%d\nth_shift_c=%d\nth_heat_day=%d\nth_budget_min=%d\nth_left_min=%d\nth_short=%d\n"
                "th_lower=%d\nth_game=%s\nth_games=%d\nth_points=%d\n",
             g_th_env_names[g_th_env], g_th.env_ts ? (int)(g_th.env_dc + 0.5f) : -1, g_smart_env_shift_c, g_th_heat_today,
