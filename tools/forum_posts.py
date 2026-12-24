@@ -66,6 +66,7 @@ def news_list(version):
     en, ru = parts[0], parts[1]
     return {"NEWS": "".join("\n[*]" + marks(l, "4pda") for l in ru),
             "NEWS_TOP": "".join("\n[*]" + marks(l, "4pda") for l in ru[:4]),
+            "NEWS_REST": "".join("\n[*]" + marks(l, "4pda") for l in ru[4:]) or "\n[*]подробности в описании релиза",
             "NEWS_EN": "\n".join("[*]" + marks(l, "xda") for l in en)}
 
 
