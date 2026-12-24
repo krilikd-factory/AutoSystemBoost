@@ -7392,32 +7392,35 @@ html[data-asb-theme="light"] .profile-details-entry { background:rgba(255,255,25
 /* test14 (owner: the window may be larger): on a tall screen the sheet takes the height it has -
  * bigger type, rows and counters; the compact sizes above stay for short screens. */
 /* the page is zoomed by --asb-ui-scale, a dvh is not: 92dvh was three quarters of a 360 px screen */
-.profile-details-sheet { width:min(100%,600px); max-height:calc(96vh / var(--asb-ui-scale,1)); max-height:calc(96dvh / var(--asb-ui-scale,1)); }
-.profile-details-scroll { max-height:calc(96vh / var(--asb-ui-scale,1)); max-height:calc(96dvh / var(--asb-ui-scale,1)); }
+/* V67-test14: with a wider system font (the CI's, 412 px, Russian) the larger sizes ran the closed
+ * sheet 39 px over an 870 px screen and it scrolled again: a little more of the screen and
+ * tighter padding, the type sizes stay. */
+.profile-details-sheet { width:min(100%,600px); max-height:calc(97vh / var(--asb-ui-scale,1)); max-height:calc(97dvh / var(--asb-ui-scale,1)); }
+.profile-details-scroll { max-height:calc(97vh / var(--asb-ui-scale,1)); max-height:calc(97dvh / var(--asb-ui-scale,1)); }
 @media (min-height:820px) {
-  .profile-details-head { padding:14px 16px 12px; }
+  .profile-details-head { padding:12px 16px 10px; }
   .profile-details-kicker { font-size:10.5px; }
   .profile-details-title { font-size:23px; }
   .profile-details-close,.profile-details-refresh { width:40px; height:40px; border-radius:14px; }
-  .profile-details-sheet .inf-hero { margin-top:10px; padding:10px 14px; gap:14px; }
+  .profile-details-sheet .inf-hero { margin-top:8px; padding:9px 14px; gap:14px; }
   .profile-details-sheet .inf-hero-emblem { width:62px; height:62px; border-radius:17px; }
   .profile-details-sheet .inf-hero-emblem svg { width:44px; height:44px; }
   .profile-details-sheet .inf-hero-big { font-size:38px; }
-  .profile-details-hero { margin-top:8px; padding:9px 14px; }
+  .profile-details-hero { margin-top:8px; padding:8px 14px; }
   .profile-details-hero-sub { font-size:13px; }
   .profile-details-more { font-size:12.5px; }
-  .profile-details-now { margin:8px 0; padding:10px 14px 6px; }
+  .profile-details-now { margin:8px 0; padding:9px 14px 5px; }
   .profile-details-now-t { margin-bottom:6px; font-size:15px; }
-  .profile-details-now-row { padding:5px 0; gap:10px; }
+  .profile-details-now-row { padding:4px 0; gap:10px; }
   .profile-details-now-k { font-size:12.5px; line-height:1.4; }
   .profile-details-now-v { font-size:13.5px; line-height:1.4; }
   .profile-details-link { min-height:36px; padding:7px 12px; font-size:12.5px; }
   .profile-details-summary { gap:8px; margin:0 0 8px; }
-  .profile-details-summary .inf-t { padding:10px 12px; border-radius:15px; }
+  .profile-details-summary .inf-t { padding:8px 12px; border-radius:15px; }
   .profile-details-summary .inf-t span { font-size:12.5px; }
   .profile-details-summary .inf-t b { font-size:21px; }
   .profile-details-section { margin:6px 0; border-radius:16px; }
-  .profile-details-section > summary { padding:12px 14px; font-size:14.5px; }
+  .profile-details-section > summary { padding:10.5px 14px; font-size:14.5px; }
 }
 @media (prefers-reduced-motion:reduce) { .profile-details-sheet { animation:none !important; } }
 
