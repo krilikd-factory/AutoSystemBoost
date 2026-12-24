@@ -110,7 +110,7 @@ Levers beyond the governor are grouped in classes: refresh ceiling per app, back
 
 The **Evolution Engine** (a button in Config) is an independent check of the Smart Lab. Its evaluator is read-only: it recomputes each lab result from the measured pairs under fixed rules shipped with ASB — side effects first (cores at their ceiling, janky frames, warming), then energy — and keeps a hash-chained journal. It checks itself on known examples first; if that self-check fails or the journal is damaged, every verdict is held.
 
-On request the same page runs a guarded test in screen-off windows: first a check of the measurement itself (nothing is changed, and it continues after a reboot), then the current setting against one variant, restored after each window. A variant becomes permanent only after a repeat check and your confirmation, and rollback stays available. No saving is claimed before the repeat check.
+On request the same page runs a guarded test in screen-off windows: first a check of the measurement itself (nothing is changed, it repeats itself while the readings are still unsettled and continues after a reboot), then the current setting against one variant, restored after each window. A variant becomes permanent only after a repeat check and your confirmation, and rollback stays available. The windows also count while the Infinite Log is recording. No saving is claimed before the repeat check.
 
 ## 🔋 Battery, sleep and charging
 
@@ -123,7 +123,7 @@ On request the same page runs a guarded test in screen-off windows: first a chec
 | 🌜 **Gentle Night Charging** | Lowers the charge current during the quiet night hours; the last hour charges at normal speed. | Needs the standard charge-current control. |
 | 😴 **Deep Sleep / Doze** | Stock, night, moderate, aggressive and an experimental extreme level. | Stronger Doze can delay background work and notifications. |
 | ✅ **Doze exemptions** | Can trim exemptions for eligible user apps; a keep list protects the ones you choose. | Messaging, health and automation apps may need their exemptions. |
-| 🔔 **Notification fix** | For apps whose notifications arrive late: exempts them from sleep and background limits and shows what else holds push back. | Applies only to the apps you tick. |
+| 🔔 **Notification fix** | For apps whose notifications arrive late: exempts them from sleep and background limits and shows what else holds push back. | Applies only to the apps you tick. Also gives back the full-screen incoming-call window when the ROM took it from the calling app. |
 | ⏱ **Wakelocks & fitness** | Observes wake activity and offers optional action, with separate fitness-app handling and exact Activity/Service limits that can be restored. | Limiting the wrong app can break tracking, media or background tasks. |
 | 📍 **Background GPS** | Can reduce unnecessary background location access. | Navigation and fitness apps need location when genuinely in use. |
 | 🌙 **Quiet Night & Quiet Radio** | Reduce ASB's own optional work and, if you opt in, radio activity in the night window. | Connectivity and message delivery may change. |
@@ -183,9 +183,9 @@ One-tap repairs live in **Infirmary** (a button in Config), not among everyday s
 - **My Android tweaks** — your own values for Android settings keys, with the original saved and put back;
 - **Junk Cleanup** — crash reports, traces, diagnostic caches and trash; screenshots and working files stay;
 - **Battery Fix** — resets Android's battery statistics at the next reboot (a record fix, not extra capacity);
-- **SOTER Repair** — for fingerprint payments that fail a device check;
+- **SOTER Repair** — for fingerprint payments that fail a device check; the result is checked again after a reboot;
 - **Activities & Services** — review and restore exact component limits;
-- **Screenshot fix** (experimental) — screenshots in apps you select; protected media stays protected;
+- **Screenshot fix** (experimental) — screenshots in apps you select; protected media stays protected; every app has its own card with the ways to try;
 - **Launch fix** — for apps that reject the certificate given by Tricky Store, TEESimulator, AlwaysStrong or OhMyKeymint: tries that module's settings per app and keeps the one that works;
 - **System Fixes** — HeyTap MCS / OPPO Push disable and the DocumentsUI / DSU picker repair;
 - guided fixes for **calls without 3G**, **wireless Android Auto**, **Google features on the Chinese ROM**, **GPS assistance certificates** (experiment) and **Infinite Log recommendations**.
@@ -196,7 +196,7 @@ ASB works fully without Zygisk. With **KriZygisk**, Magisk's built-in Zygisk or 
 
 - **Off by default.** Only apps you choose (up to 64) and newly started processes are affected; running apps are never killed. System, root-manager, LSPosed-manager and vendor processes are always excluded.
 - **Mode:** **Auto** (cold-start assist, lifecycle hints and the guard), **Battery** (observer and guard, no start requests) or **Performance** (cold-start assist, no guard). A manual change shows as Custom; ART compilation stays a separate manual choice.
-- **Background guard.** A dry-run proposal first; it acts only after matching evidence in two screen sessions and your confirmation for each app. Lifecycle requests are rate-limited and send no package name or frequency target.
+- **Background guard.** A dry-run proposal first; it acts only after matching evidence in two screen sessions and your confirmation for each app. The evidence is kept for a week and survives reboots. Lifecycle requests are rate-limited and send no package name or frequency target.
 - **LSPosed card.** Shows each module's reach and cost; **Lighten** takes its scope off listed apps, **Switch off** disables it (second tap needed), with **Undo** and an opt-in daily automatic mode. Uninstalling ASB undoes every change.
 - **Provider tester** measures the provider's memory and CPU and a cold Settings start, one run per tap.
 - **Boundaries.** The observer installs no hooks. Only the opt-in Screenshot fix hooks framework methods, and only in apps you select.
@@ -205,18 +205,18 @@ ASB works fully without Zygisk. With **KriZygisk**, Magisk's built-in Zygisk or 
 
 | Page | What you will find |
 |:---|:---|
-| 🏠 **Profiles** | Profile selection, current state and quick access to the main behaviour. |
+| 🏠 **Profiles** | Profile selection, current state and quick access to the main behaviour. A second tap on the same card confirms the switch, so a stray touch changes nothing. |
 | 📈 **Monitor** | Workload, clocks, temperature, battery, Smart state, smoothness and the source of an effective limit. |
 | ⚙️ **Config** | Nine categories, the **Infirmary** and **Evolution Engine** buttons, and the Configs menu: save, open, **Changed from stock**, **Goal presets** and reset. |
 | 📱 **Device** | From the SoC badge: processor, memory, root, kernel, capabilities and System Pressure, read only when requested. |
 | 🧩 **Zygisk** | From the header pill: connection, Mode, apps, guard, LSPosed card and provider tester. |
 | 🧾 **Logs** | From the header: `asbdiag`, Infinite Log, the saved report and **Send logs**. |
 
-**Goal presets** (Battery life, Smoothness, Sound, Games, Night, Video, Stock and more) set several existing settings at once, show every change first and can be given back with one button. **Changed from stock** lists every setting that differs from stock, with a way back per row. Pages open from their last reading, then refresh. The interface has **13 languages**, dark and light themes and **Liquid Glass**; unknown or warming-up data stays neutral instead of being painted as success or failure.
+**Goal presets** (Battery life, Smoothness, Sound, Games, Night, Video, Stock and more) set several existing settings at once, show every change first and can be given back with one button. **Changed from stock** lists every setting that differs from stock, with a way back per row. Pages open at once from their last reading, then refresh; turning, folding or changing the theme keeps the open page, a button takes you back to the top, and the open interface rests between updates. The interface has **13 languages**, dark and light themes and **Liquid Glass**; unknown or warming-up data stays neutral instead of being painted as success or failure.
 
 ## 🧾 Infinite Log: reports that do not jump to conclusions
 
-On demand, the **Infinite Log** records smoothness, drain, wakeups, night activity, heat, Bluetooth, mobile data and ASB's own cost. It survives reboots and stops from its own menu. The report distinguishes:
+On demand, the **Infinite Log** records smoothness, drain, wakeups, night activity, heat, Bluetooth, mobile data and ASB's own cost. It survives reboots, tells deep sleep from a stalled recorder, names the app that keeps the phone awake and can put it to sleep — even one exempt from battery optimisation. It stops from its own menu. The report distinguishes:
 
 1. **Facts** — values and events actually observed.
 2. **Hypotheses** — possible explanations that still need confirmation.
@@ -246,14 +246,14 @@ If evidence is not exposed, ASB says **unknown**, **not exposed** or **not runti
 
 ### 🐧 With the KRILIKD kernel
 
-[KRILIKD](https://github.com/krilikd-factory/KRILIKD-KERNEL) is a companion GKI kernel for several OnePlus models. ASB discovers its extra standard Linux controls at runtime, captures the stock value first, reads every write back and restores the baseline in Stock mode or on uninstall. On a stock kernel the same cards stay hidden or report the control as not exposed.
+[KRILIKD](https://github.com/krilikd-factory/KRILIKD-KERNEL) is a companion GKI kernel for several OnePlus models. ASB discovers its extra standard Linux controls at runtime, captures the stock value first, reads every write back and restores the baseline in Stock mode or on uninstall. It also reads the kernel's own battery figures, split into deep sleep and awake time. On a stock kernel the same cards stay hidden or report the control as not exposed.
 
 ### 🗺 Project status
 
-| Channel | Version | Where |
-|:---|:---|:---|
-| ✅ **Stable** | V66 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest), and in-app updates through your root manager |
-| 🧪 **Testing** | — | The next test builds will appear in the [Test topic](https://t.me/KRILIKD/4) of the Telegram group |
+| Channel | Where |
+|:---|:---|
+| ✅ **Stable** | [Latest release](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest), and in-app updates through your root manager |
+| 🧪 **Testing** | Fresh test builds are posted in the [Test topic](https://t.me/KRILIKD/4) of the Telegram group |
 
 ## 📦 Installation and first steps
 

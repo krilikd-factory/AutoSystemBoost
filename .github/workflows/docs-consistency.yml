@@ -1,9 +1,9 @@
-name: README status vs update.json
-# Fails when the README status tables do not name the version update.json ships as stable.
+name: README names no version
+# Fails when a README names a release version or its status table does not link to the latest release.
 on:
   push:
     branches: ['**']
-    paths: [update.json, README.md, docs/README.ru.md, tools/check_release_docs.sh, .github/workflows/docs-consistency.yml]
+    paths: [README.md, "docs/README*.md", tools/check_release_docs.sh, .github/workflows/docs-consistency.yml]
 permissions:
   contents: read
 jobs:
