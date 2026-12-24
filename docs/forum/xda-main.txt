@@ -1,0 +1,112 @@
+[CENTER][IMG]https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/social/asb-xda.png[/IMG]
+
+[SIZE=6][B]AutoSystemBoost (ASB)[/B][/SIZE]
+[SIZE=4][B]The adaptive brain of your OnePlus: it learns how you use the phone and tunes the system to each moment[/B][/SIZE]
+
+[URL='{{ZIP_URL}}'][B]⬇️ Download {{VERSION}}[/B][/URL]  ·  [URL='https://github.com/krilikd-factory/AutoSystemBoost'][B]Source (GPL-3.0)[/B][/URL]  ·  [URL='{{RELEASE_URL}}'][B]Changelog[/B][/URL]  ·  [URL='https://t.me/KRILIKD'][B]Telegram[/B][/URL][/CENTER]
+
+ASB is not a pack of random "speed" tweaks. It watches load, temperature, charge and the screen, and applies what fits the moment: it saves energy while the phone rests and keeps headroom while it works.
+
+[SIZE=5][B]Why ASB[/B][/SIZE]
+[TABLE]
+[TR][TH]What you get[/TH][TH]How[/TH][/TR]
+[TR][TD]🧠 [B]Learns on your phone[/B][/TD][TD]{{SMART}} tries one setting at a time and keeps only what measured better here[/TD][/TR]
+[TR][TD]🧬 [B]Checks itself[/B][/TD][TD]The Evolution engine recomputes every experiment from the raw measurements and can roll back[/TD][/TR]
+[TR][TD]🔎 [B]Says what did not work[/B][/TD][TD]A setting the firmware does not expose is shown as such, and so is an experiment with no difference[/TD][/TR]
+[TR][TD]↩️ [B]Everything is reversible[/B][/TD][TD]Stock values are kept, Smart's changes have an Undo, the Stock profile returns the firmware's behaviour[/TD][/TR]
+[TR][TD]🎛 [B]One module instead of ten[/B][/TD][TD]Battery, audio with a DSP, Bluetooth, camera, network, display, kernel and repairs in one WebUI[/TD][/TR]
+[TR][TD]🛡 [B]Careful[/B][/TD][TD]The vendor's thermal protection stays on, the system partition is not written, reports carry no IMEI, serial number or account[/TD][/TR]
+[/TABLE]
+
+[SIZE=5][B]Requirements[/B][/SIZE]
+[LIST]
+[*][B]OnePlus 15[/B] is the development device (ColorOS 17 / Android 17)
+[*]OnePlus 15R / 13 / 13R / 13s / 13T / 12 / 12R, Ace 5 / Ace 6 and other OnePlus phones by model code; what works depends on ROM and kernel
+[*]OxygenOS / ColorOS 15–17 (Android 15–17)
+[*]Root: KernelSU, KernelSU Next, SukiSU Ultra, YukiSU, WildKSU, APatch, Magisk and compatible forks
+[*]On KernelSU and forks a mount metamodule (Mountify, meta-overlayfs or similar), or the DSP, camera and audio files are not mounted
+@<67 [*]Zygisk is optional: for the Zygisk page, best with [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL]
+@>=67 [*]Zygisk is optional: for the Zygisk page and the screenshot fix, best with [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL]
+[/LIST]
+
+[SIZE=5][B]Five profiles[/B][/SIZE]
+[TABLE]
+[TR][TH]Profile[/TH][TH]Choose it when[/TH][/TR]
+[TR][TD]✨ Smart[/TD][TD]you want ASB to adapt by itself: time of day, app, load, charge, heat[/TD][/TR]
+[TR][TD]🔥 Performance[/TD][TD]responsiveness matters most (more heat and drain)[/TD][/TR]
+[TR][TD]⚖️ Balanced[/TD][TD]you want a predictable everyday mode[/TD][/TR]
+[TR][TD]🔋 Battery[/TD][TD]battery life and a cooler phone come first[/TD][/TR]
+[TR][TD]📱 Stock[/TD][TD]you want the firmware's own behaviour for a fair comparison[/TD][/TR]
+[/TABLE]
+@>=67 A profile is switched by a second tap on its card, so a stray touch changes nothing.
+
+[SPOILER="🧠 {{SMART}} and the Evolution engine"]
+[LIST]
+[*]Decides by situation and by app; the most expensive apps get their own mode
+[*]Splits jank by cause: CPU, drawing, memory, heat or the app itself
+[*]One goal slider from responsiveness to battery life
+[*]Proof of benefit: some sessions run on stock settings to show what the learning is worth, or that it makes no difference
+[*]A list of everything Smart changed, with Undo and "don't touch this app"
+[*]Evolution recomputes each verdict, measures the phone's own noise first, repeats the check and keeps a hash-chained journal
+[*]Your own setting always wins over Smart
+[/LIST]
+[/SPOILER]
+[SPOILER="🔋 Battery, sleep and charging"]
+[LIST]
+[*]Doze levels, including one that follows the learned night and ends 30 minutes before the alarm
+[*]Night charge limit, pause charging in games or when hot, gentle night charging: each only after a check on your phone
+[*]Battery passport: cycles, capacity, time spent hot
+[*]Wakelocks and wake sources explained: whose they are, what they do, what breaks if you block them
+[*]A fix for late notifications
+[/LIST]
+[/SPOILER]
+[SPOILER="🎵 DSP, audio and Bluetooth"]
+[LIST]
+[*]Loudness, bass, voice, clarity, stereo width, compressor, true-peak limiter with 4x oversampling
+[*]Three-band parametric EQ for each output, switched by audio events and not by timers
+[*]A DSP of its own for ringtones and notifications
+[*]LDAC/LHDC quality and rate up to 192 kHz that survive reconnects, calls and reboots where headset and firmware support them
+[/LIST]
+[/SPOILER]
+[SPOILER="📷 Camera, 🌐 network, ✨ display and kernel"]
+[LIST]
+[*]Photo styles, contrast, grain, portrait, sharpening and preview noise reduction, built from your phone's own stock files
+[*]The phone as a USB webcam and a fast camera start
+[*]Congestion control and packet queue per network type, "find the best network" with one button, private DNS with exceptions
+[*]LTPO and touch refresh, DC dimming, extra dimming at night, animation presets, ColorOS interface settings
+[*]BORE, I/O scheduler, MGLRU, LPM prediction and wakeup rules on kernels that have them
+[/LIST]
+[/SPOILER]
+[SPOILER="🩹 Infirmary, 🧾 logs and WebUI"]
+[LIST]
+[*]One-tap repairs: junk cleanup, battery statistics, SOTER, HeyTap push, DocumentsUI, wireless Android Auto
+@>=67 [*]Launch fix for apps that refuse to start because of a certificate module, and a screenshot fix with its own method per app
+[*]Infinite Log: a recording that survives reboots, with facts, hypotheses and advice kept apart
+[*]WebUI in 13 languages with more than 180 settings, a monitor, a heat map of the phone, ready-made goals, a "changed from stock" list, saved configs and Liquid Glass
+[/LIST]
+[/SPOILER]
+
+[SIZE=5][B]Installation[/B][/SIZE]
+[LIST=1]
+[*]Download the ZIP, flash it in the root manager and reboot
+[*]Open the module's WebUI and pick Balanced or Smart
+[*]Change one group of settings at a time and watch the Monitor or the Infinite Log
+[/LIST]
+[B]Updating:[/B] flash over the old version and reboot. Never install two ASB builds at once.
+
+[SPOILER="🆕 What's new in {{VERSION}}"]
+{{NEWS_EN}}
+[/SPOILER]
+
+[SIZE=5][B]Download[/B][/SIZE]
+[URL='{{ZIP_URL}}']{{ZIP_NAME}}[/URL] ({{SIZE}})
+SHA-256: [ICODE]{{SHA256}}[/ICODE]
+
+[SIZE=5][B]Source and support[/B][/SIZE]
+[LIST]
+[*]Source: [URL]https://github.com/krilikd-factory/AutoSystemBoost[/URL] (GPL-3.0-or-later)
+[*]Companions, each works on its own: [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL], [URL='https://github.com/krilikd-factory/KRILIKD-KERNEL']KRILIKD Kernel[/URL]
+[*]Bug reports: WebUI → Logs → Send logs, then describe the problem in the [URL='https://t.me/KRILIKD']group[/URL] or in a [URL='https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose']GitHub issue[/URL]
+[/LIST]
+
+[I]ASB is tuned best for the OnePlus 15. On other OnePlus phones it does what ROM and kernel allow. Battery life depends on the screen, signal, apps and temperature, so no percentages are promised. Make a backup first; you install it at your own risk.[/I]

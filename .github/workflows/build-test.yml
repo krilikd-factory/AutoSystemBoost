@@ -123,6 +123,9 @@ jobs:
             tools/asb_kernel_uv_coexist.sh \
             tools/asb_device_info.sh
 
+      - name: Forum post templates (docs/forum) fill for the release the changelog is about
+        run: python3 tools/forum_posts.py --check
+
       - name: Validate required source files
         run: |
           for f in \

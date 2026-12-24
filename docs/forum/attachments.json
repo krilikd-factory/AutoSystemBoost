@@ -1,0 +1,15 @@
+{
+  "project": "ASB",
+  "_": "4PDA attachment ids, taken from the published posts. A picture without an id becomes a marked place to upload it at. 'versions' overrides 'all' for one release.",
+  "all": {
+    "previous": ["36787145:ASB-V66.zip", "35240699:ASB-V32.zip", "34982719:banner.png", "36787238:ASB-V66-banner.png"]
+  },
+  "versions": {
+    "V66": {
+      "banner": ["36843877:asb-4pda.png"],
+      "screens": ["36787259:ASB-V66-Profiles.png", "36787258:ASB-V66-Monitor.png", "36787260:ASB-V66-Settings.png"],
+      "zip": ["36787145:ASB-V66.zip"]
+    }
+  },
+  "files": { "banner": "asb-4pda.png", "screens": "WebUI: Профили, Монитор, Настройки", "zip": "{{ZIP_NAME}}" }
+}

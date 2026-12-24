@@ -1,0 +1,10 @@
+[SIZE=5][B]AutoSystemBoost {{VERSION}} is out[/B][/SIZE]
+[I]{{DATE_EN}} · adaptive tuning for OnePlus[/I]
+
+{{NEWS_EN}}
+
+[B]Updating:[/B] flash over the old version and reboot; settings are kept.
+
+[URL='{{ZIP_URL}}'][B]⬇️ {{ZIP_NAME}}[/B][/URL] ({{SIZE}})
+SHA-256: [ICODE]{{SHA256}}[/ICODE]
+[URL='{{RELEASE_URL}}']Full release notes[/URL] · [URL='https://github.com/krilikd-factory/AutoSystemBoost']Source[/URL] · [URL='https://t.me/KRILIKD']Support and logs[/URL]

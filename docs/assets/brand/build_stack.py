@@ -79,7 +79,7 @@ LAYERS = [
     ('icon_krizygisk.png', 'KriZygisk', 'ZYGOTE RUNTIME', 'kz', '.8s', [
         'Zygisk API v5 + ZN API v4', 'PLT: YukiPLT · LSPlt · ByteHook',
         'hiding: mounts · maps · sockets', 'crash + boot guard', 'modules by app',
-        'root settings at once', 'KernelSU · APatch · Magisk', '≈690 KB']),
+        'root settings at once', 'KernelSU · APatch · Magisk', '≈770 KB']),
     ('icon_kernel.png', 'KRILIKD Kernel', 'KERNEL SPACE', 'kernel', '0s', [
         'KernelSU-Next + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
         'calmer sleep', 'exec gate', 'Re-Kernel', 'wakeup blocker', 'boot check in every build']),

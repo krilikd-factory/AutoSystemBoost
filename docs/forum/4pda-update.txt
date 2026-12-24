@@ -1,0 +1,18 @@
+[size=3][color=crimson][b]AutoSystemBoost (ASB)[/b][/color][/size]
+[size=2][b]версия:[/b][/size] {{VERSION}} от {{DATE}}
+
+[b][color=teal]Разработчик:[/color][/b] krilikd (Lugaru46) · KRILIKD FACTORY
+[b][color=teal]Домашняя страница:[/color][/b] [url="https://github.com/krilikd-factory/AutoSystemBoost"]https://github.com/krilikd-factory/AutoSystemBoost[/url]
+
+[b][color=teal]Ссылка на оригинальный пост:[/color][/b] [url="https://4pda.to/forum/index.php?showtopic=915158&view=findpost&p=141912911"]Каталог модулей для Magisk (Пост krilikd #141912911)[/url]
+[b][color=teal]Русский интерфейс:[/color][/b] Да (WebUI на 13 языках)
+
+[b][color=teal]Описание работы, функционал:[/color][/b]
+Адаптивная настройка OnePlus: батарея, производительность, звук с DSP, камера, сеть и ремонт в одном модуле. Описание, инструкция и файл уже обновлены в [url="https://4pda.to/forum/index.php?showtopic=915158&view=findpost&p=141912911"]основном посте[/url].
+
+[spoiler=[b][color=teal]Что нового в {{VERSION}}[/color][/b]]
+{{NEWS}}
+[url="{{RELEASE_URL}}"]Описание релиза на GitHub (EN/RU)[/url]
+[/spoiler]
+[b]Обновление:[/b] поверх прежней версии, затем перезагрузка. Настройки сохраняются.
+[b][color=blue]Скачать:[/color][/b] [url="{{ZIP_URL}}"]{{ZIP_NAME}}[/url] ({{SIZE}}) · [url="{{ZIP_URL}}.sha256"]SHA-256[/url]

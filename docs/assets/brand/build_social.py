@@ -46,11 +46,11 @@ TEXT = {
         "name": "KriZygisk", "fs": 116,
         "ru": ("Zygisk для любого root", "KernelSU · APatch · Magisk", (
             ("🧩", "Zygisk API v5", "+ ZN API v4"), ("👻", "Скрытие", "своих следов"), ("🛟", "Защита", "от bootloop"),
-            ("🎯", "Модули", "по приложениям"), ("⚡", "Настройки root", "сразу"), ("🍃", "≈690 КБ", "на телефоне"),
+            ("🎯", "Модули", "по приложениям"), ("⚡", "Настройки root", "сразу"), ("🍃", "≈770 КБ", "на телефоне"),
             ("💤", "Тихий", "в простое"), ("🚪", "Exec gate", "KRILIKD"))),
         "en": ("Zygisk for every root", "KernelSU · APatch · Magisk", (
             ("🧩", "Zygisk API v5", "+ ZN API v4"), ("👻", "Hiding", "of its own traces"), ("🛟", "Boot-loop", "guard"),
-            ("🎯", "Modules", "by app"), ("⚡", "Root settings", "at once"), ("🍃", "≈690 KB", "on device"),
+            ("🎯", "Modules", "by app"), ("⚡", "Root settings", "at once"), ("🍃", "≈770 KB", "on device"),
             ("💤", "Quiet", "when idle"), ("🚪", "Exec gate", "KRILIKD"))),
     },
     "kernel": {

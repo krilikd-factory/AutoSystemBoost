@@ -1047,25 +1047,32 @@ jobs:
             ${{ env.ZIP_REL }}
             ${{ env.ZIP_REL }}.sha256
 
-      # Forum drafts for the owner (16.12.2026): a 4PDA notice and an XDA post as one text file in
-      # the private chat; the owner edits and posts them by hand. A failure here never blocks the
-      # release post below.
-      - name: Send forum drafts privately
+      # Forum posts for the owner: docs/forum/*.txt filled for this release (4PDA catalog post and
+      # update notice, XDA first post and update), four text files in the private chat. The owner
+      # reads and posts them by hand. A failure here never blocks the release post below.
+      - name: Send forum posts privately
         if: github.event_name == 'release'
         continue-on-error: true
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           REL_URL: ${{ github.event.release.html_url }}
         run: |
-          out="$RUNNER_TEMP/forum-drafts-${ASB_VER}.txt"
-          python3 tools/forum_drafts.py "$ASB_VER" "$ZIP_REL" "$REL_URL" "$out"
+          out="$RUNNER_TEMP/forum"
+          python3 tools/forum_posts.py "${ASB_VER%%-*}" "$ZIP_REL" "$REL_URL" "$out"
           chat=$(python3 -c "import re;m=re.search(r\"telegram_private_chat:.*?default: '([0-9]+)'\",open('.github/workflows/build-test.yml').read(),re.S);print(m.group(1) if m else '')")
           [ -n "$TG_TOKEN" ] && [ -n "$chat" ] || { echo "Missing bot token or private chat ID"; exit 1; }
-          resp=$(curl --silent --show-error --form-string "chat_id=$chat" \
-            --form-string "caption=📝 Черновики для 4PDA и XDA к ${ASB_VER}: перепишите своими словами перед публикацией" \
-            -F "document=@$out" "https://api.telegram.org/bot$TG_TOKEN/sendDocument")
-          echo "$resp" | python3 -c "import json,sys;r=json.load(sys.stdin);sys.exit(0 if r.get('ok') and r['result']['chat']['type']=='private' else 'Telegram: '+str(r.get('description')))"
-          echo "Forum drafts delivered privately"
+          for f in "$out"/*.txt; do
+            case "$f" in
+              *4pda-main*) c="📝 4PDA: основной пост каталога" ;;
+              *4pda-update*) c="📝 4PDA: пост-обновление" ;;
+              *xda-main*) c="📝 XDA: первый пост темы. Перепишите своими словами: XDA не принимает тексты ИИ" ;;
+              *) c="📝 XDA: сообщение об обновлении. Перепишите своими словами" ;;
+            esac
+            curl --silent --show-error --form-string "chat_id=$chat" --form-string "caption=$c" \
+              -F "document=@$f" "https://api.telegram.org/bot$TG_TOKEN/sendDocument" \
+              | python3 -c "import json,sys;r=json.load(sys.stdin);sys.exit(0 if r.get('ok') and r['result']['chat']['type']=='private' else 'Telegram: '+str(r.get('description')))"
+          done
+          echo "Forum posts delivered privately"
 
       # Only for a published release (a tag push alone would post twice), into the
       # "Last Release" topic of the owner's Telegram forum.
