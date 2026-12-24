@@ -20,6 +20,8 @@
 - When you change a feature, update its counterparts: the English and Russian READMEs and advanced
   guides, WebUI texts in every locale, the config schema and `asbdiag`.
 - Never add serial numbers, IMEI, account data, network identifiers or logs to the repository.
+- The *One author* check marks a commit that carries a tool's name as author, committer or
+  co-author: the maintainer applies accepted changes under the project's own name.
 
 **Tests.** Run the source regression from the repository root **as an ordinary user, not root**
 (several tests make a node read-only and expect the write to fail, which root would bypass):
@@ -55,6 +57,8 @@ Details: [building and regression validation](../docs/README.advanced.md).
 - Меняя функцию, обновите её двойников: английский и русский README и подробные руководства,
   тексты WebUI во всех языках, схему настроек и `asbdiag`.
 - Не добавляйте в репозиторий серийные номера, IMEI, данные аккаунтов, сетевые идентификаторы и логи.
+- Проверка *One author* отмечает коммит, где автором, коммиттером или соавтором указан инструмент:
+  принятые правки владелец вносит от имени проекта.
 
 **Тесты.** Запустите регрессию исходников из корня репозитория **обычным пользователем, не root**
 (часть тестов делает узел доступным только для чтения и ждёт отказа записи, а root его обходит):
