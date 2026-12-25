@@ -504,14 +504,21 @@ asb_migrate_perf_thermal
   sleep 20
   # test39: `boot`, not `restore` - a light-traffic record with "5G only when needed" on is kept
   # (the light watcher decides); every other record is given back as before.
-  [ "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" boot 2>/dev/null)" = kept ] && {
-    asb_log "lte_screenoff: boot kept LTE (light-traffic record, 5G only when needed is on)"
-    exit 0
-  }
-  [ -f /data/adb/asb/lte_screenoff.saved ] && {
+  # A SIM still waiting for its PIN cannot be asked: the record stays and is looked at again,
+  # once a minute for ten minutes at most; after that every screen-on tries the restore.
+  # A record written meanwhile is this session's own and none of the boot's business.
+  _lb=0; _lr="$(stat -c %Y:%i /data/adb/asb/lte_screenoff.saved 2>/dev/null)"
+  while :; do
+    _la="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" boot 2>/dev/null)"
+    [ "$_la" = kept ] && {
+      asb_log "lte_screenoff: boot kept LTE (light-traffic record, 5G only when needed is on)"
+      exit 0
+    }
+    [ -f /data/adb/asb/lte_screenoff.saved ] || break
+    _lb=$((_lb + 1)); [ "$_lb" -gt 10 ] && break
     sleep 60
-    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" boot >/dev/null 2>&1
-  }
+    [ "$(stat -c %Y:%i /data/adb/asb/lte_screenoff.saved 2>/dev/null)" = "$_lr" ] || break
+  done
   asb_log "lte_screenoff: boot restore $([ -f /data/adb/asb/lte_screenoff.saved ] && echo pending || echo done)"
 ) &
 

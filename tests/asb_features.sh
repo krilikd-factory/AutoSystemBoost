@@ -1230,6 +1230,7 @@ sed -i -e "s#\"/dev/.asb/camera_guard\"#\"$T/guard_state\"#" \
 ! grep -q '/data/adb\|"/dev/\|"/proc/\|"/sys/' "$T/g.c" || fail "the fixture would touch a real path"
 sed -n '/^static long cam_hold_start = 0;$/,/^}$/p' "$F" > "$T/f.c"
 grep -q '^static asb_state_t fsm_desired(const asb_metrics_t \*m) {$' "$T/f.c" || fail "fsm_desired not found"
+grep '^static void asb_cam_hold_restart(void) {' "$F" >> "$T/f.c" || fail "the HEAVY clock cannot be restarted"
 printf 'smart\n' > "$T/current_profile"
 cat > "$T/t.c" <<'X'
 #include <stdio.h>
@@ -1271,6 +1272,7 @@ static int sysfs_read_str(const char *p, char *out, int n) {
     snprintf(out, (size_t)n, "%s", s);
     return (int)strlen(out);
 }
+static void asb_cam_hold_restart(void);
 #include "g.c"
 
 typedef enum { ASB_STATE_DEEP_IDLE, ASB_STATE_LIGHT_IDLE, ASB_STATE_MODERATE, ASB_STATE_HEAVY, ASB_STATE_SUSTAINED, ASB_STATE_GAMING } asb_state_t;
@@ -1426,9 +1428,22 @@ int main(void) {
         if (fsm_desired(&m) == ASB_STATE_HEAVY && BASE < ASB_STATE_HEAVY) forced++;
     }
     CHK(forced == 0, "a session past its limit was forced for %d s more", forced);
+    /* A recording that follows a call in the same unbroken session: the guard comes back with
+     * the camera app, and the forced HEAVY with it - for one limit, not for good. A second
+     * tick in the same camera app is not a new start. */
+    m.misc.camera_active = 0; m.ts.tv_sec = 7500; BASE = ASB_STATE_MODERATE; fsm_desired(&m);
+    m.misc.camera_active = 1; forced = 0;
+    for (int t = 0; t < 900; t++) {
+        m.ts.tv_sec = 7501 + t; NOW++;
+        writer_camera_guard(1, t < 300 ? "com.example.chat" : "com.example.camera");
+        if (fsm_desired(&m) == ASB_STATE_HEAVY && t >= 300) forced++;
+        if (t == 299) CHK(fsm_desired(&m) == ASB_STATE_MODERATE, "a call past its limit was still forced");
+    }
+    CHK(forced == 180, "a recording right after a call was forced HEAVY for %d s, not camera_hold_max_s", forced);
+    camera_off();
     /* The profile's own heat mark still ends the hold early; camera_hold_max_s=0 keeps it. */
-    m.misc.camera_active = 0; m.ts.tv_sec = 8000; BASE = ASB_STATE_MODERATE; fsm_desired(&m);
-    m.misc.camera_active = 1; m.ts.tv_sec = 8001; TRIP = 70; m.therm.cpu_max_c = 71;
+    m.misc.camera_active = 0; m.ts.tv_sec = 8800; BASE = ASB_STATE_MODERATE; fsm_desired(&m);
+    m.misc.camera_active = 1; m.ts.tv_sec = 8801; TRIP = 70; m.therm.cpu_max_c = 71;
     CHK(fsm_desired(&m) == ASB_STATE_MODERATE, "HEAVY forced on a die at the sustained mark");
     m.therm.cpu_max_c = 45; g_fsm_cfg.camera_hold_max_s = 0; m.ts.tv_sec = 9000;
     CHK(fsm_desired(&m) == ASB_STATE_HEAVY, "camera_hold_max_s=0 no longer holds without a limit");
@@ -5079,9 +5094,33 @@ echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
 echo 1000 > "$T/st/lte_screenoff.since"; printf '3|2|600\n' > "$T/st/lte_screenoff.stats"
 # Not before the SIM is loaded: telephony then answers with its default mask, 5G included.
 printf '#!/bin/sh\n[ "$1" = gsm.sim.state ] && echo "${FX_SIM:-LOADED,ABSENT}"\nexit 0\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
-for _sim in 'NOT_READY' 'PIN_REQUIRED,ABSENT' 'ABSENT' 'LOADED,PIN_REQUIRED' 'PIN_REQUIRED,LOADED' 'LOADED,NOT_READY' 'LOADED,' 'ABSENT,ABSENT'; do
+# The record is for slot 0: its own field decides, and a SIM not ready yet asks for another look.
+echo "60.0 1.0" > "$T/up"; export ASB_LTE_UPTIME_FILE="$T/up"
+for _sim in 'NOT_READY' 'PIN_REQUIRED,ABSENT' 'PIN_REQUIRED,LOADED' 'PUK_REQUIRED,LOADED' 'UNKNOWN,LOADED' ',LOADED'; do
+  [ "$(FX_SIM="$_sim" sh "$L" boot)" = kept_unchecked ] && [ -f "$T/st/lte_screenoff.saved" ] || f "boot did not ask for another look with the SIM at $_sim"
+done
+for _sim in 'ABSENT' 'ABSENT,ABSENT' 'ABSENT,LOADED' 'NETWORK_LOCKED,LOADED'; do
   [ "$(FX_SIM="$_sim" sh "$L" boot)" = kept ] && [ -f "$T/st/lte_screenoff.saved" ] || f "boot dropped the record on a mask read with the SIM at $_sim"
 done
+# The second slot says nothing about a record of the first.
+for _sim in 'LOADED,PIN_REQUIRED' 'LOADED,NOT_READY' 'LOADED,'; do
+  echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
+  [ "$(FX_SIM="$_sim" sh "$L" boot)" = dropped ] || f "a stale record of a loaded SIM stayed because of the other slot ($_sim)"
+done
+printf '1|916481|light\n' > "$T/st/lte_screenoff.saved"
+[ "$(FX_SIM=LOADED,PIN_REQUIRED sh "$L" boot)" = kept_unchecked ] || f "a record of the second SIM was judged by the first"
+# A record that is to be given back waits for its SIM too: the default mask an unread SIM
+# answers with equals the saved one, so the read-back proves nothing.
+echo "$NR_ON" > "$MASK"; printf '0|916481|off\n' > "$T/st/lte_screenoff.saved"
+[ "$(FX_SIM=PIN_REQUIRED,ABSENT sh "$L" boot)" = pending ] && [ -f "$T/st/lte_screenoff.saved" ] || f "a record went before its SIM was ready"
+grep -q 'restore: the SIM of slot 0 is not ready yet - record kept' "$T/st/lte_screenoff.log" || f "the wait for the SIM was not logged"
+printf 'd|916481|off\n' > "$T/st/lte_screenoff.saved"
+[ "$(FX_SIM=LOADED,PIN_REQUIRED sh "$L" boot)" = pending ] || f "a record with no slot did not wait for every SIM"
+FX_SIM=PIN_REQUIRED sh "$L" screen_on; [ -f "$T/st/lte_screenoff.saved" ] || f "the screen-on restore dropped the record before the PIN"
+# NOT_READY long after the start is a SIM switched off in the settings, not one still loading.
+echo "5000.0 1.0" > "$T/up"; echo "$NR_OFF" > "$MASK"; printf '0|916481|off\n' > "$T/st/lte_screenoff.saved"
+[ "$(FX_SIM=NOT_READY,LOADED sh "$L" restore; [ -f "$T/st/lte_screenoff.saved" ] && echo left)" = "" ] || f "a SIM switched off kept its record for good"
+echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"; echo 1000 > "$T/st/lte_screenoff.since"
 [ "$(FX_SIM=LOADED sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed (one loaded SIM)"
 echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"; echo 1000 > "$T/st/lte_screenoff.since"
 [ "$(FX_SIM=LOADED,LOADED sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed (two loaded SIMs)"
@@ -5100,7 +5139,25 @@ echo 11011111110000000000 > "$MASK"; printf '0|916481|off\n' > "$T/st/lte_screen
 echo "$NR_OFF" > "$MASK"; printf 'garbage\n' > "$T/st/lte_screenoff.saved"
 [ "$(sh "$L" boot)" = restored ] && [ "$(cat "$MASK")" = "$NR_ON" ] || f "an unreadable record is no longer repaired at boot"
 rm -f "$T/st/lte_screenoff.saved"
-grep -q 'asb_lte_screenoff.sh" boot 2>/dev/null)" = kept' "$ROOT/service.sh" || f "service.sh still restores unconditionally at boot"
+# service.sh: the REAL block, with sleep counted and the script's answers scripted.
+sed -n '/^  \[ -f \/data\/adb\/asb\/lte_screenoff.saved \] || exit 0$/,/^) &$/p' "$ROOT/service.sh" | sed '$d' > "$T/blk.sh"
+grep -q '^  while :; do$' "$T/blk.sh" || f "service.sh has no bounded boot loop"
+sed -i "s#/data/adb/asb/#$T/bt/#g" "$T/blk.sh"
+mkdir -p "$T/bt" "$T/bm/runtime"
+printf '#!/bin/sh\necho x >> "%s/bt/calls"\nn=$(wc -l < "%s/bt/calls")\na=$(sed -n "${n}p" "%s/bt/answers"); [ -n "$a" ] || a=$(tail -n 1 "%s/bt/answers")\n[ "$a" = restored ] && rm -f "%s/bt/lte_screenoff.saved"\necho "$a"\n' "$T" "$T" "$T" "$T" "$T" > "$T/bm/runtime/asb_lte_screenoff.sh"
+runb() {   # $1 = the answers in order; prints "calls|log"
+  printf '%s\n' $1 > "$T/bt/answers"; : > "$T/bt/calls"; : > "$T/bt/log"; echo '0|1|off' > "$T/bt/lte_screenoff.saved"
+  ( MODDIR="$T/bm"; getprop() { echo 1; }
+    sleep() { [ -n "${NEWREC:-}" ] && [ "$1" = 60 ] && { rm -f "$T/bt/lte_screenoff.saved"; echo '0|1|new' > "$T/bt/lte_screenoff.saved"; touch -d '2001-01-01' "$T/bt/lte_screenoff.saved"; }; :; }
+    asb_log() { echo "$*" >> "$T/bt/log"; }
+    . "$T/blk.sh" )
+  echo "$(grep -c x "$T/bt/calls")|$(cat "$T/bt/log")"
+}
+case "$(runb kept)" in '1|'*'kept LTE'*) ;; *) f "boot block, kept: $(runb kept)" ;; esac
+case "$(runb 'pending pending restored')" in '3|'*'restore done') ;; *) f "boot block, the SIM ready at the third look: $(runb 'pending pending restored')" ;; esac
+case "$(runb 'kept_unchecked kept')" in '2|'*'kept LTE'*) ;; *) f "boot block, kept only after a look: $(runb 'kept_unchecked kept')" ;; esac
+case "$(runb pending)" in '11|'*'restore pending') ;; *) f "boot block has no limit: $(runb pending)" ;; esac
+case "$(NEWREC=1; runb pending)" in '1|'*) ;; *) f "boot block touched a record written after the start: $(NEWREC=1; runb pending)" ;; esac
 ! grep -q 'asb_lte_screenoff.sh" restore' "$ROOT/service.sh" || f "service.sh boot path still calls restore"
 echo net_screen_off_lte=1 > "$T/mod/config/governor.conf"
 [ "$fail" = 0 ] && echo "PASS lte screen-off restore runtime"
@@ -25587,13 +25644,27 @@ for ev in 'x x ,{mConnectionStatus=SecondaryServing,mNetworkType=NR,mBand=78}' '
   set -- $ev; [ "$1" = x ] && o="" || o="$1"; [ "${2:-x}" = x ] && n="" || n="$2"; [ "${3:-x}" = x ] && c="" || c="$3"
   dump "$o" "$n" "$c" "${4:-}"
   absent && f "an NR leg ($ev) read as no 5G"
-  [ "$(cat "$NRF" 2>/dev/null)" = seen ] || f "an NR leg ($ev) was not remembered"
+  case "$(cat "$NRF" 2>/dev/null)" in "seen "[0-9]*" 0") : ;; *) f "an NR leg ($ev) was not remembered" ;; esac
   grep -q 'light: 5G look - .*5G is here' "$LOG" || f "the look that saw a leg ($ev) was not logged"
 done
 reset; echo "$NR_ON" > "$MASK"; echo "  mServiceState={accessNetworkTechnology=NR nrState=NONE}" > "$NRDUMP"
 absent && f "an NR registration read as no 5G"
-[ "$(cat "$NRF" 2>/dev/null)" = seen ] || f "an NR registration was not remembered"
+case "$(cat "$NRF" 2>/dev/null)" in "seen "[0-9]*) : ;; *) f "an NR registration was not remembered" ;; esac
 dump; absent; absent; absent && f "looks after 5G was once seen counted toward no 5G"
+[ -f "$NONR" ] && f "a fresh 5G leg was forgotten"
+# ... but not for good: two weeks later (and for a mark of an older build, which has no time)
+# looks are taken again. The word stays until they have an answer; a leg renews it, as many
+# looks in a row as always end in "never".
+for old in "seen $(( $(date +%s) - 1209601 )) 0" seen; do
+  reset; echo "$NR_ON" > "$MASK"; echo "$old" > "$NRF"
+  absent && f "the first look after two weeks said no 5G ($old)"
+  case "$(cat "$NRF")" in "seen "*" 1") : ;; *) f "an old 5G leg was not looked at again ($old): $(cat "$NRF")" ;; esac
+  dump '' '' ',{mConnectionStatus=SecondaryServing,mNetworkType=NR,mBand=78}'
+  absent; case "$(cat "$NRF")" in "seen "*" 0") : ;; *) f "a new leg did not renew the mark ($old): $(cat "$NRF")" ;; esac
+  [ $(( $(date +%s) - $(cut -d' ' -f2 "$NRF") )) -lt 60 ] || f "the renewed mark kept its old time"
+  echo "$old" > "$NRF"; dump; absent; absent; absent || f "5G gone for good was never noticed ($old)"
+  [ -f "$NONR" ] && [ ! -f "$NRF" ] || f "the old mark outlived the verdict ($old)"
+done
 
 # The icon without a leg - the owner's case, NR_NSA on LTE band 3 - and "not restricted" are a
 # third answer: never "seen", never a step toward "never", however often it is looked at.
@@ -25709,6 +25780,7 @@ if [ -n "$GC" ]; then
   grep -q '"/data/' "$T/rg/t.c" && f "the fixture would read a real path"
   "$GC" -O1 -Wall -Werror -o "$T/rg/t" "$T/rg/t.c" 2>"$T/rg/cc.log" || f "radio check fixture did not compile: $(head -n 3 "$T/rg/cc.log")"
   rg() { rm -f "$T/rg/lte_light.pid" "$T/rg/lte_light.nr"; [ -n "$1" ] && echo "$1" > "$T/rg/lte_light.pid"; [ "$2" = - ] || printf '%s\n' "$2" > "$T/rg/lte_light.nr"; "$T/rg/t"; }
+  [ "$(rg $$ 'seen 1766640000 2')" = '1 1' ] || f "a 5G leg with its time is not read: $(rg $$ 'seen 1766640000 2')"
   [ "$(rg $$ seen)" = '1 1' ] || f "a live watcher with an NR leg seen: $(rg $$ seen)"
   [ "$(rg $$ 7)" = '1 0' ] || f "a look count without an NR leg read as 5G seen, or the watcher as gone: $(rg $$ 7)"
   [ "$(rg $$ -)" = '1 0' ] || f "no look taken yet: $(rg $$ -)"

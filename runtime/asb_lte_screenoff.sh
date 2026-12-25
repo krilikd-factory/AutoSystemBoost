@@ -98,7 +98,14 @@ LIGHT_TICK_LTE_S="${ASB_LTE_LIGHT_TICK_LTE_S:-10}"
 # arms and never finished. NONR stops the watcher: "mask" when the SIM does not allow 5G,
 # "never <epoch>" after NONR_CHECKS looks with 5G allowed on mobile data never saw an NR cell.
 NONR="$STATE_DIR/lte_light.nonr"
-NRF="$STATE_DIR/lte_light.nr"                     # "seen", or the number of looks without NR
+# "seen <epoch> <misses>" once a look found an NR leg, before that the number of looks without
+# one. A "seen" is not for good: a phone taken to a place without 5G, or a carrier that dropped
+# it, would keep Smart comparing two identical radios for ever. After NR_SEEN_S looks are taken
+# again; a leg renews the time, NONR_CHECKS looks in a row without one end in "never" as usual.
+# The word stays in the file meanwhile, so nothing changes until that is known. A "seen" from an
+# older build carries no time and is looked at again at the next chance.
+NRF="$STATE_DIR/lte_light.nr"
+NR_SEEN_S="${ASB_LTE_NR_SEEN_S:-1209600}"         # two weeks
 NONR_CHECKS="${ASB_LTE_NONR_CHECKS:-12}"
 # test15: one look per 20 min by a stored time. The count used to live in the loop, which starts
 # again at every screen-on, so each unlock on mobile data took a look within a minute and twelve
@@ -116,6 +123,7 @@ LIGHT_HOLD_MAX_S="${ASB_LTE_LIGHT_HOLD_MAX_S:-2400}"
 LIGHT_FLAP_S="${ASB_LTE_LIGHT_FLAP_S:-300}"
 LHOLDN="$STATE_DIR/lte_light.holdlen"
 LABF="${ASB_LTE_LAB_FILE:-/dev/.asb/lab_radio}"
+UPTIMEF="${ASB_LTE_UPTIME_FILE:-/proc/uptime}"
 # Screen off: a window at this rate is a transfer (a download, an update, a backup), which
 # finishes sooner on 5G - not the stream this mode is for (fix131).
 OFF_BULK_KBPS="${ASB_LTE_OFF_BULK_KBPS:-3000}"
@@ -186,6 +194,36 @@ _data_slot() {
          | grep -E "(^|[^A-Za-z])id=${_s}([^0-9]|$)" | grep -m1 -oE 'simSlotIndex=[0-9]+' | cut -d= -f2)"
   case "$_sl" in ''|*[!0-9]*) _sl=d ;; esac
   printf '%s' "$_sl"
+}
+
+# What the SIM of a record's slot says: "loaded", "waits" (PIN, PUK, not read yet) or "other"
+# (absent, an error, a ROM that prints nothing). gsm.sim.state has one field per slot, so the
+# record's own field is the one that counts; for "d" - no slot known - every field must be
+# loaded or absent. A SIM the user has switched off reads NOT_READY for good, so that word
+# means "not read yet" in the first quarter of an hour after the start only.
+_sim_of() {   # $1 = slot or d
+  _so="$(getprop gsm.sim.state 2>/dev/null | tr -d ' \r')"
+  [ -n "$_so" ] || { echo other; return 0; }
+  if [ "$1" = d ]; then
+    _sf=LOADED
+    case ",$_so," in
+      *,PIN_REQUIRED,*|*,PUK_REQUIRED,*) _sf=PIN_REQUIRED ;;
+      *,NOT_READY,*|*,UNKNOWN,*|*,,*) _sf=NOT_READY ;;
+      *,LOADED,*) : ;;
+      *) _sf=ABSENT ;;
+    esac
+  else
+    _sf="$(printf '%s' "$_so" | cut -d, -f$(( $1 + 1 )))"
+  fi
+  case "$_sf" in
+    LOADED) echo loaded ;;
+    PIN_REQUIRED|PUK_REQUIRED) echo waits ;;
+    NOT_READY|UNKNOWN|'')
+      _su="$(cut -d. -f1 "$UPTIMEF" 2>/dev/null)"
+      case "$_su" in ''|*[!0-9]*) _su=0 ;; esac
+      if [ "$_su" -lt 900 ]; then echo waits; else echo other; fi ;;
+    *) echo other ;;
+  esac
 }
 
 # Slot argument for cmd phone: none for "d".
@@ -412,6 +450,14 @@ do_restore() {
   _sub="$(printf '%s' "$_sub" | tr -d ' \r')"; _orig="$(printf '%s' "$_orig" | tr -d ' \r')"
   _bad=0
   case "$_sub" in d|[0-9]|[0-9][0-9]) : ;; *) _bad=1 ;; esac
+  # A SIM that still waits for its PIN, or is not read yet, answers with telephony's default
+  # mask, which is what a typical record holds: the read-back would match while nothing had
+  # been written, the record would go, and the SIM's own LTE-only mask would stay in force
+  # with nothing left to give 5G back. The record waits; every screen-on tries again.
+  if [ "$_bad" = 0 ] && [ "$(_sim_of "$_sub")" = waits ]; then
+    _log "restore: the SIM of slot $_sub is not ready yet - record kept, will retry"
+    return 0
+  fi
   case "$_orig" in ''|*[!0-9]*) _bad=1 ;; esac
   if [ "$_bad" = 1 ]; then
     # Never just drop it: the one thing apply ever removed is the NR bit, so give that
@@ -725,6 +771,18 @@ _nr_look_due() {
   return 0
 }
 
+# 0 while a "seen" is fresh: no look is needed. _nrw/_nrt/_nrm = the word, its time, its misses.
+_nr_seen_fresh() {
+  _nrw=""; _nrt=0; _nrm=0
+  [ -r "$NRF" ] && IFS=' ' read -r _nrw _nrt _nrm < "$NRF" 2>/dev/null
+  case "$_nrt" in ''|*[!0-9]*) _nrt=0 ;; esac
+  case "$_nrm" in ''|*[!0-9]*) _nrm=0 ;; esac
+  [ "$_nrw" = seen ] || return 1
+  _nrn="$(date +%s)"; case "$_nrn" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_nrn" -ge "$_nrt" ] || return 0
+  [ $(( _nrn - _nrt )) -lt "$NR_SEEN_S" ]
+}
+
 # 0 = no 5G here (NONR written). Looks only with 5G allowed by us (no record): while LTE is held
 # the modem shows no NR whatever the cell.
 #
@@ -736,7 +794,7 @@ _nr_look_due() {
 # with nothing readable in it counts for nothing. Every look is logged with what it saw (_nr_saw).
 _nr_absent() {
   _nr_saw=held
-  [ "$(cat "$NRF" 2>/dev/null)" = seen ] && { _nr_saw=leg; return 1; }
+  _nr_seen_fresh && { _nr_saw=leg; return 1; }
   [ -f "$SAVE" ] && return 1
   _ns="$(_data_slot)" || _ns=d
   _nm="$(_get_mask "$_ns")" && [ $(( _nm & NR_BIT )) -eq 0 ] && { _nr_saw=mask; echo mask > "$NONR"; return 0; }
@@ -749,7 +807,7 @@ _nr_absent() {
     *nrState=CONNECTED*) _nw="an NR leg connected" ;;
   esac
   if [ -n "$_nw" ]; then
-    _nr_saw=leg; echo seen > "$NRF"
+    _nr_saw=leg; echo "seen $(date +%s) 0" > "$NRF"
     _log "light: 5G look - $_nw, 5G is here"
     return 1
   fi
@@ -764,20 +822,22 @@ _nr_absent() {
       return 1 ;;
   esac
   _nr_saw=none
-  _nc="$(cat "$NRF" 2>/dev/null)"; case "$_nc" in ''|*[!0-9]*) _nc=0 ;; esac
-  _nc=$(( _nc + 1 )); echo "$_nc" > "$NRF"
+  if [ "$_nrw" = seen ]; then _nc=$(( _nrm + 1 )); echo "seen $_nrt $_nc" > "$NRF"
+  else
+    _nc="$_nrw"; case "$_nc" in ''|*[!0-9]*) _nc=0 ;; esac
+    _nc=$(( _nc + 1 )); echo "$_nc" > "$NRF"
+  fi
   _log "light: 5G look - no NR leg and no 5G icon with data flowing ($_nc of $NONR_CHECKS)"
   [ "$_nc" -ge "$NONR_CHECKS" ] || return 1
-  echo "never $(date +%s)" > "$NONR"; return 0
+  echo "never $(date +%s)" > "$NONR"; rm -f "$NRF"; return 0
 }
 
 do_light_loop() {
   # test65: _mob=1 once a tick has seen mobile data and taken the rmnet baseline. On Wi-Fi the
   # watcher keeps the slow tick and reads no rmnet counters; back on mobile, one tick re-baselines.
   _prev=0; _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
-  # 1 once an NR leg has been seen: no look is taken after that.
-  _nrS=0; _nf=""; [ -r "$NRF" ] && read -r _nf < "$NRF" 2>/dev/null
-  [ "$_nf" = seen ] && _nrS=1
+  # 1 while an NR leg seen lately stands: no look is taken then.
+  _nrS=0; _nr_seen_fresh && _nrS=1
   while :; do
     _tk="$LIGHT_TICK_S"
     if [ "$_mob" = 1 ] && [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ]; then _tk="$LIGHT_TICK_LTE_S"; fi
@@ -911,26 +971,18 @@ case "$1" in
     # with no minutes booked (its apply is closed with zero seconds, as for the other dropped
     # record) and nothing applied again - the watcher decides from here. The record's own slot
     # is asked; an unreadable mask or record changes nothing here.
-    _bdrop=0
+    # Answers: dropped, kept, kept_unchecked (kept, but its SIM was not ready to be asked: the
+    # caller comes back), pending (a restore still to do), restored.
+    _bdrop=0; _bsim=other
     if [ -f "$SAVE" ]; then
       _bs=""; IFS='|' read -r _bs _bo < "$SAVE" 2>/dev/null
       case "$_bs" in
         d|[0-9]|[0-9][0-9])
-          # Only with every SIM in the phone loaded: before a subscription is read telephony
-          # answers with its default mask, 5G included, and a record dropped on that would
-          # leave the SIM's own LTE-only mask in force with nothing left to give 5G back. The
-          # property has one field per slot, so a second SIM that is loaded says nothing about
-          # a data SIM still waiting for its PIN: each field must be LOADED or ABSENT.
-          _bsim=0; _bst="$(getprop gsm.sim.state 2>/dev/null)"
-          case ",$_bst," in
-            *,,*) ;;
-            *,LOADED,*)
-              case ",$(printf '%s' "$_bst" | sed 's/LOADED//g; s/ABSENT//g')," in
-                *[!,]*) ;;
-                *) _bsim=1 ;;
-              esac ;;
-          esac
-          if [ "$_bsim" = 1 ] && _bm="$(_get_mask "$_bs")" && [ $(( _bm & NR_BIT )) -ne 0 ]; then
+          # Only with the record's SIM loaded: before a subscription is read telephony answers
+          # with its default mask, 5G included, and a record dropped on that would leave the
+          # SIM's own LTE-only mask in force with nothing left to give 5G back.
+          _bsim="$(_sim_of "$_bs")"
+          if [ "$_bsim" = loaded ] && _bm="$(_get_mask "$_bs")" && [ $(( _bm & NR_BIT )) -ne 0 ]; then
             rm -f "$SAVE" "$SINCE" 2>/dev/null
             [ -f "$SAVE" ] || { _bdrop=1; _stats_add 0 1 0; _log "boot: record said LTE but 5G is allowed - record dropped"; }
           fi ;;
@@ -940,10 +992,10 @@ case "$1" in
       echo dropped
     elif [ -f "$SAVE" ] && [ "$(_saved_reason)" = light ] && [ "$(_cfg net_lte_light)" = "1" ] && [ ! -f "$UNSUP" ]; then
       _log "boot: kept LTE (light-traffic record, 5G only when needed is on) - the light watcher decides"
-      echo kept
+      if [ "$_bsim" = waits ]; then echo kept_unchecked; else echo kept; fi
     else
       do_disarm; do_light_stop; rm -f "$RETRYF" 2>/dev/null; do_restore
-      echo restored
+      if [ -f "$SAVE" ]; then echo pending; else echo restored; fi
     fi ;;
   status)
     printf 'enabled=%s\n' "$(_cfg net_screen_off_lte)"

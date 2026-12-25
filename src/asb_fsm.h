@@ -2081,6 +2081,11 @@ static asb_state_t fsm_desired(const asb_metrics_t *m) {
     }
     return s;
 }
+/* A camera app has come in front of another one inside the same camera session: the guard
+ * starts over there (writer_camera_guard), and so does this clock - without it a recording
+ * right after a video call got its ceilings back and not the state. The temperature
+ * release above is untouched. */
+static void asb_cam_hold_restart(void) { cam_hold_running = 0; }
 
 /* SUSTAINED that keeps coming back stays longer each time (fix181).
  *

@@ -2809,7 +2809,7 @@ static void writer_camera_guard(int active, const char *front_pkg) {
             /* A camera app in front is the guard's own case again, whatever stood there
              * before: a recording that follows a call within the grace, or a return from a
              * look at another app, gets the guard back through the engage branch below. */
-            if (kind == 1) g_cam_guard_expired = 0;
+            if (kind == 1) { g_cam_guard_expired = 0; asb_cam_hold_restart(); }
         }
     }
     /* Time-limit an active guard. A burst is a burst; past camera_hold_max_s this is a
