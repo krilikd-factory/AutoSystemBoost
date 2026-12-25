@@ -1367,6 +1367,12 @@ static int    g_cam_guard_front = 0;
  * middle of one, lands in the same unbroken session, and a clock started with the guard had
  * long run out by then. */
 static time_t g_cam_guard_other_since = 0;
+/* This camera session has already run out its limit once, as a call. A camera app in front
+ * still gets the guard back, but the last named app no longer stands through the launcher
+ * or the shade: there the call is what holds the camera again, and its clock starts. Without
+ * this a look into a camera app during a long call, then the home screen with the call in a
+ * floating window, kept every ceiling raised for the rest of the call. */
+static int    g_cam_guard_was_call = 0;
 static int writer_cam_pkg_is_camera(const char *pkg) {
     static const char want[] = "camera";
     if (!pkg) return 0;
@@ -2789,8 +2795,13 @@ static void writer_camera_guard(int active, const char *front_pkg) {
      * the next tick with a new clock - a 25-minute video call read camera_hold=1 in 16 of 17
      * samples with camera_hold_max_s=180. */
     int cam = active;
-    if (!cam) { g_cam_guard_front = 0; g_cam_guard_other_since = 0; }
-    else if (front_pkg && front_pkg[0]) {
+    if (!cam) { g_cam_guard_front = 0; g_cam_guard_other_since = 0; g_cam_guard_was_call = 0; }
+    else if (!(front_pkg && front_pkg[0])) {
+        if (g_cam_guard_was_call && g_cam_guard_front == 1) {
+            g_cam_guard_front = 2;
+            g_cam_guard_other_since = time(NULL);
+        }
+    } else {
         int kind = writer_cam_pkg_is_camera(front_pkg) ? 1 : 2;
         if (kind != g_cam_guard_front) {
             g_cam_guard_front = kind;
@@ -2810,6 +2821,7 @@ static void writer_camera_guard(int active, const char *front_pkg) {
          * pulling the declaration forward for one line would tangle the include order.
          * The state file already publishes camera_hold, so the transition is observable. */
         g_cam_guard_expired = 1;
+        g_cam_guard_was_call = 1;
         active = 0;   /* fall into the release branch below */
     }
     /* Stay released until the camera stops or a camera app comes in front, or the next tick

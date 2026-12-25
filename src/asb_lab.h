@@ -254,6 +254,7 @@ typedef struct {
     long long mobile_bytes;     /* cumulative mobile rx+tx, -1 unknown */
     int       radio_ok;         /* the light-traffic watcher is on and can act */
     int       radio_watch;      /* the light-traffic watcher runs (screen on or off) */
+    int       radio_blind;      /* the watcher has not seen an NR leg yet: no trial block starts */
     int       mem_ok;           /* lab memory-bus control allowed (smart_lab_mem=1) */
     int       rec_on_busy;      /* the records try a setting for this screen-on situation now */
     int       rec_off_busy;     /* ... for this screen-off situation */
@@ -2367,7 +2368,7 @@ static int asb_lab_on_eligible(int k, const asb_lab_in_t *in, int app_slot) {
     if (!ok) return 0;
     if (asb_lab_is_app(k)) return app_slot == k - LAB_APP0 && !in->smooth_testing;
     if (app_slot >= 0 || in->rec_on_busy) return 0;
-    if (k == LAB_RADIO) return in->radio_ok && in->on_mobile;
+    if (k == LAB_RADIO) return in->radio_ok && !in->radio_blind && in->on_mobile;
     if (k == LAB_MEM_ON) return in->mem_ok && g_mem_probe == 1 && asb_mem_active_voters() > 0;
     return 0;
 }

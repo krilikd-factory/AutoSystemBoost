@@ -8502,6 +8502,29 @@ int main(int argc, char **argv) {
         printf("kx_off watcher_off=%s watcher_on=%s\n", st[0] == 0 ? "idle" : "busy", st[1] == 1 ? "trial" : "other");
         return 0;
     }
+    if (!strcmp(mode, "radio_blind")) {
+        /* The watcher runs but has not seen an NR leg: no radio block starts, and a default the
+         * lab decided earlier stays in force; once a leg is seen the trial runs again. */
+        asb_lab_in_t in = base(); in.radio_ok = 1; in.radio_watch = 1; in.radio_blind = 1; in.on_mobile = 1;
+        long long bytes = 0; int started = 0, arm_min = 1;
+        g_lab.k[LAB_RADIO].champion = g_lab.k[LAB_RADIO].challenger = 1;
+        for (int t = 0; t < 3 * 3600; t += 10) {
+            step(&in, 10); in.ma = 650; bytes += 200 * 1024; in.mobile_bytes = bytes;
+            asb_lab_tick(&in);
+            if (g_lab_on.active && g_lab_on.knob == LAB_RADIO) started = 1;
+            if (t > 60 && !g_lab_radio_arm) arm_min = 0;
+        }
+        unsigned long before = g_lab_blocks_radio;
+        in.radio_blind = 0;
+        int seen_started = 0;
+        for (int t = 0; t < 3 * 3600 && !seen_started; t += 10) {
+            step(&in, 10); in.ma = 650; bytes += 200 * 1024; in.mobile_bytes = bytes;
+            asb_lab_tick(&in);
+            if (g_lab_on.active && g_lab_on.knob == LAB_RADIO) seen_started = 1;
+        }
+        printf("radio_blind started=%d blocks=%lu default_in_force=%d after_seen=%d\n", started, before, arm_min, seen_started);
+        return 0;
+    }
     if (!strcmp(mode, "migrate")) {
         printf("migrate radio=%d wins=%u memoff_pairs=%u memoff_blocks=%u version=%u dirty=%d\n", g_lab.k[LAB_RADIO].champion,
                g_lab.k[LAB_RADIO].wins, g_lab.k[LAB_MEM_OFF].pairs, g_lab.k[LAB_MEM_OFF].blocks, g_lab.version, g_lab_dirty);
@@ -8834,6 +8857,9 @@ out="$("$T/lab" kx_off)" || fail "kx_off run failed: $out"
 echo "$out" | grep -x 'kx_off watcher_off=idle watcher_on=trial' >/dev/null || fail "a radio trial with no 5G watcher still reads as an experiment (14.12 Bugs): $out"
 grep -q "sed -n 's/^pairx|//p' \"\$_slf\"" "$ROOT/tools/asb_diag.sh" && grep -q 'pairs not made: temperature apart' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show the pair rejection reasons"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+rm -f "$T/lab.bin" "$T/lab.bin.tmp"
+out="$("$T/lab" radio_blind)" || fail "radio_blind run failed: $out"
+echo "$out" | grep -x 'radio_blind started=0 blocks=0 default_in_force=1 after_seen=1' >/dev/null || fail "the radio trial without an NR leg seen: no block may start, the decided default stays in force, and the trial runs once a leg is seen: $out"
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" recheck)" || fail "recheck run failed: $out"
 echo "$out" | grep 'recheck mem=1/0 app=0/0 first_off=0/1 first_app=1/1' >/dev/null || fail "re-checks of a moved champion do not run, or the first exploration changed: $out"

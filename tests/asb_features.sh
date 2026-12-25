@@ -1327,6 +1327,16 @@ int main(void) {
         "a recording right after an expired call got the guard for %d s of 600", held);
     camera_off();
     CHK(nodes_back(), "the recording after the call did not put its ceilings back");
+    /* A call past its limit, a few seconds in a camera app, then the home screen with the call
+     * in a floating window: the call's clock runs again, the guard is not back for good. */
+    held = stream(200, "com.example.chat");
+    held = stream(5, "com.example.camera") + stream(600, "");
+    CHK(held >= 5 && held <= 5 + g_asb_cfg.camera_hold_max_s + 1 && g_cam_guard_expired && !g_cam_guard_on,
+        "a look into a camera app gave an expired call the guard for %d s of 605", held);
+    stream(1, "");
+    CHK(nodes_back(), "the call after a look into a camera app did not get its ceilings back");
+    camera_off();
+    CHK(!g_cam_guard_was_call, "the camera stopping did not forget the expired call");
     /* A look at another app in the middle of a long recording costs nothing. */
     held = stream(240, "com.example.camera") + stream(8, "com.example.gallery") + stream(600, "com.example.camera");
     CHK(held == 848 && g_raises == 1 && !g_cam_guard_expired, "a look at another app cost a recording its guard (%d s of 848)", held);
@@ -25678,27 +25688,31 @@ grep -q 'lte_light.nonr \]; then _lc net nosup' "$ROOT/action.sh" || f "action l
 for l in ar de es fr hy id it pt ru tr uk zh; do
   grep -q '^T_N_LTE_LIGHT_NONR="' "$ROOT/runtime/i18n/action_$l.sh" || f "T_N_LTE_LIGHT_NONR missing: $l"
 done
-# The Smart lab's radio trial needs a place where 5G is: the REAL governor check answers 1
-# only with a live watcher AND the watcher's own "seen" - a look count, an empty file or no
-# file keeps the trial out (two arms on the same radio cannot be told apart).
+# The Smart lab's radio trial needs a place where 5G is: the REAL governor check says "watcher
+# alive" as before (a default the lab has decided stays in force on that alone) and, apart
+# from it, "an NR leg was seen" - only the watcher's own "seen" counts, never a look count,
+# an empty file or no file. New trial blocks wait for the second; the lab's eligibility reads it.
 GC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { GC="$c"; break; }; done
 if [ -n "$GC" ]; then
   mkdir -p "$T/rg"
   { printf '#include <stdio.h>\n#include <string.h>\n#include <signal.h>\n#include <unistd.h>\n#include <sys/types.h>\n'
     echo 'static int g_lab_radio_ok = 0; static long g_lab_radio_ts = 0;'
-    sed -n '/^static int asb_lab_radio_watcher_live(long now) {$/,/^}$/p' "$ROOT/src/asb_governor.c"
-    echo 'int main(void) { printf("%d\n", asb_lab_radio_watcher_live(1000)); return 0; }'; } > "$T/rg/t.c"
+    sed -n '/^static int g_lab_radio_nr = 0;$/,/^}$/p' "$ROOT/src/asb_governor.c"
+    echo 'int main(void) { int w = asb_lab_radio_watcher_live(1000); printf("%d %d\n", w, g_lab_radio_nr); return 0; }'; } > "$T/rg/t.c"
   grep -q 'asb_lab_radio_watcher_live(long now) {' "$T/rg/t.c" || f "the governor's radio watcher check was not found"
   sed -i "s#/data/adb/asb/#$T/rg/#g" "$T/rg/t.c"
   grep -q '"/data/' "$T/rg/t.c" && f "the fixture would read a real path"
   "$GC" -O1 -Wall -Werror -o "$T/rg/t" "$T/rg/t.c" 2>"$T/rg/cc.log" || f "radio check fixture did not compile: $(head -n 3 "$T/rg/cc.log")"
   rg() { rm -f "$T/rg/lte_light.pid" "$T/rg/lte_light.nr"; [ -n "$1" ] && echo "$1" > "$T/rg/lte_light.pid"; [ "$2" = - ] || printf '%s\n' "$2" > "$T/rg/lte_light.nr"; "$T/rg/t"; }
-  [ "$(rg $$ seen)" = 1 ] || f "a live watcher with an NR leg seen does not open the radio trial"
-  [ "$(rg $$ 7)" = 0 ] || f "the radio trial runs on a look count without an NR leg"
-  [ "$(rg $$ -)" = 0 ] || f "the radio trial runs with no look taken yet"
-  [ "$(rg $$ '')" = 0 ] || f "the radio trial runs on an empty look file"
-  [ "$(rg '' seen)" = 0 ] || f "the radio trial runs without a watcher"
-  [ "$(rg 999999999 seen)" = 0 ] || f "the radio trial runs on a dead watcher"
+  [ "$(rg $$ seen)" = '1 1' ] || f "a live watcher with an NR leg seen: $(rg $$ seen)"
+  [ "$(rg $$ 7)" = '1 0' ] || f "a look count without an NR leg read as 5G seen, or the watcher as gone: $(rg $$ 7)"
+  [ "$(rg $$ -)" = '1 0' ] || f "no look taken yet: $(rg $$ -)"
+  [ "$(rg $$ '')" = '1 0' ] || f "an empty look file: $(rg $$ '')"
+  [ "$(rg '' seen)" = '0 0' ] || f "no watcher: $(rg '' seen)"
+  [ "$(rg 999999999 seen)" = '0 0' ] || f "a dead watcher: $(rg 999999999 seen)"
+  grep -q 'li.radio_blind = li.radio_watch && !g_lab_radio_nr;' "$ROOT/src/asb_governor.c" || f "the lab is not told that no NR leg was seen"
+  grep -q 'if (k == LAB_RADIO) return in->radio_ok && !in->radio_blind && in->on_mobile;' "$ROOT/src/asb_lab.h" || f "a radio trial block starts without an NR leg seen"
+  grep -q 'g_lab_radio_arm = in->radio_ok ? asb_lab_arm_in_force(LAB_RADIO) : 0;' "$ROOT/src/asb_lab.h" || f "the decided radio default no longer follows the watcher alone"
 fi
 [ "$fail" = 0 ] && echo "PASS lte no 5g: a SIM or region without 5G stops the light watcher (Smart skips its 5G trial); 5G allowed again or a week later starts it"
 exit "$fail"

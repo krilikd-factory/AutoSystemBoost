@@ -2205,27 +2205,32 @@ static unsigned long long asb_thread_cpu_us(void) {
     return (unsigned long long)t.tv_sec * 1000000ULL + (unsigned long long)t.tv_nsec / 1000ULL;
 }
 static long g_lab_mobile_ts = 0, g_lab_wifi_ts = 0, g_lab_radio_ts = 0;
+static int g_lab_radio_nr = 0;
 static int asb_lab_radio_watcher_live(long now) {
     if (g_lab_radio_ts && now >= g_lab_radio_ts && now - g_lab_radio_ts < 60) return g_lab_radio_ok;
     g_lab_radio_ts = now;
     g_lab_radio_ok = 0;
+    g_lab_radio_nr = 0;
     FILE *f = fopen("/data/adb/asb/lte_light.pid", "re");
     if (!f) return 0;
     long pid = 0;
     if (fscanf(f, "%ld", &pid) != 1) pid = 0;
     fclose(f);
     if (pid > 1 && kill((pid_t)pid, 0) == 0) {
-        /* The radio trial compares LTE with 5G, so it needs a place where 5G is: the watcher
-         * writes "seen" once a look found an NR leg. Until then the two arms are the same
-         * radio - in a region without 5G, with traffic too light for the watcher to reach its
-         * "never" verdict, the trial ran for weeks and could not end. Same file, same minute. */
+        g_lab_radio_ok = 1;
+        /* A trial of LTE against 5G needs a place where 5G is: the watcher writes "seen" once
+         * a look found an NR leg. Until then the two arms are the same radio - in a region
+         * without 5G, with traffic too light for the watcher to reach its "never" verdict, the
+         * trial ran for weeks and could not end. Only new trial blocks wait for it
+         * (asb_lab_in_t.radio_blind); a default the lab has already decided stays in force
+         * with the watcher alone, as it always did. Same minute as the pid file. */
         char nr[8] = "";
         FILE *n = fopen("/data/adb/asb/lte_light.nr", "re");
         if (n) {
             if (fscanf(n, "%7s", nr) != 1) nr[0] = '\0';
             fclose(n);
         }
-        if (strcmp(nr, "seen") == 0) g_lab_radio_ok = 1;
+        if (strcmp(nr, "seen") == 0) g_lab_radio_nr = 1;
     }
     return g_lab_radio_ok;
 }
@@ -2299,6 +2304,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     li.mobile_bytes = (long long)g_rmnet_rx_prev + (long long)g_rmnet_tx_prev;
     li.radio_watch = li.enabled && asb_lab_radio_watcher_live(now);
     li.radio_ok = li.radio_watch && m->misc.screen_on;
+    li.radio_blind = li.radio_watch && !g_lab_radio_nr;
     li.mem_ok = li.enabled && g_asb_cfg.smart_lab_mem;
     li.rec_on_busy = on_busy;
     li.rec_off_busy = off_busy;
