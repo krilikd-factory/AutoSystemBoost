@@ -4263,9 +4263,9 @@ fail() { echo "FAIL logkit traffic edge: $*" >&2; exit 1; }
 # The program between the quotes of  _meas="$(awk -F'|' -v A=.. -v Z=.. '<program>' file)".
 awk '/_meas="\$\(awk -F.\|. -v A="\$_a" -v Z="\$_z" .\$1/ { on = 1 }
      on { print }
-     on && /END \{ printf "%d %d %d", m \+ 0, e \+ 0, wf \+ 0 \}/ { exit }' "$SRC" \
+     on && /END \{ printf "%d %d %d %d", m \+ 0, e \+ 0, wf \+ 0, u \+ 0 \}/ { exit }' "$SRC" \
   | sed -e "1s/^.*-v Z=\"\$_z\" '//" -e "\$s/' \"\$LK_OUT_DIR.*\$//" > "$TMP/meas.awk"
-grep -q 'else if (ps != \$5 || md) e += b - pb' "$TMP/meas.awk" || fail "edge accounting not found"
+grep -q 'else if (ps != \$5 || md) { e += b - pb;' "$TMP/meas.awk" || fail "edge accounting not found"
 # epoch|...|screen(5)|...|wifi_rx(24)|wifi_tx(25)|rmnet_rx(26)|rmnet_tx(27): only the columns
 # the program reads matter. fix148: Wi-Fi with the screen off is the third figure; a Wi-Fi
 # counter that went backwards (interface restarted) adds nothing.
@@ -4277,7 +4277,15 @@ row() { printf '%s|x|x|x|%s|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|%s|0|%s|%s\n' "$
   row 1300 0 3145928 0 1049076  # +1 MiB mobile, +1 MiB Wi-Fi
   row 1302 1 9437384 0 9999999; } > "$TMP/bt.txt"   # the morning: +6 MiB across the screen-on edge
 out="$(awk -F'|' -v A=1100 -v Z=1301 -f "$TMP/meas.awk" "$TMP/bt.txt")"
-[ "$out" = "3145728 6291456 3145728" ] || fail "measured/edge/Wi-Fi split wrong: $out"
+[ "$out" = "3145728 6291456 3145728 0" ] || fail "measured/edge/Wi-Fi split wrong: $out"
+# Reads that fail around the screen coming on: a short gap is bridged and marked, a gap of two
+# hours - most of it use after the phase - adds nothing and gives its length instead.
+bad() { printf '%s|x|x|x|%s|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|||||\n' "$1" "$2"; }
+gapcase() { { row 1000 0 100 0 0; row 1100 0 200 0 0; bad 1200 0; bad 1290 1; row "$1" 1 5000000 0 0; } > "$TMP/gap.txt"
+  awk -F'|' -v A=1000 -v Z=1289 -f "$TMP/meas.awk" "$TMP/gap.txt"; }
+[ "$(gapcase 1500)" = "100 4999800 0 1" ] || fail "a short gap over the edge: $(gapcase 1500)"
+[ "$(gapcase 8300)" = "100 0 0 7200" ] || fail "a two-hour gap was counted as this phase's traffic: $(gapcase 8300)"
+grep -q 'could not be read for %d min across the end of this phase' "$SRC" || fail "a long gap is not reported"
 grep -q 'in the interval the screen changed state' "$SRC" || fail "edge traffic not printed"
 grep -q 'measured screen-off mobile traffic %.1f MiB, Wi-Fi %.1f MiB' "$SRC" || fail "Wi-Fi not printed beside mobile"
 echo "PASS logkit traffic edge: screen-off measured and screen-change edge reported apart, adding up to the table, Wi-Fi beside mobile"

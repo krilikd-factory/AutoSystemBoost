@@ -2052,6 +2052,9 @@ window 28800 80 78 6059000 5950000 $(( DAY + 700000 ))
 [ "$(g off_last)" = 18 ] && [ "$(g off_last_src)" = 2 ] || f "two steps, 1.49 % counted: $(g off_last) src $(g off_last_src), want 18 by the counter"
 window 28800 80 80 6059000 6058990 $(( DAY + 800000 ))
 [ "$(g off_last)" = 0 ] && [ "$(g off_last_src)" = 1 ] && [ "$(g off_last_under)" = 13 ] || f "no step, a counter that did not show: $(g off_last)/$(g off_last_src)/$(g off_last_under), want 0/1/13"
+# A night that began at a held 100 %: 2.5 % counted, one step shown. The counter tells it.
+window 28800 100 99 7300000 7117500 $(( DAY + 850000 ))
+[ "$(g off_last)" = 31 ] && [ "$(g off_last_src)" = 2 ] || f "a night from a held 100 %: $(g off_last) src $(g off_last_src), want 31 by the counter"
 window 7200 80 79 6059000 5990000 $(( DAY + 900000 ))
 [ "$(g off_last)" = 47 ] && [ "$(g off_last_src)" = 2 ] || f "the believable gauge again: $(g off_last) src $(g off_last_src)"
 # The loop asks the gauge only at the two ends of a window, with a shell read.
@@ -3856,6 +3859,21 @@ case "$o" in *"system-exempt on this ROM, Doze removal not possible; lite restri
 grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict extras applied to a system-exempt GMS"
 grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped for a system-exempt GMS"
 [ "$(st)" = outcome=strict_system_exempt ] || f "state on a system-exempt ROM: $(st)"
+# With a user entry beside the ROM's own nothing is written at all: every run used to take the
+# user entry out and put it back.
+mkdir -p "$T/bin3"; cp "$T/bin/"* "$T/bin3/"
+sed 's/^W="\$WLFILE"$/W="$WLFILE"; [ -n "${3:-}" ] \&\& echo "$3" >> "$WLFILE.writes"/' "$T/bin/dumpsys" > "$T/bin3/dumpsys"
+printf 'system-excidle,com.google.android.gms,10147\nsystem,com.google.android.gms,10147\nuser,com.google.android.gms,10147\n' > "$T/wl"; rm -f "$T/mark"; true > "$T/ops"
+WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin3:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1
+[ -e "$T/wl.writes" ] && f "the Doze list was written although the ROM exempts GMS: $(cat "$T/wl.writes")"
+[ "$(wc -l < "$T/wl")" = 3 ] && [ "$(st)" = outcome=strict_system_exempt ] && [ ! -f "$T/mark" ] || f "both entries: $(cat "$T/wl") $(st)"
+# ... and one an older build took out there comes back once.
+grep -v '^user,' "$T/wl" > "$T/wl.n"; mv "$T/wl.n" "$T/wl"; true > "$T/mark"
+WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin3:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1
+grep -q '^user,com.google.android.gms,' "$T/wl" && [ ! -f "$T/mark" ] || f "an entry taken out earlier was not given back"
+rm -f "$T/wl.writes"; echo "system,com.google.android.gms,10147" > "$T/wl"
 [ "$(wc -l < "$T/gms_trim.state")" = 1 ] || f "the state file is not one line"
 # The outcome is read back from the live list, not taken from the setting: an entry that will
 # not go is not "removed", and a list that cannot be read leaves no claim at all.
@@ -4240,7 +4258,7 @@ GR="$TMP/asb/lpm_gate_result"
 [ -f "$GR" ] || fail 'gate result file not written'
 grep -q 'action=disabled' "$GR" || fail 'result action wrong'
 grep -q 'wakeup_nodes=2' "$GR" || fail 'result must count 2 wakeup-class nodes'
-grep -q 'net_ifaces=2' "$GR" || fail 'result must count 2 interfaces'
+grep -q 'net_ifaces=2 result=ok$' "$GR" || fail 'result must count 2 interfaces and say the pass took'
 
 # A second pass must not overwrite the real baselines with self-written values.
 _lpm_wakeup_gate disabled
@@ -9581,7 +9599,7 @@ All kernel wake locks:
   Kernel Wake lock PowerManagerService.WakeLocks: 1m 0s 1ms (3 times) realtime
   Total WiFi Multicast wakelock time: 2h 15m 7s 799ms
 B
-{ sed -n '/^_wl_bs_ms() {/,/^}/p' "$SRC"; sed -n '/^asb_wl_snapshot_bs() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
+{ sed -n '/^_wl_bs_ms() {/,/^}/p' "$SRC"; grep '^_wl_src() {' "$SRC"; sed -n '/^asb_wl_snapshot_bs() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
 grep -q '^asb_wl_snapshot_bs() {' "$T/fns.sh" || f "fallback functions not found"
 ( _has() { return 0; }; _wl_bs_dump() { cat "$T/bs"; }; D="$T"; STATE="$T/wakelock_top"
   . "$T/fns.sh"; asb_wl_snapshot_bs ) || f "fallback returned failure"
@@ -9591,6 +9609,7 @@ rmnet_ctl|148808|311
 hbp_ws|41228|9
 WiFi-Multicast|8107799|'
 [ "$(cat "$T/wakelock_top" 2>/dev/null)" = "$exp" ] || f "rows: $(cat "$T/wakelock_top" 2>/dev/null)"
+[ "$(cat "$T/wakelock_top.src" 2>/dev/null)" = batterystats ] || f "the list does not say it holds totals"
 # asbdiag reads the same file: counts are shown, the empty multicast count is not a "0x".
 D2="$ROOT/tools/asb_diag.sh"
 body="$(sed -n '/^if \[ -s \/data\/adb\/asb\/wakelock_top \]; then/,/^fi/p' "$D2" | sed "s#/data/adb/asb/wakelock_top#$T/wakelock_top#g")"
@@ -9691,6 +9710,18 @@ printf "$hdr"'asb_logkit_123\t\t103\t103\t0\t0\t0\t410000\t9000\n' > "$T/ws"
 out="$(run)"
 printf '%s\n' "$out" | grep -q '\[WARN\]' && f "short ticks warned: $out"
 printf '%s\n' "$out" | grep -qxF '    asb_logkit_123  ·  410s  ·  103x  (ASB log recorder - held only while a capture runs)' || f "normal row: $out"
+# 2b. A list the kernel wrote holds the running hold, not a total: 7.3 h stay 7.3 h after 300
+#     ticks. From batterystats the same numbers are a total, a minute and a half each.
+printf 'asb_logkit_123|26417000|300\n' > "$T/wakelock_top"
+printf "$hdr"'qup_uart\t\t994\t994\t0\t0\t0\t42000\t100\n' > "$T/ws"
+for _s in debugfs class; do
+  echo "$_s" > "$T/wakelock_top.src"; out="$(run)"
+  printf '%s\n' "$out" | grep -q 'STUCK: one hold of 440 min or more' || f "a stuck hold hidden by the times taken ($_s): $out"
+  printf '%s\n' "$out" | grep -q '^NOTE top sources holding the CPU (name | held at that moment without a break | times taken since boot)' || f "the kernel's list is headed as totals ($_s): $out"
+done
+echo batterystats > "$T/wakelock_top.src"; out="$(run)"
+printf '%s\n' "$out" | grep -q 'STUCK' && f "a batterystats total read as one hold: $out"
+rm -f "$T/wakelock_top.src"
 # 3. This boot: 500 short ticks hide one 11 min hold in the average; the kernel's max_time shows
 #    it, a hold that still runs is said to, and the snapshot adds no second warning.
 printf 'asb_logkit_9|2700000|501\n' > "$T/wakelock_top"
@@ -9789,6 +9820,12 @@ for SHL in bash mksh dash "busybox sh"; do
   [ "$o" = 'night_modem_idle: keepalive stretch active in the night window · modem wake gate unavailable on this kernel (0 wake sources gateable, 1 interface switch(es) written)' ] || fail "$SHL: gate unavailable: $o"
   o="$(r 'night_modem_text on 1 3 2')"
   [ "$o" = 'night_modem_idle: keepalive stretch active in the night window · modem wake gate active (3 wake source(s), 2 interface(s))' ] || fail "$SHL: gate active: $o"
+  o="$(r 'night_modem_text 1 1 2 1 "" ok')"
+  case "$o" in *'keepalive stretch active'*) ;; *) fail "$SHL: a pass that went well: $o" ;; esac
+  o="$(r 'night_modem_text 1 1 2 1 "" failed')"
+  case "$o" in *'keepalive stretch active'*|*'gate active'*) fail "$SHL: a rolled-back pass reads as active: $o" ;; *'was rolled back and the keepalive stretch did not run'*) ;; *) fail "$SHL: failed pass: $o" ;; esac
+  o="$(r 'night_modem_text 1 0 "" "" 2')"
+  case "$o" in *'only the keepalive stretch'*) fail "$SHL: gateable interfaces ignored: $o" ;; esac
   o="$(r 'night_modem_text 1 0 "" "" 0')"
   case "$o" in 'no modem wakeup gate record yet - night_modem_idle is ON but the night window has not run since install'*'only the keepalive stretch will act'*) ;; *) fail "$SHL: window not run, nothing gateable: $o" ;; esac
   o="$(r 'night_modem_text 1 0 "" "" ""')"
@@ -11920,7 +11957,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/runtime/asb_wakelock_watch.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL wakelock class snapshot: $*" >&2; fail=1; }
-{ sed -n '/^asb_wl_snapshot() {/,/^}/p' "$SRC"; sed -n '/^asb_wl_snapshot_class() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
+{ sed -n '/^asb_wl_snapshot() {/,/^}/p' "$SRC"; grep '^_wl_src() {' "$SRC"; sed -n '/^asb_wl_snapshot_class() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
 grep -q '^asb_wl_snapshot_class() {' "$T/fns.sh" || f "class reader not found"
 src() { mkdir -p "$T/wk/wakeup$1"; echo "$2" > "$T/wk/wakeup$1/name"; echo "$3" > "$T/wk/wakeup$1/active_time_ms"; echo "$4" > "$T/wk/wakeup$1/active_count"; }
 src 0 alarmtimer 0 41; src 1 wlan_rx 15000 310; src 2 'odd|name' 6000 2; src 3 qup_uart 734000 1; src 5 passing_by 4 5321
@@ -11931,6 +11968,7 @@ exp='qup_uart|734000|1
 wlan_rx|15000|310
 odd_name|6000|2'
 [ "$(cat "$T/d/wakelock_top" 2>/dev/null)" = "$exp" ] || f "rows: $(cat "$T/d/wakelock_top" 2>/dev/null)"
+[ "$(cat "$T/d/wakelock_top.src" 2>/dev/null)" = class ] || f "the list does not say who wrote it: $(cat "$T/d/wakelock_top.src" 2>/dev/null)"
 # Nothing held for five seconds or more: failure, so the batterystats fallback of the main flow
 # takes over with its totals. A source that is active for a few milliseconds at the moment of
 # the pass (passing_by, 4 ms) is not a list.
@@ -11941,10 +11979,13 @@ snap "$T/no_debugfs" "$T/wk" && f "an idle class read as a snapshot"
 snap "$T/no_debugfs" "$T/no_class" && f "a missing class read as a snapshot"
 # debugfs, where it exists, stays the source.
 printf 'name\tactive_count\tevent_count\twakeup_count\texpire_count\tactive_since\ttotal_time\tmax_time\tlast_change\tprevent_suspend_time\n' > "$T/dbg"
-printf 'dbg_src\t7\t7\t0\t0\t900\t5000\t900\t1\t0\nidle_src\t1\t1\t0\t0\t0\t10\t10\t1\t0\n' >> "$T/dbg"
+printf 'dbg_src\t7\t7\t0\t0\t9000\t50000\t9000\t1\t0\nmoment\t900\t900\t0\t0\t12\t700\t12\t1\t0\nidle_src\t1\t1\t0\t0\t0\t10\t10\t1\t0\n' >> "$T/dbg"
 echo 99 > "$T/wk/wakeup1/active_time_ms"
 snap "$T/dbg" "$T/wk" || f "debugfs snapshot returned failure"
-[ "$(cat "$T/d/wakelock_top" 2>/dev/null)" = 'dbg_src|900|7' ] || f "debugfs not preferred: $(cat "$T/d/wakelock_top" 2>/dev/null)"
+[ "$(cat "$T/d/wakelock_top" 2>/dev/null)" = 'dbg_src|9000|7' ] || f "debugfs not preferred, or a 12 ms hold listed: $(cat "$T/d/wakelock_top" 2>/dev/null)"
+[ "$(cat "$T/d/wakelock_top.src" 2>/dev/null)" = debugfs ] || f "the debugfs list does not say so"
+sed -i 's/\t9000\t50000/\t40\t50000/' "$T/dbg"
+snap "$T/dbg" "$T/wk" && f "debugfs holds of a few milliseconds replaced the batterystats totals"
 grep -q '^asb_wl_snapshot || asb_wl_snapshot_bs || :$' "$SRC" || f "main flow no longer falls back to batterystats"
 [ "$fail" = 0 ] || exit 1
 echo "PASS wakelock class snapshot: the watcher names what is held now from /sys/class/wakeup when debugfs is absent"
@@ -14136,8 +14177,9 @@ NOW=$((NOW + 8 * 3600)); MIN=450; run tick
 awk -F'|' 'NF == 5 && $2 == "smart" && $3 == 50000 && $4 == 1 && $5 == "krilikd"' "$T/desk/nights" | grep -q . || fail "$SH: the night record: $(cat "$T/desk/nights" 2>/dev/null)"
 printf '%s\n' "$(st)" | grep -q '^aod|nights_on=1|nights_off=0|uah_h_on=50000|' || fail "$SH: the AOD cost line"
 grep -q 'note:verdict|.*class=night;mode=smart;uah_per_h=50000;aod=1;source=krilikd' "$T/desk/journal" || fail "$SH: the night verdict is not journaled"
-# L12 (OP15 R6 night at 119730 uAh/h): over 10 minutes of screen-on inside the window leave the
-# night out of the baseline; the skip is journaled.
+# L12 (OP15 R6 night at 119730 uAh/h): over 10 minutes of screen-on inside the window are not a
+# night's drain. Such a night counts by its longest stretch with the screen off - three hours or
+# more - and is left out, with a journal line, when there is none.
 nn="$(wc -l < "$T/desk/nights")"
 printf 'contract=1\nsource=battery\nsleep_uah=2500000\nawake_uah=300000\n' > "$T/energy"
 NOW=$((NOW + 46800)); MIN=1410; run tick
@@ -14146,7 +14188,25 @@ setst screen 1; NOW=$((NOW + 600)); MIN=1420; run tick; NOW=$((NOW + 600)); MIN=
 printf 'contract=1\nsource=battery\nsleep_uah=3500000\nawake_uah=300000\n' > "$T/energy"
 NOW=$((NOW + 8 * 3600)); MIN=450; run tick
 [ "$(wc -l < "$T/desk/nights")" = "$nn" ] || fail "$SH: a night with 20 min of screen-on was recorded: $(tail -n 1 "$T/desk/nights")"
-grep -q 'note:verdict|.*class=night;result=skipped;reason=screen_on;screen_on_s=1200' "$T/desk/journal" || fail "$SH: the screen-on skip is not journaled"
+grep -q 'note:verdict|.*class=night;result=skipped;reason=screen_on;screen_on_s=1200;longest_quiet_s=0' "$T/desk/journal" || fail "$SH: the screen-on skip is not journaled: $(tail -n 2 "$T/desk/journal")"
+# The same with a pass on each side of the use: 20 min of screen at the start, five quiet hours
+# at 40 mAh an hour, screen again before the end. The hour's drain is the quiet stretch's own.
+en() { printf 'contract=1\nsource=battery\nsleep_uah=%s\nawake_uah=300000\n' "$1" > "$T/energy"; }
+en 4000000; NOW=$((NOW + 46800)); MIN=1410; run tick
+setst screen 1; en 4060000; NOW=$((NOW + 600)); MIN=1420; run tick; en 4120000; NOW=$((NOW + 600)); MIN=1430; run tick
+setst screen 0; en 4125000; NOW=$((NOW + 300)); MIN=1435; run tick
+for i in 1 2 3 4 5; do en $((4125000 + i * 40000)); NOW=$((NOW + 3600)); MIN=$(( (1435 + i * 60) % 1440 )); run tick; done
+setst screen 1; en 4500000; NOW=$((NOW + 600)); MIN=305; run tick
+en 4700000; NOW=$((NOW + 9000)); MIN=455; run tick; setst screen 0
+[ "$(tail -n 1 "$T/desk/nights" | cut -d'|' -f3)" = 40000 ] && [ "$(wc -l < "$T/desk/nights")" = $((nn + 1)) ] || fail "$SH: a night used at both ends is not told by its quiet stretch: $(tail -n 1 "$T/desk/nights")"
+grep -q 'note:verdict|.*class=night;mode=[a-z]*;uah_per_h=40000;aod=[^;]*;source=krilikd;quiet_stretch_s=18000;screen_on_s=' "$T/desk/journal" || fail "$SH: the stretch is not journaled: $(tail -n 3 "$T/desk/journal")"
+[ ! -f "$T/desk/meter" ] || fail "$SH: the night meter stayed after the night"
+# A meter line written by an older build (eight fields) is carried through the night.
+en 5000000; NOW=$((NOW + 46800)); MIN=1410; run tick
+cut -d'|' -f1-8 "$T/desk/meter" > "$T/m8"; cat "$T/m8" > "$T/desk/meter"
+NOW=$((NOW + 1800)); MIN=0; run tick; awk -F'|' 'NF != 14 { exit 1 }' "$T/desk/meter" || fail "$SH: an older meter line: $(cat "$T/desk/meter")"
+en 5400000; NOW=$((NOW + 27000)); MIN=450; run tick
+[ "$(tail -n 1 "$T/desk/nights" | cut -d'|' -f3)" = 50000 ] || fail "$SH: a night begun by an older build: $(tail -n 1 "$T/desk/nights")"
 # ---- V67-test14: a night with nobody to hold does not end the quiet night for good, and a night
 # that stops being known lets go of what it holds ----
 : > "$T/desk/qn_active"
@@ -26650,6 +26710,11 @@ sh "$V" status | grep -q '^state=covered ' || f "status: $(sh "$V" status)"
 kill "$_tp" 2>/dev/null; wait "$_tp" 2>/dev/null
 sh "$V" reconcile; sleep 0.5
 [ -f "$T/d/ltpo_video.pid" ] || f "watcher not started with touch idle down"
+# The report reads this decision from the last line of the log: a start after a cover says so,
+# and a cover met while a lowered rate is in force is logged after the restore.
+tail -n 1 "$T/d/ltpo_video.log" | grep -q 'covered by touch idle' && f "the log still ends with the cover after the watcher started"
+grep -q 'touch idle no longer covers it - watching again' "$T/d/ltpo_video.log" || f "the start after a cover is not logged"
+awk '/_restore covered$/ { r = NR } /_log "covered by touch idle - watcher stops"/ { l = NR } END { exit !(r && l == r + 1) }' "$V" || f "the restore line would hide the cover"
 echo ltpo_video=0 > "$T/mod/config/governor.conf"; sh "$V" reconcile; sleep 0.5
 # A mode below the idle rate (24 Hz): touch idle cannot reach it, the watcher runs.
 sleep 60 & _tp=$!; echo "$_tp" > "$T/d/ltpo_touch.pid"

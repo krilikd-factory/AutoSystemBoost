@@ -165,9 +165,11 @@ dm_add_on() {
 # The counter is used only when the gauge is believable: a full charge of 1-30 Ah in uAh, both
 # readings inside it (a counter in mAh is a thousand times too small and is not), going down,
 # and a result inside what the percent steps of the same window allow: N whole steps mean more
-# than N-1 and less than N+1 percent were drawn, a fifth of slack either way for a gauge whose
-# percent is not exactly a hundredth of its full charge. A counter that barely moved while two
-# steps fell is a stale counter, not a night of 0.00 %/h. Anything else keeps the percent figure.
+# than N-1 percent were drawn, a fifth of slack for a gauge whose percent is not exactly a
+# hundredth of its full charge - a counter that barely moved while two steps fell is a stale
+# counter, not a night of 0.00 %/h. Upwards the room is a tenth and two percent more: many
+# gauges hold 100 % while the first two or three percent go, and a night that began on the
+# charger would otherwise be told by its one step. Anything else keeps the percent figure.
 # $1/$2 = the counter at the start and the end (uAh), $3 = whole percent moved. The answer in
 # _ccx: hundredths of a percent of the full charge.
 dm_cc_x() {
@@ -182,7 +184,7 @@ dm_cc_x() {
   _ccx=$(( ($1 - $2) / (_cf / 10000) ))
   case "${3:-x}" in ''|*[!0-9]*) return 1 ;; esac
   _ccl=$(( ($3 - 1) * 80 )); [ "$_ccl" -ge 0 ] || _ccl=0
-  [ "$_ccx" -ge "$_ccl" ] && [ "$_ccx" -le $(( ($3 + 1) * 120 )) ] || return 1
+  [ "$_ccx" -ge "$_ccl" ] && [ "$_ccx" -le $(( $3 * 110 + 200 )) ] || return 1
   return 0
 }
 

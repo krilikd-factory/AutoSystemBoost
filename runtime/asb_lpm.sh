@@ -151,8 +151,10 @@ _lpm_wakeup_gate() {
   done
   # "Ran and matched nothing" must be on disk, not only in my head: the day-log snapshot
   # has no other way to tell a no-op gate from a gate that never fired.
-  printf 'ts=%s action=%s wakeup_nodes=%s net_ifaces=%s\n' \
-    "$(date +%s 2>/dev/null)" "$1" "$_g_ws" "$_g_if" > "$_ASB_GATE_RESULT" 2>/dev/null
+  # A pass in which a switch did not take is rolled back by the caller: the record says so.
+  _g_res=ok; [ "$_gate_failed" = 0 ] || _g_res=failed
+  printf 'ts=%s action=%s wakeup_nodes=%s net_ifaces=%s result=%s\n' \
+    "$(date +%s 2>/dev/null)" "$1" "$_g_ws" "$_g_if" "$_g_res" > "$_ASB_GATE_RESULT" 2>/dev/null
   [ "$_gate_failed" = 0 ]
 }
 

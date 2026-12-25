@@ -194,8 +194,9 @@ smart_auth_rows() {
 # and gates the radio wake sources (needs a power/wakeup handle the kernel may not expose).
 # Owner 24.12 / 13R: "will not reduce them here" read as "the switch does nothing", and a phone
 # whose night window never ran read the same. $1 = setting, $2 = 1 when a gate record exists,
-# $3 = wakeup-class nodes the gate matched, $4 = interfaces, $5 = gateable radio sources now
-# (empty when not known).
+# $3 = wakeup-class nodes the gate matched, $4 = interfaces, $5 = gateable radio sources now,
+# interface switches included (empty when not known), $6 = what the gate's last pass said of itself
+# (failed = a switch did not take: the night pass then stops before the keepalive stretch).
 night_modem_text() {
   case "$1" in 1|on|true) ;; *) echo "night_modem_idle is OFF (setting) - the modem wakeup gate is disabled, not failing"; return 0 ;; esac
   if [ "$2" != 1 ]; then
@@ -203,6 +204,7 @@ night_modem_text() {
     [ "${5:-}" = 0 ] && _nmt="$_nmt; when it runs, only the keepalive stretch will act - no radio wake source is gateable on this kernel"
     echo "$_nmt"; return 0
   fi
+  [ "${6:-}" = failed ] && { echo "night_modem_idle: the last night pass failed - a wake source did not take the switch, the pass was rolled back and the keepalive stretch did not run"; return 0; }
   case "${3:-0}" in
     ''|0|*[!0-9]*) echo "night_modem_idle: keepalive stretch active in the night window · modem wake gate unavailable on this kernel (0 wake sources gateable, ${4:-0} interface switch(es) written)" ;;
     *) echo "night_modem_idle: keepalive stretch active in the night window · modem wake gate active ($3 wake source(s), ${4:-0} interface(s))" ;;
@@ -1149,12 +1151,20 @@ if [ -f "$_gr" ]; then
   if [ "${_gws:-0}" = "0" ] && [ "${_gif:-0}" = "0" ]; then
     NOTE "  the gate ran and found nothing to gate - expected on kernels that hide these nodes"
   fi
-  # The record is written by the night pass only, so the keepalive stretch ran with it.
-  case "$(cfg night_modem_idle)" in 1|on|true) NOTE "  $(night_modem_text 1 1 "${_gws:-0}" "${_gif:-0}")" ;; esac
+  # The record is written by the night pass only; unless it says it failed, the keepalive
+  # stretch ran with it.
+  case "$(cfg night_modem_idle)" in 1|on|true) NOTE "  $(night_modem_text 1 1 "${_gws:-0}" "${_gif:-0}" "" "$(echo "$_gline" | sed -n 's/.*result=\([a-z]*\).*/\1/p')")" ;; esac
 else
   # Say WHICH reason it is: "disabled by setting" and "not run yet" read the same in the
   # old line, and an audit asked that a disabled feature never look like a failure.
+  # The gate switches the network interfaces' own wakeup too, so they count.
   _nmg=""; [ -d /sys/class/wakeup ] && [ "${_wn:-0}" -gt 0 ] 2>/dev/null && _nmg="${_wg:-}"
+  if [ -n "$_nmg" ]; then
+    for _wd in /sys/class/net/rmnet* /sys/class/net/wlan*; do
+      [ -e "$_wd/device/power/wakeup" ] || continue
+      case "$(cat "$_wd/device/power/wakeup" 2>/dev/null)" in enabled|disabled) _nmg=$((_nmg + 1)) ;; esac
+    done
+  fi
   NOTE "$(night_modem_text "$(cfg night_modem_idle)" 0 "" "" "$_nmg")"
 fi
 
@@ -5618,7 +5628,11 @@ if [ -s /data/adb/asb/wakelock_top ]; then
        if [ "$_wlt_m" -lt $(( _wlt_now - _wlt_up )) ]; then _wlt_stale=1; _wlt_pre=1; _wlt_age="$_wlt_age, snapshot from before this boot"
        elif [ $(( _wlt_now - _wlt_m )) -gt 7200 ]; then _wlt_stale=1; fi ;;
   esac
-  NOTE "top sources holding the CPU (name | ms held | times taken)${_wlt_age:+ - $_wlt_age}:"
+  _wlt_src=""; [ -r /data/adb/asb/wakelock_top.src ] && read -r _wlt_src < /data/adb/asb/wakelock_top.src 2>/dev/null
+  case "$_wlt_src" in
+    debugfs|class) NOTE "top sources holding the CPU (name | held at that moment without a break | times taken since boot)${_wlt_age:+ - $_wlt_age}:" ;;
+    *) NOTE "top sources holding the CPU (name | ms held | times taken)${_wlt_age:+ - $_wlt_age}:" ;;
+  esac
   while IFS='|' read -r _wn _wa _wc; do
     [ -n "$_wn" ] || continue
     # Arithmetic only on digits.
@@ -5632,10 +5646,11 @@ if [ -s /data/adb/asb/wakelock_top ]; then
     # Fleet 15R (24.12): the recorder's own lock read "26417s · 1x" - one acquisition of 7.3 h -
     # under "held only while a capture runs". A recorder tick holds it for seconds, so ten
     # minutes in one acquisition is a stuck lock that kept the phone awake. The snapshot has
-    # no longest hold: total / times is its lower bound.
+    # no longest hold: from batterystats total / times is its lower bound; the kernel's two
+    # readers give the hold that was running, which is one hold whatever the times.
     case "$_wn" in asb_logkit_*)
       _wlk_m=0
-      case "${_wa:-}:${_wc:-}" in *[!0-9:]*|:*|*:) ;; *) [ "$_wc" -gt 0 ] && _wlk_m=$(( _wa / _wc / 60000 )) ;; esac
+      case "${_wa:-}:${_wc:-}" in *[!0-9:]*|:*|*:) ;; *) case "$_wlt_src" in debugfs|class) _wlk_m=$(( _wa / 60000 )) ;; *) [ "$_wc" -gt 0 ] && _wlk_m=$(( _wa / _wc / 60000 )) ;; esac ;; esac
       if [ "$_wlk_m" -ge 10 ]; then
         _wcs="$_wcs  (ASB log recorder - STUCK: one hold of ${_wlk_m} min or more, see the warning below)"
         _wlk_snap="${_wlk_snap:-}${_wlk_snap:+, }$_wn ${_wlk_m} min"

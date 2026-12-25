@@ -727,6 +727,13 @@ _tick_warm() {
   return 0
 }
 
+# The night's own drain. A line in $D/meter while the learned window runs:
+#   start|energy|source|mode|aod|plugged|screen-on s|last pass|best s|best uAh|from|from uAh|to|to uAh
+# Fields 9-14 are the longest stretch of passes with the screen off. An owner whose learned night
+# is 23:55-08:06 uses the phone at both its ends: 20-68 min of screen in the window left out every
+# night for weeks, and Smart had one measured night after eighteen days. Such a night is told by
+# its longest quiet stretch now, three hours or more; one with ten minutes of screen or less is
+# measured from end to end as before.
 _meter() {
   _night
   _mi=0; _in_win "$NSLEEP" "$NWAKE" && _mi=1
@@ -735,7 +742,8 @@ _meter() {
     set -- $(_energy)
     [ "$1" = none ] && return 0
     _mm=base; [ -f "$D/doze_night" ] && _mm=smart
-    printf '%s|%s|%s|%s|%s|0|0|%s\n' "$(_now)" "$2" "$1" "$_mm" "$(_aod)" "$(_now)" > "$D/meter"
+    _mn="$(_now)"
+    printf '%s|%s|%s|%s|%s|0|0|%s|0|0|%s|%s|%s|%s\n' "$_mn" "$2" "$1" "$_mm" "$(_aod)" "$_mn" "$_mn" "$2" "$_mn" "$2" > "$D/meter"
   elif [ -n "$_mo" ]; then
     _plugged && { printf '%s\n' "$_mo" | awk -F'|' -v OFS='|' '{ $6 = 1; print }' > "$D/meter"; _mo="$(cat "$D/meter")"; }
     # L12: the night is a screen-off baseline. The OP15 owner's R6 night read 119730 uAh/h -
@@ -743,27 +751,39 @@ _meter() {
     # middle of it. Screen-on time inside the window (field 7, from field 8's last pass, at most
     # 15 min a pass) over 10 minutes leaves the night out of the baseline.
     _so=0; _screen_on && _so=1
-    printf '%s\n' "$_mo" | awk -F'|' -v OFS='|' -v n="$(_now)" -v so="$_so" '{
+    set -- $(_energy)
+    printf '%s\n' "$_mo" | awk -F'|' -v OFS='|' -v n="$(_now)" -v so="$_so" -v src="$1" -v e="$2" -v fin="$((1 - _mi))" '{
         if ($7 == "") $7 = 0; if ($8 == "") $8 = n
         d = n - $8; if (d < 0) d = 0; if (d > 900) d = 900
-        if (so == 1) $7 += d; $8 = n; print }' > "$D/meter.t" && mv -f "$D/meter.t" "$D/meter"
+        if (so == 1) $7 += d; $8 = n
+        if ($9 == "") { $9 = 0; $10 = 0; $11 = ""; $12 = ""; $13 = ""; $14 = "" }
+        if (so == 0 && src == $3 && $6 == 0) { if ($11 == "") { $11 = n; $12 = e }; $13 = n; $14 = e }
+        if ((so == 1 || fin == 1 || src != $3) && $11 != "") {
+          u = ($3 == "krilikd") ? $14 - $12 : $12 - $14
+          if ($13 - $11 > $9) { $9 = $13 - $11; $10 = u }
+          $11 = ""; $12 = ""; $13 = ""; $14 = "" }
+        print }' > "$D/meter.t" && mv -f "$D/meter.t" "$D/meter"
     [ "$_mi" = 1 ] && return 0
-    IFS='|' read -r _m0 _e0 _src _mm _ma _inv _son _slast < "$D/meter"
+    IFS='|' read -r _m0 _e0 _src _mm _ma _inv _son _slast _bs _bu _mrest < "$D/meter"
     rm -f "$D/meter"
     [ "$_inv" = 0 ] || return 0
-    _num "$_son" || _son=0
+    _num "$_son" || _son=0; _msx=""
     if [ "$_son" -gt 600 ]; then
-      _journal verdict "class=night;result=skipped;reason=screen_on;screen_on_s=$_son" || true
-      return 0
+      if ! { _num "$_bs" && _num "$_bu" && [ "$_bs" -ge 10800 ] && [ "$_bu" -gt 0 ]; }; then
+        _num "$_bs" || _bs=0
+        _journal verdict "class=night;result=skipped;reason=screen_on;screen_on_s=$_son;longest_quiet_s=$_bs" || true
+        return 0
+      fi
+      _hrs="$_bs"; _used_uah="$_bu"; _msx=";quiet_stretch_s=$_bs;screen_on_s=$_son"
+    else
+      [ "$1" = "$_src" ] || return 0
+      _hrs=$(( $(_now) - _m0 ))
+      [ "$_hrs" -ge 10800 ] || return 0
+      if [ "$_src" = krilikd ]; then _used_uah=$(( $2 - _e0 )); else _used_uah=$(( _e0 - $2 )); fi
+      [ "$_used_uah" -gt 0 ] || return 0
     fi
-    set -- $(_energy)
-    [ "$1" = "$_src" ] || return 0
-    _hrs=$(( $(_now) - _m0 ))
-    [ "$_hrs" -ge 10800 ] || return 0
-    if [ "$_src" = krilikd ]; then _used_uah=$(( $2 - _e0 )); else _used_uah=$(( _e0 - $2 )); fi
-    [ "$_used_uah" -gt 0 ] || return 0
     { [ -f "$D/nights" ] && tail -n 27 "$D/nights"; printf '%s|%s|%s|%s|%s\n' "$(( $(_now) / 86400 ))" "$_mm" $(( _used_uah * 3600 / _hrs )) "$_ma" "$_src"; } > "$D/nights.t" && mv -f "$D/nights.t" "$D/nights"
-    _journal verdict "class=night;mode=$_mm;uah_per_h=$(( _used_uah * 3600 / _hrs ));aod=$_ma;source=$_src" || true
+    _journal verdict "class=night;mode=$_mm;uah_per_h=$(( _used_uah * 3600 / _hrs ));aod=$_ma;source=$_src$_msx" || true
   fi
 }
 _a8() {

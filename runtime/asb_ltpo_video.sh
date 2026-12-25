@@ -369,8 +369,8 @@ _watch() {
       # An empty first read (display service not up yet) is retried here, once a minute.
       [ -n "$_mc" ] || _mc="$(_modes)"
       if _covered "$_mc"; then
-        _log "covered by touch idle - watcher stops"
         _restore covered
+        _log "covered by touch idle - watcher stops"   # last: the report reads the latest line
         true > "$COVERED" 2>/dev/null
         rm -f "$PIDF" 2>/dev/null
         return 0
@@ -462,6 +462,8 @@ case "${1:-reconcile}" in
         [ -f "$COVERED" ] || _log "covered by touch idle - watcher not started"
         true > "$COVERED" 2>/dev/null
       elif _enabled; then
+        # Said in the log as well: its last line is what the report has of this decision.
+        [ -f "$COVERED" ] && _log "touch idle no longer covers it - watching again"
         rm -f "$COVERED" 2>/dev/null
         # Out of the WebUI's app cgroups before the watcher is forked (fix141).
         [ -f "$MODDIR/runtime/asb_cgroup.sh" ] && . "$MODDIR/runtime/asb_cgroup.sh" && asb_cgroup_detach $$ >/dev/null 2>&1

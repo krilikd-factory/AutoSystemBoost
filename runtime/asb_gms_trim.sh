@@ -112,18 +112,20 @@ fi
 # minutes while the phone is asleep - which is why it is not in lite and why the WebUI
 # says so plainly rather than burying it.
 if _has dumpsys; then
-  # Only a user entry can be removed ("system,..." entries are the ROM's own). Marked only
-  # when the read-back shows it gone, so lite/stock know there is something to give back.
-  if dumpsys deviceidle whitelist 2>/dev/null | grep -q "user,$GMS,"; then
-    dumpsys deviceidle whitelist -"$GMS" >/dev/null 2>&1
-    dumpsys deviceidle whitelist 2>/dev/null | grep -q "user,$GMS," \
-      || { mkdir -p "${GMS_WL_MARK%/*}" 2>/dev/null; true > "$GMS_WL_MARK"; }
-  fi
-  if [ ! -f "$GMS_WL_MARK" ] && dumpsys deviceidle whitelist 2>/dev/null | grep -q "system,$GMS,"; then
+  # The ROM's own entry ("system,...") cannot be removed, so it is looked for first: with it in
+  # place taking the user entry out saves nothing, and every run took it out and put it back.
+  if dumpsys deviceidle whitelist 2>/dev/null | grep -q "system,$GMS,"; then
     _gms_undo_strict
     _gms_outcome strict_system_exempt
     echo "gms trim: strict - GMS is system-exempt on this ROM, Doze removal not possible; lite restrictions only"
     exit 0
+  fi
+  # Marked only when the read-back shows it gone, so lite/stock know there is something to give
+  # back.
+  if dumpsys deviceidle whitelist 2>/dev/null | grep -q "user,$GMS,"; then
+    dumpsys deviceidle whitelist -"$GMS" >/dev/null 2>&1
+    dumpsys deviceidle whitelist 2>/dev/null | grep -q "user,$GMS," \
+      || { mkdir -p "${GMS_WL_MARK%/*}" 2>/dev/null; true > "$GMS_WL_MARK"; }
   fi
 fi
 # The outcome is what the live list says now, not what was asked for; a list that cannot be

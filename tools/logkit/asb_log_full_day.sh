@@ -1682,7 +1682,11 @@ lk_emit_mobile_traffic_context() {
       # a counter at zero: read as one, the next good row added everything counted since boot
       # to this phase - one failed read in a night printed hundreds of MiB that never moved.
       # Each counter keeps its own last good row, so the next good one spans the gap; a gap
-      # in which the screen state changed goes to the edge figure, as any such interval does.
+      # in which the screen state changed goes to the edge figure, as any such interval does -
+      # up to a quarter of an hour. Reads once failed for two hours: over a gap like that the
+      # difference is mostly the use after the phase, so it is not counted, and the report says
+      # for how long nothing could be read. The fourth figure: 0, 1 = the edge figure bridges a
+      # short gap, more = the seconds of a gap too long to place.
       _meas="$(awk -F'|' -v A="$_a" -v Z="$_z" '$1 ~ /^[0-9]+$/ {
           if ($26 ~ /^[0-9]+$/ && $27 ~ /^[0-9]+$/) {
             b = $26 + $27
@@ -1690,7 +1694,8 @@ lk_emit_mobile_traffic_context() {
             # the first one of the next, a second after the phase end.
             if (pe != "" && pe >= A && pe < Z && b >= pb) {
               if (ps == "0" && $5 == "0" && !md && $1 <= Z) m += b - pb
-              else if (ps != $5 || md) e += b - pb
+              else if (md && $1 - pe > 900) u = $1 - pe
+              else if (ps != $5 || md) { e += b - pb; if (md && !u) u = 1 }
             }
             pe = $1; ps = $5; pb = b; md = 0
           } else if (pe != "" && $5 != ps) md = 1
@@ -1699,9 +1704,9 @@ lk_emit_mobile_traffic_context() {
             if (we != "" && we >= A && we < Z && w >= pw && ws == "0" && $5 == "0" && !wd && $1 <= Z) wf += w - pw
             we = $1; ws = $5; pw = w; wd = 0
           } else if (we != "" && $5 != ws) wd = 1
-        } END { printf "%d %d %d", m + 0, e + 0, wf + 0 }' "$LK_OUT_DIR/battery_trace.txt" 2>/dev/null)"
-      set -- $_meas; _meas="${1:-0}"; _edge="${2:-0}"; _wmeas="${3:-0}"
-      awk -v A="$_a" -v Z="$_z" -v PH="$_ph" -v MAP="$LK_OUT_DIR/uid_map.txt" -v MEAS="${_meas:-0}" -v EDGE="${_edge:-0}" -v WIFI="${_wmeas:-0}" '
+        } END { printf "%d %d %d %d", m + 0, e + 0, wf + 0, u + 0 }' "$LK_OUT_DIR/battery_trace.txt" 2>/dev/null)"
+      set -- $_meas; _meas="${1:-0}"; _edge="${2:-0}"; _wmeas="${3:-0}"; _mgap="${4:-0}"
+      awk -v A="$_a" -v Z="$_z" -v PH="$_ph" -v MAP="$LK_OUT_DIR/uid_map.txt" -v MEAS="${_meas:-0}" -v EDGE="${_edge:-0}" -v WIFI="${_wmeas:-0}" -v GAP="${_mgap:-0}" '
         # Names from pm first: the netstats dump only knows the UIDs it happened to
         # mention, which left the biggest talkers anonymous.
         BEGIN { while ((getline ln < MAP) > 0) { split(ln, f, " "); if (f[1] != "") NAME[f[1]+0]=f[2] } }
@@ -1736,7 +1741,9 @@ lk_emit_mobile_traffic_context() {
           if (tot < 8388608) exit
           printf "  %s %d min: measured screen-off mobile traffic %.1f MiB, Wi-Fi %.1f MiB (interface counters)\n", PH, (Z-A)/60, MEAS/1048576, WIFI/1048576
           if (EDGE >= 1048576)
-            printf "      + %.1f MiB in the interval the screen changed state - the counters cannot place it on\n        either side; the phase table above counts it with this phase\n", EDGE/1048576
+            printf "      + %.1f MiB in the interval the screen changed state - the counters cannot place it on\n        either side%s\n", EDGE/1048576, (GAP + 0 ? "; some reads in it failed, so the phase table above may not hold it" : "; the phase table above counts it with this phase")
+          if (GAP + 0 > 1)
+            printf "      the mobile counters could not be read for %d min across the end of this phase - what moved then is not counted\n", GAP/60
           # Under 1 MiB measured there is nothing to attribute. Listing apps from the
           # surrounding 2h buckets beside "0.0 MiB" reads as blame however carefully the
           # caveat is worded - a sleep phase showed Instagram and WhatsApp under a measured

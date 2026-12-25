@@ -77,11 +77,15 @@ asb_wl_snapshot() {
          }
          next
        }
-       n && a && $a > 0 {
+       n && a && $a + 0 >= 5000 {   # the five seconds of the class reader below
          printf "%s|%s|%s\n", $n, $a, (c ? $c : 0)
        }' "$_src" 2>/dev/null | sort -t'|' -k2 -rn | head -12 > "$STATE" 2>/dev/null
+  _wl_src debugfs
   [ -s "$STATE" ]
 }
+# Which reader wrote the list: the two kernel ones give the hold that is running, batterystats
+# a total since the last unplug. The report must not divide the first by the times taken.
+_wl_src() { echo "$1" > "$STATE.src" 2>/dev/null; }
 # The same three columns from /sys/class/wakeup where debugfs is not exposed (an OP15 build:
 # the list then came from batterystats alone, totals since the last unplug and never "held
 # right now"). active_time_ms is how long a source has been held at this moment, 0 when it is
@@ -107,6 +111,7 @@ asb_wl_snapshot_class() {
         for (id in nm) if (nm[id] != "" && at[id] >= 5000) {
           n = nm[id]; gsub(/[|]/, "_", n); printf "%s|%d|%d\n", n, at[id], ac[id] }
       }' | sort -t'|' -k2 -rn | head -12 > "$STATE" 2>/dev/null
+  _wl_src class
   [ -s "$STATE" ]
 }
 
@@ -1010,6 +1015,7 @@ asb_wl_snapshot_bs() {
   grep -v '^WiFi-Multicast|' "$STATE.bs" 2>/dev/null | sort -t'|' -k2,2 -rn | head -12 > "$STATE" 2>/dev/null
   grep '^WiFi-Multicast|' "$STATE.bs" 2>/dev/null | head -1 >> "$STATE" 2>/dev/null
   rm -f "$STATE.bs" 2>/dev/null
+  _wl_src batterystats
   [ -s "$STATE" ]
 }
 
