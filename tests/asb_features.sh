@@ -8693,7 +8693,7 @@ echo '700100200 90300400' > "$T/mb"; r1="$(row)"; : > "$T/mb"; r2="$(row)"
 # ...and the report's reader of those cells does not take an empty one for a counter at zero:
 # the measured screen-off bytes are the same with and without a row whose read failed.
 meas() {
-  sed -n "/_meas=\"\$(awk -F'|' -v A=\"\$_a\" -v Z=\"\$_z\" '/,/END { printf \"%d %d %d\", m + 0, e + 0, wf + 0 }'/p" "$FD" \
+  sed -n "/_meas=\"\$(awk -F'|' -v A=\"\$_a\" -v Z=\"\$_z\" '/,/END { printf \"%d %d %d %d\", m + 0, e + 0, wf + 0, u + 0 }'/p" "$FD" \
     | sed -e '1s/.*-v Z="\$_z" '"'"'//' -e '$s/'"'"'.*//' > "$T/meas.awk"
   grep -q 'b = \$26 + \$27' "$T/meas.awk" || f "the report's counter reader was not found"
   awk -F'|' -v A=1000 -v Z=2000 -f "$T/meas.awk" "$1"
@@ -8709,9 +8709,9 @@ mbrow() { awk -v e="$1" -v s="$2" -v w="$3" -v x="$4" -v r="$5" -v t="$6" 'BEGIN
   mbrow 1200 1 '' '' '' ''; mbrow 1300 0 5300 100 400300000 80050000
   mbrow 1400 0 5400 100 400400000 80100000; } > "$T/bt_edge"
 m_ok="$(meas "$T/bt_ok")"; m_gap="$(meas "$T/bt_gap")"; m_edge="$(meas "$T/bt_edge")"
-[ "$m_ok" = '500000 0 400' ] || f "measured screen-off bytes of a clean trace: $m_ok"
+[ "$m_ok" = '500000 0 400 0' ] || f "measured screen-off bytes of a clean trace: $m_ok"
 [ "$m_gap" = "$m_ok" ] || f "one failed counter read changed the measured bytes: $m_gap (clean: $m_ok)"
-[ "$m_edge" = '250000 250000 200' ] || f "a gap in which the screen came on is not counted apart: $m_edge"
+[ "$m_edge" = '250000 250000 200 1' ] || f "a gap in which the screen came on is not counted apart: $m_edge"
 # No value of the recorder comes through a here-document any more (it needs a temp file).
 for x in "$FD" "$SK"; do grep -n '<<[-A-Z_'"'"']' "$x" | grep -v '^[0-9]*:#' | grep -q . && f "here-document left in ${x##*/}: $(grep -n '<<[-A-Z_'"'"']' "$x" | head -n 3)"; done
 grep -n 'read .*<<' "$C" | grep -q . && f "a read through a here-document left in the common library: $(grep -n 'read .*<<' "$C" | head -n 3)"
@@ -15832,6 +15832,27 @@ grep -v '^com.example.chat ' "$T/st/pkgs" > "$T/st/p" && mv "$T/st/p" "$T/st/pkg
 grep -q '^com.example.chat|' "$M" 2>/dev/null && fail "an uninstalled app stayed in the state file"
 run restore-all
 [ -e "$M" ] && fail "restore-all left the state file"
+# An app ticked while its notifications are off is recorded and left alone. The owner then gives
+# it a Doze exemption by hand: unticking it, still muted, must not take that away - and neither
+# must unticking it after the fix was applied in between.
+for way in muted applied; do
+  run set >/dev/null; rm -f "$T/d/notif_fix" "$T/d/doze_whitelist_keep" "$M"
+  grep -v 'com.example.mail' "$T/st/wl" > "$T/st/wl.n"; mv "$T/st/wl.n" "$T/st/wl"
+  grep -v '^com.example.mail|' "$T/st/ops" > "$T/st/o"; mv "$T/st/o" "$T/st/ops"
+  printf 'com.example.mail|POST_NOTIFICATION|ignore|default\n' >> "$T/st/ops"
+  run set com.example.mail >/dev/null
+  grep -q '^user,com.example.mail,' "$T/st/wl" && fail "$way: the fix was applied to an app ticked while muted"
+  [ "$(grep '^com.example.mail|' "$T/d/notif_fix" | cut -d'|' -f17)" = 0 ] || fail "$way: the record does not say the fix was never applied: $(cat "$T/d/notif_fix")"
+  echo 'user,com.example.mail,1' >> "$T/st/wl"; echo com.example.mail >> "$T/d/doze_whitelist_keep"
+  if [ "$way" = applied ]; then
+    post com.example.mail allow; run reapply
+    [ "$(grep '^com.example.mail|' "$T/d/notif_fix" | cut -d'|' -f3,13,17)" = '1|0|1' ] || fail "the owner's exemption was booked as ASB's: $(cat "$T/d/notif_fix")"
+  fi
+  run set >/dev/null
+  grep -q '^com.example.mail|' "$T/d/notif_fix" 2>/dev/null && fail "$way: the record stayed after unticking"
+  grep -q '^user,com.example.mail,' "$T/st/wl" || fail "$way: the owner's own Doze exemption was taken away"
+  grep -qx com.example.mail "$T/d/doze_whitelist_keep" || fail "$way: the owner's keep entry was taken away"
+done
 echo "PASS notif fix muted: an app with notifications off loses what the fix added (allows, no-freeze entry, bucket lift) and gets it back with them; Doze exemption and its keep entry untouched; fitness, foreground-service and unreadable cases keep the fix"
 )
 

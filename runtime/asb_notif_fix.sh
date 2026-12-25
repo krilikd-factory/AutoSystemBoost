@@ -121,6 +121,9 @@ _record() {
     "$(_pmode "$_ro" WAKE_LOCK | sed 's/^$/default/')" "$(_umode "$_ro" WAKE_LOCK | sed 's/^$/default/')" \
     "$_rdn" "$_raw" "$_rk" "$_rnf" >> "$LED"
   _fsi_keep "$1" "$_ro"
+  # Field 17: 1 once the fix was applied. An app ticked while its notifications are off is only
+  # recorded; what appears on the lists before they are on again is the owner's own.
+  _setf "$1" 17 0
 }
 # test15: an app on the list whose notifications are switched off in Android. A field night had
 # one hold the CPU for push messages Android then threw away - its worker ran every 30 min until
@@ -185,6 +188,13 @@ _apply() {
     2) _mute_has "$_ap" && return 0 ;;
   esac
   _mute_clear "$_ap"
+  if [ "$(_line "$_ap" | cut -d'|' -f17)" = 0 ]; then
+    # The first real pass over an app that was ticked while muted: an exemption or a keep entry
+    # that is there by now came from the owner, so the record says so before anything is added.
+    [ "$(_wl_kind "$(_wlist)" "$_ap")" = user ] && _setf "$_ap" 3 1
+    grep -qxF "$_ap" "$KEEP" 2>/dev/null && _setf "$_ap" 13 0
+    _setf "$_ap" 17 1
+  fi
   [ "$(_wl_kind "$(_wlist)" "$_ap")" = none ] && dumpsys deviceidle whitelist "+$_ap" >/dev/null 2>&1
   [ "$_aok" = 1 ] && _fsi_keep "$_ap" "$_ao"
   for _aop in RUN_ANY_IN_BACKGROUND RUN_IN_BACKGROUND WAKE_LOCK USE_FULL_SCREEN_INTENT; do
@@ -237,6 +247,7 @@ _restore() {
   [ -n "$_l" ] || return 0
   _oifs="$IFS"; IFS='|'; set -- $_l; IFS="$_oifs"
   _rp="$1"; _ru="$2"; _rdz="$3"; _rdn="${10}"; _ral="${11}"; _raw="${12}"; _rk="${13}"; _rnf="${14:-0}"
+  [ "${17:-1}" = 0 ] && { _rk=0; _rnf=0; }   # never applied: nothing on those lists is ASB's
   _ro="$(_ops "$_rp")"
   _rop RUN_ANY_IN_BACKGROUND "${4:-default}" "${5:-default}"
   _rop RUN_IN_BACKGROUND "${6:-default}" "${7:-default}"
