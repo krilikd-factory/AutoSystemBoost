@@ -8934,6 +8934,116 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "diag copies
 echo "PASS device bounds validation: current identity/topology required; stale and 5-policy files fail closed; no eval"
 )
 
+t_synth_bounds_floor_order_test15() (
+# test15 (fleet, a 3-cluster SM8650 phone): the synthesized Battery profile held the mid cluster
+# at 614400 kHz while Balanced and Performance allowed 499200 - each floor is a share of its own
+# profile's ceiling, and the shares only keep their order on the reference hardware. The REAL
+# script on that phone's shape: per cluster Battery <= Balanced <= Performance, by lowering only
+# and only to a floor another profile already has; the lowering is named in the file; ceilings,
+# caps and a table that is already in order are left exactly as synthesized.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL synthesized floor order: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+sed -e "s#^CAPS=.*#CAPS=\"$T/device_caps.env\"#" \
+    -e "s#^OUT=.*#OUT=\"$T/synthesized.env\"#" \
+    -e "s#^ASB_DIR=.*#ASB_DIR=\"$T\"#" \
+    "$ROOT/tools/asb_synthesize_bounds.sh" > "$T/synthesize.sh"
+val() { sed -n "s/^$1=//p" "$T/synthesized.env" | head -1; }
+ordered() {
+  for _s in "$@"; do
+    _a="$(val "BATTERY_CPU_MIN_$_s")"; _b="$(val "BALANCED_CPU_MIN_$_s")"; _c="$(val "PERFORMANCE_CPU_MIN_$_s")"
+    [ -n "$_a" ] && [ -n "$_b" ] && [ -n "$_c" ] || fail "$_s: a floor is missing ($_a/$_b/$_c)"
+    [ "$_a" -le "$_b" ] && [ "$_b" -le "$_c" ] || fail "$_s floors out of order: Battery $_a, Balanced $_b, Performance $_c"
+  done
+}
+range_ok() {
+  awk -F= -v p="$1" -v s="$2" '
+    $1 == p "_CPU_MIN_" s { lo=$2 } $1 == p "_CPU_CAP_" s { cap=$2 } $1 == p "_CPU_MAX_" s { hi=$2 }
+    END { exit !(lo > 0 && lo <= cap && cap <= hi) }' "$T/synthesized.env"
+}
+mkdir -p "$T/cpufreq/policy0" "$T/cpufreq/policy2" "$T/cpufreq/policy5" "$T/cpufreq/policy7"
+MIDF='499200 614400 729600 844800 960000 1075200 1190400 1305600 1420800 1536000 1651200 1766400 1920000 2035200 2150400 2265600 2380800 2496000 2592000 2688000 2764800 2841600 2918400 2995200 3072000 3148800'
+printf '%s\n' 364800 460800 556800 672000 787200 902400 1017600 1132800 1248000 1344000 1459200 1574400 1689600 1804800 1920000 2035200 2150400 2265600 > "$T/cpufreq/policy0/scaling_available_frequencies"
+# shellcheck disable=SC2086
+printf '%s\n' $MIDF > "$T/cpufreq/policy2/scaling_available_frequencies"
+# shellcheck disable=SC2086
+printf '%s\n' $MIDF | grep -v 3148800 > "$T/cpufreq/policy5/scaling_available_frequencies"
+printf '%s\n' 480000 672000 864000 1056000 1248000 1440000 1632000 1824000 2016000 2208000 2400000 2592000 2784000 2976000 3168000 3302400 > "$T/cpufreq/policy7/scaling_available_frequencies"
+cat > "$T/device_caps.env" <<'X'
+cpu_policy_count=4
+cpu_policy_list=0 2 5 7
+cpu_policy0_hwmax=2265600
+cpu_policy2_hwmax=3148800
+cpu_policy5_hwmax=2956800
+cpu_policy7_hwmax=3302400
+fingerprint=OnePlus/test/user
+X
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/synthesize.sh" >/dev/null
+grep -q '^confidence=high$' "$T/synthesized.env" || fail "the 4-policy shape was not synthesized"
+# The field values: Balanced and Performance at the policy's lowest step, Battery brought down to it.
+[ "$(val BALANCED_CPU_MIN_MID)" = 499200 ] && [ "$(val PERFORMANCE_CPU_MIN_MID)" = 499200 ] || fail "fixture drifted: Balanced/Performance mid floors $(val BALANCED_CPU_MIN_MID)/$(val PERFORMANCE_CPU_MIN_MID)"
+[ "$(val BATTERY_CPU_MIN_MID)" = 499200 ] || fail "Battery still holds the mid cluster at $(val BATTERY_CPU_MIN_MID) over Balanced's 499200"
+grep -q '^# floor_order: BATTERY_CPU_MIN_MID 614400 -> 499200 ' "$T/synthesized.env" || fail "the lowering is not named in the file: $(grep floor_order "$T/synthesized.env" || echo none)"
+ordered LITTLE MID
+for _p in BATTERY BALANCED PERFORMANCE; do
+  for _s in LITTLE MID; do range_ok "$_p" "$_s" || fail "$_p/$_s MIN/CAP/MAX range broken by the order"; done
+done
+# Nothing but floors moved: the same run without the order step gives the same file otherwise.
+sed '/^for _fs in LITTLE MID BIG; do$/,/^done$/d' "$T/synthesize.sh" > "$T/raw.sh"
+cp "$T/synthesized.env" "$T/ordered.env"
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/raw.sh" >/dev/null
+[ "$(val BATTERY_CPU_MIN_MID)" = 614400 ] || fail "the fixture does not reproduce the field inversion: $(val BATTERY_CPU_MIN_MID)"
+grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BATTERY_CPU_MIN_MID=' "$T/synthesized.env" > "$T/a"
+grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BATTERY_CPU_MIN_MID=' "$T/ordered.env" > "$T/b"
+cmp -s "$T/a" "$T/b" || fail "the order step changed more than the inverted floor: $(diff "$T/a" "$T/b" | head -n 4)"
+# The reference 2-cluster shape with no frequency table: there the shares put Balanced's big
+# floor (19.2 % of the hardware ceiling) over Performance's (17.6 %). Balanced comes down to
+# Performance's floor, Battery was below both and stays, and again nothing but a floor moves.
+rm -rf "$T/cpufreq"
+cat > "$T/device_caps.env" <<'X'
+cpu_policy_count=2
+cpu_policy_list=6 0
+cpu_policy0_hwmax=3628800
+cpu_policy6_hwmax=4608000
+fingerprint=OnePlus/test/user
+X
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/raw.sh" >/dev/null
+_rb="$(val BALANCED_CPU_MIN_BIG)"; _rp="$(val PERFORMANCE_CPU_MIN_BIG)"; _rt="$(val BATTERY_CPU_MIN_BIG)"
+[ "$_rb" -gt "$_rp" ] && [ "$_rt" -le "$_rp" ] || fail "fixture drifted: raw big floors $_rt/$_rb/$_rp"
+cp "$T/synthesized.env" "$T/raw.env"
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/synthesize.sh" >/dev/null
+[ "$(val BALANCED_CPU_MIN_BIG)" = "$_rp" ] && [ "$(val BATTERY_CPU_MIN_BIG)" = "$_rt" ] && [ "$(val PERFORMANCE_CPU_MIN_BIG)" = "$_rp" ] \
+  || fail "2-cluster big floors: $(val BATTERY_CPU_MIN_BIG)/$(val BALANCED_CPU_MIN_BIG)/$(val PERFORMANCE_CPU_MIN_BIG) (want $_rt/$_rp/$_rp)"
+grep -q "^# floor_order: BALANCED_CPU_MIN_BIG $_rb -> $_rp " "$T/synthesized.env" || fail "the Balanced lowering is not named in the file"
+ordered LITTLE BIG
+for _p in BATTERY BALANCED PERFORMANCE; do
+  for _s in LITTLE BIG; do range_ok "$_p" "$_s" || fail "2-cluster $_p/$_s MIN/CAP/MAX range broken by the order"; done
+done
+grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BALANCED_CPU_MIN_BIG=' "$T/synthesized.env" > "$T/a"
+grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BALANCED_CPU_MIN_BIG=' "$T/raw.env" > "$T/b"
+cmp -s "$T/a" "$T/b" || fail "2-cluster: the order step changed more than the inverted floor: $(diff "$T/a" "$T/b" | head -n 4)"
+# Floors that are already in order (real tables, every floor on the lowest step it may use):
+# no line changes and nothing is noted.
+mkdir -p "$T/cpufreq/policy0" "$T/cpufreq/policy6"
+printf '%s\n' 3000000 2200000 1000000 2100000 900000 2800000 2000000 600000 1300000 1400000 2900000 > "$T/cpufreq/policy0/scaling_available_frequencies"
+printf '%s\n' 4000000 3600000 3200000 2800000 2400000 2000000 1600000 1200000 800000 400000 > "$T/cpufreq/policy6/scaling_available_frequencies"
+sed -i -e 's/^cpu_policy0_hwmax=.*/cpu_policy0_hwmax=3000000/' -e 's/^cpu_policy6_hwmax=.*/cpu_policy6_hwmax=4000000/' "$T/device_caps.env"
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/raw.sh" >/dev/null
+cp "$T/synthesized.env" "$T/raw.env"
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/synthesize.sh" >/dev/null
+ordered LITTLE BIG
+grep -v '^# generated_at=' "$T/synthesized.env" > "$T/a"; grep -v '^# generated_at=' "$T/raw.env" > "$T/b"
+cmp -s "$T/a" "$T/b" || fail "floors already in order were changed: $(diff "$T/a" "$T/b" | head -n 4)"
+grep -q '^# floor_order:' "$T/synthesized.env" && fail "a lowering was noted where nothing was out of order"
+# An unsupported topology writes provenance only; the order step has nothing to do and breaks nothing.
+printf 'cpu_policy_count=5\ncpu_policy_list=0 1 2 3 4\nfingerprint=OnePlus/test/user\n' > "$T/device_caps.env"
+sh "$T/synthesize.sh" >/dev/null
+grep -q '^confidence=low$' "$T/synthesized.env" || fail "an unsupported topology lost its provenance"
+grep -q '_CPU_MIN_' "$T/synthesized.env" && fail "an unsupported topology got floors"
+echo "PASS synthesized floor order: per cluster Battery <= Balanced <= Performance by lowering only, the change named in the file, everything else as synthesized"
+)
+
 t_net_route_watch_dormant_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

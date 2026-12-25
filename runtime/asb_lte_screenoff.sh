@@ -100,7 +100,15 @@ LIGHT_TICK_LTE_S="${ASB_LTE_LIGHT_TICK_LTE_S:-10}"
 NONR="$STATE_DIR/lte_light.nonr"
 NRF="$STATE_DIR/lte_light.nr"                     # "seen", or the number of looks without NR
 NONR_CHECKS="${ASB_LTE_NONR_CHECKS:-12}"
-NR_CHECK_TICKS="${ASB_LTE_NR_CHECK_TICKS:-40}"      # one look per ~20 min of screen-on mobile data
+# test15: one look per 20 min by a stored time. The count used to live in the loop, which starts
+# again at every screen-on, so each unlock on mobile data took a look within a minute and twelve
+# unlocks wrote "never" for a week.
+NR_LOOK_S="${ASB_LTE_NR_LOOK_S:-1200}"
+NRLOOK="$STATE_DIR/lte_light.nr.look"             # when the last look was taken
+# What counts as 5G changed with test15 (an attached leg only, see _nr_absent): a "never" reached
+# under older rules is looked at again once. The marker holds the rules the verdict was made by.
+NR_RULES=2
+NRVER="$STATE_DIR/lte_light.nrver"
 NONR_RETRY_S="${ASB_LTE_NONR_RETRY_S:-604800}"      # "never" is looked at again after a week
 LIGHT_LOW_TICKS="${ASB_LTE_LIGHT_LOW_TICKS:-6}"
 LIGHT_HOLD_S="${ASB_LTE_LIGHT_HOLD_S:-600}"
@@ -682,8 +690,16 @@ _light_tick() {   # $1 = kbit/s over the last window; streaks in/out via _lowN a
   _in_call && return 0
   _tethering && return 0
   _game_front && return 0
+  _orig=""
   _apply_nr_off light "LTE preferred, light traffic ${_kb} kbit/s with the screen on"
   _lowN=0
+  # test15: looks are taken on busy windows only, so a SIM that does not allow 5G is no longer
+  # found a minute into the screen-on. The mask this apply has just read says the same thing,
+  # with no further command to the phone service.
+  [ -f "$SAVE" ] || case "$_orig" in
+    ''|*[!0-9]*) : ;;
+    *) [ $(( _orig & NR_BIT )) -ne 0 ] || echo mask > "$NONR" 2>/dev/null ;;
+  esac
 }
 
 _light_bursts_note() {
@@ -691,18 +707,66 @@ _light_bursts_note() {
   _lbursts=0
 }
 
+# 0 when a look is due, and the look is then booked: at most one per NR_LOOK_S, by a stored time
+# that outlives the loop. Not due: _nrT gets the ticks to wait, so the clock is asked once.
+_nr_look_due() {
+  _nl=""; [ -r "$NRLOOK" ] && read -r _nl < "$NRLOOK" 2>/dev/null
+  case "$_nl" in ''|*[!0-9]*) _nl=0 ;; esac
+  _nn="$(date +%s)"
+  case "$_nn" in ''|*[!0-9]*) return 1 ;; esac
+  if [ "$_nn" -ge "$_nl" ] && [ $(( _nn - _nl )) -lt "$NR_LOOK_S" ]; then
+    _nrT=0
+    [ "$LIGHT_TICK_S" -gt 0 ] 2>/dev/null && _nrT=$(( (NR_LOOK_S - (_nn - _nl)) / LIGHT_TICK_S ))
+    return 1
+  fi
+  echo "$_nn" > "$NRLOOK" 2>/dev/null
+  _nrT=0
+  [ "$LIGHT_TICK_S" -gt 0 ] 2>/dev/null && _nrT=$(( NR_LOOK_S / LIGHT_TICK_S ))
+  return 0
+}
+
 # 0 = no 5G here (NONR written). Looks only with 5G allowed by us (no record): while LTE is held
 # the modem shows no NR whatever the cell.
+#
+# test15: only an attached NR leg is 5G seen - a physical channel on NR, a measured NR signal,
+# an NR registration. The status-bar override is the carrier's icon rule: an owner phone showed
+# NR_NSA on LTE band 3 alone, also while this script held the LTE-only mask, and its registry
+# printed no nrState at all. The icon without a leg (and "not restricted", which says the same)
+# is a third answer: it does not prove 5G and does not count toward "never" either, and a dump
+# with nothing readable in it counts for nothing. Every look is logged with what it saw (_nr_saw).
 _nr_absent() {
-  [ "$(cat "$NRF" 2>/dev/null)" = seen ] && return 1
+  _nr_saw=held
+  [ "$(cat "$NRF" 2>/dev/null)" = seen ] && { _nr_saw=leg; return 1; }
   [ -f "$SAVE" ] && return 1
   _ns="$(_data_slot)" || _ns=d
-  _nm="$(_get_mask "$_ns")" && [ $(( _nm & NR_BIT )) -eq 0 ] && { echo mask > "$NONR"; return 0; }
-  if dumpsys telephony.registry 2>/dev/null | grep -qE 'nrState=(NOT_RESTRICTED|CONNECTED)|accessNetworkTechnology=NR|mDataNetworkType=20'; then
-    echo seen > "$NRF"; return 1
+  _nm="$(_get_mask "$_ns")" && [ $(( _nm & NR_BIT )) -eq 0 ] && { _nr_saw=mask; echo mask > "$NONR"; return 0; }
+  _nd="$(dumpsys telephony.registry 2>/dev/null | grep -oE 'mNetworkType=NR($|[^_A-Za-z])|ssRsrp *= *-[1-9][0-9]*|accessNetworkTechnology=NR|mDataNetworkType=20|nrState=[A-Z_]+|overrideNetwork=[A-Z_]+|mServiceState=|mSignalStrength=')"
+  _nw=""
+  case "$_nd" in
+    *mNetworkType=NR*) _nw="a physical channel on NR" ;;
+    *ssRsrp*) _nw="a measured NR signal" ;;
+    *accessNetworkTechnology=NR*|*mDataNetworkType=20*) _nw="registered on NR" ;;
+    *nrState=CONNECTED*) _nw="an NR leg connected" ;;
+  esac
+  if [ -n "$_nw" ]; then
+    _nr_saw=leg; echo seen > "$NRF"
+    _log "light: 5G look - $_nw, 5G is here"
+    return 1
   fi
+  case "$_nd" in
+    *overrideNetwork=NR*|*nrState=NOT_RESTRICTED*)
+      _nr_saw=icon
+      _log "light: 5G look - the 5G icon without an NR leg (carrier display rule) - not counted either way"
+      return 1 ;;
+    '')
+      _nr_saw=blind
+      _log "light: 5G look - the phone registry gave nothing to read - not counted"
+      return 1 ;;
+  esac
+  _nr_saw=none
   _nc="$(cat "$NRF" 2>/dev/null)"; case "$_nc" in ''|*[!0-9]*) _nc=0 ;; esac
   _nc=$(( _nc + 1 )); echo "$_nc" > "$NRF"
+  _log "light: 5G look - no NR leg and no 5G icon with data flowing ($_nc of $NONR_CHECKS)"
   [ "$_nc" -ge "$NONR_CHECKS" ] || return 1
   echo "never $(date +%s)" > "$NONR"; return 0
 }
@@ -711,6 +775,9 @@ do_light_loop() {
   # test65: _mob=1 once a tick has seen mobile data and taken the rmnet baseline. On Wi-Fi the
   # watcher keeps the slow tick and reads no rmnet counters; back on mobile, one tick re-baselines.
   _prev=0; _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
+  # 1 once an NR leg has been seen: no look is taken after that.
+  _nrS=0; _nf=""; [ -r "$NRF" ] && read -r _nf < "$NRF" 2>/dev/null
+  [ "$_nf" = seen ] && _nrS=1
   while :; do
     _tk="$LIGHT_TICK_S"
     if [ "$_mob" = 1 ] && [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ]; then _tk="$LIGHT_TICK_LTE_S"; fi
@@ -729,22 +796,32 @@ do_light_loop() {
     case "$_cur" in ''|*[!0-9]*) _cur="$_prev" ;; esac
     _d=$(( _cur - _prev )); _prev="$_cur"
     [ "$_d" -lt 0 ] && _d=0           # an interface went away and its counters with it
-    if [ "$_nrT" -le 0 ]; then
-      _nrT="$NR_CHECK_TICKS"
-      if _nr_absent; then
-        _log "light: no 5G here ($(cut -d' ' -f1 "$NONR" 2>/dev/null)) - watcher off, Smart skips its 5G trial"
-        break
-      fi
+    # KiB per window -> kbit/s (x8; the 1.024 is noise next to the 2/3/12 Mbit/s marks).
+    _kb=$(( _d * 8 / _tk ))
+    # test15: a look for 5G only on a busy window with 5G allowed - that is when the network
+    # adds the NR leg, and an idle phone on the LTE anchor proves nothing either way.
+    [ "$_nrT" -gt 0 ] && _nrT=$(( _nrT - 1 ))
+    if [ "$_nrS" = 0 ] && [ "$_nrT" -le 0 ] && [ "$_kb" -ge "$LIGHT_BUSY_KBPS" ] 2>/dev/null \
+       && [ ! -f "$SAVE" ] && _nr_look_due; then
+      _nr_absent
+      [ "$_nr_saw" = leg ] && _nrS=1
     fi
-    _nrT=$(( _nrT - 1 ))
+    if [ -f "$NONR" ]; then
+      _log "light: no 5G here ($(cut -d' ' -f1 "$NONR" 2>/dev/null)) - watcher off, Smart skips its 5G trial"
+      break
+    fi
     if [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ] && [ "$(cat "$LABF" 2>/dev/null)" = nr ]; then
       do_restore
       _log "light: Smart lab block with 5G allowed - 5G back"
       _lowN=0; _busyN=0; _bhist=""; _highN=0
       continue
     fi
-    # KiB per window -> kbit/s (x8; the 1.024 is noise next to the 2/3/12 Mbit/s marks).
-    _light_tick $(( _d * 8 / _tk ))
+    _light_tick "$_kb"
+    # The apply's own mask read found a SIM without 5G (see _light_tick).
+    if [ -f "$NONR" ]; then
+      _log "light: no 5G here ($(cut -d' ' -f1 "$NONR" 2>/dev/null)) - watcher off, Smart skips its 5G trial"
+      break
+    fi
   done
   _light_bursts_note
   rm -f "$LPIDF"
@@ -753,6 +830,17 @@ do_light_loop() {
 do_light_start() {
   [ "$(_cfg net_lte_light)" = "1" ] || return 0
   [ -f "$UNSUP" ] && return 0
+  _nv=""; [ -r "$NRVER" ] && read -r _nv < "$NRVER" 2>/dev/null
+  if [ "$_nv" != "$NR_RULES" ] && echo "$NR_RULES" > "$NRVER" 2>/dev/null; then
+    # Once per change of the rules: the look count and a "never" made by the old ones go (the
+    # old count took a look at every unlock, and "seen" could be the icon alone). A SIM mask
+    # without NR stays - that one is asked again every 10 min anyway.
+    case "$(cat "$NONR" 2>/dev/null)" in
+      never*) rm -f "$NONR" 2>/dev/null
+              _log "light: the 'no 5G here' verdict was made by older rules - looking again" ;;
+    esac
+    rm -f "$NRF" "$NRLOOK" 2>/dev/null
+  fi
   if [ -f "$NONR" ]; then
     _nw="$(cat "$NONR" 2>/dev/null)"
     case "$_nw" in
@@ -817,7 +905,26 @@ case "$1" in
   # switches. Keep LTE then; the light watcher (started at screen-on) gives 5G back on demand.
   # Every other record - screen-off mode, light with the option off - is given back as before.
   boot)
-    if [ -f "$SAVE" ] && [ "$(_saved_reason)" = light ] && [ "$(_cfg net_lte_light)" = "1" ] && [ ! -f "$UNSUP" ]; then
+    # test15: one look per boot at what the modem really holds. A record can outlive the LTE it
+    # stands for (the mask was given back by hand, by the ROM, by a SIM change): boot then kept
+    # "LTE applied" with 5G allowed, and LTE minutes were counted for it. Such a record goes,
+    # with no minutes booked (its apply is closed with zero seconds, as for the other dropped
+    # record) and nothing applied again - the watcher decides from here. The record's own slot
+    # is asked; an unreadable mask or record changes nothing here.
+    _bdrop=0
+    if [ -f "$SAVE" ]; then
+      _bs=""; IFS='|' read -r _bs _bo < "$SAVE" 2>/dev/null
+      case "$_bs" in
+        d|[0-9]|[0-9][0-9])
+          if _bm="$(_get_mask "$_bs")" && [ $(( _bm & NR_BIT )) -ne 0 ]; then
+            rm -f "$SAVE" "$SINCE" 2>/dev/null
+            [ -f "$SAVE" ] || { _bdrop=1; _stats_add 0 1 0; _log "boot: record said LTE but 5G is allowed - record dropped"; }
+          fi ;;
+      esac
+    fi
+    if [ "$_bdrop" = 1 ]; then
+      echo dropped
+    elif [ -f "$SAVE" ] && [ "$(_saved_reason)" = light ] && [ "$(_cfg net_lte_light)" = "1" ] && [ ! -f "$UNSUP" ]; then
       _log "boot: kept LTE (light-traffic record, 5G only when needed is on) - the light watcher decides"
       echo kept
     else

@@ -230,6 +230,29 @@ _emit_cpu_range() {
     echo "# synthesis skipped: $_skip_reason (count=${_pcount:-0}) — governor keeps compiled defaults"
   fi
 } > "$OUT.tmp" 2>/dev/null
+# test15 (a 3-cluster field phone: BATTERY_CPU_MIN_MID=614400 over BALANCED and PERFORMANCE at
+# 499200): each floor is a share of its own profile's ceiling. The shares come from the
+# reference table, whose absolute floors are in order; on other hardware - and with the
+# multi-cluster Battery ceiling leaned up - the Battery floor can land above the others, and
+# the saving profile then holds a cluster higher than the fast ones. The same shares put
+# Balanced's big floor (19.2 % of the hardware ceiling) over Performance's (17.6 %) wherever
+# the two do not snap to one step. Per cluster the floors are
+# put in order, Battery <= Balanced <= Performance, by lowering only: the value taken is the
+# other profile's own floor, so it is a frequency this policy has, and no ceiling changes.
+# A line that cannot be read or rewritten is left as synthesized.
+_floor_get() { sed -n "s/^$1_CPU_MIN_$2=\([0-9][0-9]*\)\$/\1/p" "$OUT.tmp" 2>/dev/null | head -1; }
+_floor_set() {
+  sed "s/^$1_CPU_MIN_$2=.*/$1_CPU_MIN_$2=$3/" "$OUT.tmp" > "$OUT.tmp2" 2>/dev/null && [ -s "$OUT.tmp2" ] \
+    && echo "# floor_order: $1_CPU_MIN_$2 $4 -> $3 (not above the faster profile's floor)" >> "$OUT.tmp2" \
+    && mv -f "$OUT.tmp2" "$OUT.tmp" 2>/dev/null
+  rm -f "$OUT.tmp2" 2>/dev/null
+}
+for _fs in LITTLE MID BIG; do
+  _fp="$(_floor_get PERFORMANCE "$_fs")"; _fb="$(_floor_get BALANCED "$_fs")"; _ft="$(_floor_get BATTERY "$_fs")"
+  if [ -n "$_fp" ] && [ -n "$_fb" ] && [ "$_fb" -gt "$_fp" ]; then _floor_set BALANCED "$_fs" "$_fp" "$_fb"; _fb="$_fp"; fi
+  [ -n "$_fb" ] || _fb="$_fp"
+  if [ -n "$_fb" ] && [ -n "$_ft" ] && [ "$_ft" -gt "$_fb" ]; then _floor_set BATTERY "$_fs" "$_fb" "$_ft"; fi
+done
 # Write-then-rename, so the governor can never read a half-written file. The old form
 # truncated device_bounds.env first and filled it after; a process killed in between (an
 # interrupted boot) left a partial file that the loader applies key by key.

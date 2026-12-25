@@ -23,6 +23,9 @@ dm_off_media_s=0
 dm_prev_m=0
 dm_glance_ts=""
 dm_glance_pct=""
+# The fuel gauge's charge counter (uAh) at the two ends of the screen-off window, see dm_cc_x.
+dm_off_uah=""
+dm_glance_uah=""
 # One continuous, validated screen-on session per profile. Only completed sessions
 # become history; the recurring 30-second sampler must not look like many sessions.
 dm_on_s=0; dm_on_x=0; dm_on_at=0
@@ -79,14 +82,14 @@ dm_night_load() {
 dm_load() {
   dm_night_load
   for _dp in $DM_PROFILES; do
-    for _df in on_s on_x off_s off_x off_n off_last off_last_s off_last_at on_last on_last_s on_last_at night_last night_last_s night_last_at; do dm_set "$_dp" "$_df" 0; done
+    for _df in on_s on_x off_s off_x off_n off_last off_last_s off_last_at on_last on_last_s on_last_at night_last night_last_s night_last_at off_last_src off_last_under night_last_src night_last_under; do dm_set "$_dp" "$_df" 0; done
   done
   if [ -r "$DM_REJ" ]; then
     read -r _rm _rs _rc _rl < "$DM_REJ" 2>/dev/null
     case "$_rm$_rs$_rc" in ''|*[!0-9]*) : ;; *) dm_rej_media="$_rm"; dm_rej_short="$_rs"; dm_rej_charge="$_rc"; dm_rej_last="${_rl:--}" ;; esac
   fi
   [ -r "$DM_FILE" ] || return 0
-  while read -r _dp _a _b _c _d _e _f _g _h _i _j _k _l _m _n _rest; do
+  while read -r _dp _a _b _c _d _e _f _g _h _i _j _k _l _m _n _x1 _x2 _x3 _x4 _rest; do
     case " $DM_PROFILES " in *" $_dp "*) : ;; *) continue ;; esac
     for _dv in "$_a" "$_b" "$_c" "$_d" "$_e"; do
       case "$_dv" in ''|*[!0-9]*) continue 2 ;; esac
@@ -106,13 +109,20 @@ dm_load() {
     done
     dm_set "$_dp" on_last "${_i:-0}"; dm_set "$_dp" on_last_s "${_j:-0}"; dm_set "$_dp" on_last_at "${_k:-0}"
     dm_set "$_dp" night_last "${_l:-0}"; dm_set "$_dp" night_last_s "${_m:-0}"; dm_set "$_dp" night_last_at "${_n:-0}"
+    # test15 appends how the latest window and the last night were measured (dm_add_off).
+    # Older files have no such fields and read as 0 = not recorded.
+    for _dv in "${_x1:-0}" "${_x2:-0}" "${_x3:-0}" "${_x4:-0}"; do
+      case "$_dv" in ''|*[!0-9]*) _x1=0; _x2=0; _x3=0; _x4=0; break ;; esac
+    done
+    dm_set "$_dp" off_last_src "${_x1:-0}"; dm_set "$_dp" off_last_under "${_x2:-0}"
+    dm_set "$_dp" night_last_src "${_x3:-0}"; dm_set "$_dp" night_last_under "${_x4:-0}"
   done < "$DM_FILE"
 }
 
 dm_table() {
   for _dp in $DM_PROFILES; do
     _dl="$_dp"
-    for _df in on_s on_x off_s off_x off_n off_last off_last_s off_last_at on_last on_last_s on_last_at night_last night_last_s night_last_at; do
+    for _df in on_s on_x off_s off_x off_n off_last off_last_s off_last_at on_last on_last_s on_last_at night_last night_last_s night_last_at off_last_src off_last_under night_last_src night_last_under; do
       dm_rd _dv "$_dp" "$_df"; _dl="$_dl $_dv"
     done
     printf '%s\n' "$_dl"
@@ -149,14 +159,47 @@ dm_add_on() {
   dm_dirty=1
 }
 
+# test15: the screen-off window by the fuel gauge's charge counter. Whole battery percent cannot
+# resolve a night: four steps over 463 min read 0.51 %/h and stand for anything from 0.39 to
+# 0.65, and a field night that drew 23 mA read "0.00 %/h" because no step fell inside it.
+# The counter is used only when the gauge is believable: a full charge of 1-30 Ah in uAh, both
+# readings inside it (a counter in mAh is a thousand times too small and is not), going down,
+# and a result that agrees with the percent steps of the same window to within their own
+# resolution (two steps and a tenth). Anything else keeps the percent figure.
+# $1/$2 = the counter at the start and the end (uAh), $3 = whole percent moved. The answer in
+# _ccx: hundredths of a percent of the full charge.
+dm_cc_x() {
+  case "${1:-x}${2:-x}" in *[!0-9]*) return 1 ;; esac
+  _cf=""; [ -r "$DM_PS/charge_full" ] && read -r _cf < "$DM_PS/charge_full" 2>/dev/null
+  case "$_cf" in ''|*[!0-9]*) return 1 ;; esac
+  # No leading zero (octal to the shell) and at most eight digits (its arithmetic is 32-bit).
+  case " $1 $2 $_cf " in *" 0"*) return 1 ;; esac
+  [ "${#1}" -le 8 ] && [ "${#2}" -le 8 ] && [ "${#_cf}" -le 8 ] || return 1
+  [ "$_cf" -ge 1000000 ] && [ "$_cf" -le 30000000 ] || return 1
+  [ "$1" -gt "$2" ] && [ "$1" -le $(( _cf + _cf / 5 )) ] && [ "$2" -ge $(( _cf / 200 )) ] || return 1
+  _ccx=$(( ($1 - $2) / (_cf / 10000) ))
+  _ccd=$(( _ccx - $3 * 100 )); [ "$_ccd" -ge 0 ] || _ccd=$(( 0 - _ccd ))
+  [ "$_ccd" -le $(( 200 + $3 * 10 )) ] || return 1
+  return 0
+}
+
 dm_add_off() {
+  # test15: $4 = the same window by the charge counter in hundredths of a percent (dm_cc_x),
+  # empty = whole percent steps as before. _ax is what the window drew, _asrc how it is known
+  # (1 = percent steps, 2 = charge counter). Whole steps that did not move are no measurement
+  # of zero: the window drew less than one step, and _aund is that bound (%/h x100) - published
+  # next to the figure, which itself stays 0 as it always was for such a window.
+  _ax=$(( $2 * 100 )); _asrc=1; _aund=0
+  case "${4:-}" in ''|*[!0-9]*) : ;; *) _ax="$4"; _asrc=2 ;; esac
+  [ "$_asrc" = 1 ] && [ "$2" = 0 ] && _aund=$(( (360000 + $1 - 1) / $1 ))
   # Keep the just-finished window alongside the long-term aggregate. After a night the Monitor
   # must be able to show that night, not only an average dominated by older ones.
-  dm_set "$dm_prof" off_last "$(( $2 * 360000 / $1 ))"
+  dm_set "$dm_prof" off_last "$(( _ax * 3600 / $1 ))"
   dm_set "$dm_prof" off_last_s "$1"
   dm_set "$dm_prof" off_last_at "${3:-0}"
+  dm_set "$dm_prof" off_last_src "$_asrc"; dm_set "$dm_prof" off_last_under "$_aund"
   # Latest completed idle window in this boot, published separately from profile history.
-  dm_b_last=$(( $2 * 360000 / $1 )); dm_b_last_s="$1"; dm_b_last_at="${3:-0}"
+  dm_b_last=$(( _ax * 3600 / $1 )); dm_b_last_s="$1"; dm_b_last_at="${3:-0}"
   # Only an overnight window of at least three hours, ending from 04:00 through 11:59 local
   # time, may be called "last night". A daytime idle stretch remains generic history instead.
   # If the ROM's date cannot convert epoch time, leave the last proven night untouched.
@@ -164,10 +207,13 @@ dm_add_off() {
     _nh="$(date -d "@$3" '+%H' 2>/dev/null)"
     case "$_nh" in
       04|05|06|07|08|09|10|11)
-        dm_night_x=$(( $2 * 360000 / $1 )); dm_night_s="$1"; dm_night_at="$3"
+        dm_night_x=$(( _ax * 3600 / $1 )); dm_night_s="$1"; dm_night_at="$3"
         dm_set "$dm_prof" night_last "$dm_night_x"; dm_set "$dm_prof" night_last_s "$1"; dm_set "$dm_prof" night_last_at "$3"
+        dm_set "$dm_prof" night_last_src "$_asrc"; dm_set "$dm_prof" night_last_under "$_aund"
         mkdir -p "$DM_DIR" 2>/dev/null
-        printf '%s %s %s\n' "$dm_night_x" "$dm_night_s" "$dm_night_at" > "$DM_NIGHT.tmp" 2>/dev/null \
+        # The first line is what it always was; how the night was measured goes on a second
+        # one, which the readers of the first never see.
+        printf '%s %s %s\nsrc=%s under=%s\n' "$dm_night_x" "$dm_night_s" "$dm_night_at" "$_asrc" "$_aund" > "$DM_NIGHT.tmp" 2>/dev/null \
           && mv -f "$DM_NIGHT.tmp" "$DM_NIGHT" 2>/dev/null
         # Plan Y1: every proven night is kept (end time, seconds, %/h x100), so a wakeup rule
         # can be shown with the nights before and after it. At most 60 lines.
@@ -176,7 +222,7 @@ dm_add_off() {
     esac
   fi
   dm_rd _ds "$dm_prof" off_s; dm_rd _dx "$dm_prof" off_x; dm_rd _dn "$dm_prof" off_n
-  _ds=$(( _ds + $1 )); _dx=$(( _dx + $2 * 100 )); _dn=$(( _dn + 1 ))
+  _ds=$(( _ds + $1 )); _dx=$(( _dx + _ax )); _dn=$(( _dn + 1 ))
   if [ "$_ds" -gt 172800 ]; then
     _ds=$((_ds / 2)); _dx=$((_dx / 2)); _dn=$((_dn / 2)); [ "$_dn" -ge 1 ] || _dn=1
   fi
@@ -185,7 +231,7 @@ dm_add_off() {
 }
 
 dm_step() {
-  _n="$1"; _p="$2"; _c="$3"; _s="$4"; _pf="$5"; _m="$6"
+  _n="$1"; _p="$2"; _c="$3"; _s="$4"; _pf="$5"; _m="$6"; _u="${7:-}"
   case " $DM_PROFILES " in *" $_pf "*) : ;; *) _pf="" ;; esac
   if [ "$_pf" != "$dm_prof" ]; then
     dm_on_finish
@@ -205,14 +251,15 @@ dm_step() {
     [ "${dm_on_s:-0}" -gt 0 ] || dm_on_at="$_n"
     if [ -n "$dm_off_ts" ]; then
       # The window ends where the screen came on, once it has stayed on past a glance.
-      [ -n "$dm_glance_ts" ] || { dm_glance_ts="$_n"; dm_glance_pct="$_p"; }
+      [ -n "$dm_glance_ts" ] || { dm_glance_ts="$_n"; dm_glance_pct="$_p"; dm_glance_uah="$_u"; }
       if [ $((_n - dm_glance_ts)) -ge "$DM_GLANCE_S" ]; then
         _dd=$((dm_glance_ts - dm_off_ts)); _dq=$((dm_off_pct - dm_glance_pct))
         # L12: playback must also be a tenth of the window - an eight-hour night is not
         # "music" for ten minutes of notification blips.
         _mrej="$DM_MEDIA_REJECT_S"; [ $((_dd / 10)) -gt "$_mrej" ] && _mrej=$((_dd / 10))
         if [ "$_dd" -ge 3600 ] && [ "$dm_off_media_s" -lt "$_mrej" ] && [ "$_dq" -ge 0 ] && [ "$_dq" -le 50 ]; then
-          dm_add_off "$_dd" "$_dq" "$dm_glance_ts"
+          _dcx=""; dm_cc_x "$dm_off_uah" "$dm_glance_uah" "$_dq" && _dcx="$_ccx"
+          dm_add_off "$_dd" "$_dq" "$dm_glance_ts" "$_dcx"
         elif [ "$_dd" -ge 3600 ] && [ "$dm_off_media_s" -ge "$_mrej" ]; then
           dm_rej media "$_dd"
         elif [ "$_dd" -ge 600 ] && [ "$_dd" -lt 3600 ]; then
@@ -232,7 +279,7 @@ dm_step() {
     dm_on_finish
     # Off again within the glance: the same window goes on.
     dm_glance_ts=""
-    if [ -z "$dm_off_ts" ]; then dm_off_ts="$_n"; dm_off_pct="$_p"; dm_off_media_s=0; fi
+    if [ -z "$dm_off_ts" ]; then dm_off_ts="$_n"; dm_off_pct="$_p"; dm_off_uah="$_u"; dm_off_media_s=0; fi
     # Only sustained playback invalidates an idle window. Two one-minute samples used to throw
     # away a whole five-hour night after a notification or an audio-thread blip. The first
     # screen-off sample is not timed: it can still contain activity from screen-on playback.
@@ -356,9 +403,15 @@ dm_loop() {
       asb_audio_sig
       [ -n "${_aa_sig:-}" ] && _lm=1
     fi
+    # The charge counter is read only at the two ends of a screen-off window: when the screen
+    # goes off with no window open, and when it comes on over one.
+    _lu=""
+    if { [ "$_ls" = 0 ] && [ -z "$dm_off_ts" ]; } || { [ "$_ls" = 1 ] && [ -n "$dm_off_ts" ] && [ -z "$dm_glance_ts" ]; }; then
+      [ -r "$DM_PS/charge_counter" ] && read -r _lu < "$DM_PS/charge_counter" 2>/dev/null
+    fi
     _was="$dm_prof"; _was_scr="$dm_prev_scr"
     dm_boot_step "$_ln" "$_ls" "$_lp" "$_lc" "$_lf"
-    dm_step "$_ln" "$_lp" "$_lc" "$_ls" "$_lf" "$_lm"
+    dm_step "$_ln" "$_lp" "$_lc" "$_ls" "$_lf" "$_lm" "$_lu"
     if [ "$dm_dirty" = 1 ] || [ "$_was" != "$dm_prof" ]; then dm_publish; fi
     if [ "$dm_dirty" = 1 ]; then
       if [ "$_was" != "$dm_prof" ] || { [ "$_was_scr" = 1 ] && [ "$_ls" = 0 ]; } || [ $((_ln - dm_flush_ts)) -ge 600 ]; then

@@ -1891,14 +1891,120 @@ while [ $i -lt 30 ]; do i=$((i + 1)); t=$((t + 30)); [ $i = 12 ] && pct=79; [ $i
 t=$((t + 30)); dm_step "$t" 78 0 0 battery 0; t=$((t + 7200)); dm_step "$t" 77 0 0 battery 0
 dm_set stock night_last 123
 ref() { for _p in $DM_PROFILES; do
-  printf '%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' "$_p" "$(dm_get "$_p" on_s)" "$(dm_get "$_p" on_x)" \
+  printf '%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' "$_p" "$(dm_get "$_p" on_s)" "$(dm_get "$_p" on_x)" \
     "$(dm_get "$_p" off_s)" "$(dm_get "$_p" off_x)" "$(dm_get "$_p" off_n)" "$(dm_get "$_p" off_last)" "$(dm_get "$_p" off_last_s)" \
     "$(dm_get "$_p" off_last_at)" "$(dm_get "$_p" on_last)" "$(dm_get "$_p" on_last_s)" "$(dm_get "$_p" on_last_at)" \
-    "$(dm_get "$_p" night_last)" "$(dm_get "$_p" night_last_s)" "$(dm_get "$_p" night_last_at)"; done; }
+    "$(dm_get "$_p" night_last)" "$(dm_get "$_p" night_last_s)" "$(dm_get "$_p" night_last_at)" \
+    "$(dm_get "$_p" off_last_src)" "$(dm_get "$_p" off_last_under)" "$(dm_get "$_p" night_last_src)" "$(dm_get "$_p" night_last_under)"; done; }
 [ "$(dm_table)" = "$(ref)" ] || f "table differs: $(dm_table | head -2) vs $(ref | head -2)"
 [ "$(dm_get smart on_s)" -gt 0 ] && [ "$(dm_get smart on_x)" = 200 ] || f "screen-on accumulation changed: $(dm_get smart on_s) $(dm_get smart on_x)"
 [ "$fail" = 0 ] || exit 1
 echo 'PASS drain meter reads: no subshell per value in the publish path, table byte-identical to the subshell reads'
+)
+
+t_drain_meter_charge_counter_test15() (
+# test15: the night figure could not resolve the 0.5 %/h target. A screen-off window was the
+# difference of two whole battery percent: a field night that drew 23 mA read "0.00 %/h over
+# 179 min" because no step fell inside it, and four steps over 463 min read 0.51 for anything
+# from 0.39 to 0.65. The REAL meter: with a believable charge counter and full charge the window
+# is counted in micro-amp-hours; anything unreadable or implausible keeps the percent figure;
+# percent steps that did not move publish a bound next to the 0 instead of standing as a
+# measurement. The fifteen fields the WebUI and the diagnostics read keep their place and unit.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+M="$ROOT/runtime/asb_drain_meter.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL drain meter charge counter: $*" >&2; fail=1; }
+ASB_DM_DIR="$T/asb"; ASB_DM_LIVE="$T/live"; ASB_DM_BL="$T/bl"; ASB_DM_PS="$T/ps"
+export ASB_DM_DIR ASB_DM_LIVE ASB_DM_BL ASB_DM_PS TZ=UTC
+mkdir -p "$T/ps"
+. "$M"
+dm_load
+# One screen-off window of $1 seconds: percent $2 -> $3, counter $4 -> $5 (empty = not readable).
+# It ends at $6 (epoch) once the screen has stayed on past a glance.
+window() {
+  _t0=$(( $6 - $1 ))
+  dm_step $(( _t0 - 30 )) "$2" 0 1 smart 0 ""
+  dm_step "$_t0" "$2" 0 0 smart 0 "$4"
+  dm_step $(( $6 - 60 )) "$3" 0 0 smart 0 ""
+  dm_step "$6" "$3" 0 1 smart 0 "$5"
+  dm_step $(( $6 + 130 )) "$3" 0 1 smart 0 ""
+  dm_step $(( $6 + 160 )) "$3" 0 0 smart 0 ""; dm_off_ts=""; dm_glance_ts=""   # leave no window open
+}
+g() { dm_get smart "$1"; }
+DAY=1700000000   # 22:13 UTC; + 8 h = 06:13, a night by the meter's own rule
+
+# The field night: 179 min, no whole percent moved, the gauge counted 69 mAh of 7300 (23 mA).
+echo 7300000 > "$T/ps/charge_full"
+window 10740 83 83 6059000 5990000 $(( DAY + 28800 ))
+[ "$(g off_last)" = 31 ] || f "a 23 mA night reads $(g off_last) (x100 %/h), want 31 = 0.31 %/h"
+[ "$(g off_last_s)" = 10740 ] && [ "$(g off_last_at)" = $(( DAY + 28800 )) ] || f "window length or end changed: $(g off_last_s) $(g off_last_at)"
+[ "$(g off_last_src)" = 2 ] && [ "$(g off_last_under)" = 0 ] || f "source/bound for a counter window: $(g off_last_src)/$(g off_last_under), want 2/0"
+[ "$(g off_x)" = 94 ] && [ "$(g off_n)" = 1 ] || f "aggregate got $(g off_x) hundredths, want 94 (69 mAh of 7300)"
+[ ! -e "$T/asb/drain_meter.night" ] && [ "$(g night_last)" = 0 ] || f "a window under three hours became the last night"
+# A whole night: four steps in 463 min is 0.51 by steps; the counter says which side of 0.5.
+# It is the last night too - the file's first line and the night log keep their three fields.
+_ne=$(( DAY + 86400 + 28800 ))
+window 27780 87 83 6351000 6096000 "$_ne"
+[ "$(g off_last)" = 45 ] && [ "$(g off_last_src)" = 2 ] || f "463 min, 255 mAh of 7300: $(g off_last) src $(g off_last_src), want 45 = 0.45 %/h by the counter"
+[ "$(g night_last)" = 45 ] && [ "$(g night_last_src)" = 2 ] && [ "$(g night_last_under)" = 0 ] || f "last night: $(g night_last) src $(g night_last_src)"
+[ "$(sed -n 1p "$T/asb/drain_meter.night")" = "45 27780 $_ne" ] || f "the night file's first line changed: $(sed -n 1p "$T/asb/drain_meter.night")"
+[ "$(sed -n 2p "$T/asb/drain_meter.night")" = 'src=2 under=0' ] || f "the night file does not say how it was measured: $(sed -n 2p "$T/asb/drain_meter.night")"
+[ "$(tail -n 1 "$T/asb/drain_meter.night.log")" = "$_ne 27780 45" ] || f "the night log line changed: $(tail -n 1 "$T/asb/drain_meter.night.log")"
+
+# No counter (the test's arguments end where the old ones did): percent steps exactly as before,
+# and a window that moved no step is 0 with its bound - one step over 179 min is 0.34 %/h.
+_x0="$(g off_x)"
+dm_step $(( DAY + 200000 - 10770 )) 80 0 1 smart 0
+dm_step $(( DAY + 200000 - 10740 )) 80 0 0 smart 0
+dm_step $(( DAY + 200000 - 60 )) 80 0 0 smart 0
+dm_step $(( DAY + 200000 )) 80 0 1 smart 0
+dm_step $(( DAY + 200000 + 130 )) 80 0 1 smart 0
+[ "$(g off_last)" = 0 ] && [ "$(g off_last_src)" = 1 ] || f "no counter, no step: $(g off_last) src $(g off_last_src), want 0 by percent steps"
+[ "$(g off_last_under)" = 34 ] || f "the bound of a window without a step: $(g off_last_under), want 34 (under 0.34 %/h)"
+[ "$(g off_x)" = "$_x0" ] || f "a window without a step added drain to the aggregate"
+dm_step $(( DAY + 200000 + 160 )) 80 0 0 smart 0; dm_off_ts=""; dm_glance_ts=""
+window 7200 80 79 "" "" $(( DAY + 300000 ))
+[ "$(g off_last)" = 50 ] && [ "$(g off_last_src)" = 1 ] && [ "$(g off_last_under)" = 0 ] || f "one step in 2 h without a counter: $(g off_last)/$(g off_last_src)/$(g off_last_under), want 50/1/0"
+
+# A gauge that is not believable keeps the percent figure: full charge in mAh, missing, a
+# counter that rose, one at only one end, one that contradicts the steps, one out of range,
+# text in the node.
+bad() {   # $1 = what, then the window arguments; the window moved one step in 2 h -> 50 by steps
+  _w="$1"; shift
+  window "$@" $(( DAY + 400000 ))
+  [ "$(g off_last)" = 50 ] && [ "$(g off_last_src)" = 1 ] || f "$_w: $(g off_last) src $(g off_last_src), want the percent figure (50, src 1)"
+}
+echo 7300 > "$T/ps/charge_full";     bad 'full charge in mAh' 7200 80 79 6059000 5990000
+rm -f "$T/ps/charge_full";           bad 'no full charge node' 7200 80 79 6059000 5990000
+echo 7300000 > "$T/ps/charge_full";  bad 'a counter that rose' 7200 80 79 5990000 6059000
+bad 'a counter at one end only' 7200 80 79 6059000 ""
+bad 'a counter that did not move' 7200 80 79 6059000 6059000
+bad 'a counter against the steps (5 % counted, 1 step seen)' 7200 80 79 6059000 5694000
+bad 'a counter above the full charge' 7200 80 79 9959000 9890000
+bad 'a counter in mAh beside a full charge in uAh' 7200 80 79 6059 5990
+bad 'text in the node' 7200 80 79 6059000 '5990000 uAh'
+bad 'a negative counter' 7200 80 79 -100 -5000
+echo 073000000 > "$T/ps/charge_full"; bad 'a full charge with a leading zero' 7200 80 79 6059000 5990000
+echo 7300000 > "$T/ps/charge_full"
+window 7200 80 79 6059000 5990000 $(( DAY + 500000 ))
+[ "$(g off_last)" = 47 ] && [ "$(g off_last_src)" = 2 ] || f "a believable gauge after the bad ones: $(g off_last) src $(g off_last_src), want 47 by the counter"
+
+# The table: nineteen fields, the first fifteen where they were; it survives the file, and a
+# fifteen-field file from an older meter loads with the new ones at 0.
+dm_flush 1
+awk '$1 == "smart" && NF == 19 && $7 == 47 && $8 == 7200 && $16 == 2 && $17 == 0 && $13 == 45 && $18 == 2 && $19 == 0 { ok = 1 } END { exit !ok }' "$T/asb/drain_meter" \
+  || f "file line: $(grep '^smart' "$T/asb/drain_meter")"
+dm_set smart off_last_src 0; dm_set smart night_last_src 0; dm_load
+[ "$(g off_last_src)" = 2 ] && [ "$(g night_last_src)" = 2 ] && [ "$(g off_last)" = 47 ] || f "the new fields did not survive the file"
+[ "$dm_night_x" = 45 ] || f "a night file with its second line was not read back: $dm_night_x"
+printf 'smart 1770 300 17300 300 3 69 5150 25820 300 1170 1060 40 14400 1700035200\n' > "$T/asb/drain_meter"; dm_load
+[ "$(g off_last)" = 69 ] && [ "$(g night_last)" = 40 ] && [ "$(g off_last_src)" = 0 ] && [ "$(g night_last_under)" = 0 ] || f "an older 15-field file: $(g off_last)/$(g night_last)/$(g off_last_src)"
+# The loop asks the gauge only at the two ends of a window, with a shell read.
+grep -q '\[ -r "\$DM_PS/charge_counter" \] && read -r _lu < "\$DM_PS/charge_counter"' "$M" || f "the loop does not read the charge counter with a builtin"
+grep -q 'dm_step "\$_ln" "\$_lp" "\$_lc" "\$_ls" "\$_lf" "\$_lm" "\$_lu"' "$M" || f "the loop does not hand the counter to the step"
+[ "$fail" = 0 ] || exit 1
+echo 'PASS drain meter charge counter: a believable gauge gives the window in uAh (0.31 and 0.45 %/h where steps read 0.00 and 0.51), anything else keeps percent steps, a window without a step carries its bound, old fields unchanged'
 )
 
 t_drain_meter_runtime() (
@@ -2001,7 +2107,9 @@ dm_step "$((t + 30))" 79 0 1 none 0
 # that ended on the charger.
 [ "$dm_rej_media $dm_rej_short $dm_rej_charge" = "1 1 1" ] || f "rejections: media=$dm_rej_media short=$dm_rej_short charge=$dm_rej_charge, want 1 1 1"
 dm_flush "$t"
-awk '$1 == "smart" && NF == 15 && $2 == 1770 && $3 == 300 && $4 == 17300 && $5 == 300 && $6 == 3 && $7 == 69 && $8 == 5150 && $9 > 0 && $10 == 300 && $11 == 1170 && $12 > 0 { ok=1 } END { exit !ok }' "$T/asb/drain_meter" \
+# test15: four fields are appended (how the latest window and the last night were measured);
+# the first fifteen are where and what they were. No charge counter here: percent steps (1).
+awk '$1 == "smart" && NF == 19 && $2 == 1770 && $3 == 300 && $4 == 17300 && $5 == 300 && $6 == 3 && $7 == 69 && $8 == 5150 && $9 > 0 && $10 == 300 && $11 == 1170 && $12 > 0 && $16 == 1 && $17 == 0 { ok=1 } END { exit !ok }' "$T/asb/drain_meter" \
   || f "file line for smart, including latest window: $(grep '^smart' "$T/asb/drain_meter")"
 grep -qx '1 1 1 smart:charge:50' "$T/asb/drain_meter.rej" || f "rejections not kept: $(cat "$T/asb/drain_meter.rej" 2>/dev/null)"
 dm_rej_media=0; dm_load; [ "$dm_rej_media" = 1 ] || f "rejections not read back"
@@ -3653,15 +3761,20 @@ run() {
   WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" \
     sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1
 }
-echo "user,com.google.android.gms,10147" > "$T/wl"
+printf 'system,com.example.dialer,1001\nuser,com.google.android.gms,10147\n' > "$T/wl"
 run strict
 grep -q 'com.google.android.gms' "$T/wl" && f "strict did not remove GMS from the exemption list"
 [ -f "$T/mark" ] || f "strict did not mark the removal"
+# test15: each run leaves its real outcome in gms_trim.state (next to the marker), one line.
+st() { cat "$T/gms_trim.state" 2>/dev/null; }
+[ "$(st)" = outcome=strict_removed ] || f "state after strict removed GMS: $(st)"
 : > "$T/ops"; run lite
 grep -q ',com.google.android.gms,' "$T/wl" || f "lite left GMS outside the exemption list"
 grep -q 'RUN_ANY_IN_BACKGROUND default' "$T/ops" || f "lite kept strict's RUN_ANY_IN_BACKGROUND deny"
 [ -e "$T/opdir/com.google.android.gms.RUN_ANY_IN_BACKGROUND" ] && f "lite did not give back the mode found before strict"
+[ "$(st)" = outcome=lite ] || f "state after lite: $(st)"
 run strict; run stock
+[ "$(st)" = outcome=stock ] || f "state after stock: $(st)"
 grep -q ',com.google.android.gms,' "$T/wl" || f "stock left GMS outside the exemption list"
 [ "$(grep -c gms "$T/wl")" = 1 ] || f "GMS added twice"
 # Old install: no marker, GMS missing at stock -> put back.
@@ -3677,6 +3790,7 @@ grep -q ',com.google.android.gms,' "$T/wl" || f "strict removed GMS despite the 
 grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict restricted GMS despite the push fix"
 grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped under the push fix"
 case "$o" in *"push fix on"*) : ;; *) f "strict did not say why GMS stays exempt: $o" ;; esac
+[ "$(st)" = outcome=strict_pushfix ] || f "state with the push fix on: $(st)"
 # test65 SUBSYS-4: a ROM that exempts GMS as a system app cannot have it removed; strict
 # says so and claims nothing (no marker, no strict extras).
 echo "system,com.google.android.gms,10147" > "$T/wl"; rm -f "$T/mark" "$T/push"; true > "$T/ops"
@@ -3687,6 +3801,28 @@ grep -q '^system,com.google.android.gms,' "$T/wl" || f "system entry touched"
 case "$o" in *"system-exempt on this ROM, Doze removal not possible; lite restrictions only"*) : ;; *) f "strict not honest about a system exemption: $o" ;; esac
 grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict extras applied to a system-exempt GMS"
 grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped for a system-exempt GMS"
+[ "$(st)" = outcome=strict_system_exempt ] || f "state on a system-exempt ROM: $(st)"
+[ "$(wc -l < "$T/gms_trim.state")" = 1 ] || f "the state file is not one line"
+# The outcome is read back from the live list, not taken from the setting: an entry that will
+# not go is not "removed", and a list that cannot be read leaves no claim at all.
+mkdir -p "$T/bin2"; cp "$T/bin/"* "$T/bin2/"
+printf '#!/bin/sh\n[ -z "${3:-}" ] && cat "$WLFILE"\nexit 0\n' > "$T/bin2/dumpsys"
+echo "user,com.google.android.gms,10147" > "$T/wl"; rm -f "$T/mark"
+o="$(WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin2:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" 2>/dev/null)"
+[ "$(st)" = outcome=strict_system_exempt ] || f "an entry that did not go was reported as $(st)"
+case "$o" in *"removed from the doze whitelist"*) f "strict claimed a removal that did not happen: $o" ;; esac
+[ -f "$T/mark" ] && f "a removal that did not happen was marked"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin2/dumpsys"
+WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin2:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1
+[ -e "$T/gms_trim.state" ] && f "an unreadable list left a claim: $(st)"
+# ... and so does a list that comes back empty: a real one always holds the ROM's own entries.
+echo outcome=lite > "$T/gms_trim.state"; printf '#!/bin/sh\nexit 0\n' > "$T/bin2/dumpsys"
+WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin2:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1
+[ -e "$T/gms_trim.state" ] && f "an empty list was read as 'removed': $(st)"
+grep -q 'GMS_STATE="${ASB_GMS_STATE:-${GMS_WL_MARK%/\*}/gms_trim.state}"' "$ROOT/runtime/asb_gms_trim.sh" || f "the state file is not /data/adb/asb/gms_trim.state by default"
 grep -q 'sys-whitelist' "$ROOT/runtime/asb_gms_trim.sh" && f "uses sys-whitelist"
 [ "$fail" = 0 ] && echo "PASS gms trim levels"
 exit "$fail"
@@ -4892,6 +5028,25 @@ printf 'net_screen_off_lte=1\nnet_lte_light=1\n' > "$T/mod/config/governor.conf"
 [ "$(sh "$L" boot)" = restored ] && [ "$(cat "$MASK")" = "$NR_ON" ] || f "a screen-off record was kept at boot"
 echo "$NR_OFF" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
 sh "$L" restore; [ "$(cat "$MASK")" = "$NR_ON" ] || f "an explicit restore (toggle off, uninstall) no longer gives 5G back"
+# test15: one look per boot at the live mask. A record that says LTE while the modem allows 5G
+# (given back by hand, by the ROM, after a SIM change) was kept, and LTE minutes were counted
+# for it. It is dropped: no minutes booked, nothing applied again, the mask left as it is. An
+# unreadable mask keeps the behaviour above.
+echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
+echo 1000 > "$T/st/lte_screenoff.since"; printf '3|2|600\n' > "$T/st/lte_screenoff.stats"
+[ "$(sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed"
+[ -f "$T/st/lte_screenoff.saved" ] || [ -f "$T/st/lte_screenoff.since" ] && f "the stale record or its stamp stayed"
+[ "$(cat "$T/st/lte_screenoff.stats")" = '3|3|600' ] || f "LTE time was booked for a record that was not in force, or its apply was left open: $(cat "$T/st/lte_screenoff.stats")"
+grep -q 'boot: record said LTE but 5G is allowed - record dropped' "$T/st/lte_screenoff.log" || f "the drop was not logged"
+[ "$(cat "$MASK")" = "$NR_ON" ] || f "the drop wrote the mask"
+[ "$(sh "$L" status | sed -n 's/^applied=//p')" = 0 ] || f "status still says LTE applied"
+echo 11011111110000000000 > "$MASK"; printf '0|916481|off\n' > "$T/st/lte_screenoff.saved"
+[ "$(sh "$L" boot)" = dropped ] && [ "$(cat "$MASK")" = 11011111110000000000 ] || f "a stale screen-off record rewrote a mask that already allows 5G: $(cat "$MASK")"
+: > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
+[ "$(sh "$L" boot)" = kept ] && [ -f "$T/st/lte_screenoff.saved" ] || f "an unreadable mask dropped the light record"
+echo "$NR_OFF" > "$MASK"; printf 'garbage\n' > "$T/st/lte_screenoff.saved"
+[ "$(sh "$L" boot)" = restored ] && [ "$(cat "$MASK")" = "$NR_ON" ] || f "an unreadable record is no longer repaired at boot"
+rm -f "$T/st/lte_screenoff.saved"
 grep -q 'asb_lte_screenoff.sh" boot 2>/dev/null)" = kept' "$ROOT/service.sh" || f "service.sh still restores unconditionally at boot"
 ! grep -q 'asb_lte_screenoff.sh" restore' "$ROOT/service.sh" || f "service.sh boot path still calls restore"
 echo net_screen_off_lte=1 > "$T/mod/config/governor.conf"
@@ -13120,6 +13275,102 @@ ASB_TEST_MODE=normal ASB_TEST_COUNT="$T/count" ASB_TEST_CURRENT="$T/current" \
 echo "PASS LTPO touch runtime: advertised steps, instant touch restore, guards, ownership and fatal-input handling"
 )
 
+t_ltpo_touch_lock_camera_test15() (
+# test15 (fleet 13R): the touch watcher cost 4-7 times the governor's CPU, and two of the three
+# process starts of every write were the lock (ln, rm) that guards the video watcher's record.
+# The REAL script: with no video watcher (no pid file) and no record the lock is not taken at
+# all, and a value already written returns before it; with a watcher's pid file or a record the
+# lock is used exactly as before. The writes themselves - which values, in which order - are
+# the same in every case. Also: camera_stream=1 in the governor's state file stops the quiet
+# steps at 60 Hz; without the key, or with 0, the idle rate is reached as before.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/runtime/asb_ltpo_touch.sh"
+fail() { echo "FAIL LTPO touch lock/camera: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/state"
+cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+: > "$T/event0"
+cat > "$T/display" <<'MODES'
+mDisplayState=ON DisplayMode{id=1, width=1440, peakRefreshRate=120.0}
+DisplayMode{id=2, width=1440, peakRefreshRate=90.0}
+DisplayMode{id=3, width=1440, peakRefreshRate=60.0}
+DisplayMode{id=4, width=1440, peakRefreshRate=30.0}
+MODES
+# One quiet timeout per step down to the bottom (as many as there are rates below the peak),
+# then the stop.
+cat > "$T/bin/getevent" <<'X'
+#!/bin/sh
+if [ "$1" = "-pl" ]; then echo 'ABS_MT_POSITION_X'; exit 0; fi
+n=0; [ ! -f "$ASB_TEST_COUNT" ] || n="$(cat "$ASB_TEST_COUNT")"
+n=$((n + 1)); printf '%s\n' "$n" > "$ASB_TEST_COUNT"
+[ "$n" -le "$ASB_TEST_QUIET" ] && exit 42
+: > "$ASB_LTPO_STATE_DIR/ltpo_touch.stop"; exit 1
+X
+cat > "$T/bin/timeout" <<'X'
+#!/bin/sh
+shift
+"$@"; rc=$?
+[ "$rc" != 42 ] || exit 124
+exit "$rc"
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+if [ "$1" = get ]; then cat "$ASB_TEST_CURRENT" 2>/dev/null || echo null; exit 0; fi
+if [ "$1" = put ]; then printf '%s\n' "$4" > "$ASB_TEST_CURRENT"; printf '%s\n' "$4" >> "$ASB_TEST_WRITES"; fi
+X
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+# The lock is `ln -s <pid> <lock>`: counted, then done for real.
+REAL_LN="$(command -v ln)"
+printf '#!/bin/sh\ncase "$*" in *ltpo_video.lock*) echo x >> "$ASB_TEST_LOCKS" ;; esac\nexec %s "$@"\n' "$REAL_LN" > "$T/bin/ln"
+chmod +x "$T/bin/"*
+run_case() {   # $1 = idle rate, $2 = governor state file content, $3 = pid|record|none
+  rm -rf "$T/state"; mkdir -p "$T/state"
+  : > "$T/current"; : > "$T/writes"; : > "$T/count"; : > "$T/locks"
+  printf '%s' "$2" > "$T/rstate"
+  printf 'ltpo_force=1\nltpo_idle_s=2\nltpo_idle_step_s=1\nltpo_idle_rate=%s\n' "$1" > "$T/mod/config/governor.conf"
+  case "$3" in
+    pid) echo 999999 > "$T/state/ltpo_video.pid" ;;
+    record) printf 'orig=120.0\nowner=fixture\n' > "$T/state/ltpo_video.lowered" ;;
+  esac
+  q=2; [ "$1" = 30 ] && q=3
+  ASB_TEST_QUIET="$q" ASB_TEST_COUNT="$T/count" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_TEST_LOCKS="$T/locks" \
+    ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" ASB_LTPO_RSTATE="$T/rstate" \
+    ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$W"
+}
+writes() { tr '\n' ' ' < "$T/writes"; }
+locks() { wc -l < "$T/locks" | tr -d ' '; }
+
+# No video watcher, no record: the same writes as ever, and the lock is never taken.
+run_case 60 '' none || fail 'watcher exited unsuccessfully'
+[ "$(writes)" = '120.0 90.0 60.0 ' ] || fail "writes without a video watcher: $(writes)"
+[ "$(locks)" = 0 ] || fail "the lock was taken $(locks) time(s) with no video watcher and no record"
+[ ! -e "$T/state/ltpo_video.lock" ] && [ ! -L "$T/state/ltpo_video.lock" ] || fail 'a lock was left behind'
+# A video watcher's pid file (alive or stale): every write goes through the lock, as before.
+run_case 60 '' pid || fail 'watcher exited unsuccessfully next to a video watcher'
+[ "$(writes)" = '120.0 90.0 60.0 ' ] || fail "writes next to a video watcher: $(writes)"
+[ "$(locks)" = 3 ] || fail "lock taken $(locks) time(s) next to a video watcher (want one per write, 3)"
+[ ! -L "$T/state/ltpo_video.lock" ] || fail 'the lock was left held'
+# A video record: nothing is written to Settings, the record follows under the lock.
+run_case 60 '' record || fail 'watcher exited unsuccessfully over a video record'
+[ ! -s "$T/writes" ] || fail "the touch watcher wrote over the video owner: $(writes)"
+grep -qx 'orig=60.0' "$T/state/ltpo_video.lowered" && grep -qx 'owner=fixture' "$T/state/ltpo_video.lowered" || fail 'the video record did not follow the idle rate'
+[ "$(locks)" -ge 3 ] || fail "the record was edited without the lock ($(locks))"
+
+# camera_stream=1: the quiet steps stop at 60 Hz although the idle rate is 30 ...
+run_case 30 "$(printf 'camera_hold=0\ncamera_stream=1\nstate=LIGHT_IDLE\n')" none || fail 'watcher exited unsuccessfully with a camera stream'
+[ "$(writes)" = '120.0 90.0 60.0 ' ] || fail "an open camera stream let the panel below 60 Hz: $(writes)"
+[ "$(locks)" = 0 ] || fail "holding 60 Hz for the camera took the lock ($(locks))"
+# ... and without the key, or with 0, everything is as it was.
+run_case 30 "$(printf 'camera_hold=0\nstate=LIGHT_IDLE\n')" none || fail 'watcher exited unsuccessfully without the key'
+[ "$(writes)" = '120.0 90.0 60.0 30.0 ' ] || fail "no camera_stream key changed the steps: $(writes)"
+run_case 30 "$(printf 'camera_stream=0\nstate=LIGHT_IDLE\n')" none || fail 'watcher exited unsuccessfully with camera_stream=0'
+[ "$(writes)" = '120.0 90.0 60.0 30.0 ' ] || fail "camera_stream=0 changed the steps: $(writes)"
+# An idle rate of 60 or more never reads the state file for it.
+grep -q '\[ "\$1" -lt 60 \] 2>/dev/null && \[ "\$CAMFLOOR" -gt "\$1" \] 2>/dev/null || return 0' "$W" || fail 'the camera floor is asked for rates that cannot be below it'
+echo "PASS LTPO touch lock/camera: no lock without a video watcher or record, the lock as before with one, same writes; camera_stream=1 holds 60 Hz, absent or 0 changes nothing"
+)
+
 t_ltpo_touch_fifo_window_runtime() (
 # V67: on a shell with fractional `read -t` (mksh, busybox ash, bash) the active state keeps one
 # getevent parked and looks every 0.5 s through a FIFO read: a continuous touch spawns about two
@@ -14938,7 +15189,12 @@ mkdir -p "$T/zrun"; printf 'L\torg.telegram.messenger\t7\t2\t1\t3\n' > "$T/zrun/
 out="$(ASB_ZYGISK_RUN_DIR="$T/zrun" run status)"
 printf '%s\n' "$out" | grep '^row|org.telegram.messenger|0|.*|9|na|allow$' >/dev/null || fail "Zygisk screen-off starts not joined: $(printf '%s\n' "$out" | grep telegram)"
 printf '%s\n' "$out" | grep -q '^row|com.whatsapp|.*|-|na|default$' || fail "an app without ledger rows must read '-'"
-printf '%s\n' "$out" | grep -qx 'findings=gms_strict doze_aggressive athena_on data_saver' || fail "findings: $(printf '%s\n' "$out" | grep findings)"
+# test15: gms_trim=strict is a finding only when the live list says Play services is off it -
+# here it is a system entry, so the setting is not in force and is not reported.
+printf '%s\n' "$out" | grep -qx 'findings=doze_aggressive athena_on data_saver' || fail "findings: $(printf '%s\n' "$out" | grep findings)"
+cp "$T/st/wl" "$T/wl.k"; grep -v ',com.google.android.gms,' "$T/wl.k" > "$T/st/wl"
+run status | grep -qx 'findings=gms_strict doze_aggressive athena_on data_saver' || fail "strict in force (Play services off the list) is not a finding: $(run status | grep findings)"
+cp "$T/wl.k" "$T/st/wl"
 printf '%s\n' "$out" | grep -x 'selected=2' >/dev/null || fail "status count: $out"
 printf 'org.telegram.messenger|RUN_ANY_IN_BACKGROUND|ignore|default\n' >> "$T/st/ops.x"
 awk -F'|' -v OFS='|' '$1 == "org.telegram.messenger" && $2 == "RUN_ANY_IN_BACKGROUND" { $3 = "ignore" } { print }' "$T/st/ops" > "$T/st/o" && mv "$T/st/o" "$T/st/ops"
@@ -14971,6 +15227,174 @@ grep -q 'asb_notif_fix.sh" reapply' "$ROOT/service.sh" || fail "no boot/periodic
 grep -q 'asb_notif_fix.sh" restore-all' "$ROOT/uninstall.sh" || fail "uninstall does not restore"
 grep -Fq "shQuote(NF_SCRIPT) + ' set'" "$ROOT/webroot/index.html" || fail "the WebUI does not apply the selection"
 echo "PASS notif fix: chosen apps get Doze, background, data and ASB-policy exemptions with read-back; untick, uninstall and removal give back exactly what was there"
+)
+
+t_notif_fix_muted_app_test15() (
+# test15 (fleet night, Ace 6): an app on the notification list whose notifications are switched
+# off in Android kept everything the fix gives - and its push worker woke the phone every 30 min
+# all night for messages nobody could see. The REAL script on stubs: for such an app the fix is
+# not applied and what the ledger shows ASB added is taken back (app-op allows, no-freeze entry,
+# no bucket lift), the Doze exemption and data rules are left alone - and the keep-list entry
+# with them, since ASB's own Doze trim would otherwise take the exemption - the state is
+# written to notif_fix_muted, and everything comes back by itself when notifications do.
+# Never for a fitness app, an app running a foreground service, or with an unreadable service list.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_notif_fix.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL notif fix muted: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/st" "$T/d" "$T/mod/config" "$T/mod/runtime"
+cp "$ROOT/runtime/asb_appops.sh" "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+printf 'athena_service=stock\n' > "$T/mod/config/governor.conf"
+cat > "$T/mod/runtime/asb_wakelock_watch.sh" <<'X'
+echo "$*" >> "$NF_ST/wlcalls"
+X
+printf 'com.example.chat 10234\ncom.example.fitness.steps 10235\ncom.example.player 10236\ncom.example.mail 10237\n' > "$T/st/pkgs"
+for p in com.example.chat com.example.fitness.steps com.example.player; do
+  printf '%s|RUN_ANY_IN_BACKGROUND|ignore|default\n%s|WAKE_LOCK|default|ignore\n%s|POST_NOTIFICATION|allow|default\n' "$p" "$p" "$p"
+done > "$T/st/ops"
+printf 'system,com.example.sys,1000\n' > "$T/st/wl"; : > "$T/st/athena"; : > "$T/st/fgs"; echo 1 > "$T/st/svc"
+printf 'com.example.other' > "$T/st/nfz"
+printf 'com.example.chat|default|default\n' > "$T/d/wakelock_manual"
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+case "$*" in
+  "list packages -3 -U") sed 's/^\([^ ]*\) \(.*\)$/package:\1 uid:\2/' "$NF_ST/pkgs" ;;
+  "path com.oplus.athena") [ -e "$NF_ST/athena" ] && echo package:/system_ext/priv-app/Athena/Athena.apk ;;
+esac
+exit 0
+X
+cat > "$T/bin/appops" <<'X'
+#!/bin/sh
+f="$NF_ST/ops"
+if [ "$1" = get ]; then
+  awk -F'|' -v p="$2" '$1 == p { if ($4 != "default") print "Uid mode: " $2 ": " $4; if ($3 != "default") print $2 ": " $3 "; time=+1h" }' "$f"
+  exit 0
+fi
+[ "$1" = set ] || exit 1
+shift; u=0; [ "$1" = --uid ] && { u=1; shift; }
+p="$1"; op="$2"; m="$3"
+grep -q "^$p|$op|" "$f" || echo "$p|$op|default|default" >> "$f"
+awk -F'|' -v OFS='|' -v p="$p" -v o="$op" -v m="$m" -v u="$u" '$1 == p && $2 == o { if (u) $4 = m; else $3 = m } { print }' "$f" > "$f.t" && mv "$f.t" "$f"
+X
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+if [ "$1 $2" = "activity services" ]; then
+  [ -s "$NF_ST/svc" ] || exit 0
+  echo "ACTIVITY MANAGER SERVICES (dumpsys activity services)"
+  if grep -qx "$3" "$NF_ST/fgs"; then echo "  * ServiceRecord{1a2b3c u0 $3/.Service}"; echo "    isForeground=true foregroundId=7"; else echo "  (nothing)"; fi
+  exit 0
+fi
+[ "$1 $2" = "deviceidle whitelist" ] || exit 0
+case "${3:-}" in
+  '') cat "$NF_ST/wl" ;;
+  +*) echo "user,${3#+},1" >> "$NF_ST/wl" ;;
+  -*) grep -v "^user,${3#-}," "$NF_ST/wl" > "$NF_ST/wl.t"; mv "$NF_ST/wl.t" "$NF_ST/wl" ;;
+esac
+X
+cat > "$T/bin/cmd" <<'X'
+#!/bin/sh
+case "$2 $3" in "get restrict-background") echo "Restrict background status: disabled" ;; esac
+exit 0
+X
+cat > "$T/bin/am" <<'X'
+#!/bin/sh
+case "$1" in
+  get-standby-bucket) cat "$NF_ST/bucket.$2" 2>/dev/null || echo 40 ;;
+  set-standby-bucket) echo "$2 $3" >> "$NF_ST/lifts"; echo 20 > "$NF_ST/bucket.$2" ;;
+esac
+exit 0
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+[ "${1:-}" = --user ] && shift 2
+case "$1 $2 $3" in
+  "get secure no_frozen") if [ -e "$NF_ST/nfz" ]; then cat "$NF_ST/nfz"; echo; else echo null; fi ;;
+  "put secure no_frozen") printf '%s' "$4" > "$NF_ST/nfz" ;;
+  "delete secure no_frozen") rm -f "$NF_ST/nfz" ;;
+  "get global low_power") echo 0 ;;
+  "get system screen_off_timeout") echo 30000 ;;
+  *) echo null ;;
+esac
+X
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/content"
+chmod +x "$T/bin/"*
+run() { PATH="$T/bin:$PATH" NF_ST="$T/st" MODDIR="$T/mod" ASB_NF_DIR="$T/d" sh "$S" "$@"; }
+mode() { awk -F'|' -v p="$1" -v o="$2" '$1 == p && $2 == o { print $3 "/" $4 }' "$T/st/ops"; }
+post() { awk -F'|' -v OFS='|' -v p="$1" -v m="$2" '$1 == p && $2 == "POST_NOTIFICATION" { $3 = m } { print }' "$T/st/ops" > "$T/st/o" && mv "$T/st/o" "$T/st/ops"; }
+nfz() { tr ',' '\n' < "$T/st/nfz" 2>/dev/null | grep -qx "$1"; }
+M="$T/d/notif_fix_muted"
+
+# Notifications on: the fix as it always was, and no state file.
+run set com.example.chat com.example.fitness.steps com.example.player >/dev/null
+[ "$(mode com.example.chat RUN_ANY_IN_BACKGROUND)" = allow/default ] && [ "$(mode com.example.chat WAKE_LOCK)" = default/allow ] || fail "the fix was not applied with notifications on"
+nfz com.example.chat && grep -qx com.example.chat "$T/d/doze_whitelist_keep" && grep -q '^user,com.example.chat,' "$T/st/wl" || fail "no-freeze, keep or Doze entry missing with notifications on"
+[ -e "$M" ] && fail "a state file without a muted app"
+run status | grep -q '^fix_suspended=' && fail "status names suspended apps although there are none"
+
+# Notifications switched off for all three. Only the plain app is suspended.
+for p in com.example.chat com.example.fitness.steps com.example.player; do post "$p" ignore; done
+echo com.example.player > "$T/st/fgs"; : > "$T/st/wlcalls"; : > "$T/st/lifts"
+for p in com.example.chat com.example.fitness.steps com.example.player; do echo 40 > "$T/st/bucket.$p"; done
+run reapply
+[ "$(mode com.example.chat RUN_ANY_IN_BACKGROUND)" = ignore/default ] || fail "the background allow was not taken back: $(mode com.example.chat RUN_ANY_IN_BACKGROUND)"
+[ "$(mode com.example.chat WAKE_LOCK)" = default/ignore ] || fail "the wakelock allow was not taken back: $(mode com.example.chat WAKE_LOCK)"
+[ "$(mode com.example.chat POST_NOTIFICATION)" = ignore/default ] || fail "the notification permission is the owner's: never changed"
+nfz com.example.chat && fail "the no-freeze entry ASB added was left"
+nfz com.example.other || fail "the owner's own no-freeze entry was removed"
+grep -qx com.example.chat "$T/d/doze_whitelist_keep" || fail "the keep-list entry went - ASB's Doze trim would now remove the exemption"
+grep -q '^com.example.chat ' "$T/st/lifts" && fail "the bucket of a muted app was lifted"
+grep -qx 'manual-set com.example.chat ignore' "$T/st/wlcalls" || fail "the owner's wakelock limit was not given back"
+grep -q '^user,com.example.chat,' "$T/st/wl" || fail "step 1 must leave the Doze exemption alone"
+grep -q '^com.example.chat|' "$T/d/notif_fix" || fail "the ledger line went - nothing could be given back later"
+grep -q '^com.example.chat|[0-9][0-9]*$' "$M" && [ "$(wc -l < "$M")" = 1 ] || fail "state file: $(cat "$M" 2>/dev/null)"
+run status | grep -qx 'fix_suspended=com.example.chat' || fail "status does not name the suspended app: $(run status | grep suspended)"
+# ... the fitness app and the one with a foreground service keep the whole fix.
+for p in com.example.fitness.steps com.example.player; do
+  [ "$(mode "$p" RUN_ANY_IN_BACKGROUND)" = allow/default ] && nfz "$p" && grep -qx "$p" "$T/d/doze_whitelist_keep" || fail "$p lost the fix"
+  grep -q "^$p " "$T/st/lifts" || fail "$p: the bucket was not lifted"
+done
+# A second pass changes nothing more and writes no second line.
+cp "$T/st/ops" "$T/ops.1"; : > "$T/st/wlcalls"; run reapply
+cmp -s "$T/st/ops" "$T/ops.1" && [ "$(wc -l < "$M")" = 1 ] && [ ! -s "$T/st/wlcalls" ] || fail "a second pass over a suspended app acted again"
+
+# The service list cannot be read: nothing is suspended on a guess, and nothing that is
+# suspended is given the fix back on one.
+: > "$T/st/fgs"; : > "$T/st/svc"; cp "$T/st/ops" "$T/ops.1"; run reapply
+[ "$(mode com.example.player RUN_ANY_IN_BACKGROUND)" = allow/default ] && ! grep -q '^com.example.player|' "$M" || fail "an app was suspended without a readable service list"
+grep -q '^com.example.chat|' "$M" && cmp -s "$T/st/ops" "$T/ops.1" && ! nfz com.example.chat || fail "a suspended app got the fix back from an unreadable service list"
+# The foreground service is over (and the list readable): that app is suspended too ...
+echo 1 > "$T/st/svc"; run reapply
+grep -q '^com.example.player|' "$M" && [ "$(mode com.example.player RUN_ANY_IN_BACKGROUND)" = ignore/default ] || fail "an app without a foreground service was not suspended"
+# ... and gets the fix back as soon as it runs one again.
+echo com.example.player > "$T/st/fgs"; run reapply
+grep -q '^com.example.player|' "$M" && fail "an app running a foreground service stayed suspended"
+[ "$(mode com.example.player RUN_ANY_IN_BACKGROUND)" = allow/default ] && nfz com.example.player || fail "the fix did not come back with the foreground service"
+
+# Notifications are back: the fix comes back by itself, and the state file line goes.
+post com.example.chat allow; : > "$T/st/wlcalls"; run reapply
+[ "$(mode com.example.chat RUN_ANY_IN_BACKGROUND)" = allow/default ] && [ "$(mode com.example.chat WAKE_LOCK)" = default/allow ] || fail "the allows did not come back with the notifications"
+nfz com.example.chat && grep -qx com.example.chat "$T/d/doze_whitelist_keep" || fail "no-freeze or keep entry did not come back"
+grep -qx 'manual-set com.example.chat restore' "$T/st/wlcalls" || fail "ASB's wakelock limit was not lifted again"
+[ ! -e "$M" ] || ! grep -q '^com.example.chat|' "$M" || fail "the state file still names the app: $(cat "$M")"
+
+# Unticking a suspended app gives back what is left (the Doze entry ASB made) and clears the state;
+# an app added to the list while muted is never touched; removal and restore-all leave no state file.
+post com.example.chat deny; : > "$T/st/fgs"; run reapply
+grep -q '^com.example.chat|' "$M" || fail "deny is not read as switched off"
+run set com.example.fitness.steps com.example.player >/dev/null
+grep -q '^com.example.chat|' "$M" 2>/dev/null && fail "an unticked app stayed in the state file"
+grep -q '^user,com.example.chat,' "$T/st/wl" && fail "unticking a suspended app left the Doze entry ASB made"
+[ "$(mode com.example.chat RUN_ANY_IN_BACKGROUND)" = ignore/default ] || fail "unticking a suspended app changed its recorded mode"
+cp "$T/st/ops" "$T/ops.2"; run set com.example.chat com.example.fitness.steps com.example.player >/dev/null
+[ "$(mode com.example.chat RUN_ANY_IN_BACKGROUND)" = ignore/default ] && ! nfz com.example.chat || fail "a muted app got the fix when it was added to the list"
+grep -q '^user,com.example.chat,' "$T/st/wl" && fail "a muted app got a Doze exemption when it was added to the list"
+grep -q '^com.example.chat|' "$M" || fail "an app added while muted is not in the state file"
+grep -v '^com.example.chat ' "$T/st/pkgs" > "$T/st/p" && mv "$T/st/p" "$T/st/pkgs"; run reapply
+grep -q '^com.example.chat|' "$M" 2>/dev/null && fail "an uninstalled app stayed in the state file"
+run restore-all
+[ -e "$M" ] && fail "restore-all left the state file"
+echo "PASS notif fix muted: an app with notifications off loses what the fix added (allows, no-freeze entry, bucket lift) and gets it back with them; Doze exemption and its keep entry untouched; fitness, foreground-service and unreadable cases keep the fix"
 )
 
 t_zygisk_guard_runtime() (
@@ -18299,6 +18723,16 @@ r push-undo >/dev/null
 r push-fix >/dev/null; ASB_NF_UNINSTALL=1 r restore-all; grep -q '^user,com.google.android.gms,' "$T/st/wl" && fail "uninstall left the exemption"
 grep -q 'notif_push_fix' "$ROOT/uninstall.sh" || fail "uninstall does not look for the push fix"
 printf 'gms_trim=strict\n' > "$T/mod/config/governor.conf"; r push-fix | grep -qx 'result=gms_strict' || fail "strict trim not refused"
+case " $(f) " in *" gms_strict "*) : ;; *) fail "strict in force is not a finding: $(f)" ;; esac
+# test15: the setting alone is not "strict in force". With Play services still on the live list
+# (a ROM that keeps it system-exempt) the repair for the other push packages is not refused and
+# the finding is not shown.
+cp "$T/st/wl" "$T/wl.strict"; echo 'system,com.google.android.gms,10120' >> "$T/st/wl"
+case " $(f) " in *gms_strict*) fail "strict reported although Play services is still exempt: $(f)" ;; esac
+o="$(r push-fix)"; printf '%s\n' "$o" | grep -qx 'result=ok' || fail "push-fix refused although strict is not in force: $o"
+printf '%s\n' "$o" | grep -qx 'push|com.google.android.gms|system' && printf '%s\n' "$o" | grep -qx 'push|com.android.vending|user' || fail "push-fix rows with a system-exempt GMS: $o"
+grep -q '^com.google.android.gms|' "$T/d/notif_push_fix" && fail "a system-exempt GMS was recorded as ASB's"
+r push-undo >/dev/null; cp "$T/wl.strict" "$T/st/wl"
 printf 'gms_trim=lite\n' > "$T/mod/config/governor.conf"
 # Chinese ColorOS without FCMFix: named; with FCMFix: not.
 echo CN > "$T/st/region"; case " $(f) " in *" fcmfix_cn "*) : ;; *) fail "no FCMFix hint on CN: $(f)" ;; esac
@@ -24762,11 +25196,19 @@ t_lte_light_no_5g_1412() (
 # identical arms forever. With the REAL script: a SIM that does not allow 5G, or 5G allowed but
 # never an NR cell after N looks, stops the watcher (pid gone -> the lab sees the knob off);
 # 5G allowed again, or a week later, starts it again; a record held by us is never read as "no 5G".
+#
+# test15 (owner log 24.12): "no 5G here (never)" was written on a phone whose status bar showed
+# 5G NSA. Two faults: a look was taken a minute into EVERY screen-on (the count lived in the
+# loop), and the only NSA evidence read was nrState, which that ROM does not print. Now: one
+# look per 20 min by a stored time and only on a busy window; an attached NR leg alone is "5G
+# seen"; the icon without a leg, or an unreadable registry, counts neither way; every look is
+# logged; a "never" made by the old rules is looked at again once.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"
 fail=0; f() { echo "FAIL lte no 5g: $*" >&2; fail=1; }
-cleanup() { p="$(cat "$T/st/lte_light.pid" 2>/dev/null)"; [ -n "$p" ] && kill "$p" 2>/dev/null; rm -rf "$T"; }
+GEN=""
+cleanup() { p="$(cat "$T/st/lte_light.pid" 2>/dev/null)"; [ -n "$p" ] && kill "$p" 2>/dev/null; [ -n "$GEN" ] && kill "$GEN" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/net/rmnet_data2/statistics"
 cat > "$T/bin/cmd" <<'S'
@@ -24791,7 +25233,17 @@ printf 'net_screen_off_lte=0\nnet_lte_light=1\n' > "$T/mod/config/governor.conf"
 printf 'screen=1\n' > "$T/state"
 sed '/^case "\$1" in$/,$d' "$L" > "$T/hdr.sh"
 absent() { sh -c '. "$1/hdr.sh"; _nr_absent' _ "$T"; }
-reset() { rm -f "$NONR" "$NRF" "$T/st/lte_screenoff.saved" "$NRDUMP"; }
+LOG="$T/st/lte_screenoff.log"; LOOK="$T/st/lte_light.nr.look"; VER="$T/st/lte_light.nrver"
+# The registry of a place with LTE only, as a user build prints it: readable, no NR in it.
+# $1 = display override, $2 = nrState, $3 = extra physical channel, $4 = NR ssRsrp.
+dump() { cat > "$NRDUMP" <<D
+  mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), getRilDataRadioTechnology=14(LTE), accessNetworkTechnology=LTE nrState=${2:-NONE}}
+  mSignalStrength=SignalStrength:{mLte=CellSignalStrengthLte: rssi=-71 rsrp=-98 rsrq=-11,mNr=CellSignalStrengthNr:{ csiRsrp = 2147483647 ssRsrp = ${4:-2147483647} ssRsrq = 2147483647 level = 0 },primary=CellSignalStrengthLte}
+  mTelephonyDisplayInfo=TelephonyDisplayInfo {network=LTE, overrideNetwork=${1:-NONE}, isRoaming=false}
+  mPhysicalChannelConfigs=[{mConnectionStatus=PrimaryServing,mCellBandwidthDownlinkKhz=20000,mNetworkType=LTE,mBand=3}${3:-}]
+D
+}
+reset() { rm -f "$NONR" "$NRF" "$LOOK" "$LOG" "$T/st/lte_screenoff.saved"; dump; }
 stopw() { p="$(cat "$LP" 2>/dev/null)"; [ -n "$p" ] && kill "$p" 2>/dev/null; rm -f "$LP"; }
 
 reset; echo "$NR_OFF" > "$MASK"
@@ -24811,28 +25263,118 @@ absent && f "first look without NR already said no 5G"
 absent && f "second look without NR already said no 5G"
 absent || f "three looks without NR did not say no 5G"
 case "$(cat "$NONR" 2>/dev/null)" in "never "[0-9]*) : ;; *) f "no-5G mark: $(cat "$NONR" 2>/dev/null)" ;; esac
+[ "$(grep -c 'light: 5G look - no NR leg and no 5G icon' "$LOG")" = 3 ] && grep -q '(3 of 3)' "$LOG" || f "the looks were not logged: $(cat "$LOG" 2>/dev/null)"
 sh "$L" screen_on; [ -f "$LP" ] && f "the watcher started inside the week after no 5G was seen"
 echo "never 1000" > "$NONR"
 sh "$L" screen_on; [ -f "$LP" ] || f "a week later the watcher did not look again"
 stopw
 
-reset; echo "$NR_ON" > "$MASK"; echo "  mServiceState=... nrState=NOT_RESTRICTED ..." > "$NRDUMP"
-absent && f "an NR cell nearby read as no 5G"
-[ "$(cat "$NRF")" = seen ] || f "an NR cell was not remembered"
-rm -f "$NRDUMP"; absent; absent; absent && f "looks after 5G was once seen counted toward no 5G"
+# An attached NR leg, in each form a user build prints, is 5G seen.
+for ev in 'x x ,{mConnectionStatus=SecondaryServing,mNetworkType=NR,mBand=78}' 'x x x -97' 'x CONNECTED'; do
+  reset; echo "$NR_ON" > "$MASK"
+  # shellcheck disable=SC2086
+  set -- $ev; [ "$1" = x ] && o="" || o="$1"; [ "${2:-x}" = x ] && n="" || n="$2"; [ "${3:-x}" = x ] && c="" || c="$3"
+  dump "$o" "$n" "$c" "${4:-}"
+  absent && f "an NR leg ($ev) read as no 5G"
+  [ "$(cat "$NRF" 2>/dev/null)" = seen ] || f "an NR leg ($ev) was not remembered"
+  grep -q 'light: 5G look - .*5G is here' "$LOG" || f "the look that saw a leg ($ev) was not logged"
+done
+reset; echo "$NR_ON" > "$MASK"; echo "  mServiceState={accessNetworkTechnology=NR nrState=NONE}" > "$NRDUMP"
+absent && f "an NR registration read as no 5G"
+[ "$(cat "$NRF" 2>/dev/null)" = seen ] || f "an NR registration was not remembered"
+dump; absent; absent; absent && f "looks after 5G was once seen counted toward no 5G"
+
+# The icon without a leg - the owner's case, NR_NSA on LTE band 3 - and "not restricted" are a
+# third answer: never "seen", never a step toward "never", however often it is looked at.
+for ic in 'NR_NSA NONE' 'NR_ADVANCED NONE' 'NONE NOT_RESTRICTED'; do
+  reset; echo "$NR_ON" > "$MASK"; dump "${ic% *}" "${ic#* }"
+  for i in 1 2 3 4 5; do absent && f "the icon alone ($ic) read as no 5G on look $i"; done
+  [ -f "$NONR" ] && f "the icon alone ($ic) wrote a no-5G mark"
+  [ -f "$NRF" ] && f "the icon alone ($ic) was counted or remembered: $(cat "$NRF")"
+  [ "$(grep -c 'light: 5G look - the 5G icon without an NR leg' "$LOG")" = 5 ] || f "icon looks ($ic) not logged: $(cat "$LOG" 2>/dev/null)"
+done
+# A count already made is neither raised nor reset by an icon look, and an invalid NR signal
+# (the "unavailable" value) is not a leg.
+reset; echo "$NR_ON" > "$MASK"; absent; absent
+dump NR_NSA; absent; [ "$(cat "$NRF")" = 2 ] || f "an icon look changed the count: $(cat "$NRF")"
+dump; absent || f "the third counted look after an icon look did not say no 5G"
+# Nothing readable in the registry (a failed dump) is not "no 5G" either.
+reset; echo "$NR_ON" > "$MASK"; rm -f "$NRDUMP"
+for i in 1 2 3 4; do absent && f "an unreadable registry read as no 5G"; done
+[ -f "$NRF" ] && f "an unreadable registry was counted: $(cat "$NRF")"
+grep -q 'light: 5G look - the phone registry gave nothing to read' "$LOG" || f "the blind look was not logged"
 
 reset; echo "$NR_OFF" > "$MASK"; echo "1|916481|light" > "$T/st/lte_screenoff.saved"
 absent && f "LTE held by our own record read as no 5G"
 [ -f "$NONR" ] && f "our own record wrote a no-5G mark"
 
-# End to end: the loop looks on its first mobile tick and stops itself.
+# End to end, the REAL loop. A quiet phone takes no look at all - an idle LTE anchor proves
+# nothing; the look comes with a busy window, and the watcher then stops itself.
+busy() { ( n=0; while :; do n=$((n + 4194304)); echo "$n" > "$T/net/rmnet_data2/statistics/rx_bytes"; sleep 0.2; done ) & GEN=$!; }
+quiet() { [ -n "$GEN" ] && kill "$GEN" 2>/dev/null; wait "$GEN" 2>/dev/null; GEN=""; }
 reset; echo "$NR_ON" > "$MASK"
-export ASB_LTE_LIGHT_TICK_S=1 ASB_LTE_NONR_CHECKS=1 ASB_LTE_NR_CHECK_TICKS=1
+export ASB_LTE_LIGHT_TICK_S=1 ASB_LTE_NONR_CHECKS=1 ASB_LTE_NR_LOOK_S=1200 ASB_LTE_LIGHT_LOW_TICKS=1000
 sh "$L" screen_on; [ -f "$LP" ] || f "the watcher did not start with 5G allowed"
+sleep 4
+[ -f "$LP" ] || f "the watcher stopped on a quiet phone"
+[ -f "$LOOK" ] && f "a look was taken without a busy window"
+grep -q '5G look' "$LOG" 2>/dev/null && f "a look was logged without a busy window"
+busy
 i=0; while [ -f "$LP" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i+1)); done
+quiet
 [ -f "$LP" ] && f "the watcher kept running in a place without 5G"
-grep -q 'light: no 5G here (never)' "$T/st/lte_screenoff.log" 2>/dev/null || f "no log line for the stop: $(tail -n 2 "$T/st/lte_screenoff.log" 2>/dev/null)"
+grep -q 'light: 5G look - no NR leg and no 5G icon with data flowing (1 of 1)' "$LOG" 2>/dev/null || f "the look was not logged: $(tail -n 3 "$LOG" 2>/dev/null)"
+grep -q 'light: no 5G here (never)' "$LOG" 2>/dev/null || f "no log line for the stop: $(tail -n 2 "$LOG" 2>/dev/null)"
 [ "$(cat "$MASK")" = "$NR_ON" ] || f "the stop changed the network mask"
+[ -s "$LOOK" ] || f "the time of the look was not stored"
+
+# One look per 20 min by the stored time: busy windows in a row, and the watcher started again
+# (every screen-on does that), still make one look - twelve unlocks no longer make a "never".
+reset; echo "$NR_ON" > "$MASK"; export ASB_LTE_NONR_CHECKS=3
+busy
+sh "$L" screen_on; sleep 4; stopw
+sh "$L" screen_on; sleep 4; stopw
+sh "$L" screen_on; sleep 4
+quiet
+[ -f "$LP" ] || f "three screen-ons inside 20 min made a no-5G verdict"
+[ "$(cat "$NRF" 2>/dev/null)" = 1 ] || f "looks inside 20 min: $(cat "$NRF" 2>/dev/null) (want 1)"
+[ "$(grep -c '5G look' "$LOG")" = 1 ] || f "looks logged inside 20 min: $(grep -c '5G look' "$LOG")"
+# ... and the next one is taken once the 20 min are over.
+echo $(( $(date +%s) - 1201 )) > "$LOOK"; stopw
+busy; sh "$L" screen_on; sleep 4; quiet; stopw
+[ "$(cat "$NRF" 2>/dev/null)" = 2 ] || f "no second look after 20 min: $(cat "$NRF" 2>/dev/null)"
+# The icon keeps the watcher running in the real loop too.
+reset; echo "$NR_ON" > "$MASK"; dump NR_NSA; export ASB_LTE_NONR_CHECKS=1 ASB_LTE_NR_LOOK_S=0
+busy; sh "$L" screen_on; sleep 4; quiet
+[ -f "$LP" ] || f "the icon alone stopped the watcher"
+[ -f "$NONR" ] && f "the icon alone wrote a no-5G mark in the loop"
+stopw
+
+# A SIM that does not allow 5G is found by the apply's own mask read, on a quiet phone and
+# without a look.
+reset; echo "$NR_OFF" > "$MASK"; export ASB_LTE_LIGHT_LOW_TICKS=1 ASB_LTE_NR_LOOK_S=1200
+sh "$L" screen_on
+i=0; while [ -f "$LP" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i+1)); done
+[ -f "$LP" ] && f "the watcher kept running on a SIM without 5G"
+[ "$(cat "$NONR" 2>/dev/null)" = mask ] || f "the SIM without 5G was not recorded: $(cat "$NONR" 2>/dev/null)"
+grep -q 'light: no 5G here (mask)' "$LOG" || f "no log line for the mask stop"
+[ -f "$LOOK" ] && f "the mask verdict needed a look"
+[ -f "$T/st/lte_screenoff.saved" ] && f "an LTE record was written on a SIM without 5G"
+
+# A "never" made by the older rules is looked at again once: the first start after the update
+# drops it with the old count; a verdict made after that stands for its week.
+reset; echo "$NR_ON" > "$MASK"; export ASB_LTE_LIGHT_LOW_TICKS=1000
+rm -f "$VER"; echo "never $(date +%s)" > "$NONR"; echo 7 > "$NRF"
+sh "$L" screen_on; [ -f "$LP" ] || f "an old 'never' was not looked at again after the update"
+[ -f "$NONR" ] || [ -f "$NRF" ] && f "the old verdict or its count stayed"
+grep -q "made by older rules" "$LOG" || f "the re-examination was not logged"
+[ "$(cat "$VER" 2>/dev/null)" = 2 ] || f "the rules marker was not written"
+stopw; echo "never $(date +%s)" > "$NONR"
+sh "$L" screen_on; [ -f "$LP" ] && f "a verdict made by the current rules was dropped again"
+rm -f "$VER"; echo mask > "$NONR"; echo "$NR_OFF" > "$MASK"; date +%s > "$NONR.chk"
+sh "$L" screen_on; [ -f "$LP" ] && f "the update started the watcher on a SIM without 5G"
+[ "$(cat "$NONR" 2>/dev/null)" = mask ] || f "the update dropped the SIM mask verdict"
+rm -f "$NONR.chk"
 
 # Action reads the mark in the status block and the life check.
 grep -q '\*nonr=mask\*|\*nonr=never\*) _f "       \$T_N_LTE_LIGHT_NONR"' "$ROOT/action.sh" || f "action status lost the no-5G line"

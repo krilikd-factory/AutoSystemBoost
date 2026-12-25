@@ -9,6 +9,7 @@ CONF="$MODDIR/config/governor.conf"
 RSTATE="${ASB_LTPO_RSTATE:-/dev/.asb/state}"
 DISPLAY_DUMP="${ASB_LTPO_DISPLAY_DUMP:-}"
 VIDEO_LOWERED="$STATE_DIR/ltpo_video.lowered"
+VIDEO_PID="$STATE_DIR/ltpo_video.pid"
 PIDFILE="$STATE_DIR/ltpo_touch.pid"
 STOPFILE="$STATE_DIR/ltpo_touch.stop"
 HEARTBEAT="$STATE_DIR/ltpo_touch.heartbeat"
@@ -53,10 +54,22 @@ _put() {
 SETFAST=0
 _peak_write() {
   _pw="$1"
+  # test15 (field logs: this watcher at 4-7 times the governor's CPU): the lock is an ln and
+  # an rm process around every write, and it guards the video watcher's record. Two cases need
+  # neither, and change nothing about when or what is written:
+  _pwl=1
+  if [ ! -f "$VIDEO_LOWERED" ]; then
+    # - the value is the one this watcher wrote last and no live read is due (no ceiling):
+    #   the section below would write nothing;
+    [ "$CAPON" = 1 ] || [ "$LASTW" != "$_pw" ] || return 0
+    # - no video watcher is running (its pid file) and nobody is inside the section now:
+    #   no record can appear under this write. A stale pid file only keeps the lock in use.
+    [ -f "$VIDEO_PID" ] || [ -L "$ASB_LTPO_LOCK_DIR" ] || [ -d "$ASB_LTPO_LOCK_DIR" ] || _pwl=0
+  fi
   # The existence check, ownership-record edit and Settings write are one contract.
   # Otherwise video can publish its record between our check and write, and the touch
   # value can overwrite the content-matched rate (or lose the video restore target).
-  asb_ltpo_lock || return 1
+  [ "$_pwl" = 0 ] || asb_ltpo_lock || return 1
   if [ -f "$VIDEO_LOWERED" ]; then
     # The video owner currently holds the live value. Change only the value it will
     # restore; never fight its 24/30/60 fps request.
@@ -80,7 +93,7 @@ _peak_write() {
     _pw_rc=$?
     LASTW="$_pw"
   fi
-  asb_ltpo_unlock
+  [ "$_pwl" = 0 ] || asb_ltpo_unlock
   return "$_pw_rc"
 }
 _find_touch() {
@@ -246,6 +259,18 @@ _idle_rate() {
   _sf_release
   _peak_write "$1.0" && { true > "$HEARTBEAT"; } 2>/dev/null || true
 }
+# test15: the governor prints camera_stream=1 while a camera stream is open - a viewfinder in
+# any app, not only the camera app camera_hold= stands for. It is moving content nobody touches,
+# so the quiet steps then stop at 60 Hz (CAMFLOOR, the lowest panel mode from 60 up). Asked only
+# for a rate below 60: the shipped idle rate of 60 never reads the file for it, and a governor
+# that does not print the key changes nothing. $1 = the rate about to be written, answer in _cf.
+CAMFLOOR=""
+_cam_floor() {
+  _cf="$1"
+  [ "$1" -lt 60 ] 2>/dev/null && [ "$CAMFLOOR" -gt "$1" ] 2>/dev/null || return 0
+  grep -q '^camera_stream=1$' "$RSTATE" 2>/dev/null && _cf="$CAMFLOOR"
+  return 0
+}
 # The rate of quiet step $1 below the active one, empty = go to the idle rate.
 # V67-test6: a 165 Hz panel advertises 144, 120, 90 and 60, so every tap ended in four writes,
 # each a Settings change and a panel mode switch (23-120 s of CPU an hour in the field logs).
@@ -319,6 +344,7 @@ esac
 STEPS="$(_idle_modes)"
 ALLMODES="$(printf '%s\n' "$MODES_RAW" | awk '{ v=int($1+0.5); if(v>=30 && v<=480 && !seen[v]++) print v }' | sort -rn | tr '\n' ' ')"
 printf 'max=%s\nmodes=%s\n' "$MAX" "$ALLMODES" > "$MODES_FILE" 2>/dev/null || true
+for _cm in $ALLMODES; do [ "$_cm" -ge 60 ] 2>/dev/null && CAMFLOOR="$_cm"; done
 
 if [ "$(_cfg ltpo_peak_force)" = 1 ] && [ ! -f "$SFUNSUP" ] && command -v service >/dev/null 2>&1; then
   PEAK_FORCE=1
@@ -384,12 +410,15 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
       fi
       if [ "$state" = active ]; then step=1; else step=$((step + 1)); fi
       _step_mode "$step"
+      _cam_floor "${_next:-$IDLE}"
+      # Stopped at the camera floor: there is no lower step to wait for.
+      [ "$_cf" = "${_next:-$IDLE}" ] || _next=""
       if [ -n "$_next" ]; then
         state=settling
         _idle_rate "$_next"
       else
         state=idle
-        _idle_rate "$IDLE"
+        _idle_rate "$_cf"
       fi
       ;;
     *)

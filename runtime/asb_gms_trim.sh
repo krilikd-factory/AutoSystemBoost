@@ -41,6 +41,18 @@ _has cmd || exit 0
 # The whitelist is re-added only if this script removed it (marker), so an exemption the
 # user or ROM never had is not invented.
 GMS_WL_MARK="${ASB_GMS_MARK:-/data/adb/asb/gms_doze_removed}"
+# test15: what this run really left behind, for diagnostics - one line
+# "outcome=<stock|lite|strict_removed|strict_system_exempt|strict_pushfix>". The setting alone
+# read "strict" on phones where Play services stays Doze-exempt and none of strict's Doze step
+# is in force. strict_system_exempt = strict was asked for and Play services is still exempt.
+GMS_STATE="${ASB_GMS_STATE:-${GMS_WL_MARK%/*}/gms_trim.state}"
+_gms_outcome() {
+  _go=""; [ -r "$GMS_STATE" ] && read -r _go < "$GMS_STATE" 2>/dev/null
+  [ "$_go" = "outcome=$1" ] && return 0
+  mkdir -p "${GMS_STATE%/*}" 2>/dev/null
+  echo "outcome=$1" > "$GMS_STATE.tmp" 2>/dev/null && mv -f "$GMS_STATE.tmp" "$GMS_STATE" 2>/dev/null
+  return 0
+}
 _gms_undo_strict() {
   asb_appops_give_back "$GMS" RUN_ANY_IN_BACKGROUND ignore || true
   if [ -f "$GMS_WL_MARK" ] && _has dumpsys; then
@@ -63,6 +75,7 @@ if [ "$_lvl" = "stock" ]; then
   asb_appops_give_back "$GSB" RUN_IN_BACKGROUND ignore || true
   am set-standby-bucket "$GMS" active                         >/dev/null 2>&1 || true
   am set-standby-bucket "$GSB" active                         >/dev/null 2>&1 || true
+  _gms_outcome stock
   echo "gms trim: stock - nothing restricted"
   exit 0
 fi
@@ -78,6 +91,7 @@ am set-standby-bucket "$GMS" working_set                >/dev/null 2>&1 || true
 
 if [ "$_lvl" = "lite" ]; then
   _gms_undo_strict
+  _gms_outcome lite
   echo "gms trim: lite - location reporting and search background work restricted"
   exit 0
 fi
@@ -89,6 +103,7 @@ fi
 PUSHF="${ASB_NF_PUSHF:-/data/adb/asb/notif_push_fix}"
 if grep -q "^$GMS|" "$PUSHF" 2>/dev/null; then
   _gms_undo_strict
+  _gms_outcome strict_pushfix
   echo "gms trim: strict - push fix on: GMS stays Doze-exempt, lite restrictions only"
   exit 0
 fi
@@ -106,11 +121,24 @@ if _has dumpsys; then
   fi
   if [ ! -f "$GMS_WL_MARK" ] && dumpsys deviceidle whitelist 2>/dev/null | grep -q "system,$GMS,"; then
     _gms_undo_strict
+    _gms_outcome strict_system_exempt
     echo "gms trim: strict - GMS is system-exempt on this ROM, Doze removal not possible; lite restrictions only"
     exit 0
   fi
 fi
 asb_appops_set_kept "$GMS" RUN_ANY_IN_BACKGROUND ignore || true
 am set-standby-bucket "$GMS" rare                  >/dev/null 2>&1 || true
+# The outcome is what the live list says now, not what was asked for; a list that cannot be
+# read (or comes back empty - a real one always holds the ROM's own entries) leaves no claim.
+_gw=""; _gr=1
+if _has dumpsys; then _gw="$(dumpsys deviceidle whitelist 2>/dev/null)"; _gr=$?; fi
+case "$_gr:$_gw" in
+  [!0]*|0:|*"Can't find service"*) rm -f "$GMS_STATE" 2>/dev/null ;;
+  *",$GMS,"*)
+    _gms_outcome strict_system_exempt
+    echo "gms trim: strict - GMS is still on the doze whitelist (its entry did not go); background mode and bucket restricted"
+    exit 0 ;;
+  *) _gms_outcome strict_removed ;;
+esac
 echo "gms trim: strict - GMS removed from the doze whitelist, notifications may lag"
 exit 0

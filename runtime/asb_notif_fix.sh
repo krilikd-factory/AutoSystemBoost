@@ -122,10 +122,71 @@ _record() {
     "$_rdn" "$_raw" "$_rk" "$_rnf" >> "$LED"
   _fsi_keep "$1" "$_ro"
 }
+# test15: an app on the list whose notifications are switched off in Android. A field night had
+# one hold the CPU for push messages Android then threw away - its worker ran every 30 min until
+# morning, kept alive by this fix. The fix is not applied to such an app, and what the ledger
+# shows ASB added is taken back: the app-op allows and the no-freeze entry (and its bucket is
+# no longer lifted). The Doze exemption and the data rules are left alone - and so is the
+# keep-list entry, because without it ASB's own Doze trim would take the exemption away.
+# The ledger line stays, so the next pass gives everything back once notifications are on again.
+# Never for a fitness or wearable app, nor while the app runs a foreground service - those do
+# their work without notifications - and never on a guess: when the app-ops or the service list
+# cannot be read, the app stays as the last readable pass left it.
+# MUTED names the suspended apps for diagnostics, one "package|since" per line.
+MUTED="$D/notif_fix_muted"
+_silent_class() {
+  case "$1" in
+    *health*|*fitness*|*pedometer*|*stepcounter*|*steptrack*|*fitbit*|*garmin*|*strava*|*runtastic*|*runkeeper*|\
+    *komoot*|*sportstracker*|com.nike.plusgps|cc.pacer.*|com.corusen.*|\
+    *wear*|*watch*|*smartband*|*miband*|*fitband*|*.band|*.band.*|com.huami.*|com.zepp.*|com.amazfit.*|\
+    com.huawei.smarthome|com.mobvoi.*|com.fossil.*|com.polar.*|com.coros.*|com.suunto.*|com.withings.*) return 0 ;;
+  esac
+  return 1
+}
+_muted() {   # $1 = package, $2 = its app-ops as read; 0 = muted, 1 = not, 2 = cannot tell
+  # Notifications on is the usual case: answered from the text already read, nothing started.
+  case "$2" in *"POST_NOTIFICATION: ignore"*|*"POST_NOTIFICATION: deny"*) : ;; *) return 1 ;; esac
+  case "$(_eff "$2" POST_NOTIFICATION)" in ignore|deny) : ;; *) return 1 ;; esac
+  _silent_class "$1" && return 1
+  case "$(dumpsys activity services "$1" 2>/dev/null)" in
+    *isForeground=true*) return 1 ;;
+    *'ACTIVITY MANAGER SERVICES'*) return 0 ;;
+  esac
+  return 2
+}
+_mute_has() { [ -s "$MUTED" ] && awk -F'|' -v p="$1" '$1 == p { f = 1 } END { exit !f }' "$MUTED" 2>/dev/null; }
+_mute_clear() {
+  _mute_has "$1" || return 0
+  awk -F'|' -v p="$1" '$1 != p' "$MUTED" > "$MUTED.tmp" 2>/dev/null || return 0
+  if [ -s "$MUTED.tmp" ]; then mv -f "$MUTED.tmp" "$MUTED"; else rm -f "$MUTED.tmp" "$MUTED"; fi
+}
+_suspend() {   # $1 = package, $2 = its app-ops as read
+  _mute_has "$1" && return 0
+  _ml="$(_line "$1")"
+  [ -n "$_ml" ] || return 0
+  _rp="$1"; _ro="$2"
+  _oifs="$IFS"; IFS='|'; set -- $_ml; IFS="$_oifs"
+  _rop RUN_ANY_IN_BACKGROUND "${4:-default}" "${5:-default}"
+  _rop RUN_IN_BACKGROUND "${6:-default}" "${7:-default}"
+  _rop WAKE_LOCK "${8:-default}" "${9:-default}"
+  [ -z "${15:-}" ] || _rop USE_FULL_SCREEN_INTENT "${15}" "${16:-default}"
+  [ "${14:-0}" = 1 ] && _nfz_del "$_rp"
+  if [ "${12:-0}" = 1 ] && [ -f "$MODDIR/runtime/asb_wakelock_watch.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakelock_watch.sh" manual-set "$_rp" ignore >/dev/null 2>&1
+  fi
+  printf '%s|%s\n' "$_rp" "$(date +%s)" >> "$MUTED"
+}
 _apply() {
   _ap="$1"; _au="$2"
+  _aok=0; _ao="$(_ops "$_ap")" && _aok=1
+  _am=2; [ "$_aok" = 1 ] && { _muted "$_ap" "$_ao"; _am=$?; }
+  case "$_am" in
+    0) _suspend "$_ap" "$_ao"; return 0 ;;
+    2) _mute_has "$_ap" && return 0 ;;
+  esac
+  _mute_clear "$_ap"
   [ "$(_wl_kind "$(_wlist)" "$_ap")" = none ] && dumpsys deviceidle whitelist "+$_ap" >/dev/null 2>&1
-  _ao="$(_ops "$_ap")" && _fsi_keep "$_ap" "$_ao"
+  [ "$_aok" = 1 ] && _fsi_keep "$_ap" "$_ao"
   for _aop in RUN_ANY_IN_BACKGROUND RUN_IN_BACKGROUND WAKE_LOCK USE_FULL_SCREEN_INTENT; do
     case "$(_pmode "$_ao" "$_aop")" in ignore|deny|errored) asb_appops set "$_ap" "$_aop" allow >/dev/null 2>&1 ;; esac
     case "$(_umode "$_ao" "$_aop")" in ignore|deny|errored) asb_appops set --uid "$_ap" "$_aop" allow >/dev/null 2>&1 ;; esac
@@ -193,6 +254,7 @@ _restore() {
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakelock_watch.sh" manual-set "$_rp" ignore >/dev/null 2>&1
     fi
   fi
+  _mute_clear "$_rp"
   _drop "$_rp"
 }
 _installed() { pm list packages "$1" 2>/dev/null | grep -qx "package:$1"; }
@@ -205,9 +267,12 @@ _region_cn() {
 }
 _push_fix() {
   _has dumpsys && _has pm || { echo 'result=unavailable'; return 1; }
-  [ "$(_cfg gms_trim)" = strict ] && { echo 'result=gms_strict'; return 1; }
-  mkdir -p "$D" 2>/dev/null
   _pw="$(_wlist)"
+  # test15: "strict" is in force only when Play services is really off the Doze whitelist. On a
+  # ROM that keeps it system-exempt the setting changes nothing there, and the repair for the
+  # other push packages was refused for a restriction that did not exist.
+  [ "$(_cfg gms_trim)" = strict ] && [ "$(_wl_kind "$_pw" com.google.android.gms)" = none ] && { echo 'result=gms_strict'; return 1; }
+  mkdir -p "$D" 2>/dev/null
   for _pp in $PUSH_PKGS; do
     _installed "$_pp" || continue
     [ "$(_wl_kind "$_pw" "$_pp")" = none ] || continue
@@ -240,8 +305,12 @@ _push_undo() {
 }
 _findings() {
   _fs=""
-  [ "$(_cfg gms_trim)" = strict ] && ! grep -q '^com.google.android.gms|' "$PUSHF" 2>/dev/null && _fs="$_fs gms_strict"
-  if [ "$(_cfg gms_trim)" != strict ] && [ "$(_wl_kind "$(_wlist)" com.google.android.gms)" = none ] \
+  # test15: the setting alone is not the finding - the live list is asked. "Push waits for a
+  # maintenance window" was reported on phones whose Play services stayed exempt (a system
+  # entry no script can remove), sending the user to change a setting that was doing nothing.
+  _fgt="$(_cfg gms_trim)"; _fgk="$(_wl_kind "$(_wlist)" com.google.android.gms)"
+  [ "$_fgt" = strict ] && [ "$_fgk" = none ] && ! grep -q '^com.google.android.gms|' "$PUSHF" 2>/dev/null && _fs="$_fs gms_strict"
+  if [ "$_fgt" != strict ] && [ "$_fgk" = none ] \
      && pm list packages com.google.android.gms 2>/dev/null | grep -qx 'package:com.google.android.gms'; then
     _fs="$_fs gms_not_exempt"
   fi
@@ -268,6 +337,7 @@ _status() {
   _sn=0; [ -s "$LED" ] && _sn="$(grep -c '|' "$LED" 2>/dev/null)"
   echo "selected=${_sn:-0}"
   [ -s "$LED" ] || return 0
+  [ -s "$MUTED" ] && echo "fix_suspended=$(cut -d'|' -f1 "$MUTED" 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')"
   _su="$(_users)"
   while IFS='|' read -r _sp _suid _rest; do
     _pkgok "$_sp" || continue
@@ -317,6 +387,7 @@ _reapply() {
   done < "$LED"
   for _rp in $_gone; do
     [ "$(_line "$_rp" | cut -d'|' -f13)" = 1 ] && _keep_del "$_rp"
+    _mute_clear "$_rp"
     _drop "$_rp"
   done
 }
@@ -326,7 +397,7 @@ _restore_all() {
   for _op in $(cut -d'|' -f1 "$LED"); do
     _pkgok "$_op" && _restore "$_op"
   done
-  rm -f "$LED" "$LED.tmp" 2>/dev/null
+  rm -f "$LED" "$LED.tmp" "$MUTED" "$MUTED.tmp" 2>/dev/null
 }
 
 case "${1:-status}" in
