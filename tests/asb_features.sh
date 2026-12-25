@@ -8208,6 +8208,310 @@ w="$(PATH="$T/bin:$PATH" ASB_LK_STATE_FILE="$T/none" sh -c '. "$0" >/dev/null 2>
 exit "$fail"
 )
 
+t_logkit_recorder_cost_runtime() (
+# Runtime (V67-test15): what the recorder costs the phone it measures, and what it writes when a
+# read fails. Field logs 24.12: a recorder's kernel wakelock held 7.3 h after it had stopped
+# writing rows (the bare name never expires); the recorder at 315-378 s of CPU an hour on three
+# phones; every value read through a here-document frozen for two hours in one capture.
+# The REAL functions and the REAL tick loop of asb_log_full_day.sh run here:
+#  * the tick lock is written with a timeout, again at every acquire and before the long
+#    stages, and as the bare name only where the kernel refuses the timed form;
+#  * the rest after a tick is 16 times the tick, a screen-on tick may rest until 150 s after
+#    the last full one, and a long rest ends early when the display goes off or the front app
+#    changes - but never sooner than the rule before gave;
+#  * with the screen on and nothing changed every second tick leaves out the audio dump, the
+#    jank row and the DSP dump and keeps the sysfs rows; a changed front app, a jank streak or
+#    a due report makes the tick a full one;
+#  * the time of each step of a screen-on tick and the recorder's own CPU land in
+#    recorder_overhead.env and in the report;
+#  * a pair that used to come through a here-document is empty when its command prints
+#    nothing, never the value before, and the capture says so (recorder_fault);
+#  * the tail of the recorder's run log and of the helper's recovery notes is in the capture.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; FD="$ROOT/tools/logkit/asb_log_full_day.sh"; SK="$ROOT/tools/logkit/asb_log_stack.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL logkit recorder cost: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/bin"
+awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+grep -qx 'LK_DUTY_REST=16' "$FD" && grep -qx 'LK_HEAVY_GAP_S=150' "$FD" || f "duty rule constants"
+grep -q '^LK_WL_NS="${ASB_LK_WL_NS:-180000000000}"$' "$FD" || f "the tick lock has no timeout"
+for s in sh mksh "busybox sh"; do
+  command -v "${s%% *}" >/dev/null 2>&1 || continue
+  # ---- the lock: timed, written again, bare name only when the timed form is refused ----
+  out="$(T="$T" $s -c '
+    . "$T/fns.sh"
+    LK_OUT_DIR="$T/none"; LK_WAKELOCK_NAME=asb_logkit_77; LK_HAVE_WAKELOCK=0; LK_WL_NS=180000000000
+    LK_WAKE_LOCK_NODE="$T/wl"; LK_WAKE_UNLOCK_NODE="$T/wul"; LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_TICK_OFF=0
+    : > "$T/wl"; : > "$T/wul"
+    lk_wl_acquire; echo "a1=$(cat "$T/wl") have=$LK_HAVE_WAKELOCK"
+    : > "$T/wl"; lk_wl_acquire; echo "a2=$(cat "$T/wl")"
+    : > "$T/wl"; lk_wl_rearm; echo "r1=$(cat "$T/wl")"
+    lk_wl_release; echo "u1=$(cat "$T/wul") have=$LK_HAVE_WAKELOCK"
+    : > "$T/wl"; lk_wl_rearm; echo "r2=$(cat "$T/wl")"
+    lk_wl_put() { case "$1" in *" "*) return 1 ;; esac; echo "$1" > "$LK_WAKE_LOCK_NODE"; }
+    lk_wl_acquire; echo "b1=$(cat "$T/wl") have=$LK_HAVE_WAKELOCK"
+  ' 2>&1)"
+  for want in 'a1=asb_logkit_77 180000000000 have=1' 'a2=asb_logkit_77 180000000000' 'r1=asb_logkit_77 180000000000' \
+              'u1=asb_logkit_77 have=0' 'r2=' 'b1=asb_logkit_77 have=1'; do
+    printf '%s\n' "$out" | grep -qx "$want" || f "[$s] lock: want '$want' in: $out"
+  done
+  # ---- the rest after a tick ----
+  out="$(T="$T" $s -c '
+    . "$T/fns.sh"
+    LK_DUTY_REST=16; LK_POLL_SLOW=90; LK_POLL_NORMAL=45
+    LK_POLL_S=45; lk_sleep_for_tick active 540 "";   echo "short=$LK_SLEEP_S"
+    LK_POLL_S=45; lk_sleep_for_tick active 1200 "";  echo "long_old_ceiling=$LK_SLEEP_S"
+    LK_POLL_S=45; lk_sleep_for_tick active 1200 138; echo "long=$LK_SLEEP_S"
+    LK_POLL_S=15; lk_sleep_for_tick gaming 540 "";   echo "game=$LK_SLEEP_S"
+    LK_POLL_S=90; lk_sleep_for_tick idle 185 "";     echo "night=$LK_SLEEP_S"
+    LK_POLL_S=45; lk_sleep_for_tick active x "";     echo "bad=$LK_SLEEP_S"
+  ' 2>&1)"
+  for want in short=86 long_old_ceiling=90 long=138 game=45 night=90 bad=45; do
+    printf '%s\n' "$out" | grep -qx "$want" || f "[$s] rest: want '$want' in: $out"
+  done
+  # ---- the plan for the next tick, and whether it may be a light one ----
+  printf '4100\n4177\n' > "$T/top"
+  out="$(T="$T" ASB_LK_TOPAPP_PROCS="$T/top" $s -c '
+    . "$T/fns.sh"
+    LK_HEAVY_GAP_S=150; LK_POLL_SLOW=90; LK_POLL_S=45; LK_LAST_SCREEN=Awake; LK_TICK_OFF=0
+    LK_AUDIO_PLAY=0; LK_AUDIO_ROUTE=none; LK_STG_TICKS=0; LK_LIGHT_TICKS=0; LK_TICK_WAKEFULNESS=Awake; LK_SF_STREAK=0
+    ok() { lk_front_sig; if lk_light_tick_ok "$1"; then echo "$2=light"; else echo "$2=full"; fi; }
+    lk_front_sig; lk_tick_plan 1000 active 0 0 0 540; echo "p1 armed=$LK_LT_ARMED cap=$LK_SLEEP_CAP min=$LK_REST_MIN"
+    lk_front_sig; lk_tick_plan 1091 active 0 0 0 540; echo "p2 armed=$LK_LT_ARMED cap=$LK_SLEEP_CAP"
+    ok 1182 t3
+    LK_SF_STREAK=1; ok 1182 t3_jank_streak; LK_SF_STREAK=0
+    LK_TICK_WAKEFULNESS=Dozing; ok 1182 t3_dozing; LK_TICK_WAKEFULNESS=Awake
+    ok 1200 t3_too_late
+    echo 4999 >> "$T/top"; ok 1182 t3_other_app; printf "4100\n4177\n" > "$T/top"
+    lk_front_sig; lk_tick_plan 1182 active 1 0 0 300; echo "p3 armed=$LK_LT_ARMED cap=$LK_SLEEP_CAP light=$LK_LIGHT_TICKS heavy_ts=$LK_HEAVY_TS"
+    ok 1230 t4_after_light
+    lk_front_sig; lk_tick_plan 2000 active 0 0 0 1200; echo "p4 cap=$LK_SLEEP_CAP min=$LK_REST_MIN"
+    lk_front_sig; lk_tick_plan 2150 active 0 0 0 21000; echo "p5 cap=$LK_SLEEP_CAP"
+    lk_front_sig; lk_tick_plan 3000 active 0 0 1 540; echo "p6_phase_changed armed=$LK_LT_ARMED"
+    lk_front_sig; lk_tick_plan 3100 active 0 1 0 540; echo "p7_began_off armed=$LK_LT_ARMED"
+    lk_front_sig; lk_tick_plan 3200 active 0 0 0 540; echo "p8 armed=$LK_LT_ARMED"
+    LK_AUDIO_PLAY=1; lk_front_sig; lk_tick_plan 3300 active 0 0 0 540; echo "p9_audio armed=$LK_LT_ARMED"; LK_AUDIO_PLAY=0
+    lk_front_sig; lk_tick_plan 3400 gaming 0 0 0 540; echo "p10_game armed=$LK_LT_ARMED cap=[$LK_SLEEP_CAP] steps=$LK_REST_STEPS"
+    LK_TICK_OFF=1; LK_LAST_SCREEN=Asleep; lk_tick_plan 3500 idle 0 1 0 185; echo "p11_off armed=$LK_LT_ARMED cap=[$LK_SLEEP_CAP] steps=$LK_REST_STEPS ticks=$LK_STG_TICKS"
+    LK_TICK_OFF=0; LK_LAST_SCREEN=Awake; : > "$T/top"; lk_front_sig; lk_tick_plan 3600 active 0 0 0 540
+    lk_front_sig; lk_tick_plan 3700 active 0 0 0 540; echo "p12_no_front_app armed=$LK_LT_ARMED"
+  ' 2>&1)"
+  for want in 'p1 armed=0 cap=145 min=43' 'p2 armed=1 cap=145' t3=light t3_jank_streak=full t3_dozing=full t3_too_late=full \
+              t3_other_app=full 'p3 armed=0 cap=56 light=1 heavy_ts=1091' t4_after_light=full 'p4 cap=138 min=90' 'p5 cap=90' \
+              'p6_phase_changed armed=0' 'p7_began_off armed=0' 'p8 armed=1' 'p9_audio armed=0' 'p10_game armed=0 cap=[] steps=0' \
+              'p11_off armed=0 cap=[] steps=0 ticks=10' 'p12_no_front_app armed=0'; do
+    printf '%s\n' "$out" | grep -qxF "$want" || f "[$s] tick plan: want '$want' in: $out"
+  done
+  # ---- a long rest in steps: ends when the display goes off or the app changes ----
+  printf '#!/bin/sh\necho 2\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
+  out="$(T="$T" PATH="$T/bin:$PATH" ASB_LK_TOPAPP_PROCS="$T/top" ASB_LK_STATE_FILE="$T/gst" $s -c '
+    . "$T/fns.sh"
+    sleep() { echo "$1" >> "$T/slept"; }
+    run() {   # label rest_min
+      : > "$T/slept"; LK_SLEEP_S=138; LK_POLL_S=45; LK_REST_STEPS="${3:-1}"; LK_REST_MIN="$2"; lk_front_sig
+      lk_rest_steps; echo "$1 left=$LK_SLEEP_S full=$LK_REST_FULL steps=$(grep -c . "$T/slept")"
+    }
+    printf "4100\n" > "$T/top"; printf "fsm_state=LIGHT\nscreen=1\n" > "$T/gst"
+    run quiet 43
+    run not_asked 43 0
+    printf "screen=0\n" > "$T/gst"; run display_off 43; run display_off_long_tick 90
+    printf "screen=1\n" > "$T/gst"
+    sleep() { echo "$1" >> "$T/slept"; echo 5000 >> "$T/top"; }
+    run other_app 43
+    rm -f "$T/gst"; sleep() { echo "$1" >> "$T/slept"; }; run no_state_file 43
+    printf "#!/bin/sh\necho 1\n" > "$T/bin/getprop"; run no_state_file_prop_off 43
+  ' 2>&1)"
+  for want in 'quiet left=3 full=138 steps=3' 'not_asked left=138 full=138 steps=0' 'display_off left=0 full=138 steps=1' \
+              'display_off_long_tick left=0 full=138 steps=2' 'other_app left=0 full=138 steps=1' \
+              'no_state_file left=3 full=138 steps=3' 'no_state_file_prop_off left=0 full=138 steps=1'; do
+    printf '%s\n' "$out" | grep -qx "$want" || f "[$s] rest steps: want '$want' in: $out"
+  done
+  # ---- stage sums and the recorder's own CPU, kept across a restart ----
+  rm -rf "$T/out"; mkdir -p "$T/out"
+  printf '77 (sh) S 1 77 77 0 -1 4194560 900 4000 0 0 120 30 400 50 20 0 1 0 100 0 0\n' > "$T/stat"
+  out="$(T="$T" LK_OUT_DIR="$T/out" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_SELF_STAT="$T/stat" $s -c '
+    . "$T/fns.sh"
+    at() { echo "$1 0" > "$T/uptime"; }
+    LK_WAKELOCK_NAME=asb_logkit_77; LK_WAKE_LOCK_NODE="$T/none"; LK_WL_HELD_CS=0; LK_WL_TICKS=3; LK_WL_OFF_TICKS=0; LK_WL_OFF_HELD_CS=0; LK_WL_DEFERRED=0
+    LK_STG_KEYS=""; LK_STG_NKEYS=0; LK_STG_CUR=""; LK_STG_T0=""; LK_STG_TICKS=2; LK_LIGHT_TICKS=1; LK_TICK_OFF=0
+    LK_CPU_BASE=0; LK_CPU_START=0; LK_CPU_SINCE=1700000000
+    at 100.00; lk_stage_mark power_dump
+    at 102.50; lk_stage_mark audio_dump
+    at 103.00; lk_stage_mark kernel_state
+    at 103.10; lk_stage sleep
+    at 150.00; lk_stage wake
+    at 150.05; lk_stage_mark power_dump
+    at 151.05; LK_TICK_OFF=1; lk_stage_mark audio_dump
+    at 159.00; lk_stage_mark jank.row; LK_TICK_OFF=0
+    at 159.40; lk_stage_mark sleep
+    lk_recorder_overhead_save
+  ' 2>&1)"
+  env="$(cat "$T/out/recorder_overhead.env" 2>/dev/null)"
+  for want in stage_power_dump_cs=250 stage_audio_dump_cs=50 stage_kernel_state_cs=10 stage_jank_row_cs=40 stage_ticks=2 light_ticks=1 \
+              cpu_cs=600 cpu_since=1700000000 ticks=3; do
+    printf '%s\n' "$env" | grep -qx "$want" || f "[$s] overhead file lacks $want: $env $out"
+  done
+  printf '%s\n' "$env" | grep -q '^stage_\(sleep\|wake\)_cs=' && f "[$s] the rest between two ticks was counted as a stage: $env"
+  printf '77 (sh) S 1 77 77 0 -1 4194560 900 4000 0 0 10 5 20 5 20 0 1 0 100 0 0\n' > "$T/stat"
+  out="$(T="$T" LK_OUT_DIR="$T/out" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_SELF_STAT="$T/stat" $s -c '
+    . "$T/fns.sh"
+    at() { echo "$1 0" > "$T/uptime"; }
+    LK_WAKELOCK_NAME=asb_logkit_78; LK_WAKE_LOCK_NODE="$T/none"; LK_TICK_OFF=0; LK_STG_CUR=""; LK_STG_T0=""; LK_CPU_START=0
+    lk_recorder_overhead_load
+    at 20.00; lk_stage_mark power_dump; at 21.00; lk_stage_mark sleep
+    lk_recorder_overhead_save
+    lk_recorder_cost_lines
+  ' 2>&1)"
+  env="$(cat "$T/out/recorder_overhead.env" 2>/dev/null)"
+  for want in stage_power_dump_cs=350 stage_audio_dump_cs=50 stage_jank_row_cs=40 stage_ticks=2 light_ticks=1 cpu_cs=640 cpu_since=1700000000; do
+    printf '%s\n' "$env" | grep -qx "$want" || f "[$s] overhead after a restart lacks $want: $env $out"
+  done
+  printf '%s\n' "$out" | grep -q '^recorder cost: 6 s of CPU in [0-9.]* h of recording, children included' || f "[$s] cost line: $out"
+  printf '%s\n' "$out" | grep -qx 'recorder stages: s per screen-on tick over 2 ticks (1 of them light): power_dump 1.75, audio_dump 0.25, jank_row 0.20, kernel_state 0.05' \
+    || f "[$s] stage line: $out"
+  # ---- pairs: an empty answer is an empty cell and a fault line, never the value before ----
+  rm -rf "$T/out"; mkdir -p "$T/out" "$T/bat"; echo 80 > "$T/bat/capacity"
+  out="$(T="$T" LK_OUT_DIR="$T/out" $s -c '
+    . "$T/fns.sh"
+    for _s in lk_wh_kernel_snap lk_activity_component; do eval "$_s() { :; }"; done
+    lk_uptime_s() { echo 100; }; lk_mono_s() { echo 100; }; lk_battery_cc_uah() { :; }
+    LK_BAT_DIR="$T/bat"; LK_TICK_COUNT=7
+    lk_pair "12 34"; echo "pair=$LK_F1,$LK_F2"; lk_pair "7"; echo "one=$LK_F1,$LK_F2"; lk_pair ""; echo "none=$LK_F1,$LK_F2"
+    lk_phase_rmnet_bytes() { echo "5100 46200"; }
+    lk_phase_ledger_open active; echo "open=$LK_PH_START_RMNET_RX,$LK_PH_START_RMNET_TX"
+    lk_phase_rmnet_bytes() { :; }
+    lk_phase_ledger_open idle; echo "open_failed=[$LK_PH_START_RMNET_RX],[$LK_PH_START_RMNET_TX]"
+    LK_CUR_PHASE=active; lk_recorder_fault mobile_bytes; lk_recorder_fault mobile_bytes; lk_recorder_fault phase_drain
+    lk_recorder_cost_lines
+    n=0; while [ "$n" -lt 60 ]; do lk_recorder_fault mobile_bytes; n=$((n + 1)); done
+    echo "lines=$(grep -c . "$T/out/recorder_faults.txt")"
+    lk_recorder_cost_lines | sed "s/ (.*//"
+  ' 2>&1)"
+  for want in pair=12,34 one=7, none=, open=5100,46200 'open_failed=[],[]' lines=40 'recorder_fault: 40 or more read(s) returned nothing'; do
+    printf '%s\n' "$out" | grep -qxF "$want" || f "[$s] pair reads: want '$want' in: $out"
+  done
+  printf '%s\n' "$out" | grep -q '^recorder_fault: 3 read(s) returned nothing (.*mobile_bytes x2.*), .* - those cells are empty or 0' \
+    && printf '%s\n' "$out" | grep -q 'phase_drain x1' || f "[$s] fault line: $out"
+  sed -n 1p "$T/out/recorder_faults.txt" | grep -q '^[0-9]*|[0-9: -]*|recorder_fault|what=mobile_bytes|phase=active|tick=7$' \
+    || f "[$s] fault row: $(sed -n 1p "$T/out/recorder_faults.txt")"
+done
+# The battery row's mobile counters: the REAL row twice, the second time with no answer.
+row() {
+  ( set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$C" >/dev/null 2>&1
+    lk_status_json() { echo '{}'; }; getprop() { :; }
+    lk_mobile_bytes() { cat "$T/mb" 2>/dev/null; }
+    MODDIR="$T" LK_OUT_DIR="$T/out" LK_LAST_SCREEN=Awake lk_capture_battery_trace_row
+    tail -n 1 "$T/out/battery_trace.txt" | cut -d'|' -f26,27 )
+}
+echo '700100200 90300400' > "$T/mb"; r1="$(row)"; : > "$T/mb"; r2="$(row)"
+[ "$r1" = '700100200|90300400' ] || f "mobile counters in the battery row: $r1"
+[ "$r2" = '|' ] || f "a failed mobile read kept the counters of the row before: $r2"
+# No value of the recorder comes through a here-document any more (it needs a temp file).
+for x in "$FD" "$SK"; do grep -n '<<[-A-Z_'"'"']' "$x" | grep -v '^[0-9]*:#' | grep -q . && f "here-document left in ${x##*/}: $(grep -n '<<[-A-Z_'"'"']' "$x" | head -n 3)"; done
+grep -n 'read .*<<' "$C" | grep -q . && f "a read through a here-document left in the common library: $(grep -n 'read .*<<' "$C" | head -n 3)"
+# ---- the run log's tail in the capture ----
+rm -rf "$T/out"; mkdir -p "$T/out"
+{ i=0; while [ "$i" -lt 100 ]; do echo "line $i"; i=$((i + 1)); done
+  echo 'wlan0 link aa:bb:cc:dd:ee:ff down'; awk 'BEGIN { for (i = 0; i < 400; i++) printf "x"; print "" }'
+  echo 'sh: cannot create temp file for here document: No space left on device'; } > "$T/run.out"
+printf '2026-12-24 12:17:39 full-day-recovery resume=start\n2026-12-24 20:40:08 full-day-recovery wakelock_released=asb_logkit_4242 why=start\n' > "$T/rec.log"
+LK_OUT_DIR="$T/out" ASB_DEBUG_SUPPORT_RUNLOG="$T/run.out" ASB_DEBUG_SUPPORT_RECOVERY_LOG="$T/rec.log" sh -c '. "$1"; lk_runlog_tail' _ "$T/fns.sh"
+R="$T/out/asb_recorder_run.txt"
+[ "$(sed -n 1p "$R" 2>/dev/null)" = '# recorder run log (tail)' ] || f "run log tail missing: $(head -n 2 "$R" 2>/dev/null)"
+grep -qx 'sh: cannot create temp file for here document: No space left on device' "$R" || f "the shell's own error is not in the tail"
+grep -qx 'line 99' "$R" && ! grep -qx 'line 30' "$R" || f "tail bounds: $(grep -c . "$R") lines"
+grep -q 'aa:bb:cc' "$R" && f "a hardware address left the phone"
+[ "$(awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }' "$R")" = 300 ] || f "long lines are not cut at 300"
+grep -qx '# recovery notes (tail)' "$R" && grep -q 'wakelock_released=asb_logkit_4242 why=start$' "$R" || f "recovery notes not in the tail: $(tail -n 3 "$R")"
+rm -f "$R"; LK_OUT_DIR="$T/out" sh -c '. "$1"; lk_runlog_tail' _ "$T/fns.sh"
+[ ! -e "$R" ] || f "a recorder started by hand wrote a run log tail from nowhere"
+grep -q '^  lk_runlog_tail$' "$FD" && grep -q '^    lk_runlog_tail$' "$FD" || f "the tail is not written at the report and at finalize"
+grep -q '^    lk_recorder_cost_lines$' "$FD" || f "the report has no cost lines"
+# ---- the REAL loop: every second quiet screen-on tick is a light one ----
+sed -n '/^while : ; do$/,/^done$/p' "$FD" | sed '1s/.*/for _lk_tick in 1 2 3 4 5 6; do/' > "$T/loop.sh"
+grep -q 'lk_light_tick_ok' "$T/loop.sh" || f "tick loop not found"
+cat > "$T/stubs.sh" <<'EOS'
+up() { awk -v d="$1" '{ printf "%.2f 0\n", $1 + d }' "$T/uptime" > "$T/u2" && mv "$T/u2" "$T/uptime"; }
+lg() { echo "$_lk_tick $1" >> "$T/calls"; }
+for _s in lk_stage lk_sample_gpu_busy lk_codec_observe lk_stack_observe lk_phase_ledger_accumulate lk_phase_ledger_flush \
+          lk_wakelock_kernel_snapshot lk_snapshot_audio lk_bt_reconnect_snapshot lk_phase_ledger_open lk_io_scheduler_capture \
+          lk_capture_screenoff_class_row lk_capture_fsm_media_trace_row lk_wakelock_live_row lk_oem_toggle_row \
+          lk_sysui_watch_row lk_throttle_row lk_config_watch_row lk_charge_trace_row lk_charge_idle_observe \
+          lk_wifi_leave_collect lk_phase_ledger_live lk_zygisk_snapshot lk_emit_phase_summary lk_snapshot_state \
+          lk_netstats_uid_capture lk_snapshot_kernel lk_snapshot_network lk_verify_caps lk_wakelock_batterystats_reset \
+          lk_wakelock_batterystats_dump lk_runlog_tail lk_kstate_tick; do
+  eval "$_s() { :; }"
+done
+lk_epoch_runtime_guard() { return 1; }
+lk_status_json() { echo '{}'; }
+lk_poll_for_phase() { echo 0; }
+lk_capture_perf_trace_row() { lg perf_row; }
+lk_capture_battery_trace_row() { lg battery_row; up 0.2; }
+lk_capture_display_trace_row() { lg display_row; up 0.1; }
+lk_tick_power_read() {
+  lg dumpsys_power; up 1; LK_TICK_POWER_OK=1; LK_TICK_WAKEFULNESS=Awake
+  _sc="$(sed -n "${_lk_tick}p" "$T/front")"; [ -z "$_sc" ] || echo "$_sc" > "$T/top"
+  LK_SF_STREAK="$(sed -n "${_lk_tick}p" "$T/streak")"; LK_SF_STREAK="${LK_SF_STREAK:-0}"
+}
+lk_sample_audio() { lg dumpsys_audio; up 2; }
+lk_capture_jank_row() { lg jank_row; up 1.5; }
+lk_smart_feedback_observe() { lg smart_hint; }
+lk_asb_feature_row() { if [ "$LK_TICK_OFF" = 1 ]; then lg feature_row_no_dsp_dump; else lg feature_row; up 0.8; fi; }
+lk_emit_full_day_report() { lg report; }
+lk_detect_phase() { LK_LAST_SCREEN=Awake; LK_PHASE_OUT=active; }
+EOS
+loop_run() {   # LK_REPORT_S
+  rm -rf "$T/out"; mkdir -p "$T/out"; : > "$T/calls"; echo "1000.00 0" > "$T/uptime"; echo 4100 > "$T/top"; : > "$T/wl"; : > "$T/wul"
+  LK_OUT_DIR="$T/out" T="$T" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_WAKE_LOCK="$T/wl" ASB_LK_WAKE_UNLOCK="$T/wul" \
+    ASB_LK_TOPAPP_PROCS="$T/top" ASB_LK_SELF_STAT="$T/stat" REP="$1" sh -c '
+    . "$T/fns.sh"; . "$T/stubs.sh"
+    LK_WAKELOCK_NAME=asb_logkit_123; LK_HAVE_WAKELOCK=0; LK_WAKE_LOCK_NODE="$ASB_LK_WAKE_LOCK"; LK_WAKE_UNLOCK_NODE="$ASB_LK_WAKE_UNLOCK"
+    LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0; LK_WL_NS=180000000000
+    LK_STG_KEYS=""; LK_STG_NKEYS=0; LK_STG_CUR=""; LK_STG_T0=""; LK_STG_TICKS=0; LK_LIGHT_TICKS=0; LK_CPU_BASE=0; LK_CPU_START=0; LK_CPU_SINCE=""
+    LK_START_EPOCH=$(date +%s); LK_MAX_SEC=0; LK_TICK_COUNT=0; LK_LAST_SCREEN=Awake; LK_WOKE_AT=0; LK_AUDIO_PLAY=0; LK_AUDIO_ROUTE=none
+    LK_WAKE_SNAP_S=99999; LK_REPORT_S="$REP"; LK_SNAPSHOT_S=99999; _phase=active LK_OEM_ROW_S=99999; LK_POLL_S=0; LK_DUTY_REST=0; LK_POLL_SLOW=90
+    LK_HEAVY_GAP_S=150; LK_EARLY_CADENCE=0
+    _last_wakesnap=$(date +%s); _last_report=$(date +%s); _last_snapshot=$(date +%s)
+    . "$T/loop.sh"' > "$T/run.out" 2>&1 || f "the loop failed: $(cat "$T/run.out")"
+}
+: > "$T/front"; : > "$T/streak"
+loop_run 99999
+calls="$(cat "$T/calls")"
+# Tick 1 has nothing to compare with, tick 2 finds the audio state and the app unchanged:
+# ticks 3 and 5 are light, 4 and 6 full.
+for t in 3 5; do
+  for c in dumpsys_audio jank_row smart_hint feature_row; do printf '%s\n' "$calls" | grep -qx "$t $c" && f "light tick $t ran $c: $calls"; done
+  for c in dumpsys_power perf_row battery_row display_row feature_row_no_dsp_dump; do printf '%s\n' "$calls" | grep -qx "$t $c" || f "light tick $t lost $c: $calls"; done
+done
+for t in 1 2 4 6; do
+  for c in dumpsys_power dumpsys_audio perf_row battery_row display_row jank_row smart_hint feature_row; do
+    printf '%s\n' "$calls" | grep -qx "$t $c" || f "full tick $t lost $c: $calls"
+  done
+done
+env="$(cat "$T/out/recorder_overhead.env" 2>/dev/null)"
+printf '%s\n' "$env" | grep -qx 'light_ticks=2' && printf '%s\n' "$env" | grep -qx 'stage_ticks=6' || f "tick counts: $env"
+# Four audio dumps of 2 s and four jank rows of 1.5 s over six ticks; the power dump on every one.
+for want in stage_power_dump_cs=600 stage_audio_dump_cs=800 stage_jank_row_cs=600 stage_asb_feature_row_cs=320; do
+  printf '%s\n' "$env" | grep -qx "$want" || f "stage sums lack $want: $env"
+done
+grep -qx 'asb_logkit_123 180000000000' "$T/wl" || f "the loop's lock has no timeout: $(cat "$T/wl")"
+# Another app in front at tick 3, a jank streak waiting at tick 5: both are full ticks.
+printf '\n\n4100 9000\n' > "$T/front"; printf '0\n0\n0\n0\n1\n' > "$T/streak"
+loop_run 99999
+calls="$(cat "$T/calls")"
+printf '%s\n' "$calls" | grep -qx '3 dumpsys_audio' || f "a new front app did not make the tick a full one: $calls"
+printf '%s\n' "$calls" | grep -qx '5 jank_row' || f "a waiting jank streak did not make the tick a full one: $calls"
+printf '%s\n' "$calls" | grep -qx '6 jank_row' && f "tick 6 should be the light one here: $calls"
+# A tick that writes the report is a full one.
+: > "$T/front"; : > "$T/streak"
+loop_run 0
+calls="$(cat "$T/calls")"
+[ "$(printf '%s\n' "$calls" | grep -c ' report$')" = 6 ] && [ "$(printf '%s\n' "$calls" | grep -c ' jank_row$')" = 6 ] || f "report ticks were light: $calls"
+[ "$fail" = 0 ] && echo "PASS logkit recorder cost: timed tick lock with a bare-name fallback, 16x rest with a 150 s screen-on ceiling and early end, light ticks, stage and CPU accounting, empty pairs with recorder_fault, run log tail in the capture"
+exit "$fail"
+)
+
 t_phase_drain_counter_runtime() (
 # Runtime (field log 16729): the phase mA column averaged current_now samples that exist only
 # while the recorder is awake - a night at 0.75 %/h read 261 mA. The ledger now carries the
@@ -17140,8 +17444,12 @@ grep -q 'R5X\|com\.example\|KriZygisk diagnostics' "$ST" && f "the diagnostics c
 ( PATH=""; lk_kstate_tick 1800000060 Asleep; lk_kstate_tick 1800000120 Asleep ) 2>"$T/err"
 [ ! -s "$T/err" ] || f "the tick needed a command: $(cat "$T/err")"
 [ "$(grep -vc '^#' "$T/out/kstate_trace.tsv")" = 2 ] || f "rows after two ticks: $(cat "$T/out/kstate_trace.tsv")"
-[ "$(sed -n 2p "$T/out/kstate_trace.tsv")" = "$(printf '1800000060\taaaaaaaa\toff\t412\t20154321\t3021456\t301200\t812400\t10\t0\t0\t0\t-\t2.50\t2.50\t2.50\t19950000\t2900000')" ] \
-  || f "tick row: $(sed -n 2p "$T/out/kstate_trace.tsv")"
+# V67-test15: format 2 - a second header line says what the two screen columns are, and the
+# row ends with the display read in its own tick ("-" where the caller has none).
+[ "$(grep -c '^#' "$T/out/kstate_trace.tsv")" = 2 ] && sed -n 1p "$T/out/kstate_trace.tsv" | grep -q "$(printf '\tawake_valid_ms\tscreen_now$')" \
+  && sed -n 2p "$T/out/kstate_trace.tsv" | grep -q '^#format=2 ' || f "format marker: $(head -n 2 "$T/out/kstate_trace.tsv")"
+[ "$(grep -v '^#' "$T/out/kstate_trace.tsv" | sed -n 1p)" = "$(printf '1800000060\taaaaaaaa\toff\t412\t20154321\t3021456\t301200\t812400\t10\t0\t0\t0\t-\t2.50\t2.50\t2.50\t19950000\t2900000\t-')" ] \
+  || f "tick row: $(grep -v '^#' "$T/out/kstate_trace.tsv" | sed -n 1p)"
 [ ! -e "$T/out/tombstones_new.tsv" ] || f "an old tombstone started the list"
 # 40 minutes with the screen off and no suspend, then suspends; a failed suspend names its device.
 e=1800000120; for i in $(seq 1 40); do e=$((e + 60)); lk_kstate_tick "$e" Dozing; done
@@ -17178,6 +17486,35 @@ printf '%s\n' "$x" | grep -q $'\ttokens=BORE,ADIOS,EXECGATE,ENERGY\tbore=1\tio=a
 mkdir -p "$T/out3"; LK_OUT_DIR="$T/out3"; ASB_LKS_ENERGY="$T/none"; LKS_ENERGY="$T/none"
 ss 5 0 0 ""; lk_kstate_tick 1800000000 Asleep; ss 9 0 0 ""; lk_kstate_tick 1800000600 Asleep
 printf '%s\n' "$(lks_digest "$T/out3")" | grep -q $'^ksusp\trows=2\tboots=1\tsrc=stats\tsusp=-\t.*\tss_ok=4\t.*\toff_susp=4\t' || f "suspend_stats fallback: $(lks_digest "$T/out3")"
+# V67-test15 (owner's capture 24.12: 224 suspends in 23 min reported, the counters had 440).
+# The screen column is the display at the tick BEFORE the row, where the row's interval starts.
+# The digest asked for "off" on two rows running and so lost the first interval of every
+# screen-off stretch. Here the screen goes off between the 2nd and the 3rd tick and comes back
+# before the 5th; the phone also sleeps once inside an interval with the screen on at both ticks.
+mkdir -p "$T/out4"; LK_OUT_DIR="$T/out4"; LKS_ENERGY="$T/energy4"
+en() { printf 'contract=1\nsource=battery\nsuspends=%s\nsleep_ms=%s\nawake_ms=1000\nsleep_uah=0\nawake_uah=0\n' "$1" "$2" > "$T/energy4"; ss "$1" "$3" 0 ""; }
+en 0 0 0;        lk_kstate_tick 1800000000 ""     Awake
+en 0 0 0;        lk_kstate_tick 1800000060 Awake  Awake
+en 0 0 0;        lk_kstate_tick 1800000120 Awake  Asleep
+en 25 200000 2;  lk_kstate_tick 1800000420 Asleep Asleep
+en 30 250000 2;  lk_kstate_tick 1800000720 Asleep Awake
+en 30 250000 9;  lk_kstate_tick 1800000780 Awake  Awake
+en 36 350000 9;  lk_kstate_tick 1800001080 Awake  Awake
+[ "$(grep -v '^#' "$T/out4/kstate_trace.tsv" | cut -f3,19 | tr '\t\n' ', ')" = '-,on on,on on,off off,off off,on on,on on,on ' ] \
+  || f "screen columns (before the row, at the row): $(grep -v '^#' "$T/out4/kstate_trace.tsv" | cut -f3,19 | tr '\t\n' ', ')"
+k="$(lks_digest "$T/out4" | grep '^ksusp')"
+# 600 s between the off tick and the on tick plus the 100 s slept between two on ticks; every
+# suspend is a screen-off one; the 7 failed attempts with the screen on at both ends stay out
+# of the fail rate, the 2 of the first dark interval are in.
+for want in 'susp=36' 'sleep_s=350' 'off_s=700' 'off_susp=36' 'ss_ok_off=36' 'ss_fail_off=2' 'ss_fail=9' 'off_rule=2'; do
+  printf '%s\n' "$k" | tr '\t' '\n' | grep -qx "$want" || f "screen-off sleep lacks $want: $k"
+done
+# A capture of the first format (18 columns, the same screen column) is read by the same rule.
+mkdir -p "$T/out5"; grep -v '^#' "$T/out4/kstate_trace.tsv" | cut -f1-18 > "$T/out5/kstate_trace.tsv"
+k="$(lks_digest "$T/out5" | grep '^ksusp')"
+for want in 'off_s=700' 'off_susp=36' 'ss_fail_off=2' 'off_rule=2'; do
+  printf '%s\n' "$k" | tr '\t' '\n' | grep -qx "$want" || f "format-1 capture lacks $want: $k"
+done
 [ "$fail" = 0 ] || exit 1
 echo 'PASS forever log kernel state: per-tick KRILIKD energy, suspend_stats and PSI with built-ins only; BORE, I/O schedulers, zram, TCP, KriZygisk +/-/Result and module load errors at start and stop in the stack snapshot; a TCP change snapshotted; only new tombstones listed (name, process, signal); ksusp, ktomb and the appended stackx fields'
 )

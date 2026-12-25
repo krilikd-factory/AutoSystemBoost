@@ -23,7 +23,8 @@
 #    only lines written since the capture started, each once.
 # 3. Kernel sleep per tick (kstate_trace.tsv): the KRILIKD energy counter (suspends, sleep and
 #    awake time and charge), /sys/power/suspend_stats and the first line of each PSI file.
-#    Shell built-ins only - no process is started for it.
+#    Shell built-ins only - no process is started for it. Two screen columns (format 2): the
+#    display at the tick before the row, where the row's interval starts, and at this tick.
 #
 # Read-only: nothing here writes a setting, a property or another module's file.
 
@@ -374,9 +375,15 @@ lks_tombstones() {
 
 # Per tick: the KRILIKD energy counter, suspend_stats and PSI with shell built-ins only.
 lks_cell() { case "$1" in ''|*[!0-9-]*) _kt_row="$_kt_row	-" ;; *) _kt_row="$_kt_row	$1" ;; esac; }
-lk_kstate_tick() {  # now [screen state of the last tick: Awake|Asleep|Dozing]
+# V67-test15: column 3 has always been the display state the recorder knew when the tick began,
+# that is the state at the tick BEFORE this row - the start of the interval the row's counter
+# deltas belong to. The digest read it as the state at the row and asked for "off" on two rows
+# running, so the first interval of every screen-off stretch was lost: 224 suspends in 23 min
+# reported where the counters had 440 (owner's capture, 24.12). The column keeps its place and
+# meaning; column 19 adds the state read in this tick, and the header says which is which.
+lk_kstate_tick() {  # now [screen at the last tick: Awake|Asleep|Dozing] [screen read in this tick]
   _kt_o="$LK_OUT_DIR/kstate_trace.tsv"
-  [ -s "$_kt_o" ] || printf '#epoch\tboot\tscreen\tsuspends\tsleep_ms\tawake_ms\tsleep_uah\tawake_uah\tss_success\tss_fail\tss_failed_suspend\tss_failed_freeze\tss_last_failed_dev\tpsi_cpu\tpsi_mem\tpsi_io\tsleep_valid_ms\tawake_valid_ms\n' > "$_kt_o" 2>/dev/null
+  [ -s "$_kt_o" ] || printf '#epoch\tboot\tscreen\tsuspends\tsleep_ms\tawake_ms\tsleep_uah\tawake_uah\tss_success\tss_fail\tss_failed_suspend\tss_failed_freeze\tss_last_failed_dev\tpsi_cpu\tpsi_mem\tpsi_io\tsleep_valid_ms\tawake_valid_ms\tscreen_now\n#format=2 screen = the display at the tick before this row (where its interval starts), screen_now = at this tick; rows of 18 columns are format 1\n' > "$_kt_o" 2>/dev/null
   # The kernel's rules (docs/fixtures/krilikd/index.json): trusted only with contract=1,
   # source=battery and the five counters as integers; no *_valid_ms (first contract) means all
   # of the time counts as valid. An untrusted file gives "-" for every energy column.
@@ -420,6 +427,7 @@ lk_kstate_tick() {  # now [screen state of the last tick: Awake|Asleep|Dozing]
     _kt_row="$_kt_row	$_kt_v"
   done
   lks_cell "$_kt_svm"; lks_cell "$_kt_avm"
+  case "${3:-}" in Asleep|Dozing) _kt_row="$_kt_row	off" ;; Awake) _kt_row="$_kt_row	on" ;; *) _kt_row="$_kt_row	-" ;; esac
   printf '%s\n' "$_kt_row" >> "$_kt_o" 2>/dev/null
   # A tombstone newer than the list rewrites it (test -nt is a built-in; the list's own work
   # runs only then).
@@ -578,6 +586,13 @@ lks_digest() {  # capture dir
   # Kernel sleep: counter deltas inside each boot (a reboot restarts them), the longest stretch
   # with the screen off and no suspend, and the PSI peaks. Energy columns count only when the
   # kernel's file was trusted (else "-"); then suspend_stats' success count stands in.
+  # V67-test15 (off_rule=2, see lk_kstate_tick): an interval is screen-off time when it BEGAN
+  # with the screen off (column 3 of the row that ends it) - the recorder's own off/on times,
+  # for captures of either format. A phone cannot suspend with the display on, so every
+  # suspend counts as a screen-off one (off_susp), and an interval that began with the screen
+  # on adds the time it slept. The attempts of the fail-rate KPI (ss_ok_off / ss_fail_off) come
+  # from intervals that began or ended with the screen off or held a suspend; failures with the
+  # screen on at both ends stay out, as before.
   if [ -s "$_dg_d/kstate_trace.tsv" ]; then
     _dg_k="$(awk -F'\t' '
       function num(v) { return v ~ /^[0-9]+$/ }
@@ -588,17 +603,29 @@ lks_digest() {  # capture dir
         if (n > 1 && b == pb) {
           for (c = 4; c <= 18; c++) if ((c <= 12 || c >= 17) && num($c) && num(p[c]) && $c + 0 >= p[c] + 0) dl[c] += $c - p[c]
           k = 0; if (num($4) && num(p[4])) k = 4; else if (num($9) && num(p[9])) k = 9
+          dk = (k && $k + 0 > p[k] + 0) ? $k - p[k] : 0
+          dsl = (num($5) && num(p[5]) && $5 + 0 > p[5] + 0) ? ($5 - p[5]) / 1000 : 0
           # L12: suspend_stats successes/failures with the screen off only (the KPI window).
-          if (scr == "off" && pscr == "off" && num($9) && num(p[9]) && num($10) && num(p[10]) && $9 + 0 >= p[9] + 0 && $10 + 0 >= p[10] + 0) { ook += $9 - p[9]; ofl += $10 - p[10] }
-          if (scr == "off" && pscr == "off" && k) {
-            off += e - pe
-            if ($k + 0 > p[k] + 0) { offs += $k - p[k]; rs = e }
-            else if (rs > 0 && e - rs > best) { best = e - rs; bat = rs }
-          } else rs = (scr == "off") ? e : 0
-        } else rs = (scr == "off") ? e : 0
+          dok = 0; dfl = 0
+          if (num($9) && num(p[9]) && num($10) && num(p[10]) && $9 + 0 >= p[9] + 0 && $10 + 0 >= p[10] + 0) { dok = $9 - p[9]; dfl = $10 - p[10] }
+          offs += dk
+          if (scr == "off") {
+            if (k) {
+              off += e - pe
+              if (!rs) rs = pe
+              if (dk > 0) rs = e
+              else if (e - rs > best) { best = e - rs; bat = rs }
+            }
+            ook += dok; ofl += dfl
+          } else {
+            rs = 0
+            if (dsl > 0) off += (dsl < e - pe) ? dsl : e - pe
+            if (dk > 0 || dok > 0 || dsl > 0 || (NF >= 19 && $19 == "off")) { ook += dok; ofl += dfl }
+          }
+        } else rs = 0
         for (c = 14; c <= 16; c++) if ($c ~ /^[0-9]+(\.[0-9]+)?$/ && (pm[c] == "" || $c + 0 > pm[c] + 0)) pm[c] = $c
         if ($13 != "-" && $13 != "") ld = $13
-        for (c = 1; c <= NF; c++) p[c] = $c; pb = b; pe = e; pscr = scr
+        for (c = 1; c <= NF; c++) p[c] = $c; pb = b; pe = e
       }
       END {
         if (!n) exit
@@ -606,7 +633,7 @@ lks_digest() {  # capture dir
         printf "ksusp\trows=%d\tboots=%d\tsrc=%s", n, nb, src
         if (kd) printf "\tsusp=%d\tsleep_s=%d\tawake_s=%d\tsleep_mah=%.1f\tawake_mah=%.1f\tsvalid_s=%d\tavalid_s=%d", dl[4], dl[5] / 1000, dl[6] / 1000, dl[7] / 1000, dl[8] / 1000, dl[17] / 1000, dl[18] / 1000
         else printf "\tsusp=-\tsleep_s=-\tawake_s=-\tsleep_mah=-\tawake_mah=-\tsvalid_s=-\tavalid_s=-"
-        printf "\tss_ok=%d\tss_fail=%d\tss_fsusp=%d\tss_ffreeze=%d\tlast_dev=%s\toff_s=%d\toff_susp=%d\tnosusp_s=%d\tnosusp_at=%d\tpsi_cpu=%s\tpsi_mem=%s\tpsi_io=%s\tss_ok_off=%d\tss_fail_off=%d\n",
+        printf "\tss_ok=%d\tss_fail=%d\tss_fsusp=%d\tss_ffreeze=%d\tlast_dev=%s\toff_s=%d\toff_susp=%d\tnosusp_s=%d\tnosusp_at=%d\tpsi_cpu=%s\tpsi_mem=%s\tpsi_io=%s\tss_ok_off=%d\tss_fail_off=%d\toff_rule=2\n",
           dl[9], dl[10], dl[11], dl[12], (ld == "" ? "-" : ld), off, offs, best, bat, (pm[14] == "" ? "-" : pm[14]), (pm[15] == "" ? "-" : pm[15]), (pm[16] == "" ? "-" : pm[16]), ook, ofl
       }' "$_dg_d/kstate_trace.tsv" 2>/dev/null)"
     if [ -n "$_dg_k" ]; then

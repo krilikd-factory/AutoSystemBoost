@@ -98,7 +98,14 @@ LK_POLL_S=$LK_POLL_NORMAL
 # 50-100 times the governor: the figures it records were partly its own load. The sleep after a
 # tick is now at least LK_DUTY_REST times as long as the tick itself, up to the slow cadence
 # (the normal one in a game), so the recorder stays near a tenth of the time on any phone.
-LK_DUTY_REST=8
+# V67-test15: a twentieth. asbdiag on three phones still had the recorder at 315-378 s of CPU an
+# hour, the largest ASB consumer and inside every drain figure it writes. With the factor alone
+# nothing changed where a tick takes 9-12 s (8 x 12 s was already cut to the 90 s ceiling), so a
+# screen-on tick may now rest until LK_HEAVY_GAP_S after it began. That stays under the 180 s the
+# readers of the jank and throttle rows allow between two rows. A screen-off tick keeps the
+# slow cadence as its ceiling; nearly all of them are short enough to rest the phase's own time.
+LK_DUTY_REST=16
+LK_HEAVY_GAP_S=150
 LK_SLEEP_S=$LK_POLL_S
 
 # Wakelock attribution snapshot cadence (kernel sources are cheap; app-side
@@ -109,6 +116,12 @@ LK_WAKELOCK_NAME="asb_logkit_$$"
 LK_HAVE_WAKELOCK=0
 LK_WAKE_LOCK_NODE="${ASB_LK_WAKE_LOCK:-/sys/power/wake_lock}"
 LK_WAKE_UNLOCK_NODE="${ASB_LK_WAKE_UNLOCK:-/sys/power/wake_unlock}"
+# V67-test15 (fleet 15R): asbdiag showed asb_logkit_<pid> held 7.3 h in one acquisition after its
+# recorder had stopped writing rows - the bare name has no expiry, so a recorder that hangs or
+# is killed inside a tick keeps the phone out of suspend until reboot. The tick lock now carries
+# the timeout the finalize lock always had: the kernel drops it by itself LK_WL_NS after the
+# last write, and the loop writes it again at each tick start and before its two long stages.
+LK_WL_NS="${ASB_LK_WL_NS:-180000000000}"
 # Own accounting of the recorder's wakelock (field log 16729: asb_logkit_16729 was among the
 # top kernel holders in asbdiag, and no capture report said so). BOOTTIME centiseconds from
 # /proc/uptime, summed per acquire/release; screen-off ticks separately. Kept in
@@ -121,6 +134,62 @@ lk_wl_now_cs() {
   case "$_wn$_wf" in ''|*[!0-9]*) echo 0; return 0 ;; esac
   echo $(( _wn * 100 + ${_wf#0} ))
 }
+# V67-test15: what a screen-on tick is made of, so the next change to the recorder is aimed at
+# the step that costs. The loop marks each step it enters (lk_stage for the groups, lk_stage_mark
+# for the collectors inside them); the BOOTTIME centiseconds between two marks go to the step
+# that just ended. Only screen-on ticks count: the display keeps the phone awake there, so wall
+# time is work time, while a screen-off tick may sleep between two marks. Kept in
+# recorder_overhead.env as stage_<name>_cs next to stage_ticks (the ticks counted) and
+# light_ticks; built-ins only, no process is started for it.
+LK_STG_KEYS=""; LK_STG_NKEYS=0; LK_STG_CUR=""; LK_STG_T0=""; LK_STG_TICKS=0; LK_LIGHT_TICKS=0
+lk_stage_account() {   # $1 = the step about to run, $2 = now in centiseconds
+  _sa_prev="${LK_STG_CUR:-}"; _sa_t0="${LK_STG_T0:-}"
+  LK_STG_CUR="$1"; LK_STG_T0="$2"
+  [ -n "$_sa_prev" ] && [ -n "$_sa_t0" ] || return 0
+  case "$_sa_prev" in sleep|wake) return 0 ;; esac
+  [ "${LK_TICK_OFF:-0}" = 1 ] && return 0
+  _sa_d=$(( $2 - _sa_t0 ))
+  [ "$_sa_d" -gt 0 ] || return 0
+  while :; do
+    case "$_sa_prev" in
+      *[!A-Za-z0-9_]*) _sa_h="${_sa_prev%%[!A-Za-z0-9_]*}"; _sa_prev="${_sa_h}_${_sa_prev#"$_sa_h"?}" ;;
+      *) break ;;
+    esac
+  done
+  case " ${LK_STG_KEYS:-} " in
+    *" $_sa_prev "*) ;;
+    *)
+      [ "${LK_STG_NKEYS:-0}" -lt 48 ] || return 0
+      LK_STG_KEYS="${LK_STG_KEYS:-} $_sa_prev"; LK_STG_NKEYS=$(( ${LK_STG_NKEYS:-0} + 1 )) ;;
+  esac
+  eval "LK_STG_V_$_sa_prev=\$(( \${LK_STG_V_$_sa_prev:-0} + _sa_d ))"
+  return 0
+}
+lk_stage_mark() {
+  _sm=""; read -r _sm _smr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  case "$_sm" in *.*) _smf="${_sm#*.}0"; _smf="${_smf%"${_smf#??}"}"; _sm="${_sm%%.*}" ;; *) _smf=00 ;; esac
+  # No clock, no mark: a zero here would put the whole uptime into the next step's sum.
+  case "$_sm" in ''|0|*[!0-9]*) return 0 ;; esac
+  case "$_smf" in [0-9][0-9]) ;; *) return 0 ;; esac
+  lk_stage_account "$1" $(( _sm * 100 + ${_smf#0} ))
+}
+# The recorder's own CPU, the children it has waited for included: utime + stime + cutime +
+# cstime of /proc/<pid>/stat, in clock ticks (centiseconds). asbdiag had it at 315-378 s an hour
+# and no capture report said so. Sets LK_CPU_NOW, empty when the file cannot be read.
+LK_CPU_BASE=0; LK_CPU_START=0; LK_CPU_SINCE=""; LK_CPU_NOW=""
+lk_self_cpu_cs() {
+  LK_CPU_NOW=""
+  _scl=""; read -r _scl 2>/dev/null < "${ASB_LK_SELF_STAT:-/proc/$$/stat}" || :
+  case "$_scl" in *") "*) _scl="${_scl##*) }" ;; *) return 0 ;; esac
+  set -- $_scl
+  [ "$#" -ge 15 ] || return 0
+  case "${12}${13}${14}${15}" in ''|*[!0-9]*) return 0 ;; esac
+  LK_CPU_NOW=$(( ${12} + ${13} + ${14} + ${15} ))
+  return 0
+}
+# An epoch rotation re-executes this script in the same process: what the process had used up
+# to here belongs to the epoch just archived.
+if [ "${ASB_LK_EPOCH_ROTATED:-0}" = 1 ]; then lk_self_cpu_cs; LK_CPU_START="${LK_CPU_NOW:-0}"; fi
 lk_recorder_overhead_load() {
   _rol="$LK_OUT_DIR/recorder_overhead.env"
   [ -s "$_rol" ] || return 0
@@ -132,22 +201,62 @@ lk_recorder_overhead_load() {
   # the two heaviest steps, so a capture says what its own cost is made of.
   LK_REPORT_CS="$(_rov report_cs)"; LK_REPORT_N="$(_rov report_n)"
   LK_SNAP_CS="$(_rov snapshot_cs)"; LK_SNAP_N="$(_rov snapshot_n)"
+  LK_STG_TICKS="$(_rov stage_ticks)"; LK_LIGHT_TICKS="$(_rov light_ticks)"
+  LK_CPU_BASE="$(_rov cpu_cs)"; LK_CPU_SINCE="$(_rov cpu_since)"
+  LK_STG_KEYS=""; LK_STG_NKEYS=0
+  while IFS='=' read -r _rsk _rsv; do
+    case "$_rsk" in stage_?*_cs) _rsk="${_rsk#stage_}"; _rsk="${_rsk%_cs}" ;; *) continue ;; esac
+    case "$_rsk" in *[!A-Za-z0-9_]*) continue ;; esac
+    while :; do case "$_rsv" in 0?*) _rsv="${_rsv#0}" ;; *) break ;; esac; done
+    case "$_rsv" in ''|*[!0-9]*) continue ;; esac
+    [ "${#_rsv}" -le 9 ] && [ "$LK_STG_NKEYS" -lt 48 ] || continue
+    case " $LK_STG_KEYS " in *" $_rsk "*) continue ;; esac
+    eval "LK_STG_V_$_rsk=$_rsv"
+    LK_STG_KEYS="$LK_STG_KEYS $_rsk"; LK_STG_NKEYS=$(( LK_STG_NKEYS + 1 ))
+  done 2>/dev/null < "$_rol"
+  return 0
 }
 lk_recorder_overhead_save() {
   [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
   _ros="$LK_OUT_DIR/recorder_overhead.env"
   _ros_node=absent; [ -w "$LK_WAKE_LOCK_NODE" ] && _ros_node=ok
+  _ros_stg=""
+  for _ros_k in ${LK_STG_KEYS:-}; do
+    eval "_ros_v=\${LK_STG_V_$_ros_k:-0}"
+    _ros_stg="$_ros_stg stage_${_ros_k}_cs=$_ros_v"
+  done
+  _ros_cpu="${LK_CPU_BASE:-0}"
+  lk_self_cpu_cs
+  [ -n "$LK_CPU_NOW" ] && [ "$LK_CPU_NOW" -ge "${LK_CPU_START:-0}" ] && _ros_cpu=$(( _ros_cpu + LK_CPU_NOW - ${LK_CPU_START:-0} ))
+  case "${LK_CPU_SINCE:-0}" in ''|0|*[!0-9]*) LK_CPU_SINCE="$(date +%s 2>/dev/null)" ;; esac
   printf '%s\n' "wakelock=$LK_WAKELOCK_NAME" "node=$_ros_node" "held_cs=$LK_WL_HELD_CS" "ticks=$LK_WL_TICKS" \
     "screen_off_ticks=$LK_WL_OFF_TICKS" "screen_off_held_cs=$LK_WL_OFF_HELD_CS" "deferred=$LK_WL_DEFERRED" \
     "wake_from_prop=${LK_WAKE_FALLBACKS:-0}" "report_cs=${LK_REPORT_CS:-0}" "report_n=${LK_REPORT_N:-0}" \
-    "snapshot_cs=${LK_SNAP_CS:-0}" "snapshot_n=${LK_SNAP_N:-0}" > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
+    "snapshot_cs=${LK_SNAP_CS:-0}" "snapshot_n=${LK_SNAP_N:-0}" \
+    "stage_ticks=${LK_STG_TICKS:-0}" "light_ticks=${LK_LIGHT_TICKS:-0}" "cpu_cs=$_ros_cpu" "cpu_since=${LK_CPU_SINCE:-0}" \
+    $_ros_stg > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
 }
+lk_wl_put() {
+  echo "$1" > "$LK_WAKE_LOCK_NODE" 2>/dev/null
+}
+# Timed form first; the bare name only where the kernel refuses a timeout.
+lk_wl_write() {
+  lk_wl_put "$LK_WAKELOCK_NAME ${LK_WL_NS:-180000000000}" || lk_wl_put "$LK_WAKELOCK_NAME"
+}
+# Every call writes the lock again (that is what moves its expiry); the held time is counted
+# from the first one after a release.
 lk_wl_acquire() {
   [ -w "$LK_WAKE_LOCK_NODE" ] || return 0
-  [ "$LK_HAVE_WAKELOCK" = "1" ] && return 0
-  if echo "$LK_WAKELOCK_NAME" > "$LK_WAKE_LOCK_NODE" 2>/dev/null; then
-    LK_HAVE_WAKELOCK=1; LK_WL_T0="$(lk_wl_now_cs)"
-  fi
+  lk_wl_write || return 0
+  LK_HAVE_WAKELOCK=1
+  [ -n "$LK_WL_T0" ] || LK_WL_T0="$(lk_wl_now_cs)"
+  return 0
+}
+# Push the expiry of a lock this tick already holds; never takes one (a screen-off tick has
+# released it on purpose).
+lk_wl_rearm() {
+  [ "$LK_HAVE_WAKELOCK" = "1" ] && [ -w "$LK_WAKE_LOCK_NODE" ] && lk_wl_write
+  return 0
 }
 lk_wl_release() {
   [ "$LK_HAVE_WAKELOCK" = "1" ] || return 0
@@ -486,14 +595,129 @@ lk_poll_for_phase() {
   esac
 }
 
-# The sleep after a tick that took $2 centiseconds in phase $1 (LK_DUTY_REST above).
+# The sleep after a tick that took $2 centiseconds in phase $1 (LK_DUTY_REST above). $3, when
+# the loop gives one, is the ceiling instead of the phase's own (lk_tick_plan).
 lk_sleep_for_tick() {
   LK_SLEEP_S="$LK_POLL_S"
   case "$2" in ''|*[!0-9]*) return 0 ;; esac
   _lst=$(( $2 * LK_DUTY_REST / 100 )); _lsm="$LK_POLL_SLOW"
   [ "$1" = gaming ] && _lsm="$LK_POLL_NORMAL"
+  case "${3:-}" in ''|*[!0-9]*) ;; *) _lsm="$3" ;; esac
   [ "$_lst" -le "$_lsm" ] || _lst="$_lsm"
   [ "$_lst" -le "$LK_SLEEP_S" ] || LK_SLEEP_S="$_lst"
+  return 0
+}
+
+# V67-test15: light ticks. With the screen on and nothing changed, every second tick leaves out
+# the three collectors that make system_server and audioserver work for the recorder - the
+# audio dump, graphicsstats of every app and the AudioFlinger dump behind the DSP column - and
+# keeps every row read from sysfs and /proc. "Nothing changed" is the phase, the audio state
+# and the front app; a light tick never follows a light one, a phase change or a tick that
+# began with the screen off, is never the tick that writes the report or the hourly snapshot,
+# and the full collectors are never further apart than LK_HEAVY_GAP_S. A jank row then spans
+# two ticks; no frame is lost, the counters are totals.
+#
+# The front app as a fingerprint: the pid list of the top-app cgroup, read with built-ins.
+# Empty where the node cannot be read; nothing is ever skipped then.
+lk_front_sig() {
+  LK_FRONT_SIG=""
+  _fsf="${ASB_LK_TOPAPP_PROCS:-/dev/cpuset/top-app/cgroup.procs}"
+  [ -r "$_fsf" ] || _fsf=/dev/cpuctl/top-app/cgroup.procs
+  [ -r "$_fsf" ] || return 0
+  _fsn=0
+  while [ "$_fsn" -lt 64 ] && read -r _fsp; do
+    _fsn=$(( _fsn + 1 )); LK_FRONT_SIG="$LK_FRONT_SIG $_fsp"
+  done 2>/dev/null < "$_fsf"
+  return 0
+}
+# 0 when this tick ($1 = now) may be a light one. lk_front_sig has just run.
+lk_light_tick_ok() {
+  [ "${LK_LT_ARMED:-0}" = 1 ] || return 1
+  [ "${LK_TICK_WAKEFULNESS:-}" = Awake ] || return 1
+  [ -n "${LK_FRONT_SIG:-}" ] && [ "$LK_FRONT_SIG" = "${LK_LT_FRONT:-}" ] || return 1
+  # A row with missed frames is waiting for its second (lk_smart_feedback_observe): the hint
+  # to the governor is not made to wait a tick longer.
+  [ "${LK_SF_STREAK:-0}" = 0 ] || return 1
+  case "${LK_HEAVY_TS:-}" in ''|*[!0-9]*) return 1 ;; esac
+  [ $(( $1 - LK_HEAVY_TS + ${LK_POLL_S:-45} )) -le "${LK_HEAVY_GAP_S:-150}" ]
+}
+# After a tick: what the next one may leave out and how long this one may rest.
+#   $1 the tick's start (epoch)  $2 phase  $3 1 = it was a light tick
+#   $4 1 = it began with the screen off  $5 1 = the phase changed  $6 its length, centiseconds
+# With the screen on (games keep their own ceiling) the rest may run until LK_HEAVY_GAP_S after
+# the last full tick began: past the slow cadence after a full tick, up to it after a light one.
+lk_tick_plan() {
+  LK_SLEEP_CAP=""; LK_REST_STEPS=0; LK_REST_MIN=0; LK_LT_ARMED=0
+  [ "${LK_TICK_OFF:-0}" = 1 ] || LK_STG_TICKS=$(( ${LK_STG_TICKS:-0} + 1 ))
+  _tp_on=0
+  [ "${LK_TICK_OFF:-0}" != 1 ] && [ "${LK_LAST_SCREEN:-}" = Awake ] && [ "$2" != gaming ] && _tp_on=1
+  [ "$_tp_on" = 1 ] && [ "$4" = 1 ] && lk_front_sig
+  if [ "$3" = 1 ]; then
+    LK_LIGHT_TICKS=$(( ${LK_LIGHT_TICKS:-0} + 1 ))
+  else
+    LK_HEAVY_TS="$1"
+    _tp_au="${LK_AUDIO_PLAY:-0}|${LK_AUDIO_ROUTE:-}"
+    if [ "$_tp_on" = 1 ] && [ "$4" != 1 ] && [ "$5" != 1 ] && [ "${LK_AUDIO_PLAY:-0}" != 1 ] && \
+       [ "$_tp_au" = "${LK_LT_AUDIO:-}" ] && [ -n "${LK_FRONT_SIG:-}" ]; then
+      LK_LT_ARMED=1; LK_LT_FRONT="$LK_FRONT_SIG"
+    fi
+    LK_LT_AUDIO="$_tp_au"
+  fi
+  [ "$_tp_on" = 1 ] || return 0
+  case "${LK_HEAVY_TS:-}:$6" in *[!0-9:]*|:*|*:) return 0 ;; esac
+  _tp_room=$(( ${LK_HEAVY_GAP_S:-150} - ($1 - LK_HEAVY_TS) - $6 / 100 ))
+  if [ "$3" = 1 ]; then
+    [ "$_tp_room" -ge 0 ] || _tp_room=0
+    [ "$_tp_room" -le "$LK_POLL_SLOW" ] || _tp_room="$LK_POLL_SLOW"
+  else
+    [ "$_tp_room" -ge "$LK_POLL_SLOW" ] || _tp_room="$LK_POLL_SLOW"
+  fi
+  LK_SLEEP_CAP="$_tp_room"; LK_REST_STEPS=1
+  # What the rule before this one gave (8 x the tick, up to the slow cadence): lk_rest_steps
+  # never ends a rest sooner, so no phone samples more often than it did.
+  LK_REST_MIN=$(( $6 * 8 / 100 ))
+  [ "$LK_REST_MIN" -le "$LK_POLL_SLOW" ] || LK_REST_MIN="$LK_POLL_SLOW"
+  return 0
+}
+# 0 when a long screen-on rest should end now: the display went off (the phase is about to
+# change, and the recorder's sleep stands still once the phone suspends, so a rest left
+# running would put the start of the night minutes late) or another app came to the front.
+# The governor's state file answers with built-ins; the property only where it does not.
+lk_rest_over() {
+  _rx_s=""
+  if [ -r "${ASB_LK_STATE_FILE:-/dev/.asb/state}" ]; then
+    while IFS= read -r _rx_l; do
+      case "$_rx_l" in screen=*) _rx_s="${_rx_l#screen=}"; break ;; esac
+    done 2>/dev/null < "${ASB_LK_STATE_FILE:-/dev/.asb/state}"
+  fi
+  case "$_rx_s" in
+    0) return 0 ;;
+    1) ;;
+    *) case "$(getprop debug.tracing.screen_state 2>/dev/null)" in 1|3|4) return 0 ;; esac ;;
+  esac
+  _rx_f="${LK_FRONT_SIG:-}"
+  [ -n "$_rx_f" ] || return 1
+  lk_front_sig
+  [ -n "$LK_FRONT_SIG" ] && [ "$LK_FRONT_SIG" != "$_rx_f" ]
+}
+# A rest longer than the phase's own cadence is taken in steps of that cadence, with
+# lk_rest_over asked between them once LK_REST_MIN has passed: the display going off and a new
+# front app are seen about as soon as before the rests grew, and never by sampling more often
+# than then. Leaves the last step to the loop's own sleep (LK_SLEEP_S).
+lk_rest_steps() {
+  LK_REST_FULL="$LK_SLEEP_S"
+  [ "${LK_REST_STEPS:-0}" = 1 ] || return 0
+  case "${LK_POLL_S:-}" in ''|0|*[!0-9]*) return 0 ;; esac
+  _rs_n=0; _rs_t=0
+  while [ "$LK_SLEEP_S" -gt "$LK_POLL_S" ] && [ "$_rs_n" -lt 12 ]; do
+    _rs_n=$(( _rs_n + 1 ))
+    sleep "$LK_POLL_S" &
+    LK_SLEEP_PID=$!
+    wait "$LK_SLEEP_PID" 2>/dev/null
+    LK_SLEEP_PID=""
+    LK_SLEEP_S=$(( LK_SLEEP_S - LK_POLL_S )); _rs_t=$(( _rs_t + LK_POLL_S ))
+    if [ "$_rs_t" -ge "${LK_REST_MIN:-0}" ] && lk_rest_over; then LK_SLEEP_S=0; break; fi
+  done
   return 0
 }
 
@@ -650,8 +874,15 @@ lk_stage() {
   fi
   _lhs_up=0
   read -r _lhs_up _lhs_rest 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  _lhs_f=00
+  case "$_lhs_up" in *.*) _lhs_f="${_lhs_up#*.}0"; _lhs_f="${_lhs_f%"${_lhs_f#??}"}" ;; esac
   _lhs_up="${_lhs_up%%.*}"
   case "$_lhs_up" in ''|*[!0-9]*) _lhs_up=0 ;; esac
+  # The stage sums (lk_stage_account). A dumpsys mark comes from inside a collector, often from
+  # a subshell, so it does not split the sums; the loop's own marks do.
+  if [ "$_lhs_up" -gt 0 ]; then
+    case "$_lhs_stage:$_lhs_f" in dumpsys:*) ;; *:[0-9][0-9]) lk_stage_account "$_lhs_stage" $(( _lhs_up * 100 + ${_lhs_f#0} )) ;; esac
+  fi
   lk_awake_read "$_lhs_stage"
   {
     printf '%s\n' 'schema=1' "pid=$$" "epoch=$(date +%s 2>/dev/null || echo 0)" \
@@ -663,6 +894,82 @@ lk_stage() {
 lk_mono_s() {
   _m=$(awk '/now at/{printf "%d", $3/1000000000; exit}' /proc/timer_list 2>/dev/null)
   [ -n "$_m" ] && echo "$_m" || echo -1
+}
+
+# V67-test15: values that came through `read ... <<EOF`. A here-document needs a temp file; in
+# the owner's capture of 24.12 the shell stopped getting one at 18:18 and every such read kept
+# the values of that second for the next two hours - 401 MB of mobile traffic reported against
+# 959 MB, and nine ledger rows with one drain figure. Command substitution has no temp file and
+# assigns every time: lk_pair puts the two blank-separated values of $1 into LK_F1 / LK_F2,
+# empty where there is none, so a failed command gives an empty cell and never an old one.
+lk_pair() {
+  LK_F1="${1%% *}"; LK_F2=""
+  case "$1" in *' '*) LK_F2="${1#* }"; LK_F2="${LK_F2%% *}" ;; esac
+  return 0
+}
+# A value its command always prints came back empty. Said in the capture (recorder_faults.txt,
+# and a recorder_fault line in the report) instead of a number nobody measured; the first 40
+# of a run in full, the rest only counted.
+lk_recorder_fault() {
+  LK_FAULT_N=$(( ${LK_FAULT_N:-0} + 1 ))
+  [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
+  [ "$LK_FAULT_N" -le 40 ] || return 0
+  echo "$(date +%s 2>/dev/null)|$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)|recorder_fault|what=${1:-unknown}|phase=${LK_CUR_PHASE:-}|tick=${LK_TICK_COUNT:-0}" \
+    >> "$LK_OUT_DIR/recorder_faults.txt" 2>/dev/null
+  return 0
+}
+# What the recorder's own shell printed, its errors included, next to the data it explains: the
+# fleet bundle carried this tail and the helper's recovery notes (asb_recorder_run.txt) and a
+# capture folder sent on its own did not, so nothing in the owner's archive said why those
+# reads had failed. Same bounds as there. Only for a recorder started by the helper, which
+# names both files.
+lk_runlog_tail() {
+  _rt_src="${ASB_DEBUG_SUPPORT_RUNLOG:-}"; _rt_rec="${ASB_DEBUG_SUPPORT_RECOVERY_LOG:-}"
+  [ -n "$_rt_src" ] && [ -s "$_rt_src" ] || return 0
+  [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
+  _rt_out="$LK_OUT_DIR/asb_recorder_run.txt"
+  {
+    echo "# recorder run log (tail)"
+    tail -n 60 "$_rt_src" 2>/dev/null
+    if [ -n "$_rt_rec" ] && [ -s "$_rt_rec" ]; then
+      echo "# recovery notes (tail)"
+      tail -n 20 "$_rt_rec" 2>/dev/null
+    fi
+  } | cut -c1-300 | grep -Eiv '([0-9a-f]{2}[:-]){5}[0-9a-f]{2}' > "$_rt_out.tmp.$$" 2>/dev/null
+  if [ -s "$_rt_out.tmp.$$" ]; then mv -f "$_rt_out.tmp.$$" "$_rt_out" 2>/dev/null; else rm -f "$_rt_out.tmp.$$" 2>/dev/null; fi
+  return 0
+}
+# Report lines under the overhead line: the recorder's CPU and what a screen-on tick is made
+# of (recorder_overhead.env), then the reads that returned nothing, when there were any.
+lk_recorder_cost_lines() {
+  _rc_f="$LK_OUT_DIR/recorder_overhead.env"
+  [ -s "$_rc_f" ] && awk -F= -v now="$(date +%s)" '
+    { v[$1] = $2 }
+    /^stage_.*_cs=/ { k = $1; sub(/^stage_/, "", k); sub(/_cs$/, "", k); st[k] = $2 + 0 }
+    END {
+      if (v["cpu_cs"] + 0 > 0 && v["cpu_since"] + 0 > 0 && now - v["cpu_since"] >= 600)
+        printf "recorder cost: %d s of CPU in %.1f h of recording, children included (%.0f s an hour) - inside every drain figure of this capture\n",
+          v["cpu_cs"] / 100, (now - v["cpu_since"]) / 3600, v["cpu_cs"] * 36 / (now - v["cpu_since"])
+      n = v["stage_ticks"] + 0
+      if (n < 1) exit
+      out = ""
+      for (i = 0; i < 8; i++) {
+        b = ""; for (k in st) if (!(k in done) && (b == "" || st[k] > st[b])) b = k
+        if (b == "" || st[b] <= 0) break
+        done[b] = 1
+        out = out sprintf("%s%s %.2f", (out == "" ? "" : ", "), b, st[b] / 100 / n)
+      }
+      if (out != "") printf "recorder stages: s per screen-on tick over %d ticks (%d of them light): %s\n", n, v["light_ticks"] + 0, out
+    }' "$_rc_f" 2>/dev/null
+  _rc_q="$LK_OUT_DIR/recorder_faults.txt"
+  [ -s "$_rc_q" ] && awk -F'|' '
+    $3 == "recorder_fault" { n++; w = $4; sub(/^what=/, "", w); c[w]++; if (first == "") first = $2; last = $2 }
+    END {
+      if (!n) exit
+      s = ""; for (w in c) s = s sprintf("%s%s x%d", (s == "" ? "" : ", "), w, c[w])
+      printf "recorder_fault: %d%s read(s) returned nothing (%s), %s .. %s - those cells are empty or 0 in the rows of that time, not measured\n", n, (n >= 40 ? " or more" : ""), s, first, last
+    }' "$_rc_q" 2>/dev/null
+  return 0
 }
 
 # Same summed counter as the battery trace (lk_mobile_bytes), so the phase table and the
@@ -873,9 +1180,12 @@ lk_phase_ledger_row() {
       _macnt=0
     fi
   [ "$_macnt" -gt 0 ] 2>/dev/null && _maavg=$(( LK_PH_MASUM / _macnt ))
-  read -r _rmrx _rmtx <<EOF
-$(lk_phase_rmnet_bytes)
-EOF
+  lk_pair "$(lk_phase_rmnet_bytes)"; _rmrx="$LK_F1"; _rmtx="$LK_F2"
+  # No counter now or none at the phase's start: no traffic figure for this row (0), and said so.
+  if [ -z "$_rmtx" ] || [ -z "${LK_PH_START_RMNET_TX:-}" ]; then
+    lk_recorder_fault mobile_bytes
+    _rmrx="${LK_PH_START_RMNET_RX:-0}"; _rmtx="${LK_PH_START_RMNET_TX:-0}"
+  fi
   # awk, not $(( )): the byte counters exceed mksh's 32-bit arithmetic.
   _drx="$(awk -v a="${_rmrx:-0}" -v b="${LK_PH_START_RMNET_RX:-0}" 'BEGIN { d = a - b; printf "%.0f", (d < 0 ? 0 : d) }')"
   _dtx="$(awk -v a="${_rmtx:-0}" -v b="${LK_PH_START_RMNET_TX:-0}" 'BEGIN { d = a - b; printf "%.0f", (d < 0 ? 0 : d) }')"
@@ -904,9 +1214,8 @@ EOF
   # the live classifier uses.
   # (_pl_name: relabelled above, before the holders.)
   # Columns 17/18: the phase's drain and where it came from (see lk_phase_drain_ma).
-  read -r _drain_ma _drain_src <<EOF_LKPD
-$(lk_phase_drain_ma "$_endpct" "$_elapsed" "$_maavg")
-EOF_LKPD
+  lk_pair "$(lk_phase_drain_ma "$_endpct" "$_elapsed" "$_maavg")"; _drain_ma="$LK_F1"; _drain_src="$LK_F2"
+  [ -n "$_drain_src" ] || { lk_recorder_fault phase_drain; _drain_ma=0; _drain_src=-; }
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$_pl_name" "$LK_PH_START" "$_end" "$LK_PH_START_PCT" "$_endpct" \
     "$_cavg" "$_savg" "$_p6avg" "$_gavg" \
@@ -974,9 +1283,7 @@ lk_phase_ledger_open() {
   case "$1" in active|post_wake) LK_PH_ACTIVITY_START="$(lk_activity_component)" ;; esac
   LK_PH_MAXCPU=0; LK_PH_MAXSURF=0; LK_PH_MAXP6=0; LK_PH_SUMP6=0; LK_PH_CNTP6=0; LK_PH_SUMCPU=0; LK_PH_CNTCPU=0; LK_PH_SUMSURF=0; LK_PH_CNTSURF=0
   LK_PH_MASUM=0; LK_PH_MACNT=0; LK_PH_MASEEN=0; LK_PH_COOLDOWN=0
-  read -r LK_PH_START_RMNET_RX LK_PH_START_RMNET_TX <<EOF
-$(lk_phase_rmnet_bytes)
-EOF
+  lk_pair "$(lk_phase_rmnet_bytes)"; LK_PH_START_RMNET_RX="$LK_F1"; LK_PH_START_RMNET_TX="$LK_F2"
   LK_PH_GPUSUM=0; LK_PH_GPUCNT=0; LK_PH_THROTTLE=0; LK_PH_WAKEPEAK=0
 }
 
@@ -992,9 +1299,9 @@ lk_phase_ledger_accumulate() {
   # for every phase of a Stock capture. The zones are read here instead, as for a stale one.
   if { [ -n "$_tre" ] && [ "$_tre" -gt 0 ] 2>/dev/null && [ $(( $(date +%s) - _tre )) -gt 120 ] 2>/dev/null; } \
      || [ -z "$_temp" ]; then
-    IFS='|' read -r _temp _surf <<EOF
-$(lk_direct_temps "$(echo "$_j" | awk -F'"thermal_surface_zone":' '{print $2}' | awk -F, '{print $1}')")
-EOF
+    _dtp="$(lk_direct_temps "$(echo "$_j" | awk -F'"thermal_surface_zone":' '{print $2}' | awk -F, '{print $1}')")"
+    _temp="${_dtp%%\|*}"; _surf=""
+    case "$_dtp" in *'|'*) _surf="${_dtp#*\|}" ;; esac
   fi
   # The top cluster wherever it is: a hard-coded policy6 read nothing on a 4-cluster SoC
   # (SM8650 is policy0/2/5/7), and an OnePlus 12 capture printed p6MHz 0 for every phase.
@@ -2011,6 +2318,7 @@ lk_emit_full_day_report() {
     echo ""
     echo "----- WAKE SOURCES (who kept the device awake) -----"
     lk_recorder_overhead_line
+    lk_recorder_cost_lines
     if [ -s "$LK_OUT_DIR/_wakelock_report.txt" ]; then
       echo "Android batterystats attribution (works without debugfs):"
       echo "see _wakelock_report.txt for the ranked offenders. Top of it:"
@@ -2824,6 +3132,7 @@ lk_finalize() {
   lk_emit_phase_summary
   lk_finalize_mark phases_done
   lk_emit_full_day_report
+  lk_runlog_tail
   lk_finalize_mark report_done
   # The qdisc failure log carries the tc error text (err=). Without it in the bundle a
   # report can only say "tc refused" - the one line that names the cause stayed on the phone.
@@ -2929,14 +3238,30 @@ while : ; do
     _rows_done=1
     lk_wl_release
   fi
+  lk_stage_mark power_dump
   lk_tick_power_read
-  lk_sample_audio
+  _light=0
+  if [ "$LK_TICK_OFF" = 0 ]; then lk_front_sig; lk_light_tick_ok "$_now" && _light=1; fi
+  # The tick of a report or an hourly snapshot is a long one: with the full collectors left
+  # out as well, two jank rows would be further apart than their reader allows.
+  if [ "$_light" = 1 ]; then
+    _lt_age=999999
+    [ "${LK_WOKE_AT:-0}" != 0 ] && _lt_age=$(( _now - LK_WOKE_AT ))
+    case "$_phase" in charging*) _lt_age=999999 ;; esac
+    [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_lt_age" -ge "${LK_REPORT_WAKE_S:-120}" ] && _light=0
+    [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && [ "$_lt_age" -ge "${LK_SNAPSHOT_WAKE_S:-600}" ] && _light=0
+  fi
+  lk_stage_mark audio_dump
+  [ "$_light" = 1 ] || lk_sample_audio
+  lk_stage_mark kernel_state
   # Two small file reads each; a row / snapshot only when something changed.
-  command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; lk_kstate_tick "$_now" "${LK_LAST_SCREEN:-}"; }
+  command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; lk_kstate_tick "$_now" "${LK_LAST_SCREEN:-}" "${LK_TICK_WAKEFULNESS:-}"; }
 
   # detect phase; on change, flush the ledger and re-open
   lk_stage phase_detection
   lk_detect_phase "$_now"; _new_phase="$LK_PHASE_OUT"
+  # A light tick that finds a change after all becomes a full one from here.
+  if [ "$_light" = 1 ] && { [ "$_new_phase" != "$_phase" ] || [ "${LK_LAST_SCREEN:-}" != Awake ]; }; then _light=0; lk_sample_audio; fi
   if [ "$LK_TICK_OFF" = 1 ]; then
     case "${LK_LAST_SCREEN:-}" in
       Asleep|Dozing) : ;;
@@ -2991,8 +3316,9 @@ while : ; do
   lk_stage display_jank
   lk_capture_display_trace_row "$_phase"
   # After the display row: it has just read the wakefulness this needs (fix121).
-  lk_capture_jank_row "$_phase" "${_dscr:-0}"
-  lk_smart_feedback_observe
+  lk_stage_mark jank_row
+  [ "$_light" = 1 ] || lk_capture_jank_row "$_phase" "${_dscr:-0}"
+  [ "$_light" = 1 ] || lk_smart_feedback_observe
   lk_stage feature_traces
   lk_capture_screenoff_class_row "$_phase"
   lk_capture_fsm_media_trace_row "$_phase"
@@ -3001,6 +3327,7 @@ while : ; do
   # and every five minutes (test6: they ran on every tick).
   if [ "$LK_TICK_OFF" = 1 ]; then LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1))
   elif [ $(( _now - ${LK_OEM_ROW_TS:-0} )) -ge "${LK_OEM_ROW_S:-300}" ]; then LK_OEM_ROW_TS=$_now; lk_oem_toggle_row; fi
+  lk_stage_mark watch_rows
   lk_sysui_watch_row
   lk_throttle_row "$_phase"
   # What the user changed, what the charger is doing, and which ASB features are
@@ -3008,7 +3335,12 @@ while : ; do
   # effect with no visible cause, because the cause was someone tapping a switch.
   lk_config_watch_row
   lk_charge_trace_row
+  lk_stage_mark asb_feature_row
+  # A light tick takes the DSP column from the last full one, as a quiet screen-off tick does.
+  [ "$_light" = 1 ] && LK_TICK_OFF=1
   lk_asb_feature_row
+  [ "$_light" = 1 ] && LK_TICK_OFF=0
+  lk_stage_mark charge_wifi
   lk_charge_idle_observe "$_phase"
   lk_wifi_leave_collect
   lk_stage ledger
@@ -3055,10 +3387,12 @@ while : ; do
   elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ]; then
     LK_REPORT_WAITING=0
     lk_stage report
+    lk_wl_rearm
     _lkc0="$(lk_wl_now_cs)"
     lk_zygisk_snapshot latest
     lk_emit_phase_summary 2>/dev/null || true
     lk_emit_full_day_report 2>/dev/null || true
+    lk_runlog_tail
     LK_REPORT_CS=$(( ${LK_REPORT_CS:-0} + $(lk_wl_now_cs) - _lkc0 )); LK_REPORT_N=$(( ${LK_REPORT_N:-0} + 1 ))
     _last_report=$_now
     [ "$LK_REPORT_S" = 900 ] && LK_REPORT_S=$LK_REPORT_LATER_S
@@ -3071,6 +3405,7 @@ while : ; do
   elif [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ]; then
     LK_SNAPSHOT_WAITING=0; LK_SNAP_YIELDED=0
     lk_stage hourly_snapshot
+    lk_wl_rearm
     _lkc1="$(lk_wl_now_cs)"
     lk_snapshot_state "snapshot_${_now}"
     # Refresh the per-UID counters every hour, not only at the very end.
@@ -3084,12 +3419,14 @@ while : ; do
     lk_netstats_uid_capture "latest"
     lk_snapshot_kernel "hourly"
     lk_snapshot_network "hourly"
+    lk_wl_rearm
     lk_snapshot_audio "hourly"
     lk_bt_reconnect_snapshot "hourly"
     lk_verify_caps
     # Android-side wakelock attribution snapshot each hour (works without
     # debugfs). Dumps + refreshes the parsed offenders report, then resets the
     # batterystats window so the next hour is attributed cleanly.
+    lk_wl_rearm
     lk_wakelock_batterystats_dump 2>/dev/null || true
     lk_wakelock_batterystats_reset 2>/dev/null || true
     LK_SNAP_CS=$(( ${LK_SNAP_CS:-0} + $(lk_wl_now_cs) - _lkc1 )); LK_SNAP_N=$(( ${LK_SNAP_N:-0} + 1 ))
@@ -3105,13 +3442,17 @@ while : ; do
   fi
   lk_wl_release
   lk_tick_end
+  _tick_cs=$(( $(lk_wl_now_cs) - _tick_t0 ))
+  lk_tick_plan "$_now" "$_phase" "$_light" "$_rows_done" "$_phase_changed" "$_tick_cs"
   lk_recorder_overhead_save
-  lk_sleep_for_tick "$_phase" $(( $(lk_wl_now_cs) - _tick_t0 ))
+  lk_sleep_for_tick "$_phase" "$_tick_cs" "$LK_SLEEP_CAP"
   lk_stage sleep
+  lk_rest_steps
   sleep "$LK_SLEEP_S" &
   LK_SLEEP_PID=$!
   wait "$LK_SLEEP_PID" 2>/dev/null
   LK_SLEEP_PID=""
+  LK_SLEEP_S="${LK_REST_FULL:-$LK_SLEEP_S}"
   # Publish progress at the wake boundary as well as before sleeping. After a normal
   # suspend this immediately replaces the old sleep-stage heartbeat; a recorder that
   # never resumes still becomes stale: the readers age a sleep stage by awake time only.

@@ -331,6 +331,38 @@ pid_descendants() {
     }'
 }
 
+# V67-test15 (fleet 15R): a recorder's kernel wakelock outlived it. asbdiag showed
+# asb_logkit_<pid> held 7.3 h in one acquisition after its recorder had stopped writing rows,
+# and a recorder KILLed inside a tick (stop=forced, cancel=output_removed) cannot release its
+# own - the phone then could not suspend until the next reboot. The recorder's lock now expires
+# by itself; this is the other half, for a kernel that takes no timeout and for locks left by an
+# older build: every asb_logkit_<pid> and asb_logkit_<pid>_fin still held is released unless
+# <pid> is a live logkit script. $2 names a recorder that has just been KILLed - it may still
+# read as alive for a moment and is released all the same. One note in the recovery log.
+WAKE_LOCK_NODE="${ASB_DEBUG_SUPPORT_WAKE_LOCK:-/sys/power/wake_lock}"
+WAKE_UNLOCK_NODE="${ASB_DEBUG_SUPPORT_WAKE_UNLOCK:-/sys/power/wake_unlock}"
+full_day_release_stale_locks() {   # why [pid just KILLed]
+  [ -r "$WAKE_LOCK_NODE" ] && [ -w "$WAKE_UNLOCK_NODE" ] || return 0
+  _rsl_why="${1:-start}"; _rsl_dead="${2:-}"; _rsl_done=""
+  # The node is one line of names: the locks held now.
+  _rsl_held=""; read -r _rsl_held 2>/dev/null < "$WAKE_LOCK_NODE" || :
+  for _rsl_n in $_rsl_held; do
+    case "$_rsl_n" in asb_logkit_[0-9]*) ;; *) continue ;; esac
+    _rsl_p="${_rsl_n#asb_logkit_}"; _rsl_p="${_rsl_p%_fin}"
+    case "$_rsl_p" in ''|*[!0-9]*) continue ;; esac
+    if [ "$_rsl_p" != "$_rsl_dead" ] && pid_is_live "$_rsl_p"; then
+      # Never a running capture's lock: the recorder, or one of the other logkit scripts,
+      # which take the same name. A pid that is some other process by now does not count; one
+      # whose command line cannot be read is left alone.
+      _rsl_c="$(tr '\000' ' ' < "$PROC_ROOT/$_rsl_p/cmdline" 2>/dev/null || true)"
+      case "$_rsl_c" in ''|*asb_log_*) continue ;; esac
+    fi
+    echo "$_rsl_n" > "$WAKE_UNLOCK_NODE" 2>/dev/null && _rsl_done="$_rsl_done,$_rsl_n"
+  done
+  [ -z "$_rsl_done" ] || full_day_recovery_note "wakelock_released=${_rsl_done#,} why=$_rsl_why"
+  return 0
+}
+
 full_day_cancel_orphan() {
   # Deleting the published output directory is an explicit user cancellation of this capture.
   # Never kill an arbitrary reused PID: only a live command line that is our own recorder may
@@ -379,6 +411,8 @@ full_day_cancel_orphan() {
       _fdco_try=$(( _fdco_try + 1 ))
     done
   fi
+  # KILLed inside a tick, the recorder left its wakelock held.
+  full_day_release_stale_locks cancel "$_fdco_pid"
   if pid_is_live "$_fdco_pid"; then
     _fdco_state="$(cat "/proc/$_fdco_pid/stat" 2>/dev/null)"
     _fdco_state="${_fdco_state##*) }"; _fdco_state="${_fdco_state%% *}"
@@ -848,6 +882,8 @@ start_full_day() {
     return 8
   fi
 
+  # The slot is ours and no recorder runs: a lock still named after an earlier one is a leak.
+  full_day_release_stale_locks "${_resume_kind:-${_resume:+resume}}"
   _fd_setsid=""
   [ "${ASB_DEBUG_SUPPORT_SETSID:-1}" = 1 ] && command -v setsid >/dev/null 2>&1 && _fd_setsid=setsid
   # The recorder receives the lock token and publishes its own PID before it begins capture.
@@ -855,6 +891,7 @@ start_full_day() {
   ASB_DEBUG_SUPPORT_LOCKDIR="$LOCKDIR" ASB_DEBUG_SUPPORT_LOCK_TOKEN="$_token" \
     ASB_DEBUG_SUPPORT_RESUMEFILE="$RESUMEFILE" ASB_DEBUG_SUPPORT_BOOT_ID="$(current_boot_id)" \
     ASB_LK_RESUME_DIR="$_resume" ASB_LK_RESUME_KIND="$_resume_kind" \
+    ASB_DEBUG_SUPPORT_RUNLOG="$RUNLOG" ASB_DEBUG_SUPPORT_RECOVERY_LOG="$RECOVERY_LOG" \
     nohup $_fd_setsid sh "$MODDIR/tools/logkit/asb_log_full_day.sh" 0 > "$RUNLOG" 2>&1 < /dev/null &
   _pid=$!
   if ! { printf '%s\n' "$_pid" > "$LAUNCHERFILE"; } 2>/dev/null; then
@@ -975,6 +1012,10 @@ stop_full_day() {
     if pid_is_live "$_sp" && full_day_pid_matches_recorder "$_sp"; then
       kill -KILL "$_sp" 2>/dev/null || true
       full_day_recovery_note "stop=forced pid=$_sp"
+      # Once it is gone (it cannot take the lock again then), at most 2 s.
+      _sw=0
+      while [ "$_sw" -lt 20 ] && pid_is_live "$_sp"; do sleep 0.1; _sw=$(( _sw + 1 )); done
+      full_day_release_stale_locks stop_forced "$_sp"
     fi
     for _sc in $_sk; do
       pid_is_live "$_sc" && full_day_pid_matches_recorder "$_sc" && kill -KILL "$_sc" 2>/dev/null

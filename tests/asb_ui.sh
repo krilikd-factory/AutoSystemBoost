@@ -3528,6 +3528,89 @@ OUT="$(H full-day-stop)"; printf '%s\n' "$OUT" | grep -x 'status=stopping' >/dev
 echo 'PASS debug capture freshness: real status CLI separates starting/fresh/stale/unknown progress from live-process Stop and repeated Start'
 )
 
+t_debug_support_stale_wakelock_runtime() (
+# Runtime (V67-test15, fleet 15R): a recorder's kernel wakelock outlived it - asbdiag showed
+# asb_logkit_<pid> held 7.3 h in one acquisition, and a recorder KILLed inside a tick (a forced
+# stop, a deleted output folder) cannot release its own. The REAL helper runs against a stub
+# recorder and stand-ins for /sys/power/wake_lock and wake_unlock:
+#  * at a start every asb_logkit_<pid> / asb_logkit_<pid>_fin whose pid is gone, or is some
+#    other process by now, is released; a live logkit script's lock and foreign locks are not;
+#  * a repeated start while the recorder runs releases nothing (never a running capture);
+#  * after the KILL of a cancelled orphan and of a forced stop the killed recorder's locks are
+#    released; each release is one line in the recovery log;
+#  * without the nodes nothing happens; the recorder is told where its run log and the
+#    recovery log are, for the tail it keeps in the capture.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HELPER="$ROOT/runtime/asb_debug_support.sh"
+TMP="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; pkill -f "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT HUP INT TERM
+fail() { echo "FAIL debug stale wakelock: $*" >&2; exit 1; }
+DBG="$TMP/mod"; mkdir -p "$DBG/tools/logkit" "$TMP/state"
+printf 'id=AutoSystemBoost\nversion=V67-test15\nversionCode=6715\n' > "$DBG/module.prop"
+# The stub ignores TERM, as a recorder stuck in a collector does.
+cat > "$DBG/tools/logkit/asb_log_full_day.sh" <<'EOF_REC'
+set -u
+_lock="${ASB_DEBUG_SUPPORT_LOCKDIR:-}"; _token="${ASB_DEBUG_SUPPORT_LOCK_TOKEN:-}"
+[ -d "$_lock" ] && [ "$(cat "$_lock/token")" = "$_token" ] || exit 91
+printf '%s\n' "$$" > "$_lock/pid"
+_out="$(dirname "$_lock")/asb_log_full_day_$$"; mkdir -p "$_out"
+printf 'runlog=%s\nrecovery=%s\n' "${ASB_DEBUG_SUPPORT_RUNLOG:-}" "${ASB_DEBUG_SUPPORT_RECOVERY_LOG:-}" > "$(dirname "$_lock")/recorder_env"
+printf '%s\n' "$_out" > "$_lock/output_dir"
+trap '' TERM
+while :; do sleep 1; done
+EOF_REC
+# Another logkit script with a lock of its own, and a process that only reuses a recorder's pid.
+printf 'while :; do sleep 1; done\n' > "$TMP/asb_log_smart_sleep.sh"
+sh "$TMP/asb_log_smart_sleep.sh" & OTHER=$!
+sleep 300 & REUSED=$!
+sh -c 'exit 0' & GONE=$!; wait "$GONE" 2>/dev/null
+WL="$TMP/wake_lock"; WUL="$TMP/wake_unlock"; REC="$TMP/state/full_day_webui.recovery.log"; LOCK="$TMP/state/full_day_webui.lock"
+ENV=(ASB_DEBUG_SUPPORT_MODDIR="$DBG" ASB_DEBUG_SUPPORT_STATE_DIR="$TMP/state" ASB_DEBUG_SUPPORT_RUNLOG="$TMP/run.out"
+     ASB_DEBUG_SUPPORT_STOP_WAIT_S=1 ASB_DEBUG_SUPPORT_WAKE_LOCK="$WL" ASB_DEBUG_SUPPORT_WAKE_UNLOCK="$WUL")
+H() { env "${ENV[@]}" sh "$HELPER" "$@" 2>/dev/null || true; }
+started() { n=0; while [ ! -s "$LOCK/output_dir" ] && [ "$n" -lt 80 ]; do sleep 0.1; n=$((n + 1)); done; [ -s "$LOCK/pid" ] || fail "recorder did not start ($1)"; tr -dc 0-9 < "$LOCK/pid"; }
+notes() { _nn=0; [ -f "$REC" ] && _nn="$(grep -c 'wakelock_released=' "$REC")"; echo "${_nn:-0}"; }
+# Without the nodes: a start as before, no note.
+OUT="$(H full-day-start)"; printf '%s\n' "$OUT" | grep -qx 'status=started' || fail "start without the nodes: $OUT"
+A0="$(started first)"
+[ "$(notes)" = 0 ] || fail "a release was noted without a wake_lock node: $(cat "$REC")"
+grep -qx "runlog=$TMP/run.out" "$TMP/state/recorder_env" && grep -qx "recovery=$REC" "$TMP/state/recorder_env" \
+  || fail "the recorder is not told where the run log and the recovery log are: $(cat "$TMP/state/recorder_env" 2>/dev/null)"
+OUT="$(H full-day-stop)"
+n=0; while [ -d "$LOCK" ] && [ "$n" -lt 80 ]; do sleep 0.1; n=$((n + 1)); done
+[ ! -d "$LOCK" ] || fail "the forced stop did not free the slot"
+[ "$(notes)" = 0 ] || fail "a forced stop noted a release without the nodes: $(cat "$REC")"
+# A start with locks left behind.
+printf 'PowerManagerService.WakeLocks asb_logkit_%s asb_logkit_%s_fin asb_logkit_%s asb_logkit_%s asb_logkit_x1 asb_logkitty_7\n' "$GONE" "$GONE" "$OTHER" "$REUSED" > "$WL"
+: > "$WUL"
+OUT="$(H full-day-start)"; printf '%s\n' "$OUT" | grep -qx 'status=started' || fail "start: $OUT"
+A="$(started second)"
+L="$(grep 'wakelock_released=' "$REC" | tail -n 1)"
+printf '%s\n' "$L" | grep -q " full-day-recovery wakelock_released=asb_logkit_${GONE},asb_logkit_${GONE}_fin,asb_logkit_${REUSED} why=start\$" \
+  || fail "locks left behind were not released at the start: $L"
+[ "$(cat "$WUL")" = "asb_logkit_$REUSED" ] || fail "wake_unlock was not written: $(cat "$WUL")"
+kill -0 "$OTHER" 2>/dev/null || fail "the other logkit script died during the test"
+# The recorder runs and holds its lock: a second start releases nothing.
+printf 'asb_logkit_%s asb_logkit_%s\n' "$A" "$OTHER" > "$WL"; : > "$WUL"; N0="$(notes)"
+OUT="$(H full-day-start)"; printf '%s\n' "$OUT" | grep -qx 'status=already_running' || fail "second start: $OUT"
+[ "$(notes)" = "$N0" ] && [ ! -s "$WUL" ] || fail "a running capture's lock was released: $(tail -n 1 "$REC") / $(cat "$WUL")"
+# Its folder deleted: the orphan is KILLed and its lock goes with it; the new recorder starts.
+rm -rf "$(cat "$LOCK/output_dir")"
+OUT="$(H full-day-start)"; printf '%s\n' "$OUT" | grep -qx 'orphan_recovered=output_dir_removed' || fail "orphan not recovered: $OUT"
+grep -q " full-day-recovery wakelock_released=asb_logkit_${A} why=cancel\$" "$REC" || fail "a cancelled recorder kept its lock: $(tail -n 4 "$REC")"
+B="$(started third)"; [ "$B" != "$A" ] || fail "the orphan is still the recorder"
+# A forced stop (the stub ignores TERM): both of the killed recorder's locks, not the other script's.
+printf 'asb_logkit_%s asb_logkit_%s_fin asb_logkit_%s\n' "$B" "$B" "$OTHER" > "$WL"; : > "$WUL"
+OUT="$(H full-day-stop)"; printf '%s\n' "$OUT" | grep -qx 'status=stopping' || fail "stop: $OUT"
+n=0; while ! grep -q "why=stop_forced" "$REC" 2>/dev/null && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+grep -q " full-day-recovery stop=forced pid=${B}\$" "$REC" || fail "the stop was not forced: $(tail -n 4 "$REC")"
+grep -q " full-day-recovery wakelock_released=asb_logkit_${B},asb_logkit_${B}_fin why=stop_forced\$" "$REC" \
+  || fail "a KILLed recorder kept its lock: $(tail -n 4 "$REC")"
+grep 'wakelock_released=' "$REC" | grep -q "asb_logkit_${OTHER}\(,\| \)" && fail "another logkit script's lock was released: $(grep wakelock_released "$REC")"
+grep 'wakelock_released=' "$REC" | grep -q 'PowerManagerService\|asb_logkit_x1\|asb_logkitty' && fail "a foreign lock was released: $(grep wakelock_released "$REC")"
+echo 'PASS debug stale wakelock: locks left by a dead, reused-pid or KILLed recorder are released at start, cancel and forced stop and noted; a running capture, other logkit scripts and foreign locks are untouched'
+)
+
 t_debug_support_resume_runtime() (
 # Runtime (fix244): a session log started from the WebUI survives a reboot.
 #
@@ -18880,7 +18963,8 @@ r="$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_lo
 [ "$r" = "|27" ] || fail "missing CPU zones must leave the field empty, not shift the surface into it: $r"
 F="$ROOT/tools/logkit/asb_log_full_day.sh"
 grep -q '"temp_read_epoch":' "$F" || fail "phase accumulation ignores the reading's age"
-grep -q "IFS='|' read -r _temp _surf" "$F" || fail "stale reading not replaced by the zones"
+# V67-test15: assigned from the command's output, not read through a here-document.
+grep -q '_temp="${_dtp%%\\|\*}"; _surf=""' "$F" || fail "stale reading not replaced by the zones"
 grep -q 'temp_read_epoch' "$ROOT/src/asb_governor.c" || fail "governor no longer publishes the read time"
 echo "PASS logkit stale temp: a governor reading over two minutes old is replaced by the capture's own zone reads"
 )
@@ -23902,8 +23986,10 @@ printf '%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=as
 printf '%s\tdsp\tmusic_start_effect\t300\tok\n%s\tdsp\tmusic_start_effect\t500\tfail\n' "$((B + 100))" "$((B + 200))" > "$CAP/tweak_events.tsv"
 printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
 # L12: suspend_stats with the screen on (10 failures) and off (9 ok, 1 failed): the KPI window is
-# the screen-off time, so its ratio is 10%, not the whole capture's 37%.
-for r in "$B on 10 0" "$((B + 600)) on 20 10" "$((B + 1200)) off 20 10" "$((B + 4800)) off 29 11"; do
+# the screen-off time, so its ratio is 10%, not the whole capture's 55%.
+# V67-test15: the third column is the display at the tick before the row (where its interval
+# starts), so the dark hour is the interval that ends at the row marked "off".
+for r in "$B - 10 0" "$((B + 600)) on 10 10" "$((B + 1200)) on 10 10" "$((B + 4800)) off 19 11"; do
   set -- $r; printf '%s\tbbbbbbbb\t%s\t-\t-\t-\t-\t-\t%s\t%s\t0\t0\t-\t-\t-\t-\t-\t-\n' "$1" "$2" "$3" "$4"
 done > "$CAP/kstate_trace.tsv"
 run() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/none.conf" "$@"; }

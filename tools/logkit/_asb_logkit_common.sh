@@ -990,9 +990,8 @@ lk_perf_trace_header() {
   #
   # The names below are the emitter's own variables at the bottom of this function set,
   # in the order it prints them.
-  cat <<'EOF' > "$LK_OUT_DIR/perf_trace.txt"
-epoch|datetime|soc_die|prime_c|perf_c|cpu_little_c|sf_c|sf_rate|sb_c|st6_c|board_c|btz_c|p0_cur|p0_max|p6_cur|p6_max|gpu_busy|gpu_clk|gpu_max|gpu_min_hz_or_lvl|gpu_gov|bat_mA|bat_uV|load1|load5|load15|temp|therm_valid|therm_avail|therm_reason|cap_temp|cap_zone|skin_zone|surface_zone|skin_c|surface_c|skin_max|surface_max|board_temp|headroom_valid|headroom_invalid_reason|thermal_cpu_fallback_type
-EOF
+  # V67-test15: echo, not a here-document (that needs a temp file the shell may fail to get).
+  echo 'epoch|datetime|soc_die|prime_c|perf_c|cpu_little_c|sf_c|sf_rate|sb_c|st6_c|board_c|btz_c|p0_cur|p0_max|p6_cur|p6_max|gpu_busy|gpu_clk|gpu_max|gpu_min_hz_or_lvl|gpu_gov|bat_mA|bat_uV|load1|load5|load15|temp|therm_valid|therm_avail|therm_reason|cap_temp|cap_zone|skin_zone|surface_zone|skin_c|surface_c|skin_max|surface_max|board_temp|headroom_valid|headroom_invalid_reason|thermal_cpu_fallback_type' > "$LK_OUT_DIR/perf_trace.txt"
 }
 
 lk_battery_trace_header() {
@@ -1000,9 +999,7 @@ lk_battery_trace_header() {
   # names at all - every reader had to count pipes against the printf in
   # lk_capture_battery_trace_row to work out which field was which. Keep this in sync
   # with that printf if a column is ever added.
-  cat <<'EOF' > "$LK_OUT_DIR/battery_trace.txt"
-epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c|board_c|env_iq|bat_deep_idle_s|bat_light_idle_s|reserved|bat_wake|headroom_pct|headroom_valid|headroom_reason|cpu_zone|fb_zone|wifi_rx|wifi_tx|rmnet_rx|rmnet_tx|load1|dw|mem_free|swap_free|zram_used|wakelocks|gpu_busy
-EOF
+  echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c|board_c|env_iq|bat_deep_idle_s|bat_light_idle_s|reserved|bat_wake|headroom_pct|headroom_valid|headroom_reason|cpu_zone|fb_zone|wifi_rx|wifi_tx|rmnet_rx|rmnet_tx|load1|dw|mem_free|swap_free|zram_used|wakelocks|gpu_busy' > "$LK_OUT_DIR/battery_trace.txt"
 }
 
 # Display: brightness and refresh rate, the two biggest screen-on costs and the two this
@@ -2140,9 +2137,11 @@ lk_capture_battery_trace_row() {
   fi
   _wrx=$(cat "/sys/class/net/$LK_NET_WLAN_IF/statistics/rx_bytes" 2>/dev/null)
   _wtx=$(cat "/sys/class/net/$LK_NET_WLAN_IF/statistics/tx_bytes" 2>/dev/null)
-  read -r _rrx _rtx <<EOF_LKMB
-$(lk_mobile_bytes)
-EOF_LKMB
+  # V67-test15: no here-document. It needs a temp file, and in the owner's capture of 24.12 the
+  # shell stopped getting one: this read kept the counters of 18:18 for two hours. Assigned
+  # from the command's output every time, empty when it printed nothing.
+  _rmb="$(lk_mobile_bytes)"
+  _rrx="${_rmb%% *}"; _rtx="${_rmb#* }"; [ "$_rtx" != "$_rmb" ] || _rtx=""
   read -r _l1 _rest < /proc/loadavg
   _mfree=$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo 2>/dev/null)
   _swfree=$(awk '/^SwapFree:/{print $2; exit}' /proc/meminfo 2>/dev/null)
@@ -2184,9 +2183,9 @@ EOF_LKMB
     esac
   fi
   if [ -z "$_temp" ] || [ -z "$_surf" ]; then
-    IFS='|' read -r _dtc _dts <<EOF_LKDT
-$(lk_direct_temps "$(echo "$_j" | awk -F'"thermal_surface_zone":' '{print $2}' | awk -F, '{print $1}')")
-EOF_LKDT
+    _dtp="$(lk_direct_temps "$(echo "$_j" | awk -F'"thermal_surface_zone":' '{print $2}' | awk -F, '{print $1}')")"
+    _dtc="${_dtp%%\|*}"; _dts=""
+    case "$_dtp" in *'|'*) _dts="${_dtp#*\|}" ;; esac
     [ -n "$_temp" ] || _temp="$_dtc"
     [ -n "$_surf" ] || _surf="$_dts"
   fi
