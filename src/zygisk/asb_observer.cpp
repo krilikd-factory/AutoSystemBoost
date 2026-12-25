@@ -814,9 +814,10 @@ public:
         screenshot_selected_ = false;
         if (!args || (args->is_child_zygote && *args->is_child_zygote) ||
             !asb_observer_regular_app_uid(args->uid)) return skip();
-        screenshot_selected_ = screenshot_match(args);
+        ModuleDir dir(api_);
+        screenshot_selected_ = screenshot_match(args, dir);
         AsbObserverPolicy policy;
-        if (!read_policy(policy) || !policy.active()) return skip();
+        if (!read_policy(policy, dir) || !policy.active()) return skip();
         const bool top = args->is_top_app && *args->is_top_app;
         const bool launch = policy.launch && top;
         /* fix287: PROCESS_ON_DENYLIST is only counted. fix286 kept the library out of such
@@ -876,12 +877,34 @@ public:
     void preServerSpecialize(zygisk::ServerSpecializeArgs *) override { skip(); }
 
 private:
-    bool screenshot_match(zygisk::AppSpecializeArgs *args) {
+    /* The module folder, asked for at most once per app start. getModuleDir() is a round trip
+     * to the Zygisk daemon and hands over a NEW descriptor on every call, which the module owns
+     * (Zygisk API). Zygote cannot search /data/adb on current KernelSU, so both files below are
+     * opened through it; each used to make a round trip of its own. A refusal is remembered as
+     * well. The descriptor lives as long as this object, i.e. it is closed before
+     * preAppSpecialize returns: an app must never keep one (test32). */
+    class ModuleDir {
+    public:
+        explicit ModuleDir(zygisk::Api *api) : api_(api) {}
+        ~ModuleDir() { if (dir_ >= 0) close(dir_); }
+        ModuleDir(const ModuleDir &) = delete;
+        ModuleDir &operator=(const ModuleDir &) = delete;
+        int open_file(const char *rel, int flags) {
+            if (!asked_) { asked_ = true; dir_ = api_->getModuleDir(); }
+            return dir_ < 0 ? -1 : openat(dir_, rel, flags);
+        }
+    private:
+        zygisk::Api *api_;
+        int dir_ = -1;
+        bool asked_ = false;
+    };
+
+    bool screenshot_match(zygisk::AppSpecializeArgs *args, ModuleDir &dir) {
         if (!args || !args->nice_name || !asb_screenshot_install) return false;
         int fd = open(ASB_SCREENSHOT_POLICY_ABS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
         if (fd < 0 && errno == ENOENT) return false;
         if (fd < 0) {
-            fd = open_in_module_dir("zygisk/screenshot.policy", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+            fd = dir.open_file("zygisk/screenshot.policy", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
             if (fd < 0) return false;
         }
         if (env_->ExceptionCheck()) { close(fd); return false; }
@@ -913,7 +936,7 @@ private:
      * stays in that process: the V66 dev23 stat-keyed cache could not carry over to the next
      * fork (under Magisk the object itself is new in every process) and only added a stat and
      * an fstat to each read. Every failure leaves an empty, inactive policy. */
-    bool read_policy(AsbObserverPolicy &policy) {
+    bool read_policy(AsbObserverPolicy &policy, ModuleDir &dir) {
         policy = AsbObserverPolicy();
         int fd = -1;
         if (abs_path_) {
@@ -921,27 +944,12 @@ private:
             if (fd < 0 && errno == ENOENT) return false;
         }
         if (fd < 0) {
-            fd = open_in_module_dir(ASB_ZYGISK_POLICY_REL, O_RDONLY | O_CLOEXEC);
+            fd = dir.open_file(ASB_ZYGISK_POLICY_REL, O_RDONLY | O_CLOEXEC);
             if (fd < 0) return false;
         }
         if (load_policy_fd(fd, policy)) return true;
         policy = AsbObserverPolicy();
         return false;
-    }
-
-    /* getModuleDir() gives this module a NEW directory descriptor on every call, and the
-     * module owns it (Zygisk API). It is only needed to open one file relative to it, so it is
-     * closed right there. test32: both callers used to keep it, and on the specialize path
-     * (USAP and app-zygote launches, where the loader runs no descriptor sanitiser) the app
-     * kept two descriptors of /data/adb/modules/AutoSystemBoost for its whole life. */
-    int open_in_module_dir(const char *rel, int flags) {
-        const int dir = api_->getModuleDir();
-        if (dir < 0) return -1;
-        const int fd = openat(dir, rel, flags);
-        const int saved = errno;
-        close(dir);
-        errno = saved;
-        return fd;
     }
 
     void skip() { if (!screenshot_selected_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY); }

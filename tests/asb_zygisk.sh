@@ -566,6 +566,7 @@ static bool test_parse(const char *text, size_t len, AsbObserverPolicy &out) {
 #undef open
 #undef private
 
+static bool rd(Observer &o, AsbObserverPolicy &p) { Observer::ModuleDir dir(o.api_); return o.read_policy(p, dir); }
 static void put_policy(const std::string &text) {
   const std::string tmp = g_policy_abs + ".tmp";
   { std::ofstream f(tmp, std::ios::trunc); f << text; f.close(); assert(f); }
@@ -598,56 +599,67 @@ int main(int argc, char **argv) {
   Observer &observer = *static_cast<Observer *>(g_abi->impl);
   AsbObserverPolicy p;
   reset_counts();
-  assert(!observer.read_policy(p) && !p.valid && !p.active());
+  assert(!rd(observer, p) && !p.valid && !p.active());
   assert(g_opens == 0 && g_openats == 0 && g_parses == 0);
 
   put_policy("v=2\ngen=1\nobserver=1\nhints=0\nlaunch=0\nledger=0\npkg=com.example.aa\n");
   reset_counts();
-  assert(observer.read_policy(p) && p.active() && p.generation == 1 && p.selected("com.example.aa"));
+  assert(rd(observer, p) && p.active() && p.generation == 1 && p.selected("com.example.aa"));
   assert(g_opens == 1 && g_openats == 0 && g_reads == 2 && g_parses == 1);
   assert(g_stats == 0 && g_fstats == 0 && g_fstatats == 0);
-  for (int i = 0; i < 3; ++i) assert(observer.read_policy(p) && p.generation == 1);
+  for (int i = 0; i < 3; ++i) assert(rd(observer, p) && p.generation == 1);
   assert(g_opens == 4 && g_parses == 4 && g_stats == 0 && g_fstats == 0);
 
   put_policy("v=2\ngen=2\nobserver=1\nhints=1\nlaunch=0\nledger=0\npkg=com.example.bb\n");
-  assert(observer.read_policy(p) && p.generation == 2 && p.hints && p.selected("com.example.bb"));
+  assert(rd(observer, p) && p.generation == 2 && p.hints && p.selected("com.example.bb"));
   assert(!p.selected("com.example.aa"));
   assert(unlink(g_policy_abs.c_str()) == 0);
-  assert(!observer.read_policy(p) && !p.valid && !p.active() && p.packages == 0);
+  assert(!rd(observer, p) && !p.valid && !p.active() && p.packages == 0);
 
   put_policy("v=2\ngen=3\nobserver=1\nhints=0\nlaunch=0\nledger=0\npkg=com.example.cc\n");
-  assert(observer.read_policy(p) && p.generation == 3);
+  assert(rd(observer, p) && p.generation == 3);
   put_policy("v=2\nlaunch=1\ncap=1\n");
-  assert(!observer.read_policy(p) && !p.valid && !p.active() && p.packages == 0);
+  assert(!rd(observer, p) && !p.valid && !p.active() && p.packages == 0);
 
   put_policy("v=2\ngen=4\nobserver=0\nhints=0\nlaunch=0\nledger=0\n");
-  assert(observer.read_policy(p) && p.valid && !p.active());
+  assert(rd(observer, p) && p.valid && !p.active());
 
   put_policy("v=2\ngen=5\nobserver=1\nhints=0\nlaunch=0\nledger=0\npkg=com.example.dd\n");
   g_fail_open = true; g_no_moddir = true;
-  assert(!observer.read_policy(p) && !p.valid && !p.active() && p.packages == 0);
+  assert(!rd(observer, p) && !p.valid && !p.active() && p.packages == 0);
   g_no_moddir = false;
   reset_counts();
   g_dir_handed = 0;
-  assert(observer.read_policy(p) && p.generation == 5 && g_opens == 0 && g_openats == 1);
+  assert(rd(observer, p) && p.generation == 5 && g_opens == 0 && g_openats == 1);
   // test32: the module-dir descriptor is closed by the time the read returns.
   assert(g_dir_handed == 1 && g_dir_fds.empty());
+  // One app start opens two files through the folder: one request to the daemon, not two, and
+  // the descriptor is gone with the object. A refusal is not asked for again either.
+  g_dir_handed = 0;
+  { Observer::ModuleDir dir(observer.api_);
+    assert(g_dir_handed == 0);
+    assert(dir.open_file("zygisk/screenshot.policy", O_RDONLY | O_CLOEXEC) < 0);
+    assert(observer.read_policy(p, dir) && p.generation == 5 && g_dir_handed == 1 && g_dir_fds.size() == 1); }
+  assert(g_dir_handed == 1 && g_dir_fds.empty());
+  { Observer::ModuleDir dir(observer.api_); g_no_moddir = true;
+    assert(!observer.read_policy(p, dir)); g_no_moddir = false;
+    assert(!observer.read_policy(p, dir) && g_dir_handed == 1); }
   g_fail_open = false;
 
   g_deny_abs = true;
   reset_counts();
-  assert(observer.read_policy(p) && p.generation == 5 && g_opens == 0 && g_openats == 1);
+  assert(rd(observer, p) && p.generation == 5 && g_opens == 0 && g_openats == 1);
   g_no_moddir = true;
-  assert(!observer.read_policy(p) && !p.valid && !p.active());
+  assert(!rd(observer, p) && !p.valid && !p.active());
   g_no_moddir = false;
 
   Observer fallback;
   fallback.onLoad(observer.api_, nullptr);
   reset_counts();
-  assert(fallback.read_policy(p) && p.generation == 5 && p.selected("com.example.dd"));
+  assert(rd(fallback, p) && p.generation == 5 && p.selected("com.example.dd"));
   assert(g_opens == 0 && g_openats == 1 && g_reads == 2 && g_parses == 1 && g_stats == 0 && g_fstatats == 0);
   assert(unlink(g_policy_abs.c_str()) == 0);
-  assert(!fallback.read_policy(p) && !p.valid && !p.active() && p.packages == 0);
+  assert(!rd(fallback, p) && !p.valid && !p.active() && p.packages == 0);
   // Also on the failure path (file gone after the directory was handed out).
   assert(g_dir_fds.empty());
   g_deny_abs = false;
@@ -658,10 +670,9 @@ CPP
   g++ -std=c++17 -Wall -Wextra -Werror -Werror=narrowing -Wno-unused-parameter -pthread -I"$T/inc" -I"$ROOT/src/zygisk" \
     -DASB_ABI_TAG='"arm64-v8a"' "$T/read.cpp" -o "$T/read" || fail 'policy read fixture build'
   "$T/read" "$T/mod" || fail 'policy read runtime assertions'
-  # test32: every module-dir descriptor goes through the one helper that closes it.
-  [ "$(grep -c 'api_->getModuleDir()' "$ROOT/src/zygisk/asb_observer.cpp")" = 1 ] || fail 'getModuleDir() called outside open_in_module_dir'
-  grep -q '        close(dir);' "$ROOT/src/zygisk/asb_observer.cpp" || fail 'open_in_module_dir does not close the directory'
-  echo 'PASS observer policy read: one open and one parse per read, no stat/fstat, replacement, removal, malformed and inactive policies, fail-closed errors, EACCES module-dir fallback that closes the directory descriptor it was handed'
+  # test32: every module-dir descriptor goes through the one object that closes it.
+  [ "$(grep -c 'api_->getModuleDir()' "$ROOT/src/zygisk/asb_observer.cpp")" = 1 ] || fail 'getModuleDir() called outside ModuleDir'
+  echo 'PASS observer policy read: one open and one parse per read, no stat/fstat, replacement, removal, malformed and inactive policies, fail-closed errors, EACCES module-dir fallback, one directory request per app start, its descriptor closed'
 )
 
 t_zygisk_hot_path_runtime() (
