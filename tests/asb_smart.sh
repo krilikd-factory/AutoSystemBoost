@@ -6414,6 +6414,10 @@ static void asb_log(const char *fmt, ...) {
 }
 #define ASB_REC_FILE "rec.bin"
 #define ASB_REC_SUMMARY "rec.txt"
+#define ASB_EN_FILE "en.bin"
+#define ASB_LAB_FILE "lab.bin"
+#include <sys/stat.h>
+#include <utime.h>
 #include "asb_record.h"   /* fix184: the night checks are learned from the same chain */
 #include "n.c"
 #define DAY0 1792022400L
@@ -6426,9 +6430,21 @@ static void fresh(time_t start) {
     g_night_sleep_min = -1; g_night_wake_min = -1; g_night_samples = 0;
     g_night_samples_accepted = 0; g_night_samples_rejected = 0;
     g_night_prev_screen = -1; g_night_off_since = 0; g_night_on_since = 0;
-    asb_night_chain_end();
+    g_night_dark_accum_s = 0; asb_night_chain_end();
+    g_night_rest_end = 0; g_night_rest_open = 0; g_night_rest_dirty = 0; g_night_watch_since = 0;
+    g_night_late_run = 0; g_night_kept_wake = 0; remove(NIGHT_WINDOW_FILE);
     g_last_log[0] = 0;
     g_t = start;
+}
+/* A new process: the file and the learning files' last save are all it has. */
+static void restart(time_t saved, time_t start) {
+    g_night_dark_accum_s = 0; g_night_on_since = 0; g_night_off_since = 0; g_night_prev_screen = -1;
+    g_night_chain_min = -1; g_night_chain_night = 0; g_night_pending_wake_min = -1;
+    g_night_rest_end = 0; g_night_rest_open = 0; g_night_rest_dirty = 0; g_night_watch_since = 0; g_night_late_run = 0;
+    struct utimbuf u = { saved, saved };
+    const char *f[] = { ASB_REC_FILE, NIGHT_WINDOW_FILE };
+    for (int i = 0; i < 2; i++) { FILE *h = fopen(f[i], "a"); if (h) fclose(h); utime(f[i], &u); }
+    g_t = start; asb_night_window_load();
 }
 static int bad = 0;
 #define CHK(c, what) do { if (!(c)) { printf("%s (sleep=%d wake=%d n=%d acc=%d rej=%d log=%s)\n", what, \
@@ -6485,13 +6501,88 @@ int main(void) {
     asb_night_window_load();
     CHK(g_night_sleep_min == 23 * 60 + 30 && g_night_wake_min == 7 * 60 + 10 && g_night_samples == 1,
         "save/load round trip");
+    /* A late sleeper: in use from the evening on, off for nine minutes at 05:42, asleep
+     * 06:08-11:07. The learner stood at two nights and never took a third. */
+    fresh(at(20, 18, 0)); g_night_sleep_min = 2 * 60 + 23; g_night_wake_min = 7 * 60 + 10; g_night_samples = 2;
+    run(1, at(20, 22, 49)); run(0, at(20, 23, 16)); run(1, at(21, 2, 27)); run(0, at(21, 2, 29));
+    run(1, at(21, 5, 42)); run(0, at(21, 5, 51)); run(1, at(21, 6, 8)); run(0, at(21, 11, 7)); run(1, at(21, 11, 30));
+    CHK(g_night_samples == 3 && strstr(g_last_log, "night 06:08-11:07") != NULL, "a night that begins at 06:08 is still dropped");
+    CHK(g_night_sleep_min == 3 * 60 + 38 && g_night_wake_min == 8 * 60 + 29, "the third night does not count a third");
+    /* The next two: 06:26-11:04 and 06:21-10:41, the window reaches the real sleep. */
+    run(1, at(22, 6, 26)); run(0, at(22, 11, 4)); run(1, at(23, 6, 21)); run(0, at(23, 10, 41)); run(1, at(23, 11, 0));
+    CHK(g_night_samples == 5 && g_night_sleep_min > 4 * 60 + 30 && g_night_wake_min > 9 * 60, "late nights do not move the window");
+    /* The same dark hours after a normal night: up at 05:10 for a quarter of an hour, then on a
+     * desk until 09:40. One night, 23:00-05:10, and nothing learned from the desk. */
+    fresh(at(30, 20, 0));
+    run(1, at(30, 23, 0)); run(0, at(31, 5, 10)); run(1, at(31, 5, 25)); run(0, at(31, 9, 40)); run(1, at(31, 10, 0));
+    CHK(g_night_samples == 1 && g_night_sleep_min == 23 * 60, "a desk morning after a normal night was learned as a late night");
+    /* A restart at 06:50 loses the night; the desk after it is not a night either. */
+    fresh(at(32, 6, 50));
+    run(1, at(32, 7, 10)); run(0, at(32, 11, 30)); run(1, at(32, 12, 0));
+    CHK(g_night_samples == 0, "a desk morning after a restart was learned as a late night");
+    /* The same with a real evening before it: the open rest is on file, the restart closes it. */
+    fresh(at(32, 20, 0));
+    run(1, at(32, 23, 0)); run(0, at(33, 6, 40));
+    CHK(g_night_rest_open == 1, "two hours of darkness are not on file");
+    restart(at(33, 6, 30), at(33, 6, 50));
+    run(1, at(33, 7, 10)); run(0, at(33, 11, 30)); run(1, at(33, 12, 0));
+    CHK(g_night_samples == 0, "a restart in the morning turns the desk after it into a late night");
+    /* Off for the night (22:00-07:30): nothing saved meanwhile, so the start ends the rest. */
+    fresh(at(33, 12, 0)); run(0, at(33, 15, 0)); run(1, at(33, 22, 0));
+    CHK(g_night_rest_end == at(33, 15, 0), "the end of a rest is not kept");
+    restart(at(33, 21, 50), at(34, 7, 30));
+    run(1, at(34, 7, 50)); run(0, at(34, 12, 30)); run(1, at(34, 13, 0));
+    CHK(g_night_samples == 0, "a phone switched off for the night learned the desk after it");
+    /* Awake since the afternoon, a restart at 04:15, bed at 05:16. */
+    fresh(at(24, 9, 0)); run(0, at(24, 12, 0)); run(1, at(25, 4, 12));
+    restart(at(25, 4, 5), at(25, 4, 15));
+    run(1, at(25, 5, 16)); run(0, at(25, 10, 49)); run(1, at(25, 11, 10));
+    CHK(g_night_samples == 1 && g_night_sleep_min == 5 * 60 + 16 && g_night_wake_min == 10 * 60 + 49,
+        "a restart an hour before bed loses the late night");
+    /* ... and a restart at 11:14, seven minutes after waking at 11:07. */
+    fresh(at(26, 20, 0));
+    run(1, at(27, 6, 8)); run(0, at(27, 11, 7)); run(1, at(27, 11, 13));
+    CHK(g_night_samples == 0, "a night counted before the wake held for ten minutes");
+    restart(at(27, 11, 7), at(27, 11, 14)); run(1, at(27, 11, 20));
+    CHK(g_night_samples == 1 && g_night_sleep_min == 6 * 60 + 8 && g_night_wake_min == 11 * 60 + 7,
+        "a restart seven minutes after waking loses the night");
+    restart(at(27, 11, 20), at(27, 11, 40)); run(1, at(27, 12, 0));
+    CHK(g_night_samples == 1 && g_night_samples_accepted == 1, "the same night counts twice over a restart");
+    /* A glance at 02:30, back to sleep, a restart in the dark at 04:00: 02:30 is not the wake. */
+    fresh(at(28, 20, 0));
+    run(1, at(28, 23, 0)); run(0, at(29, 2, 30)); run(1, at(29, 2, 31)); run(0, at(29, 4, 0));
+    restart(at(29, 3, 50), at(29, 4, 1)); run(0, at(29, 7, 0)); run(1, at(29, 7, 20));
+    CHK(g_night_wake_min != 2 * 60 + 30, "a glance before a restart was learned as the wake");
+    /* A look at 03:00, a restart two minutes later, asleep again: one night, 23:00-07:00. */
+    fresh(at(28, 20, 0));
+    run(1, at(28, 23, 0)); run(0, at(29, 3, 0)); run(1, at(29, 3, 2));
+    restart(at(29, 3, 0), at(29, 3, 4)); run(1, at(29, 3, 6)); run(0, at(29, 7, 0)); run(1, at(29, 7, 20));
+    CHK(g_night_samples == 1 && g_night_sleep_min == 23 * 60 && g_night_wake_min == 7 * 60, "a restart at a night check splits the night");
+    /* Two and a half hours after a night awake are a nap, a whole day dark is a phone left at home. */
+    fresh(at(34, 20, 0));
+    run(1, at(35, 6, 0)); run(0, at(35, 8, 30)); run(1, at(35, 10, 0));
+    CHK(g_night_samples == 0, "a nap after a night awake was learned");
+    fresh(at(36, 20, 0));
+    run(1, at(37, 8, 0)); run(0, at(38, 7, 0)); run(1, at(38, 7, 30));
+    CHK(g_night_samples == 0, "a day at home without its owner was learned as a night");
+    /* A learned 23:55-08:06 and one night out until 05:30: kept; the second in a row counts. */
+    fresh(at(40, 18, 0)); g_night_sleep_min = 23 * 60 + 55; g_night_wake_min = 8 * 60 + 6; g_night_samples = 11;
+    run(1, at(41, 5, 30)); run(0, at(41, 11, 0)); run(1, at(41, 11, 20));
+    CHK(g_night_samples == 11 && g_night_sleep_min == 23 * 60 + 55, "one night out moved a learned bedtime");
+    restart(at(41, 11, 15), at(41, 11, 20));
+    CHK(g_night_late_run == 1 && g_night_rest_end == at(41, 11, 0), "the late night is not kept across a restart");
+    run(1, at(42, 5, 30)); run(0, at(42, 11, 0)); run(1, at(42, 11, 20));
+    CHK(g_night_samples == 12 && g_night_sleep_min < 120, "two late nights in a row do not count");
+    /* Before the clock is set nothing is learned or noted. */
+    fresh(600); run(0, 40000);
+    CHK(g_night_prev_screen == -1 && g_night_watch_since == 0, "the learner runs on a 1970 clock");
     if (!bad) printf("ok\n");
     return bad;
 }
 X
 TZ=UTC0 "$CC" -O1 -Wall -Wno-unused-function -I"$ROOT/src" -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
 out="$(TZ=UTC0 "$T/t")" || { printf '%s\n' "$out" >&2; fail "learner wrong"; }
-echo "PASS night window chain: one sample per night, bedtime = the chain's first screen-off, glances and face unlock change nothing, a desk day teaches nothing"
+echo "PASS night window chain: one sample per night, bedtime = the chain's first screen-off, glances and face unlock change nothing, a desk day teaches nothing, a night that begins at 06:08 after an evening awake counts"
 )
 
 t_current_corroboration_runtime() (

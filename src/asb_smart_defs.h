@@ -278,6 +278,29 @@ typedef enum {
 #define ASB_NIGHT_ONSET_WIN_TO     (5 * 60)
 #define ASB_NIGHT_WAKE_WIN_FROM    (4 * 60)
 #define ASB_NIGHT_WAKE_WIN_TO      (14 * 60)
+/* Late sleepers. With bedtimes after 05:00 every night was dropped, the learner stood still for
+ * a week and no night function ever ran while that phone slept. A dark period that begins
+ * 05:00-09:00 is a bedtime too, but only when the last rest (a chain with ASB_NIGHT_REST_S of
+ * darkness) ended ASB_NIGHT_LATE_AWAKE_S ago - a phone left on a desk after a normal night
+ * fails that: up at 04:00 or later cannot reach five hours before 09:00. It holds no more
+ * darkness than one sleep can.
+ *
+ * The rest is kept in the file, because a phone can restart an hour before bed and again a few
+ * minutes after waking - and a night counts only once the wake has held for ten. A
+ * start that finds the screen-on of a wake on file goes on with that night; one that finds a
+ * rest open without it, or no learning file saved within ASB_NIGHT_OFF_GAP_S (the phone was
+ * off), counts the rest as ended at that start. With no record at all the learner has to have
+ * watched for ASB_NIGHT_LATE_WATCH_S. */
+#define ASB_NIGHT_LATE_ONSET_TO    (9 * 60)
+#define ASB_NIGHT_LATE_WAKE_TO     (17 * 60)
+#define ASB_NIGHT_LATE_SLEEP_MAX_S (12 * 3600)
+#define ASB_NIGHT_LATE_WATCH_S     (5 * 3600)
+#define ASB_NIGHT_LATE_AWAKE_S     (5 * 3600)
+#define ASB_NIGHT_REST_S           (2 * 3600)
+#define ASB_NIGHT_OFF_GAP_S        (2 * 3600)
+#define ASB_NIGHT_SAVE_WAIT_S      5            /* the unlock itself is not the moment for a file write */
+#define ASB_NIGHT_LATE_FAR_MIN     180          /* one late night this far from a learned bedtime waits for a second */
+#define ASB_NIGHT_CLOCK_SET        1700000000L  /* a boot before the clock is set reads 1970 */
 /* ---- learned-thermal tuning -------------------------------------------------------
  * Thresholds are in tenths of a degree to match avg_max_temp_x10.
  *

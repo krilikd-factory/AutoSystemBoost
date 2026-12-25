@@ -6629,7 +6629,7 @@ case "${_dz:-stock}" in
     fi ;;
   *) V "  device_idle_constants in force" "present" "$_dz_live" present ;;
 esac
-if [ -r /data/adb/asb/night_window.conf ]; then
+if [ -r /data/adb/asb/night_window.conf ] && ! grep -qE '^samples=0*$|^sleep_min=-' /data/adb/asb/night_window.conf; then
   _ns="$(grep -E '^sleep_min=' /data/adb/asb/night_window.conf | head -1 | sed 's/.*=//')"
   _nw="$(grep -E '^wake_min='  /data/adb/asb/night_window.conf | head -1 | sed 's/.*=//')"
   _nn="$(grep -E '^samples='   /data/adb/asb/night_window.conf | head -1 | sed 's/.*=//')"
@@ -6641,7 +6641,7 @@ if [ -r /data/adb/asb/night_window.conf ]; then
     NOTE "below ${_minsmp} samples - the configured hours are still being used instead"
   fi
 else
-  NOTE "no learned window yet (night_window.conf absent) - static hours in use"
+  NOTE "no learned window yet (no night learned so far) - static hours in use"
 fi
 # AOD is borrowed, not disabled: the baseline file existing means it is currently paused,
 # and its absence means either the window is closed or the user never had AOD on.

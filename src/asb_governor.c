@@ -1561,7 +1561,17 @@ static int    g_night_samples   = 0;
 static time_t g_night_off_since = 0;
 static int    g_night_off_minute = -1;
 static int    g_night_chain_min = -1;   /* first screen-off minute of the dark chain, -1 = none */
-static int    g_night_chain_night = 0;  /* one of the chain's dark periods began in the onset window */
+static int    g_night_chain_night = 0;  /* a dark period of the chain began at bedtime: 1 = the
+                                         * onset window, 2 = late, after a night spent awake */
+static time_t g_night_rest_end = 0;     /* when the last chain with two hours of darkness ended */
+static int    g_night_rest_open = 0;    /* the chain running now already holds a rest */
+static time_t g_night_alive = 0;        /* when the previous process last saved a learning file */
+static int    g_night_rest_dirty = 0;
+static int    g_night_kept_min = -1, g_night_kept_night = 0;   /* the unfinished night on file */
+static long   g_night_kept_dark_s = 0;
+static time_t g_night_kept_wake = 0;
+static int    g_night_late_run = 0;     /* the last night was a late one */
+static time_t g_night_watch_since = 0;  /* since when this process has watched the screen */
 static time_t g_night_on_since = 0;     /* when the screen last came on, 0 = screen off */
 static int    g_night_samples_accepted = 0;
 static int    g_night_samples_rejected = 0;
@@ -1588,14 +1598,24 @@ static void asb_night_ewma(int *cur, int sample) {
     if (*cur < 0) { *cur = sample; return; }
     int d = ((sample - *cur) % 1440 + 1440) % 1440;
     if (d > 720) d -= 1440;
-    *cur = ((*cur + (d * ASB_NIGHT_EWMA_NUM) / ASB_NIGHT_EWMA_DEN) + 1440) % 1440;
+    /* The first nights are a plain mean (1/2, 1/3): with 1/4 from the start one odd first night
+     * held three quarters of the learned time on the second. */
+    int den = g_night_samples + 1;
+    if (den < 2) den = 2;
+    if (den > ASB_NIGHT_EWMA_DEN) den = ASB_NIGHT_EWMA_DEN;
+    *cur = ((*cur + (d * ASB_NIGHT_EWMA_NUM) / den) + 1440) % 1440;
 }
 
 static void asb_night_window_save(void) {
+    g_night_rest_dirty = 0;
     FILE *f = fopen(NIGHT_WINDOW_FILE ".tmp", "w");
     if (!f) return;
-    fprintf(f, "sleep_min=%d\nwake_min=%d\nsamples=%d\n",
-            g_night_sleep_min, g_night_wake_min, g_night_samples);
+    fprintf(f, "sleep_min=%d\nwake_min=%d\nsamples=%d\nrest_end=%lld\nrest_open=%d\nlate_run=%d\n",
+            g_night_sleep_min, g_night_wake_min, g_night_samples, (long long)g_night_rest_end,
+            g_night_rest_open, g_night_late_run);
+    if (g_night_rest_open && g_night_chain_night && g_night_pending_wake_ts > 0)
+        fprintf(f, "chain=%d,%d,%ld,%lld\n", g_night_chain_min, g_night_chain_night,
+                g_night_dark_accum_s, (long long)g_night_pending_wake_ts);
     fflush(f);
     fsync(fileno(f));
     fclose(f);
@@ -1603,12 +1623,31 @@ static void asb_night_window_save(void) {
 }
 
 static void asb_night_window_load(void) {
+    static const char *const kept[] = { ASB_REC_FILE, ASB_EN_FILE, ASB_LAB_FILE, NIGHT_WINDOW_FILE };
+    struct stat st;
+    g_night_alive = 0;
+    for (unsigned i = 0; i < sizeof(kept) / sizeof(kept[0]); i++)
+        if (stat(kept[i], &st) == 0 && st.st_mtime > g_night_alive) g_night_alive = st.st_mtime;
+    g_night_kept_wake = 0;
     FILE *f = fopen(NIGHT_WINDOW_FILE, "r");
     if (!f) return;
     char line[64];
     while (fgets(line, sizeof(line), f)) {
-        int v;
-        if (sscanf(line, "sleep_min=%d", &v) == 1 && v >= -1 && v < 1440)
+        int v, kn;
+        long kd;
+        long long r;
+        if (sscanf(line, "chain=%d,%d,%ld,%lld", &v, &kn, &kd, &r) == 4) {
+            if (v >= 0 && v < 1440 && (kn == 1 || kn == 2) && kd > 0 && r > ASB_NIGHT_CLOCK_SET) {
+                g_night_kept_min = v; g_night_kept_night = kn;
+                g_night_kept_dark_s = kd; g_night_kept_wake = (time_t)r;
+            }
+        } else if (sscanf(line, "rest_end=%lld", &r) == 1 && r > ASB_NIGHT_CLOCK_SET)
+            g_night_rest_end = (time_t)r;
+        else if (sscanf(line, "rest_open=%d", &v) == 1)
+            g_night_rest_open = v == 1;
+        else if (sscanf(line, "late_run=%d", &v) == 1)
+            g_night_late_run = v == 1;
+        else if (sscanf(line, "sleep_min=%d", &v) == 1 && v >= -1 && v < 1440)
             g_night_sleep_min = v;
         else if (sscanf(line, "wake_min=%d", &v) == 1 && v >= -1 && v < 1440)
             g_night_wake_min = v;
@@ -1658,7 +1697,19 @@ static int asb_night_window_active(time_t now) {
  * and wake are learned together, once, when the wake has held for ten minutes. A chain that
  * began before the window still gives its wake, but no onset - its first screen-off was the
  * evening, not bedtime. */
+static int asb_night_onset_kind(int minute, time_t now) {
+    if (asb_min_in_window(minute, ASB_NIGHT_ONSET_WIN_FROM, ASB_NIGHT_ONSET_WIN_TO)) return 1;
+    if (!asb_min_in_window(minute, ASB_NIGHT_ONSET_WIN_TO, ASB_NIGHT_LATE_ONSET_TO)) return 0;
+    if (g_night_rest_end > 0) return now - g_night_rest_end >= ASB_NIGHT_LATE_AWAKE_S ? 2 : 0;
+    return g_night_watch_since > 0 && now - g_night_watch_since >= ASB_NIGHT_LATE_WATCH_S ? 2 : 0;
+}
+
 static void asb_night_chain_end(void) {
+    if (g_night_dark_accum_s >= ASB_NIGHT_REST_S && g_night_on_since > 0) {
+        g_night_rest_end = g_night_on_since;
+        g_night_rest_open = 0;
+        g_night_rest_dirty = 1;
+    }
     g_rec.mw.tonight = 0;   /* fix184: the checks of a chain that was not a night are not counted */
     g_night_dark_accum_s = 0;
     g_night_chain_min = -1;
@@ -1679,7 +1730,13 @@ static void asb_night_wake_confirm(void) {
         asb_night_chain_end();
         return;
     }
-    if (!asb_min_in_window(wake, ASB_NIGHT_WAKE_WIN_FROM, ASB_NIGHT_WAKE_WIN_TO)) {
+    int late = g_night_chain_night == 2;
+    if (late && g_night_dark_accum_s > ASB_NIGHT_LATE_SLEEP_MAX_S) {
+        asb_night_chain_end();
+        return;
+    }
+    if (!asb_min_in_window(wake, ASB_NIGHT_WAKE_WIN_FROM,
+                           late ? ASB_NIGHT_LATE_WAKE_TO : ASB_NIGHT_WAKE_WIN_TO)) {
         /* Woke outside the plausible wake window — likely an
            irregular night (nap, travel, odd schedule). Reject the
            sample rather than dragging the learned wake time toward
@@ -1689,8 +1746,23 @@ static void asb_night_wake_confirm(void) {
         g_night_reject_reason = ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW;
         return;
     }
-    int onset = asb_min_in_window(g_night_chain_min, ASB_NIGHT_ONSET_WIN_FROM,
-                                  ASB_NIGHT_ONSET_WIN_TO) ? g_night_chain_min : -1;
+    int onset = asb_min_in_window(g_night_chain_min,
+                                  late ? ASB_NIGHT_ONSET_WIN_TO : ASB_NIGHT_ONSET_WIN_FROM,
+                                  late ? ASB_NIGHT_LATE_ONSET_TO : ASB_NIGHT_ONSET_WIN_TO)
+                ? g_night_chain_min : -1;
+    if (late && !g_night_late_run && asb_night_window_ready()) {
+        int off = ((g_night_chain_min - g_night_sleep_min) % 1440 + 1440) % 1440;
+        if (off > 720) off = 1440 - off;
+        if (off > ASB_NIGHT_LATE_FAR_MIN) {
+            /* One night out does not move a habit that is already learned; two in a row do. */
+            asb_log("night_window: one late night %02d:%02d-%02d:%02d, learned hours kept",
+                    g_night_chain_min / 60, g_night_chain_min % 60, wake / 60, wake % 60);
+            g_night_late_run = 1;
+            asb_night_chain_end();
+            return;
+        }
+    }
+    g_night_late_run = late;
     if (onset >= 0) asb_night_ewma(&g_night_sleep_min, onset);
     asb_night_ewma(&g_night_wake_min, wake);
     if (g_night_samples < 100000) g_night_samples++;
@@ -1710,16 +1782,14 @@ static void asb_night_wake_confirm(void) {
     asb_night_window_save();
 }
 
-static void asb_night_window_tick(int screen_on, time_t now) {
-    if (!g_asb_cfg.night_quiet_auto) return;
+static void asb_night_window_step(int screen_on, time_t now) {
     if (g_night_prev_screen < 0) {
         g_night_prev_screen = screen_on;
         if (!screen_on) {
             g_night_off_since = now;
             g_night_off_minute = asb_minute_of_day(now);
             g_night_chain_min = g_night_off_minute;
-            g_night_chain_night = asb_min_in_window(g_night_off_minute, ASB_NIGHT_ONSET_WIN_FROM,
-                                                    ASB_NIGHT_ONSET_WIN_TO);
+            g_night_chain_night = asb_night_onset_kind(g_night_off_minute, now);
         } else {
             g_night_on_since = now;
         }
@@ -1746,9 +1816,8 @@ static void asb_night_window_tick(int screen_on, time_t now) {
             g_night_off_since = now;
             g_night_off_minute = asb_minute_of_day(now);
             if (g_night_chain_min < 0) g_night_chain_min = g_night_off_minute;
-            if (asb_min_in_window(g_night_off_minute, ASB_NIGHT_ONSET_WIN_FROM,
-                                  ASB_NIGHT_ONSET_WIN_TO))
-                g_night_chain_night = 1;
+            int kind = asb_night_onset_kind(g_night_off_minute, now);
+            if (kind == 1 || (kind == 2 && !g_night_chain_night)) g_night_chain_night = kind;
             g_night_on_since = 0;
         } else {
             long off_dur = (g_night_off_since > 0)
@@ -1768,6 +1837,41 @@ static void asb_night_window_tick(int screen_on, time_t now) {
         return;
     if (g_night_pending_wake_min >= 0) asb_night_wake_confirm();
     else if (g_night_chain_min >= 0 || g_night_dark_accum_s > 0) asb_night_chain_end();
+}
+
+static void asb_night_window_tick(int screen_on, time_t now) {
+    if (!g_asb_cfg.night_quiet_auto || now < ASB_NIGHT_CLOCK_SET) return;
+    if (g_night_watch_since <= 0) {
+        g_night_watch_since = now;
+        if (g_night_rest_open && g_night_kept_wake > 0 && now >= g_night_kept_wake) {
+            /* Restarted soon after a wake: the screen came on then, and the night goes on from there. */
+            g_night_chain_min = g_night_kept_min;
+            g_night_chain_night = g_night_kept_night;
+            g_night_dark_accum_s = g_night_kept_dark_s;
+            g_night_pending_wake_ts = g_night_on_since = g_night_kept_wake;
+            g_night_pending_wake_min = asb_minute_of_day(g_night_kept_wake);
+            g_night_prev_screen = 1;
+        } else if (g_night_rest_open ||
+                   (g_night_rest_end > 0 && now - g_night_alive > ASB_NIGHT_OFF_GAP_S)) {
+            g_night_rest_end = now;
+            g_night_rest_open = 0;
+            g_night_rest_dirty = 1;
+        }
+    }
+    int was = g_night_prev_screen;
+    asb_night_window_step(screen_on, now);
+    /* Written once when the rest is two hours old and at the checks of a night: a restart in the
+     * middle of a rest must not read as an evening awake, nor lose the night it interrupts. */
+    long dark = g_night_dark_accum_s;
+    if (g_night_prev_screen == 0 && g_night_off_since > 0) dark += (long)(now - g_night_off_since);
+    if (!g_night_rest_open && dark >= ASB_NIGHT_REST_S) {
+        g_night_rest_open = 1;
+        g_night_rest_dirty = 1;
+    }
+    if (was != g_night_prev_screen && g_night_rest_open && g_night_chain_night) g_night_rest_dirty = 1;
+    if (g_night_prev_screen == 1 && g_night_on_since > 0 && now >= g_night_on_since &&
+        now - g_night_on_since < ASB_NIGHT_SAVE_WAIT_S) return;
+    if (g_night_rest_dirty) asb_night_window_save();
 }
 
 /* ---- fix184: Smart records - the governor's side of asb_record.h -------------------- */
