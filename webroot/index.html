@@ -6043,7 +6043,9 @@ body.ufo-flying .logo-glyph { opacity: 0; }
 /* ── fix168: */
 .pbtn { min-height: var(--pbtn-h, 72px); padding: 12px 16px; gap: 14px; }
 .pbtn .pico { width: 52px; height: 52px; border-radius: 16px; }
-.pbtn .pico .tech-icon { width: 26px; height: 26px; }
+/* The glyph fills ~62% of its plate, as on the Settings tiles (owner, V67): at 50% the
+ * profile plates looked empty around a small icon. */
+.pbtn .pico .tech-icon { width: 32px; height: 32px; }
 .pinfo, .pbtn-smart .pinfo, .pbtn-stock .pinfo {
   flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
 .pname { line-height: 1.1; }
@@ -6479,7 +6481,7 @@ html.asb-fit-c1 .live-page .sec { margin-top: 8px !important; margin-bottom: 4px
 html.asb-fit-c1 .profiles { gap: 7px; }
 html.asb-fit-c1 .pbtn { padding: 10px 14px; gap: 12px; }
 html.asb-fit-c1 .pbtn .pico { width: 46px; height: 46px; border-radius: 14px; }
-html.asb-fit-c1 .pbtn .pico .tech-icon { width: 23px; height: 23px; }
+html.asb-fit-c1 .pbtn .pico .tech-icon { width: 28px; height: 28px; }
 html.asb-fit-c1 .cfg-tile { padding: 10px 6px 9px; }
 html.asb-fit-c1 .cfg-tile-ico { width: 36px; height: 36px; }
 html.asb-fit-c1 .live-cell { min-height: 48px; padding: 7px 11px; }
@@ -6503,7 +6505,7 @@ html.asb-fit-c2 .live-page .sec { margin-top: 6px !important; margin-bottom: 3px
 html.asb-fit-c2 .profiles { gap: 6px; }
 html.asb-fit-c2 .pbtn { padding: 8px 12px; gap: 10px; }
 html.asb-fit-c2 .pbtn .pico { width: 40px; height: 40px; border-radius: 12px; }
-html.asb-fit-c2 .pbtn .pico .tech-icon { width: 21px; height: 21px; }
+html.asb-fit-c2 .pbtn .pico .tech-icon { width: 25px; height: 25px; }
 html.asb-fit-c2 .pname { font-size: 15px; }
 html.asb-fit-c2 .pdesc { font-size: 11px; }
 html.asb-fit-c2 .cfg-tile { padding: 8px 5px 7px; }
