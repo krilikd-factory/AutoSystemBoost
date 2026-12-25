@@ -135,7 +135,7 @@ _gw=""; _gr=1
 if _has dumpsys; then _gw="$(dumpsys deviceidle whitelist 2>/dev/null)"; _gr=$?; fi
 case "$_gr:$_gw" in
   [!0]*|0:|*"Can't find service"*) : ;;
-  *",$GMS,"*)
+  *"system,$GMS,"*|*"user,$GMS,"*)
     _gms_undo_strict
     _gms_outcome strict_system_exempt
     echo "gms trim: strict - GMS is still on the doze whitelist (its entry did not go); lite restrictions only"

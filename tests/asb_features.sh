@@ -5079,9 +5079,14 @@ echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
 echo 1000 > "$T/st/lte_screenoff.since"; printf '3|2|600\n' > "$T/st/lte_screenoff.stats"
 # Not before the SIM is loaded: telephony then answers with its default mask, 5G included.
 printf '#!/bin/sh\n[ "$1" = gsm.sim.state ] && echo "${FX_SIM:-LOADED,ABSENT}"\nexit 0\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
-for _sim in 'NOT_READY' 'PIN_REQUIRED,ABSENT' 'ABSENT'; do
+for _sim in 'NOT_READY' 'PIN_REQUIRED,ABSENT' 'ABSENT' 'LOADED,PIN_REQUIRED' 'PIN_REQUIRED,LOADED' 'LOADED,NOT_READY' 'LOADED,' 'ABSENT,ABSENT'; do
   [ "$(FX_SIM="$_sim" sh "$L" boot)" = kept ] && [ -f "$T/st/lte_screenoff.saved" ] || f "boot dropped the record on a mask read with the SIM at $_sim"
 done
+[ "$(FX_SIM=LOADED sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed (one loaded SIM)"
+echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"; echo 1000 > "$T/st/lte_screenoff.since"
+[ "$(FX_SIM=LOADED,LOADED sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed (two loaded SIMs)"
+echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"; echo 1000 > "$T/st/lte_screenoff.since"
+printf '3|2|600\n' > "$T/st/lte_screenoff.stats"
 [ "$(sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed"
 [ -f "$T/st/lte_screenoff.saved" ] || [ -f "$T/st/lte_screenoff.since" ] && f "the stale record or its stamp stayed"
 [ "$(cat "$T/st/lte_screenoff.stats")" = '3|3|600' ] || f "LTE time was booked for a record that was not in force, or its apply was left open: $(cat "$T/st/lte_screenoff.stats")"

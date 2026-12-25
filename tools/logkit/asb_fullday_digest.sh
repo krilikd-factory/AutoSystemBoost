@@ -1535,6 +1535,9 @@ fi
 
 # Screen-off rows of the kernel sleep trace with the charger left out (the ledger's charging
 # phases): seconds, successful suspends, time asleep and awake. A row pair counts by its middle.
+# Column 3 is the display state at the tick before the row, where the row's interval begins
+# (lk_kstate_tick), so one "off" marks a screen-off interval - the same rule as the recorder's
+# own digest. Asking for "off" on two rows running lost the first interval of every stretch.
 if [ -s "$_DIR/kstate_trace.tsv" ]; then
   _sbc=""
   [ "$_HAVE_LEDGER" = "1" ] && _sbc="$(_cat_ledger | awk -F'\t' '!/^#/ && $1 ~ /^charging/ && $3 > $2 { printf "%s:%s ", $2, $3 }' 2>/dev/null)"
@@ -1543,7 +1546,7 @@ if [ -s "$_DIR/kstate_trace.tsv" ]; then
     BEGIN { nc = split(chg, C, " "); for (i = 1; i <= nc; i++) { split(C[i], x, ":"); CA[i] = x[1] + 0; CB[i] = x[2] + 0 } }
     /^#/ { next }
     { n++; e = $1 + 0
-      if (n > 1 && $2 == pb && $3 == "off" && ps == "off" && e > pe) {
+      if (n > 1 && $2 == pb && $3 == "off" && e > pe) {
         m = (e + pe) / 2; oc = 0
         for (i = 1; i <= nc; i++) if (m >= CA[i] && m < CB[i]) { oc = 1; break }
         if (oc) cs += e - pe
@@ -1551,7 +1554,7 @@ if [ -s "$_DIR/kstate_trace.tsv" ]; then
           if (num($9) && num(p9) && $9 + 0 >= p9 + 0) ok += $9 - p9
           if (num($5) && num(p5) && num($6) && num(p6) && $5 + 0 >= p5 + 0 && $6 + 0 >= p6 + 0) { sl += $5 - p5; aw += $6 - p6; ht = 1 } }
       }
-      pb = $2; ps = $3; pe = e; p5 = $5; p6 = $6; p9 = $9 }
+      pb = $2; pe = e; p5 = $5; p6 = $6; p9 = $9 }
     END { if (n > 1) printf "sleepb\toff_s=%d\tok=%d\tsleep_s=%s\tawake_s=%s\tchg_s=%d\n", off, ok, (ht ? int(sl / 1000) : "-"), (ht ? int(aw / 1000) : "-"), cs }' "$_DIR/kstate_trace.tsv" 2>/dev/null
 fi
 

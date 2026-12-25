@@ -9145,10 +9145,12 @@ row() { printf '%s\t%s\t%s\t%s\t%s\t40\t35\t1000000\t1\t0\t0\t%s\t%s\t0\t0\t0\t%
   row charging_idle $((S0 + 12900)) $((S0 + 16500)) 71 95 98 0 chg
   row idle $((S0 + 16500)) $((S0 + 16800)) 95 94 90 275 cc; } > "$CAP/phase_ledger.tsv"
 # Kernel sleep trace: an hour off on battery (120 suspends, 3000 s asleep), an hour off on the charger.
+# Column 3 as the recorder writes it - the display state at the tick before the row - so the
+# first row of a screen-off stretch still says "on" and every interval of the stretch counts.
 { printf '#epoch\tboot\tscreen\tsuspends\tsleep_ms\tawake_ms\tsleep_uah\tawake_uah\tss_success\tss_fail\n'
-  awk -v s="$S0" 'BEGIN { for (i = 0; i <= 60; i++) printf "%d\tb1\toff\t%d\t%d\t%d\t0\t0\t%d\t%d\n", s + 3600 + i * 60, i * 2, i * 50000, i * 10000, i * 2, i * 3
+  awk -v s="$S0" 'BEGIN { for (i = 0; i <= 60; i++) printf "%d\tb1\t%s\t%d\t%d\t%d\t0\t0\t%d\t%d\n", s + 3600 + i * 60, (i ? "off" : "on"), i * 2, i * 50000, i * 10000, i * 2, i * 3
     printf "%d\tb1\ton\t120\t3000000\t700000\t0\t0\t120\t180\n", s + 9000
-    for (i = 0; i <= 60; i++) printf "%d\tb1\toff\t%d\t%d\t%d\t0\t0\t%d\t%d\n", s + 12900 + i * 60, 200 + i, 4000000, 1000000 + i * 60000, 200 + i, 300 + i * 9 }'; } > "$CAP/kstate_trace.tsv"
+    for (i = 0; i <= 60; i++) printf "%d\tb1\t%s\t%d\t%d\t%d\t0\t0\t%d\t%d\n", s + 12900 + i * 60, (i ? "off" : "on"), 200 + i, 4000000, 1000000 + i * 60000, 200 + i, 300 + i * 9 }'; } > "$CAP/kstate_trace.tsv"
 n=0
 for AWKN in mawk original-awk busybox; do
   command -v "$AWKN" >/dev/null 2>&1 || continue

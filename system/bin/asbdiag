@@ -5702,11 +5702,11 @@ if [ "${_wlt_stale:-1}" = 1 ]; then
     NOTE "kernel wakeup sources not readable now (neither debugfs nor /sys/class/wakeup)"
   fi
 fi
-[ -z "$_wlk_now" ] || P "  [WARN] ASB log recorder wakelock held for 10 min or more in one acquisition since this boot: $_wlk_now. A recorder tick holds it for seconds - the lock was stuck and the phone could not suspend under it; stop the log recording (a reboot releases it too) and send this report"
+[ -z "$_wlk_now" ] || P "  [WARN] ASB log recorder wakelock held for 10 min or more in one acquisition since this boot: $_wlk_now. A recorder tick of the eternal log holds it for seconds - there the lock was stuck and the phone could not suspend under it; stop the log recording (a reboot releases it too) and send this report. A capture started by hand (smart sleep, gaming or daily script) holds this lock for its whole run by design - after one of those this line is expected"
 # A snapshot from before this boot is the only witness of a lock the reboot released; one from
 # this boot speaks only when the kernel no longer lists the source.
 if [ -n "${_wlk_snap:-}" ] && { [ "${_wlt_pre:-0}" = 1 ] || [ -z "$_wlk_now" ]; }; then
-  P "  [WARN] ASB log recorder wakelock held for 10 min or more in one acquisition in the snapshot above: $_wlk_snap$([ "${_wlt_pre:-0}" = 1 ] && echo ' (before this boot - the reboot released it)'). A recorder tick holds it for seconds - the lock was stuck and the phone could not suspend under it; send this report"
+  P "  [WARN] ASB log recorder wakelock held for 10 min or more in one acquisition in the snapshot above: $_wlk_snap$([ "${_wlt_pre:-0}" = 1 ] && echo ' (before this boot - the reboot released it)'). A recorder tick of the eternal log holds it for seconds - there the lock was stuck and the phone could not suspend under it; send this report. A capture started by hand (smart sleep, gaming or daily script) holds this lock for its whole run by design"
 fi
 # Apps, resolved by uid. The kernel list above names sources; this names who asked.
 if [ -s /data/adb/asb/wakelock_apps ]; then

@@ -916,10 +916,20 @@ case "$1" in
       _bs=""; IFS='|' read -r _bs _bo < "$SAVE" 2>/dev/null
       case "$_bs" in
         d|[0-9]|[0-9][0-9])
-          # Only with a SIM loaded: before the subscription is read telephony answers with its
-          # default mask, 5G included, and a record dropped on that would leave the SIM's own
-          # LTE-only mask in force with nothing left to give 5G back.
-          _bsim=0; case ",$(getprop gsm.sim.state 2>/dev/null)," in *,LOADED,*) _bsim=1 ;; esac
+          # Only with every SIM in the phone loaded: before a subscription is read telephony
+          # answers with its default mask, 5G included, and a record dropped on that would
+          # leave the SIM's own LTE-only mask in force with nothing left to give 5G back. The
+          # property has one field per slot, so a second SIM that is loaded says nothing about
+          # a data SIM still waiting for its PIN: each field must be LOADED or ABSENT.
+          _bsim=0; _bst="$(getprop gsm.sim.state 2>/dev/null)"
+          case ",$_bst," in
+            *,,*) ;;
+            *,LOADED,*)
+              case ",$(printf '%s' "$_bst" | sed 's/LOADED//g; s/ABSENT//g')," in
+                *[!,]*) ;;
+                *) _bsim=1 ;;
+              esac ;;
+          esac
           if [ "$_bsim" = 1 ] && _bm="$(_get_mask "$_bs")" && [ $(( _bm & NR_BIT )) -ne 0 ]; then
             rm -f "$SAVE" "$SINCE" 2>/dev/null
             [ -f "$SAVE" ] || { _bdrop=1; _stats_add 0 1 0; _log "boot: record said LTE but 5G is allowed - record dropped"; }
