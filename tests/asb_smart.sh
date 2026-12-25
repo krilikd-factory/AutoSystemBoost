@@ -6581,7 +6581,7 @@ int main(void) {
 }
 X
 TZ=UTC0 "$CC" -O1 -Wall -Wno-unused-function -I"$ROOT/src" -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
-out="$(TZ=UTC0 "$T/t")" || { printf '%s\n' "$out" >&2; fail "learner wrong"; }
+out="$(cd "$T" && TZ=UTC0 ./t)" || { printf '%s\n' "$out" >&2; fail "learner wrong"; }
 echo "PASS night window chain: one sample per night, bedtime = the chain's first screen-off, glances and face unlock change nothing, a desk day teaches nothing, a night that begins at 06:08 after an evening awake counts"
 )
 
