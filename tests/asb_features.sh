@@ -12212,6 +12212,16 @@ printf 'call_scr\t1000\t1600\t90\t88\naudio_bt\t1600\t2200\t88\t87\ncall\t2200\t
 O="$(ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$T/cap" 2>/dev/null)"
 printf '%s\n' "$O" | grep -q "^scr	.*	on_min=15	off_min=20	.*	music_min=10$" || fail "digest split: $(printf '%s\n' "$O" | grep '^scr')"
 printf '%s\n' "$O" | grep -q "^phase	name=call_scr	min=10	" && printf '%s\n' "$O" | grep -q "^phase	name=call	min=10	" || fail "call phases not listed: $(printf '%s\n' "$O" | grep '^phase')"
+# Every phase the namer gives is on the right side of the screen in the comparison tool, and
+# the page has a name for it instead of the raw word.
+CMP="$ROOT/tools/asb_capture_compare.py"
+for r in bt_sco bt speaker usb; do
+  for m in "" scr; do
+    ph="$(name $r $m)"; set_=SCREEN_OFF; [ -n "$m" ] && set_=SCREEN_ON
+    grep "^$set_ = " "$CMP" | grep -q "\"$ph\"" || fail "the comparison tool does not count $ph as $set_"
+    grep -q "\"lr_ph_$ph\": " "$ROOT/webroot/i18n/en.json" || fail "no name for the phase $ph on the log page"
+  done
+done
 echo "PASS logkit call phase: sound on the headset's call link is a call, not Bluetooth audio"
 )
 

@@ -25,8 +25,8 @@ import sys
 import tempfile
 import zipfile
 
-SCREEN_ON = {"active", "post_wake", "gaming", "audio_spk_scr", "audio_bt_scr", "audio_wired_scr"}
-SCREEN_OFF = {"idle", "sleep", "audio_spk", "audio_bt", "audio_wired"}
+SCREEN_ON = {"active", "post_wake", "gaming", "audio_spk_scr", "audio_bt_scr", "audio_wired_scr", "audio_scr", "call_scr"}
+SCREEN_OFF = {"idle", "sleep", "audio_spk", "audio_bt", "audio_wired", "audio", "call"}
 DIAG_MARK = "AutoSystemBoost — GLOBAL SYSTEM DIAGNOSTIC"
 
 
