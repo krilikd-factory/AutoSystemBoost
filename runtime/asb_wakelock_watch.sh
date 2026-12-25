@@ -64,8 +64,8 @@ EOF_WL_BSRAW
 # /sys/kernel/debug/wakeup_sources is the kernel's own account and needs no permissions
 # beyond root. active_since is what matters: a source held right now, and for how long.
 asb_wl_snapshot() {
-  _src=/sys/kernel/debug/wakeup_sources
-  [ -r "$_src" ] || return 1
+  _src="${ASB_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"
+  [ -r "$_src" ] || { asb_wl_snapshot_class; return $?; }
   mkdir -p "$D" 2>/dev/null
   # Columns vary between kernels; find active_since by header rather than by position,
   # because assuming column 7 is how this breaks silently on the next SoC.
@@ -80,6 +80,27 @@ asb_wl_snapshot() {
        n && a && $a > 0 {
          printf "%s|%s|%s\n", $n, $a, (c ? $c : 0)
        }' "$_src" 2>/dev/null | sort -t'|' -k2 -rn | head -12 > "$STATE" 2>/dev/null
+  [ -s "$STATE" ]
+}
+# The same three columns from /sys/class/wakeup where debugfs is not exposed (an OP15 build:
+# the list then came from batterystats alone, totals since the last unplug and never "held
+# right now"). active_time_ms is how long a source has been held at this moment, 0 when it is
+# not. One grep over the class, once a pass; a source that goes away mid-read is stepped over.
+asb_wl_snapshot_class() {
+  _cls="${ASB_WAKEUP_CLASS:-/sys/class/wakeup}"
+  [ -d "$_cls" ] || return 1
+  mkdir -p "$D" 2>/dev/null
+  ( cd "$_cls" 2>/dev/null || exit 1
+    grep -H '' wakeup*/name wakeup*/active_time_ms wakeup*/active_count 2>/dev/null ) | awk '
+      { i = index($0, ":"); j = index($0, "/"); if (!i || !j || j > i) next
+        id = substr($0, 1, j - 1); f = substr($0, j + 1, i - j - 1); v = substr($0, i + 1)
+        if (f == "name") nm[id] = v
+        else if (f == "active_time_ms") at[id] = v + 0
+        else if (f == "active_count") ac[id] = v + 0 }
+      END {
+        for (id in nm) if (nm[id] != "" && at[id] > 0) {
+          n = nm[id]; gsub(/[|]/, "_", n); printf "%s|%d|%d\n", n, at[id], ac[id] }
+      }' | sort -t'|' -k2 -rn | head -12 > "$STATE" 2>/dev/null
   [ -s "$STATE" ]
 }
 

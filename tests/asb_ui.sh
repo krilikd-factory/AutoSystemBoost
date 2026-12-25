@@ -18642,7 +18642,8 @@ case "$res" in
   *MODE_IN_CALL*"|SetModeDeathHandler: pid: 4437 uid: 1000 mode: MODE_IN_CALL") : ;;
   *) f "Android 16 mode/owner not read: '$res'" ;;
 esac
-grep -q 'bt|bt_le|bt_sco) _apn="audio_bt"' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "bt_sco not mapped to a Bluetooth audio phase"
+# The call link is its own phase: VoIP calls over a headset were read as Bluetooth audio.
+grep -q 'bt_sco) _apn="call"' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "bt_sco not mapped to the call phase"
 grep -q '\*bt_sco\*|\*BLUETOOTH_SCO\*) _now="call"' "$ROOT/service.sh" || f "live DSP route watcher still calls SCO bt"
 grep -q '\*bt_sco\*|\*BLUETOOTH_SCO\*) _asb_route="call"' "$ROOT/runtime/asb_audio_apply.sh" || f "audio apply still calls SCO bt"
 grep -q 'call:\*) _dsp_ra=0' "$ROOT/runtime/asb_audio_apply.sh" || f "call route not excluded from processing"

@@ -11302,6 +11302,558 @@ printf '%s\n' "$sec" | grep 'Total\|u0a999' >/dev/null && fail "the total or an 
 echo "PASS logkit multicast by app: the capture names the Wi-Fi multicast holders per uid"
 )
 
+t_logkit_wake_class_stretch_runtime() (
+# Runtime (field capture): a build without debugfs left all 215 wake_live rows at
+# "kactive=0|ktop=" and no wakeup_sources block at all, although /sys/class/wakeup holds the same
+# counters. The REAL readers run against a fake class tree: one delta per screen-off stretch,
+# the class read at the first screen-off tick and the first screen-on tick only, and the
+# capture's start/end blocks and delta from the class where debugfs is absent.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit wake class: $*" >&2; exit 1; }
+cat > "$T/run.sh" <<'R'
+ROOT="$1"; T="$2"
+LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
+LK_OUT_DIR="$T/out"; mkdir -p "$LK_OUT_DIR"; LK_WAKELOCK_NAME=asb_logkit_test
+LK_WAKEUP_SOURCES="$T/no_debugfs"; LK_WAKEUP_CLASS="$T/wk"; ASB_LKS_SUSP="$T/ss"; LK_BAT_DIR="$T/bat"; LK_RESUME_REASON_NODE="$T/rr"
+# id name active_count event_count wakeup_count total_time_ms prevent_suspend_time_ms
+src() {
+  mkdir -p "$T/wk/wakeup$1"
+  echo "$2" > "$T/wk/wakeup$1/name"; echo "$3" > "$T/wk/wakeup$1/active_count"; echo "$4" > "$T/wk/wakeup$1/event_count"
+  echo "$5" > "$T/wk/wakeup$1/wakeup_count"; echo "$6" > "$T/wk/wakeup$1/total_time_ms"; echo "$7" > "$T/wk/wakeup$1/prevent_suspend_time_ms"
+  echo 0 > "$T/wk/wakeup$1/active_time_ms"
+}
+reads() { wc -l < "$T/grep.log" | tr -dc '0-9'; }
+mkdir -p "$T/ss" "$T/bat"; echo 100 > "$T/ss/success"; echo 7 > "$T/ss/fail"; echo Discharging > "$T/bat/status"
+printf '318 wlan_wake_irq\n' > "$T/rr"; : > "$T/grep.log"
+src 1 wlan 10 20 5 1000 100; src 2 alarmtimer 3 3 1 50 0; src 3 quiet 1 1 0 5 0; src 9 asb_logkit_test 9 9 0 9999 0
+# The capture's start block and baseline come from the class.
+lk_wakelock_kernel_baseline; lk_wakelock_kernel_snapshot start
+echo "reads_start=$(reads)"
+# Phase boundaries and the 15-minute snapshot never read it.
+lk_wakelock_kernel_snapshot "phase:idle"; lk_wakelock_kernel_snapshot periodic
+echo "reads_after_phase=$(reads)"
+LK_LAST_SCREEN=Awake; lk_wake_stretch_tick 1000
+echo "reads_screen_on=$(reads)"
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick 1100
+echo "reads_first_off=$(reads)"
+src 1 wlan 30 70 25 4000 600
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick 1400
+LK_LAST_SCREEN=Dozing; lk_wake_stretch_tick 1700
+echo "reads_mid=$(reads)"
+# A source that went away and one registered inside the stretch under a reused id.
+src 2 alarmtimer 5 6 2 90 0; rm -r "$T/wk/wakeup3"; src 3 newsrc 2 2 2 20 0
+echo 160 > "$T/ss/success"; echo 9 > "$T/ss/fail"
+LK_LAST_SCREEN=Awake; lk_wake_stretch_tick 3100
+echo "reads_first_on=$(reads)"
+LK_LAST_SCREEN=Awake; lk_wake_stretch_tick 3200
+echo "reads_on_again=$(reads)"
+echo "due=${LK_PN_DUE:-0} off=${LK_PN_OFF:-} on=${LK_PN_ON:-}"
+# The live row no longer claims "0 kernel sources active" where it cannot look.
+LK_TICK_POWER_OK=1; LK_TICK_WL_OK=1; LK_TICK_WAKELOCKS=""
+lk_audio_wakelock_live_row() { :; }
+lk_wakelock_live_row
+src 1 wlan 40 90 30 9000 800; src 9 asb_logkit_test 20 20 0 19999 500
+lk_wakelock_kernel_snapshot end; lk_wakelock_kernel_delta
+# A phone with neither debugfs nor the class: a row with the suspend counts, no sources.
+LK_WAKEUP_CLASS="$T/no_class"
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick 5000; echo 170 > "$T/ss/success"
+LK_LAST_SCREEN=Awake; lk_wake_stretch_tick 5100
+R
+suite() {
+  out="$(sh "$T/run.sh" "$ROOT" "$1" 2>&1)" || fail "run ($2): $out"
+  d="$1/out/wake_kernel_delta.tsv"
+  g() { printf '%s\n' "$out" | sed -n "s/^$1=//p"; }
+  [ "$(g reads_start)" = 2 ] || fail "$2: baseline and start block should be one class read each: $out"
+  [ "$(g reads_after_phase)" = 2 ] || fail "$2: a phase boundary or the periodic snapshot read the class: $out"
+  [ "$(g reads_screen_on)" = 2 ] || fail "$2: a screen-on tick outside a stretch read the class"
+  [ "$(g reads_first_off)" = 3 ] || fail "$2: first screen-off tick did not read the class once: $out"
+  [ "$(g reads_mid)" = 3 ] || fail "$2: the class was read on a tick inside the stretch: $out"
+  [ "$(g reads_first_on)" = 4 ] || fail "$2: first screen-on tick did not read the class once: $out"
+  [ "$(g reads_on_again)" = 4 ] || fail "$2: a later screen-on tick read the class: $out"
+  grep -qx "S	1100	3100	2000	60	2	screen_on	battery	3" "$d" || fail "$2: stretch row: $(cat "$d")"
+  grep -qx "W	1100	wlan	20	50	20	3000	500" "$d" || fail "$2: wlan delta: $(cat "$d")"
+  grep -qx "W	1100	alarmtimer	1	3	2	40	0" "$d" || fail "$2: alarmtimer delta: $(cat "$d")"
+  # A reused id under another name counts from zero, not against the source that left.
+  grep -qx "W	1100	newsrc	2	2	2	20	0" "$d" || fail "$2: source registered inside the stretch: $(cat "$d")"
+  [ "$(grep -c '^W	1100	' "$d")" = 3 ] || fail "$2: unchanged or departed sources listed: $(cat "$d")"
+  [ "$(grep -c '^R	' "$d")" = 4 ] && grep -qx "R	1400	318 wlan_wake_irq" "$d" || fail "$2: one resume-reason row per screen-off tick: $(cat "$d")"
+  grep -qx "S	5000	5100	100	10	0	screen_on	battery	-" "$d" || fail "$2: stretch without the class: $(cat "$d")"
+  printf '%s\n' "$out" | grep -qx 'due=1 off=1100 on=3100' || fail "$2: a 2000 s stretch did not arm the post-night snapshot: $out"
+  grep -q '|kactive=?|ktop=|plocks=' "$1/out/wake_live.txt" || fail "$2: live row claims a kernel-source count without debugfs: $(cat "$1/out/wake_live.txt")"
+  ws="$1/out/wake_sources.txt"
+  [ "$(grep -c '^===== wakeup_sources ' "$ws")" = 3 ] || fail "$2: start, end and delta blocks expected: $(cat "$ws")"
+  grep -q '^===== wakeup_sources phase:\|^===== wakeup_sources periodic' "$ws" && fail "$2: a class block per phase"
+  grep -q '^# from /sys/class/wakeup' "$ws" || fail "$2: the block does not say where it came from"
+  sed -n '/^===== wakeup_sources start/,/^$/p' "$ws" | grep -q '^wlan  *active=10  *active_since_ms=0  *total_ms=1000  *prevent_suspend_ms=100 ' || fail "$2: start block row: $(cat "$ws")"
+  sed -n '/DELTA over capture/,/^$/p' "$ws" | sed -n 3p | grep -q '^wlan  *8000  *700 ' || fail "$2: capture delta: $(cat "$ws")"
+  grep -q '^asb_logkit_test ' "$ws" && fail "$2: the recorder's own lock in a block or the delta: $(cat "$ws")"
+  return 0
+}
+n=0
+for AWKN in mawk original-awk busybox awk; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  [ "$AWKN" = awk ] && [ "$n" -gt 0 ] && continue
+  D="$T/$AWKN"; mkdir -p "$D/bin"; b="$(command -v "$AWKN")"; [ "$AWKN" = busybox ] && b="$b awk"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$b" > "$D/bin/awk"
+  # Counts every read of the class: one grep process each.
+  printf '#!/bin/sh\ncase "$*" in *wakeup[0-9]*/name*) echo x >> "%s/grep.log" ;; esac\nexec %s "$@"\n' "$D" "$(command -v grep)" > "$D/bin/grep"
+  chmod +x "$D/bin/awk" "$D/bin/grep"
+  ( PATH="$D/bin:$PATH"; export PATH; suite "$D" "$AWKN" ) || exit 1
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] || fail "no awk to run with"
+REC="$ROOT/tools/logkit/asb_log_full_day.sh"
+grep -q 'lk_wake_stretch_tick "\$_now"' "$REC" || fail "the recorder does not bracket screen-off stretches"
+# The every-tick row stays off the class: 300 directories a tick is what the bracket avoids.
+sed -n '/^lk_wakelock_live_row() {/,/^}/p' "$COMMON" | grep -q 'lk_wk_class_read\|sys/class/wakeup/' && fail "the live row reads the class on every tick"
+echo "PASS logkit wake class: kernel wake sources per screen-off stretch from /sys/class/wakeup, read at the two ends only"
+)
+
+t_wakelock_class_snapshot_runtime() (
+# Runtime (field capture): without debugfs the watcher's list of what holds the CPU came
+# from batterystats alone. The REAL asb_wl_snapshot falls back to /sys/class/wakeup with the
+# same three columns (name | ms held now | times taken), and still hands over to batterystats
+# when nothing is held or the class is missing.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$ROOT/runtime/asb_wakelock_watch.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wakelock class snapshot: $*" >&2; fail=1; }
+{ sed -n '/^asb_wl_snapshot() {/,/^}/p' "$SRC"; sed -n '/^asb_wl_snapshot_class() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
+grep -q '^asb_wl_snapshot_class() {' "$T/fns.sh" || f "class reader not found"
+src() { mkdir -p "$T/wk/wakeup$1"; echo "$2" > "$T/wk/wakeup$1/name"; echo "$3" > "$T/wk/wakeup$1/active_time_ms"; echo "$4" > "$T/wk/wakeup$1/active_count"; }
+src 0 alarmtimer 0 41; src 1 wlan_rx 1500 310; src 2 'odd|name' 20 2; src 3 qup_uart 734000 1
+mkdir -p "$T/wk/wakeup4"; echo half > "$T/wk/wakeup4/name"      # a source caught mid-registration
+snap() { ( D="$T/d"; STATE="$T/d/wakelock_top"; ASB_WAKEUP_SOURCES="$1"; ASB_WAKEUP_CLASS="$2"; . "$T/fns.sh"; asb_wl_snapshot ); }
+snap "$T/no_debugfs" "$T/wk" || f "class snapshot returned failure"
+exp='qup_uart|734000|1
+wlan_rx|1500|310
+odd_name|20|2'
+[ "$(cat "$T/d/wakelock_top" 2>/dev/null)" = "$exp" ] || f "rows: $(cat "$T/d/wakelock_top" 2>/dev/null)"
+# Nothing held right now: failure, so the batterystats fallback of the main flow takes over.
+for i in 1 2 3; do echo 0 > "$T/wk/wakeup$i/active_time_ms"; done
+snap "$T/no_debugfs" "$T/wk" && f "an idle class read as a snapshot"
+snap "$T/no_debugfs" "$T/no_class" && f "a missing class read as a snapshot"
+# debugfs, where it exists, stays the source.
+printf 'name\tactive_count\tevent_count\twakeup_count\texpire_count\tactive_since\ttotal_time\tmax_time\tlast_change\tprevent_suspend_time\n' > "$T/dbg"
+printf 'dbg_src\t7\t7\t0\t0\t900\t5000\t900\t1\t0\nidle_src\t1\t1\t0\t0\t0\t10\t10\t1\t0\n' >> "$T/dbg"
+echo 99 > "$T/wk/wakeup1/active_time_ms"
+snap "$T/dbg" "$T/wk" || f "debugfs snapshot returned failure"
+[ "$(cat "$T/d/wakelock_top" 2>/dev/null)" = 'dbg_src|900|7' ] || f "debugfs not preferred: $(cat "$T/d/wakelock_top" 2>/dev/null)"
+grep -q '^asb_wl_snapshot || asb_wl_snapshot_bs || :$' "$SRC" || f "main flow no longer falls back to batterystats"
+[ "$fail" = 0 ] || exit 1
+echo "PASS wakelock class snapshot: the watcher names what is held now from /sys/class/wakeup when debugfs is absent"
+)
+
+t_logkit_postnight_snapshot_runtime() (
+# Runtime (13R fleet log): the recorder lost the night it is there to explain - the last
+# batterystats and network snapshots were taken before the night began and the Wi-Fi chip's
+# counter was back at zero in the next epoch. The REAL stretch tracker, snapshot and digest run
+# against stub dumps: one snapshot half a minute after the screen came on from 30 minutes or
+# more of screen-off (not on the tick of the unlock, not on a busy tick, not in the dark), one
+# before an epoch closes and one on a stop that caught the night; uids and ports are kept,
+# addresses are not; the digest says "night wakes: N per hour ..." in one row.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit post-night snapshot: $*" >&2; exit 1; }
+export TZ=UTC
+cat > "$T/dumpsys" <<'S'
+#!/bin/sh
+echo "$1" >> "$DUMP_LOG"
+case "$1" in
+  wifi) echo "Wlan Wake Reasons: totalCmdEventWake 2 totalDriverFwLocalWake 3 totalRxDataWake 1400 rxUnicast 1340 rxMulticast 40 rxBroadcast 20 icmp 0 cmdEventWakeCntArray[0] 5" ;;
+  batterystats) cat "$BS_FILE" ;;
+  connmetrics) [ -n "${CM_FILE:-}" ] && cat "$CM_FILE" ;;
+esac
+exit 0
+S
+cat > "$T/bs" <<'B'
+Battery History (2% used, 10KB used of 4096KB, 100 strings using 5KB):
+                    0 (15) RESET:TIME: 2026-12-23-20-00-00
+  12-23 22:10:00.000 (2) 080 wake_reason=0:"25 pm8xxx_rtc_alarm"
+  12-23 23:10:00.120 (2) 079 wake_reason=0:"318 wlan_wake_irq"
+  12-24 01:10:00.120 (2) 078 wake_reason=0:"318 wlan_wake_irq"
+  12-24 02:10:00.120 (2) 078 wake_reason=0:"318 wlan_wake_irq"
+  12-24 03:10:00.120 (2) 077 wake_reason=0:"Abort: Last active Wakeup Source: qrtr_ws_cmd"
+  12-24 05:30:00.120 (2) 077 wake_reason=0:"gpio_keys pwrkey"
+B
+cat > "$T/cm" <<'C'
+metrics events:
+network statistics:
+packet wakeup events:
+WakeupStats(wlan0, 21600s, total: 900, root: 0, system: 10, apps: 880, non-apps: 4, no uid: 6, l2 unicast/multicast/broadcast: 880/12/8, ethertype 0x800: 700, ethertype 0x86dd: 200, ipNxtHdr 6: 850, ipNxtHdr 17: 50)
+WakeupEvent(01:02:03.004, wlan0, uid: 10123, eth=0x800, dstMac=aa:bb:cc:dd:ee:ff, ipNxtHdr=6, srcIp=203.0.113.7, dstIp=192.168.1.20, srcPort=5228, dstPort=40001)
+WakeupEvent(01:02:20.004, wlan0, uid: 10123, eth=0x800, dstMac=aa:bb:cc:dd:ee:ff, ipNxtHdr=6, srcIp=203.0.113.7, dstIp=192.168.1.20, srcPort=5228, dstPort=40001)
+WakeupEvent(01:02:40.004, wlan0, uid: 10123, eth=0x86dd, dstMac=aa:bb:cc:dd:ee:ff, ipNxtHdr=6, srcIp=2001:db8::7, dstIp=2001:db8::20, srcPort=5228, dstPort=40002)
+WakeupEvent(01:03:03.004, wlan0, uid: 10200, eth=0x800, dstMac=aa:bb:cc:dd:ee:ff, ipNxtHdr=6, srcIp=198.51.100.9, dstIp=192.168.1.20, srcPort=993, dstPort=51000)
+WakeupEvent(01:04:03.004, wlan0, uid: -1, eth=0x806, dstMac=ff:ff:ff:ff:ff:ff)
+C
+# Shared preamble of every scenario: the real common file, a six-hour stretch from 23:00 UTC.
+cat > "$T/pre.sh" <<'R'
+ROOT="$1"; T="$2"
+LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
+LK_OUT_DIR="$T/out"; mkdir -p "$LK_OUT_DIR"; LK_WAKELOCK_NAME=asb_logkit_test
+LK_WAKEUP_CLASS="$T/no_class"; ASB_LKS_SUSP="$T/ss"; LK_BAT_DIR="$T/bat"; LK_RESUME_REASON_NODE="$T/no_reason"
+mkdir -p "$T/ss" "$T/bat"; echo 100 > "$T/ss/success"; echo 7 > "$T/ss/fail"; echo "${BAT_STATUS:-Discharging}" > "$T/bat/status"
+printf '10123 com.example.chat\n10200 com.example.mail\n' > "$LK_OUT_DIR/uid_map.txt"
+{ echo '===== NETWORK [hourly] 2026-12-23T22:00:00Z ====='
+  echo '  wifi_wake: totalCmdEventWake 1 totalDriverFwLocalWake 1 totalRxDataWake 100 rxUnicast 60 rxMulticast 30 rxBroadcast 10 icmp 0'; echo; } > "$LK_OUT_DIR/network_trace.txt"
+OFF=1798066800; ON=$((OFF + 21600))
+snaps() { if [ -f "$LK_OUT_DIR/night_wakes.txt" ]; then grep -c '^===== POSTNIGHT' "$LK_OUT_DIR/night_wakes.txt"; else echo 0; fi; }
+night() {
+  LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick "$OFF"
+  echo 1300 > "$T/ss/success"; echo 607 > "$T/ss/fail"
+}
+R
+run() { # $1 = scenario dir, $2 = scenario body
+  mkdir -p "$1/bin"; cp "$T/dumpsys" "$1/bin/dumpsys"; chmod +x "$1/bin/dumpsys"
+  { cat "$T/pre.sh"; printf '%s\n' "$2"; } > "$1/run.sh"
+  ( PATH="$1/bin:$PATH" DUMP_LOG="$1/dumps" BS_FILE="$T/bs" sh "$1/run.sh" "$ROOT" "$1" 2>&1 )
+}
+dig() { ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$1/out" 2>/dev/null | grep '^nwake	' || :; }
+
+# 1. The morning unlock, with a ROM that marks wakeup packets.
+S="$T/a"; export CM_FILE="$T/cm"
+out="$(run "$S" '
+night
+LK_LAST_SCREEN=Awake; LK_WOKE_AT=$ON; lk_wake_stretch_tick $ON
+lk_postnight_tick $ON 0;            echo "at_unlock=$(snaps)"
+lk_postnight_tick $((ON + 20)) 0;   echo "at_20s=$(snaps)"
+lk_postnight_tick $((ON + 45)) 1;   echo "busy_tick=$(snaps)"
+LK_LAST_SCREEN=Asleep; lk_postnight_tick $((ON + 50)) 0; echo "dark=$(snaps)"
+LK_LAST_SCREEN=Awake;  lk_postnight_tick $((ON + 60)) 0; echo "taken=$(snaps)"
+lk_postnight_tick $((ON + 120)) 0;  echo "again=$(snaps)"
+# The next half-hour rest the same hour: its stretch row is written, no second snapshot.
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick $((ON + 200))
+LK_LAST_SCREEN=Awake; LK_WOKE_AT=$((ON + 2100)); lk_wake_stretch_tick $((ON + 2100))
+lk_postnight_tick $((ON + 2140)) 0; echo "same_hour=$(snaps)"
+')"
+g() { printf '%s\n' "$out" | sed -n "s/^$1=//p"; }
+[ "$(g at_unlock)" = 0 ] || fail "snapshot on the tick of the unlock: $out"
+[ "$(g at_20s)" = 0 ] || fail "snapshot 20 s after the unlock: $out"
+[ "$(g busy_tick)" = 0 ] || fail "snapshot on a tick that ran the report or the hourly snapshot: $out"
+[ "$(g dark)" = 0 ] || fail "snapshot with the screen off: $out"
+[ "$(g taken)" = 1 ] || fail "no snapshot a minute after the unlock: $out"
+[ "$(g again)" = 1 ] || fail "the snapshot repeated: $out"
+[ "$(g same_hour)" = 1 ] || fail "a second snapshot inside the hour: $out"
+[ "$(tr '\n' ' ' < "$S/dumps")" = "wifi batterystats connmetrics " ] || fail "dumps taken: $(tr '\n' ' ' < "$S/dumps")"
+nw="$S/out/night_wakes.txt"
+grep -q '^===== POSTNIGHT \[wake\] ' "$nw" || fail "header: $(cat "$nw")"
+grep -qx 'stretch: off_epoch=1798066800 on_epoch=1798088400 off_s=21600 suspend_ok=1200 suspend_fail=600 power=battery' "$nw" || fail "stretch line: $(cat "$nw")"
+grep -q '^  wifi_wake: .* totalRxDataWake 1400 rxUnicast 1340 ' "$nw" || fail "Wi-Fi wake counters: $(cat "$nw")"
+# Only the resumes inside the stretch: the 22:10 alarm and the 05:30 power key are outside it.
+grep -qx 'wake_reason: window=stretch n=4' "$nw" && grep -q '^  x3  *"318 wlan_wake_irq"$' "$nw" || fail "wake reasons of the stretch: $(cat "$nw")"
+grep -q 'pm8xxx_rtc_alarm\|pwrkey' "$nw" && fail "a resume outside the stretch was counted: $(cat "$nw")"
+grep -qx 'wakeup_stats: iface=wlan0 dur_s=21600 total=900 root=0 system=10 apps=880 non_apps=4 no_uid=6 l2_unicast=880 l2_multicast=12 l2_broadcast=8 proto_6=850 proto_17=50' "$nw" || fail "wakeup stats: $(cat "$nw")"
+grep -qx 'wakeup_event: n=3 iface=wlan0 uid=10123 app=com.example.chat proto=6 src_port=5228 dst_port=various(2)' "$nw" || fail "top sender: $(cat "$nw")"
+grep -qx 'wakeup_event: n=1 iface=wlan0 uid=10200 app=com.example.mail proto=6 src_port=993 dst_port=51000' "$nw" || fail "second sender: $(cat "$nw")"
+# uid and ports only: no hardware or network address, no event time.
+grep -qiE '([0-9a-f]{2}:){5}[0-9a-f]{2}|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|2001:db8|dstMac|srcIp|dstIp|01:02:03' "$nw" && fail "an address or event time was kept: $(cat "$nw")"
+grep -q '^===== NETWORK \[postnight\] ' "$S/out/network_trace.txt" || fail "the chip counters did not join the network trace"
+[ "$(grep -c '^S	' "$S/out/wake_kernel_delta.tsv")" = 2 ] || fail "stretch rows: $(cat "$S/out/wake_kernel_delta.tsv")"
+row="$(dig "$S")"
+printf '%s\n' "$row" | grep -q "^nwake	off_min=360	per_h=200.0	fail_h=100.0	power=battery	wifi_pct=75	uni_pct=98	attr=1	top_uid=10123	top_app=com.example.chat	top_port=5228	top_proto=6	top_n=3	ev=5	src=wake	text=night wakes: 200 per hour, Wi-Fi unicast 98 %, top uid 10123 (com.example.chat) port 5228: 3 of the last 5 marked packets$" || fail "digest row: $row"
+
+# 2. A ROM without wakeup packet marks, a night on the charger, and a glance plus a short pause
+#    before the snapshot: it still describes the night, and says the sender is not attributable.
+S="$T/b"; export CM_FILE=""
+out="$(BAT_STATUS=Charging run "$S" '
+night
+LK_LAST_SCREEN=Awake; LK_WOKE_AT=$ON; lk_wake_stretch_tick $ON
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick $((ON + 40)); lk_postnight_tick $((ON + 40)) 0
+LK_LAST_SCREEN=Awake; LK_WOKE_AT=$((ON + 340)); lk_wake_stretch_tick $((ON + 340)); lk_postnight_tick $((ON + 340)) 0
+lk_postnight_tick $((ON + 380)) 0; echo "taken=$(snaps)"
+')"
+[ "$(g taken)" = 1 ] || fail "no snapshot after the glance: $out"
+grep -q '^stretch: off_epoch=1798066800 on_epoch=1798088400 off_s=21600 .* power=charger$' "$S/out/night_wakes.txt" || fail "the short pause replaced the night: $(cat "$S/out/night_wakes.txt")"
+grep -q '^wakeup_stats: none' "$S/out/night_wakes.txt" || fail "no plain line for a ROM without marks: $(cat "$S/out/night_wakes.txt")"
+row="$(dig "$S")"
+printf '%s\n' "$row" | grep -q "	power=charger	.*	attr=0	top_uid=-	.*	text=night wakes: 200 per hour (on the charger), Wi-Fi unicast 98 %, sender not attributable on this ROM$" || fail "digest row without attribution: $row"
+
+# 3. An update closes the epoch in the dark: the open stretch gets its row and the snapshot is taken.
+#    Here the marked packets belong to no app socket, and Android has already cleared the
+#    per-interface totals: the events alone still say so.
+printf 'WakeupEvent(02:00:0%s.000, wlan0, uid: -1, eth=0x806, dstMac=ff:ff:ff:ff:ff:ff)\n' 1 2 > "$T/cm_nouid"
+S="$T/c"; export CM_FILE="$T/cm_nouid"
+out="$(run "$S" '
+night
+date() { case "$*" in +%s) echo $ON ;; *) command date "$@" ;; esac; }
+lk_postnight_epoch_close; echo "taken=$(snaps)"
+')"
+[ "$(g taken)" = 1 ] || fail "no snapshot before the epoch closed: $out"
+grep -q '^===== POSTNIGHT \[epoch_close\] ' "$S/out/night_wakes.txt" || fail "epoch-close header: $(cat "$S/out/night_wakes.txt")"
+grep -qx 'S	1798066800	1798088400	21600	1200	600	epoch_close	battery	-' "$S/out/wake_kernel_delta.tsv" || fail "epoch-close stretch row: $(cat "$S/out/wake_kernel_delta.tsv")"
+dig "$S" | grep -q '	attr=1	top_uid=-1	.*	src=epoch_close	text=night wakes: 200 per hour, Wi-Fi unicast 98 %, most marked packets had no owning uid (not an app socket): 2 of the last 2$' || fail "digest row of the epoch-close snapshot: $(dig "$S")"
+
+# 4. A stop: with the night still without its snapshot one is taken; a stop after a short pause takes none.
+S="$T/d"; export CM_FILE="$T/cm"
+out="$(run "$S" '
+night
+date() { case "$*" in +%s) echo $ON ;; *) command date "$@" ;; esac; }
+lk_postnight_finalize; echo "taken=$(snaps)"
+lk_postnight_finalize; echo "twice=$(snaps)"
+')"
+[ "$(g taken)" = 1 ] && [ "$(g twice)" = 1 ] || fail "stop inside the night: $out"
+grep -q '^===== POSTNIGHT \[stop\] ' "$S/out/night_wakes.txt" || fail "stop header: $(cat "$S/out/night_wakes.txt")"
+S="$T/e"
+out="$(run "$S" '
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick "$OFF"
+date() { case "$*" in +%s) echo $((OFF + 300)) ;; *) command date "$@" ;; esac; }
+lk_postnight_finalize; echo "taken=$(snaps)"
+')"
+[ "$(g taken)" = 0 ] || fail "a stop after a five-minute pause took a snapshot: $out"
+[ ! -s "$S/dumps" ] || fail "a stop after a five-minute pause ran dumps: $(cat "$S/dumps")"
+grep -q '^S	1798066800	1798067100	300	.*	stop	' "$S/out/wake_kernel_delta.tsv" || fail "the open stretch got no row at the stop"
+[ -z "$(dig "$S")" ] || fail "digest printed night wakes without a night: $(dig "$S")"
+
+# Wiring in the recorder: after the heavy jobs of the tick, before the epoch report, in finalize.
+REC="$ROOT/tools/logkit/asb_log_full_day.sh"
+grep -q 'lk_postnight_tick "\$_now" "\$_pn_busy"' "$REC" || fail "recorder loop does not call the post-night tick"
+sed -n '/^lk_epoch_runtime_guard() {/,/^}/p' "$REC" | awk '/lk_postnight_epoch_close/ { a = NR } /lk_epoch_close_report/ { b = NR } END { exit !(a && b && a < b) }' || fail "epoch close does not snapshot before its report"
+sed -n '/^lk_finalize() {/,/^}/p' "$REC" | grep -q 'lk_postnight_finalize' || fail "finalize does not close the stretch"
+echo "PASS logkit post-night snapshot: the night's wake evidence is kept (uid and ports, no addresses) and the digest names the rate and the sender"
+)
+
+t_logkit_call_phase_runtime() (
+# Runtime (field capture): 29 minutes of VoIP calls over a headset's call link (bt_sco)
+# were booked as audio_bt_scr and read as media time with the screen on. The REAL phase namer:
+# the call link is its own phase, and the digest keeps it out of the music minutes.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+REC="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit call phase: $*" >&2; exit 1; }
+sed -n '/^lk_audio_phase_name() {/,/^}/p' "$REC" > "$T/fn.sh"
+grep -q '^lk_audio_phase_name() {' "$T/fn.sh" || fail "phase namer not found"
+name() { ( LK_AUDIO_ROUTE="$1"; . "$T/fn.sh"; lk_audio_phase_name ${2:-} ); }
+[ "$(name bt_sco)" = call ] || fail "call link, screen off: $(name bt_sco)"
+[ "$(name bt_sco scr)" = call_scr ] || fail "call link, screen on: $(name bt_sco scr)"
+[ "$(name bt)" = audio_bt ] && [ "$(name bt_le scr)" = audio_bt_scr ] || fail "Bluetooth playback renamed"
+[ "$(name speaker scr)" = audio_spk_scr ] && [ "$(name usb)" = audio_wired ] && [ "$(name other)" = audio ] || fail "other routes renamed"
+# A long call in the dark is not a night, and the screen-off bookkeeping treats it like the
+# other screen-off sound phases.
+sed -n '/^lk_detect_phase() {/,/^}/p' "$REC" | grep -q '"\$_off_for" -ge 1200 \] 2>/dev/null && \[ "\$LK_AUDIO_ROUTE" != "bt_sco" \]' || fail "a long call would be booked as sleep"
+sed -n '/^lk_phase_ledger_row() {/,/^}/p' "$REC" | grep -q 'gap|idle|sleep|audio|audio_bt|audio_spk|audio_wired|call)' || fail "wake holders skip the call phase"
+sed -n '/^lk_capture_screenoff_class_row() {/,/^}/p' "$REC" | grep -q 'audio_wired|audio|call) : ;;' || fail "screen-off class skips the call phase"
+grep -q '^      audio\*|call\*)$' "$REC" || fail "no audio snapshot on entering a call"
+grep -q "^    echo \"\* 'call' = sound on the headset's call link" "$REC" || fail "report legend does not explain the phase"
+# Digest: the call is screen time or screen-off time like any phase, but not music.
+mkdir -p "$T/cap"
+printf 'call_scr\t1000\t1600\t90\t88\naudio_bt\t1600\t2200\t88\t87\ncall\t2200\t2800\t87\t86\naudio_bt_scr\t2800\t3100\t86\t85\n' > "$T/cap/phase_ledger.tsv"
+O="$(ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$T/cap" 2>/dev/null)"
+printf '%s\n' "$O" | grep -q "^scr	.*	on_min=15	off_min=20	.*	music_min=10$" || fail "digest split: $(printf '%s\n' "$O" | grep '^scr')"
+printf '%s\n' "$O" | grep -q "^phase	name=call_scr	min=10	" && printf '%s\n' "$O" | grep -q "^phase	name=call	min=10	" || fail "call phases not listed: $(printf '%s\n' "$O" | grep '^phase')"
+echo "PASS logkit call phase: sound on the headset's call link is a call, not Bluetooth audio"
+)
+
+t_logkit_nr_carrier_lines_runtime() (
+# Runtime (field capture): the report read "LTE and 5G together in 5 of 5 checks" from the
+# status-bar icon override, and the capture held nothing that could confirm or refute it. The
+# REAL lk_nr_carrier_lines keeps the NR state flags and the physical channel list - radio type,
+# band, bandwidth, connection status - and no cell, subscriber or SIM identifier.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit 5G carrier lines: $*" >&2; exit 1; }
+cat > "$T/reg" <<'D'
+last known state:
+  Phone Id=0
+    mCallState=0
+    mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), mChannelNumber=1650, duplexMode()=1, mCellBandwidths=[20000], mOperatorAlphaLong=Example Net, mOperatorNumeric=00101, mNetworkRegistrationInfos=[NetworkRegistrationInfo{ domain=CS transportType=WWAN registrationState=HOME accessNetworkTechnology=LTE rejectCause=0 cellIdentity=CellIdentityLte:{ mCi=1234567 mPci=321 mTac=4567 mEarfcn=1650 mBands=[3] mBandwidth=20000 mMcc=001 mMnc=01 mAlphaLong=Example Net} voiceSpecificInfo=VoiceSpecificRegistrationInfo { mCssSupported=false} dataSpecificInfo=null nrState=**** rRplmn=00101 isUsingCarrierAggregation=false}, NetworkRegistrationInfo{ domain=PS transportType=WWAN registrationState=HOME accessNetworkTechnology=LTE rejectCause=0 cellIdentity=CellIdentityLte:{ mCi=1234567 mPci=321 mTac=4567 mEarfcn=1650 mBands=[3] mBandwidth=20000 mMcc=001 mMnc=01} voiceSpecificInfo=null dataSpecificInfo=android.telephony.DataSpecificRegistrationInfo :{ maxDataCalls = 16 isDcNrRestricted = false isNrAvailable = true isEnDcAvailable = true mLteAttachResultType = 0 } nrState=**** rRplmn=00101 isUsingCarrierAggregation=true}, NetworkRegistrationInfo{ domain=PS transportType=WLAN registrationState=NOT_REG_OR_SEARCHING accessNetworkTechnology=UNKNOWN nrState=**** isUsingCarrierAggregation=false}], mNrFrequencyRange=0, mOperatorAlphaLongRaw=Example Net}
+    mCellIdentity=CellIdentityLte:{ mCi=1234567 mPci=321 mTac=4567 mEarfcn=1650 mBands=[3]}
+    mTelephonyDisplayInfo=TelephonyDisplayInfo {network=LTE, overrideNetwork=NR_NSA, isRoaming=false}
+    mPhysicalChannelConfigs=[{mConnectionStatus=PrimaryServing,mCellBandwidthDownlinkKhz=20000,mCellBandwidthUplinkKhz=20000,mNetworkType=LTE,mFrequencyRange=MID,mDownlinkChannelNumber=1650,mUplinkChannelNumber=19650,mContextIds=[1, 2],mPhysicalCellId=321,mBand=3,mDownlinkFrequency=1845000,mUplinkFrequency=1750000}, {mConnectionStatus=SecondaryServing,mCellBandwidthDownlinkKhz=100000,mCellBandwidthUplinkKhz=100000,mNetworkType=NR,mFrequencyRange=HIGH,mDownlinkChannelNumber=636666,mUplinkChannelNumber=2147483647,mContextIds=[1],mPhysicalCellId=77,mBand=78,mDownlinkFrequency=3549990,mUplinkFrequency=2147483647}]
+    mLine1Number=+15550100
+  Phone Id=1
+    mCallState=0
+    mServiceState={mVoiceRegState=1(OUT_OF_SERVICE), mNetworkRegistrationInfos=[], mNrFrequencyRange=0}
+    mPhysicalChannelConfigs=[]
+D
+mkdir -p "$T/bin" "$T/out"
+printf '#!/bin/sh\n[ "$1" = telephony.registry ] && cat "%s/reg"\nexit 0\n' "$T" > "$T/bin/dumpsys"; chmod +x "$T/bin/dumpsys"
+cat > "$T/run.sh" <<'R'
+ROOT="$1"; T="$2"
+LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
+LK_OUT_DIR="$T/out"; MODDIR="$T/mod"
+echo "--- lines"; lk_nr_carrier_lines < "$T/reg"
+echo "--- empty"; echo "nothing of the kind" | lk_nr_carrier_lines
+lk_snapshot_network hourly >/dev/null 2>&1
+R
+suite() {
+  out="$(sh "$T/run.sh" "$ROOT" "$T" 2>&1)" || fail "run ($1): $out"
+  l="$(printf '%s\n' "$out" | sed -n '/^--- lines$/,/^--- empty$/p')"
+  printf '%s\n' "$l" | grep -qx '  nr_state: phone=0 accessNetworkTechnology=LTE nrState=\*\*\*\* isDcNrRestricted = false isNrAvailable = true isEnDcAvailable = true isUsingCarrierAggregation=true mNrFrequencyRange=0' || fail "$1: NR state line: $l"
+  printf '%s\n' "$l" | grep -qx '  phys_chan: phone=0 n=2 {mConnectionStatus=PrimaryServing,mNetworkType=LTE,mBand=3,mCellBandwidthDownlinkKhz=20000} {mConnectionStatus=SecondaryServing,mNetworkType=NR,mBand=78,mCellBandwidthDownlinkKhz=100000}' || fail "$1: channel list: $l"
+  printf '%s\n' "$l" | grep -qx '  phys_chan: phone=1 n=0' || fail "$1: empty list of the second slot: $l"
+  printf '%s\n' "$out" | sed -n '/^--- empty$/,$p' | grep -qx '  nr_state: not in this dump' || fail "$1: a dump without the fields: $out"
+  printf '%s\n' "$out" | sed -n '/^--- empty$/,$p' | grep -qx '  phys_chan: not in this dump' || fail "$1: a dump without the list: $out"
+  # No cell id, physical cell id, tracking area, channel number, frequency, operator or number.
+  printf '%s\n' "$l" | grep -qE 'mCi|mPci|mTac|PhysicalCellId|ChannelNumber|Frequency=|mMcc|mMnc|Plmn|Example Net|00101|1234567|15550100|ContextIds' && fail "$1: an identifier was kept: $l"
+  return 0
+}
+n=0
+for AWKN in mawk original-awk busybox awk; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  [ "$AWKN" = awk ] && [ "$n" -gt 0 ] && continue
+  mkdir -p "$T/$AWKN"; b="$(command -v "$AWKN")"; [ "$AWKN" = busybox ] && b="$b awk"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$b" > "$T/$AWKN/awk"; chmod +x "$T/$AWKN/awk"
+  ( PATH="$T/$AWKN:$T/bin:$PATH"; export PATH; suite "$AWKN" ) || exit 1
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] || fail "no awk to run with"
+# Every network snapshot carries the two lines (the real lk_snapshot_network ran above).
+nt="$T/out/network_trace.txt"
+[ "$(grep -c '^  nr_state: phone=0 ' "$nt")" = "$n" ] && [ "$(grep -c '^  phys_chan: phone=0 n=2 ' "$nt")" = "$n" ] || fail "snapshot lacks the lines: $(cat "$nt" 2>/dev/null)"
+grep '^  nr_state:\|^  phys_chan:' "$nt" | grep -qE 'mCi|mPci|PhysicalCellId|ChannelNumber|Frequency=|15550100' && fail "the snapshot's lines carry an identifier"
+echo "PASS logkit 5G carrier lines: NR state and the physical channel list are recorded without identifiers"
+)
+
+t_logkit_listed_not_held_runtime() (
+# Runtime (field capture): the report named a step counter's lock "held in 20 % of
+# samples, longest 0 min" although every sample listed it without an ACQ= age - the limit on it
+# was working. The REAL lk_emit_live_wakelock_holders counts such a lock apart, and the digest's
+# holder rows ("who prevented sleep") do not get it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit listed, not held: $*" >&2; exit 1; }
+O="$T/cap"; mkdir -p "$O"
+echo "epoch|datetime|phase|screen|bl_raw|bl_max|bl_pct|refresh_hz|bat_mA|wake|disp_state" > "$O/display_trace.txt"
+printf '10501 com.example.steps\n10502 com.example.proxy\n' > "$O/uid_map.txt"
+: > "$O/wake_live.txt"
+i=0
+while [ "$i" -lt 10 ]; do
+  e=$((1000 + i * 300)); echo "$e|d|sleep|0|0|4094|0||-60||" >> "$O/display_trace.txt"
+  l="$e|kactive=?|ktop=|plocks="
+  # The proxy's lock is held in every sample; the step counter's is listed in four, never acquired.
+  l="${l}PARTIAL_WAKE_LOCK                 'Proxy::Service' ACQ=-$((i * 5 + 1))m2s3ms LONG (uid=10502 pid=77);"
+  [ "$i" -lt 4 ] && l="${l}PARTIAL_WAKE_LOCK                 'StepLib:tag' (uid=10501 isFrozen=false pid=88);PARTIAL_WAKE_LOCK                 'StepLib:tag' (uid=10501 isFrozen=false pid=89);"
+  echo "$l" >> "$O/wake_live.txt"; i=$((i + 1))
+done
+emit() { sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_live_wakelock_holders' "$COMMON" "$1" 2>&1; }
+suite() {
+  live="$(emit "$O")"
+  printf '%s\n' "$live" | grep -q '^  held in 100% of samples, longest hold   46 min  Proxy::Service  (com.example.proxy)$' || fail "$1: holder row: $live"
+  printf '%s\n' "$live" | grep -q '^  held in .*StepLib' && fail "$1: a lock that was never acquired is listed as a holder: $live"
+  printf '%s\n' "$live" | grep -q '^  listed, not held: in  40% of samples  StepLib:tag  (com.example.steps)$' || fail "$1: no separate count: $live"
+  # Only listed, never held: the section says no holder qualified, then the separate line.
+  sed "s/PARTIAL_WAKE_LOCK                 'Proxy::Service'[^;]*;//" "$O/wake_live.txt" > "$T/only/wake_live.txt"
+  live="$(emit "$T/only")"
+  printf '%s\n' "$live" | grep -q '^  no partial wakelock held in 10% of the samples' || fail "$1: a capture with no held lock: $live"
+  printf '%s\n' "$live" | grep -q '^  listed, not held: in  40% of samples  StepLib:tag' || fail "$1: separate count lost without a holder: $live"
+  return 0
+}
+mkdir -p "$T/only"; cp "$O/display_trace.txt" "$O/uid_map.txt" "$T/only/"
+n=0
+for AWKN in mawk original-awk busybox awk; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  [ "$AWKN" = awk ] && [ "$n" -gt 0 ] && continue
+  mkdir -p "$T/$AWKN"; b="$(command -v "$AWKN")"; [ "$AWKN" = busybox ] && b="$b awk"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$b" > "$T/$AWKN/awk"; chmod +x "$T/$AWKN/awk"
+  ( PATH="$T/$AWKN:$PATH"; export PATH; suite "$AWKN" ) || exit 1
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] || fail "no awk to run with"
+# The digest reads holders from the report section: the separate line is not one of them.
+{ echo "===== FULL DAY ====="; emit "$O"; echo "----- NEXT -----"; } > "$O/_full_day_report.txt"
+D="$(ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$O" 2>/dev/null | grep '^wlive' || :)"
+[ "$(printf '%s\n' "$D" | grep -c '^wlive	')" = 1 ] && printf '%s\n' "$D" | grep -q '^wlive	tag=Proxy::Service	pct=100	' || fail "digest holder rows: $D"
+printf '%s\n' "$D" | grep -q 'StepLib' && fail "digest shows the unheld lock under the holders: $D"
+echo "PASS logkit listed, not held: a lock on the list without an acquire time is counted apart from the holders"
+)
+
+t_logkit_top_jobs_runtime() (
+# Runtime (15R fleet log): the "top jobs" block was the first 15 history lines that matched
+# "jobscheduler" - no ranking, no window, a closed epoch's block held the epoch before it. The
+# REAL lk_wakelock_batterystats_dump ranks the +job/-job pairs of the history by run time
+# inside the capture window and flags a restart loop and a job running to the limit.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit top jobs: $*" >&2; exit 1; }
+export TZ=UTC
+W='com.example.chat/androidx.work.impl.background.systemjob.SystemJobService'
+{
+  echo 'Battery History (2% used, 10KB used of 4096KB, 100 strings using 5KB):'
+  echo '                    0 (15) RESET:TIME: 2026-12-23-18-00-00'
+  # Before the capture began (23:00): must not be ranked.
+  echo '  12-23 18:08:00.000 (2) 080 +job=u0a300:"com.example.old/.OldJob"'
+  echo '  12-23 18:30:00.000 (2) 080 -job=u0a300:"com.example.old/.OldJob"'
+  # Began before the window, ended inside it: only the part inside counts (8 of 10 min).
+  echo '  12-23 22:58:00.000 (2) 080 +job=u0a200:"com.example.mail/.SyncJob"'
+  for m in 00 01 02; do for s in 10 40; do
+    echo "  12-23 23:$m:$s.000 (2) 080 +job=u0a123:\"$W\""
+    echo "  12-23 23:$m:$((s + 10)).000 (2) 080 -job=u0a123:\"$W\""
+  done; done
+  echo '  12-23 23:08:00.000 (2) 080 -job=u0a200:"com.example.mail/.SyncJob"'
+  # Across midnight.
+  echo '  12-23 23:50:00.000 (2) 080 +job=1000:"android/.server.SomeJob"'
+  echo '  12-24 00:02:00.000 (2) 080 -job=1000:"android/.server.SomeJob"'
+  # Still running at the dump: counted to the last record.
+  echo '  12-24 00:10:00.000 (2) 079 +job=u0a200:"com.example.mail/.SyncJob"'
+  echo '  12-24 00:12:00.000 (2) 079 wake_reason=0:"318 wlan_wake_irq"'
+  echo ''
+  echo 'Statistics since last charge:'
+  echo '  Job Completions: jobscheduler noise 1 jobs'
+} > "$T/abs"
+cat > "$T/rel" <<'D'
+Battery History (2% used):
+                    0 (15) RESET:TIME: 2026-12-23-20-00-00
+          +1m02s003ms (2) 099 +job=u0a123:"com.example.chat/.J"
+          +7m12s003ms (2) 099 -job=u0a123:"com.example.chat/.J"
+          +9m00s000ms (2) 099 +job=u0a200:"com.example.mail/.K"
+          +9m20s000ms (2) 099 -job=u0a200:"com.example.mail/.K"
+D
+cat > "$T/run.sh" <<'R'
+ROOT="$1"; T="$2"; DUMP="$3"; START="$4"
+LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
+LK_OUT_DIR="$T/out.$$"; mkdir -p "$LK_OUT_DIR"; LK_WAKELOCK_NAME=asb_logkit_test; LK_START_EPOCH="$START"
+printf '10123 com.example.chat\n10200 com.example.mail\n10300 com.example.old\n' > "$LK_OUT_DIR/uid_map.txt"
+lk_have() { return 0; }; lk_dumpsys() { cat "$DUMP"; }; lk_wakelock_emit_report() { :; }
+lk_wakelock_batterystats_dump; sed -n '/^# --- top jobs/,/^$/p' "$LK_OUT_DIR/wake_sources.txt"
+R
+suite() {
+  # The capture began 2026-12-23 23:00:00 UTC.
+  sec="$(sh "$T/run.sh" "$ROOT" "$T" "$T/abs" 1798066800 2>&1)" || fail "run ($1): $sec"
+  printf '%s\n' "$sec" | sed -n 1p | grep -qx '# --- top jobs (by run time inside the capture window, from 12-23 23:00:00) ---' || fail "$1: heading: $sec"
+  printf '%s\n' "$sec" | sed -n 2p | grep -q '^# 9 runs of 3 jobs' || fail "$1: totals: $sec"
+  printf '%s\n' "$sec" | sed -n 3p | grep -q '^ 12m 00s     1 runs, longest 12m 00s  1000 (system)  android/.server.SomeJob  \[over 5 min: 1\]$' || fail "$1: first row (a run across midnight): $sec"
+  printf '%s\n' "$sec" | sed -n 4p | grep -q '^ 10m 00s     2 runs, longest  8m 00s  u0a200 (com.example.mail)  com.example.mail/.SyncJob  \[over 5 min: 1\]  \[still running\]$' || fail "$1: second row (window start cuts the first run): $sec"
+  printf '%s\n' "$sec" | sed -n 5p | grep -q "^  1m 00s     6 runs, longest  0m 10s  u0a123 (com.example.chat)  $W  \[restart loop: 6 runs under 30 s back to back\]\$" || fail "$1: restart loop row: $sec"
+  printf '%s\n' "$sec" | grep -q 'OldJob\|jobscheduler noise\|+job=' && fail "$1: a job from before the capture, or a raw history line: $sec"
+  # A release that stamps its history relative to its start: ranked whole, and said so.
+  sec="$(sh "$T/run.sh" "$ROOT" "$T" "$T/rel" 1798066800 2>&1)"
+  printf '%s\n' "$sec" | sed -n 1p | grep -q 'relative to its start, so the whole history is ranked' || fail "$1: relative history heading: $sec"
+  printf '%s\n' "$sec" | sed -n 3p | grep -q '^  6m 10s     1 runs, longest  6m 10s  u0a123 (com.example.chat)  com.example.chat/.J  \[over 5 min: 1\]$' || fail "$1: relative history row: $sec"
+  printf '%s\n' "$sec" | sed -n 4p | grep -q '^  0m 20s     1 runs, longest  0m 20s  u0a200 (com.example.mail)  com.example.mail/.K$' || fail "$1: a single short run flagged or lost: $sec"
+  # No history in the dump: one plain line.
+  echo 'Statistics since last charge:' > "$T/none"
+  sec="$(sh "$T/run.sh" "$ROOT" "$T" "$T/none" 1798066800 2>&1)"
+  [ "$sec" = '# --- top jobs (no batterystats history in this dump) ---' ] || fail "$1: dump without a history: $sec"
+  return 0
+}
+n=0
+for AWKN in mawk original-awk busybox awk; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  [ "$AWKN" = awk ] && [ "$n" -gt 0 ] && continue
+  mkdir -p "$T/$AWKN"; b="$(command -v "$AWKN")"; [ "$AWKN" = busybox ] && b="$b awk"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$b" > "$T/$AWKN/awk"; chmod +x "$T/$AWKN/awk"
+  ( PATH="$T/$AWKN:$PATH"; export PATH; suite "$AWKN" ) || exit 1
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] || fail "no awk to run with"
+grep -q 'grep -iE "Job \[0-9\]|JobScheduler' "$COMMON" && fail "the unranked grep is still there"
+echo "PASS logkit top jobs: jobs are ranked by run time inside the capture window, loops and long runs flagged"
+)
+
 t_logkit_energy_model_runtime() (
 # Runtime (fix179): the capture records the kernel's energy model - the power cost of every CPU
 # step - so the screen-off race-to-idle floor can be judged against the silicon instead of

@@ -1236,6 +1236,64 @@ fi
       s["rxUnicast"], s["rxMulticast"], s["rxBroadcast"], s["totalDriverFwLocalWake"], s["totalCmdEventWake"], gm / 60,
       b["rxUnicast"], b["rxMulticast"], b["rxBroadcast"], b["totalDriverFwLocalWake"], (act == "" ? "-" : act) }' "$_DIR/network_trace.txt" 2>/dev/null
 
+# The night's wakes in one row (night_wakes.txt: the recorder's snapshot half a minute after a
+# screen-off stretch of 30 minutes or more, before an epoch closes and at a stop). Report only.
+#   nwake  off_min=<n> per_h=<x.x|-> fail_h=<x.x|-> power=<battery|charger|mixed|unknown>
+#          wifi_pct=<n|->  share of the stretch's resume reasons that name the Wi-Fi chip
+#          uni_pct=<n|->   unicast share of the chip's data wakes since the snapshot before
+#          attr=<0|1> top_uid= top_app= top_port= top_proto= top_n= ev=   (attr=0: this ROM marks no wakeup packets)
+#          src=<wake|epoch_close|stop>  text=<the same in words>
+# The longest stretch is the night. per_h = successful suspends per hour of it: every one of
+# them is the phone going to sleep after something woke it.
+if [ -s "$_DIR/night_wakes.txt" ]; then
+  _nw_nt="$_DIR/network_trace.txt"; [ -f "$_nw_nt" ] || _nw_nt=/dev/null
+  awk -v NT="$_nw_nt" '
+    function kv(l, k,   r) { r = l; if (!sub(".* " k "=", "", r) && !sub("^" k "=", "", r)) return ""; sub(/ .*/, "", r); return r }
+    function ww(l, V,   i, m, f) { split("", V); m = split(l, f, " "); for (i = 2; i < m; i += 2) V[f[i]] = f[i + 1] }
+    BEGIN {
+      # The chip counters at each post-night snapshot against the snapshot before it.
+      while ((getline l < NT) > 0) {
+        if (l ~ /^===== NETWORK/) { pn = (l ~ /\[postnight\]/) ? l : ""; sub(/^.*\] /, "", pn); sub(/ .*/, "", pn); continue }
+        if (l !~ /^  wifi_wake: /) continue
+        ww(l, v)
+        if (pn != "" && hv) {
+          r = 0; for (k in v) if (v[k] + 0 < p[k] + 0) r = 1
+          dt[pn] = r ? v["totalRxDataWake"] + 0 : v["totalRxDataWake"] - p["totalRxDataWake"]
+          du[pn] = r ? v["rxUnicast"] + 0 : v["rxUnicast"] - p["rxUnicast"]
+        }
+        split("", p); for (k in v) p[k] = v[k]; hv = 1
+      }
+    }
+    /^===== POSTNIGHT/ { b++; src[b] = $3; gsub(/[^a-z_]/, "", src[b]); iso[b] = $4; next }
+    !b { next }
+    /^stretch: off_epoch=/ { off[b] = kv($0, "off_s") + 0; ok[b] = kv($0, "suspend_ok"); fl[b] = kv($0, "suspend_fail"); pw[b] = kv($0, "power"); next }
+    /^wake_reason: / { wn[b] = (kv($0, "window") == "stretch") ? kv($0, "n") + 0 : 0; next }
+    /^  x[0-9]+ +"/ { if (wn[b] > 0 && $0 ~ /wlan|cnss|WLAN|wcnss|qcom_rx_wakelock/) { c = $1; sub(/^x/, "", c); wf[b] += c }; next }
+    /^wakeup_events: / { ev[b] = $2 + 0; next }
+    /^wakeup_event: / { if (!(b in tn)) { tn[b] = kv($0, "n"); tu[b] = kv($0, "uid"); ta[b] = kv($0, "app"); tp[b] = kv($0, "src_port"); if (tp[b] == "-") tp[b] = kv($0, "dst_port"); tr[b] = kv($0, "proto") }; next }
+    END {
+      # The first block of a stretch is the one taken at its end (an epoch close repeats it later).
+      for (i = 1; i <= b; i++) if (off[i] >= 1800 && (!m || off[i] > off[m])) m = i
+      if (!m) exit
+      ph = (ok[m] ~ /^[0-9]+$/) ? sprintf("%.1f", ok[m] * 3600 / off[m]) : "-"
+      fh = (fl[m] ~ /^[0-9]+$/) ? sprintf("%.1f", fl[m] * 3600 / off[m]) : "-"
+      wp = (wn[m] > 0) ? sprintf("%d", 100 * wf[m] / wn[m]) : "-"
+      up = (iso[m] in dt && dt[iso[m]] > 0) ? sprintf("%d", 100 * du[iso[m]] / dt[iso[m]]) : "-"
+      # The event buffer outlives the per-interface totals (Android clears those when it
+      # uploads them), so a listed event is what makes the sender attributable.
+      at = (m in tn) ? 1 : 0
+      t = "night wakes: " (ph == "-" ? "rate not recorded" : sprintf("%d per hour", ph + 0.5))
+      if (pw[m] == "charger" || pw[m] == "mixed") t = t " (on the charger" (pw[m] == "mixed" ? " for a part" : "") ")"
+      if (up != "-") t = t ", Wi-Fi unicast " up " %"
+      if (at && tu[m] + 0 < 0) t = t sprintf(", most marked packets had no owning uid (not an app socket): %d of the last %d", tn[m], ev[m])
+      else if (at) t = t sprintf(", top uid %s (%s) port %s: %d of the last %d marked packets", tu[m], ta[m], tp[m], tn[m], ev[m])
+      else t = t ", sender not attributable on this ROM"
+      gsub(/\t/, " ", t)
+      printf "nwake\toff_min=%d\tper_h=%s\tfail_h=%s\tpower=%s\twifi_pct=%s\tuni_pct=%s\tattr=%d\ttop_uid=%s\ttop_app=%s\ttop_port=%s\ttop_proto=%s\ttop_n=%s\tev=%s\tsrc=%s\ttext=%s\n", \
+        off[m] / 60, ph, fh, (pw[m] == "" ? "unknown" : pw[m]), wp, up, at, (at ? tu[m] : "-"), (at ? ta[m] : "-"), (at ? tp[m] : "-"), (at ? tr[m] : "-"), (at ? tn[m] : "-"), (at ? ev[m] : "-"), (src[m] == "" ? "-" : src[m]), t
+    }' "$_DIR/night_wakes.txt" 2>/dev/null
+fi
+
 # 14.12: recommendations applied from an earlier report (the WebUI writes them with the rates they
 # were based on); the report compares those rates with this capture's.
 for _rj in "$_DIR/rec_journal.tsv" "${ASB_REC_JOURNAL:-/data/adb/asb/rec_journal.tsv}"; do

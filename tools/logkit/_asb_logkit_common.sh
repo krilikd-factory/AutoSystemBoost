@@ -1589,7 +1589,7 @@ lk_emit_live_wakelock_holders() {
       n++
       if (!p) next
       m = split(substr($0, p + 7), L, ";")
-      split("", seen)
+      split("", seen); split("", lseen)
       for (j = 1; j <= m; j++) {
         s = L[j]; if (s !~ /WAKE_LOCK/) continue
         q1 = index(s, Q); if (!q1) continue
@@ -1601,6 +1601,12 @@ lk_emit_live_wakelock_holders() {
         age = 0
         if (match(s, /ACQ=-[0-9hms]+/)) age = secs(substr(s, RSTART + 5, RLENGTH - 5))
         k = tag "|" uid
+        # A lock the power manager lists without an ACQ= age is on its list but not counted
+        # as acquired (it prints ACQ= only for a lock in force; one the system keeps disabled
+        # stays listed without it): it blocks nothing. A capture named the tag of a step counter
+        # "held in 20 % of samples, longest 0 min" this way while the limit on it was working.
+        # Counted apart so the holder list names only locks that were held.
+        if (s !~ /ACQ=/) { if (!(k in lseen)) { lseen[k] = 1; lcnt[k]++ }; continue }
         if (k in seen) continue
         seen[k] = 1; cnt[k]++; if (age > mx[k]) mx[k] = age
         # The part of this hold that fell inside the screen-off stretch: batterystats charges
@@ -1616,6 +1622,10 @@ lk_emit_live_wakelock_holders() {
         split(k, z, "|"); app = (z[2] + 0 >= 10000 && (z[2] in pk)) ? pk[z[2]] : ((z[2] + 0 > 0 && z[2] + 0 < 10000) ? "system uid " z[2] : "uid " z[2])
         printf "%d|%d|%s|%s|%s|%d\n", 100 * cnt[k] / n, mx[k] / 60, z[1], app, z[2], mxo[k] / 60
       }
+      for (k in lcnt) if (lcnt[k] * 10 >= n && !(k in cnt)) {
+        split(k, z, "|"); app = (z[2] + 0 >= 10000 && (z[2] in pk)) ? pk[z[2]] : ((z[2] + 0 > 0 && z[2] + 0 < 10000) ? "system uid " z[2] : "uid " z[2])
+        printf "#L|%d|%s|%s\n", 100 * lcnt[k] / n, z[1], app
+      }
     }' "$_lwl" 2>/dev/null)"
   _lwn="$(printf '%s\n' "$_lwo" | sed -n 's/^#n=//p')"
   _lwu="$(printf '%s\n' "$_lwo" | sed -n 's/^#unr=//p')"
@@ -1628,6 +1638,11 @@ lk_emit_live_wakelock_holders() {
       printf '%s\n' "$_lwr" | awk -F'|' '{ printf "  held in %3d%% of samples, longest hold %4d min  %s  (%s)\n", $1, $2, $3, $4 }'
     else
       echo "  no partial wakelock held in 10% of the samples or for 10 minutes at a stretch"
+    fi
+    _lwx="$(printf '%s\n' "$_lwo" | grep '^#L|' | sort -t'|' -k2,2nr | head -4)"
+    if [ -n "$_lwx" ]; then
+      printf '%s\n' "$_lwx" | awk -F'|' '{ printf "  listed, not held: in %3d%% of samples  %s  (%s)\n", $2, $3, $4 }'
+      echo "  (on the power manager's list without an acquire time, e.g. disabled by a limit: it did not keep the phone awake)"
     fi
     echo "batterystats does not count wakelocks while the phone is charging; these samples do."
     echo "A foreground service you rely on (a proxy, a VPN, music) is left alone by ASB on purpose."
@@ -2203,8 +2218,8 @@ lk_capture_battery_trace_row() {
 # One full snapshot of kernel wakeup_sources, written as a timestamped block.
 lk_wakelock_kernel_snapshot() {
   _tag="${1:-snap}"
-  _src=/sys/kernel/debug/wakeup_sources
-  [ -r "$_src" ] || { _src=/d/wakeup_sources; [ -r "$_src" ] || return 0; }
+  _src="${LK_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"
+  [ -r "$_src" ] || { _src=/d/wakeup_sources; [ -r "$_src" ] || { lk_wakelock_class_snapshot "$_tag"; return 0; }; }
   {
     echo "===== wakeup_sources ${_tag} $(date '+%Y-%m-%d %H:%M:%S') ====="
     # header + rows where the source has been active at least once, sorted by
@@ -2225,15 +2240,21 @@ lk_wakelock_kernel_snapshot() {
 
 # Delta of the top kernel wakeup sources between two snapshots, so we can see
 lk_wakelock_kernel_baseline() {
-  _src=/sys/kernel/debug/wakeup_sources
-  [ -r "$_src" ] || { _src=/d/wakeup_sources; [ -r "$_src" ] || return 0; }
-  awk 'NR>1{print $1"|"$7"|"$10}' "$_src" 2>/dev/null > "$LK_OUT_DIR/.wl_kernel_base"
+  _src="${LK_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"
+  [ -r "$_src" ] || { _src=/d/wakeup_sources; [ -r "$_src" ] || _src=""; }
+  # Without debugfs the same two columns come from /sys/class/wakeup: twice a capture.
+  if [ -n "$_src" ]; then awk 'NR>1{print $1"|"$7"|"$10}' "$_src" 2>/dev/null > "$LK_OUT_DIR/.wl_kernel_base"
+  else lk_wk_class_read 2>/dev/null | lk_wk_class_table 2>/dev/null > "$LK_OUT_DIR/.wl_kernel_base"; fi
+  [ -s "$LK_OUT_DIR/.wl_kernel_base" ] || rm -f "$LK_OUT_DIR/.wl_kernel_base" 2>/dev/null
+  return 0
 }
 lk_wakelock_kernel_delta() {
-  _src=/sys/kernel/debug/wakeup_sources
-  [ -r "$_src" ] || { _src=/d/wakeup_sources; [ -r "$_src" ] || return 0; }
+  _src="${LK_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"
+  [ -r "$_src" ] || { _src=/d/wakeup_sources; [ -r "$_src" ] || _src=""; }
   [ -r "$LK_OUT_DIR/.wl_kernel_base" ] || return 0
-  awk 'NR>1{print $1"|"$7"|"$10}' "$_src" 2>/dev/null > "$LK_OUT_DIR/.wl_kernel_end"
+  if [ -n "$_src" ]; then awk 'NR>1{print $1"|"$7"|"$10}' "$_src" 2>/dev/null > "$LK_OUT_DIR/.wl_kernel_end"
+  else lk_wk_class_read 2>/dev/null | lk_wk_class_table 2>/dev/null > "$LK_OUT_DIR/.wl_kernel_end"; fi
+  [ -s "$LK_OUT_DIR/.wl_kernel_end" ] || return 0
   {
     echo "===== wakeup_sources DELTA over capture (active time gained) ====="
     echo "# source | d_total_ms | d_prevent_suspend_ms"
@@ -2245,10 +2266,428 @@ lk_wakelock_kernel_delta() {
         if (dt>0 || dp>0) printf "%-28s %-12d %-12d\n", $1, dt, dp
       }
     ' "$LK_OUT_DIR/.wl_kernel_base" "$LK_OUT_DIR/.wl_kernel_end" \
-      | sort -k3 -rn | head -30
+      | sort -k3,3rn -k2,2rn | head -30
     echo ""
   } >> "$LK_OUT_DIR/wake_sources.txt"
   rm -f "$LK_OUT_DIR/.wl_kernel_base" "$LK_OUT_DIR/.wl_kernel_end" 2>/dev/null
+}
+
+# ── kernel wake sources without debugfs, per screen-off stretch ───────────────────────
+#
+# This file read the kernel's wake sources only from debugfs. A build that does not expose
+# it (an OP15 capture: all 215 wake_live rows "kactive=0|ktop=", no wakeup_sources block at
+# all) left nothing that names the source behind a given pause, although /sys/class/wakeup
+# holds the same counters and the diagnostic already reads it. The class is read in exactly
+# two places a stretch - the first tick that sees the screen off and the first that sees it
+# on again - never on the ticks in between: about 300 small directories, one process.
+
+# /sys/class/wakeup raw: "wakeupN/<field>:<value>" lines. One grep for all of it - a source
+# can vanish between the listing and the read (timerfd, eventpoll), which grep steps over.
+lk_wk_class_read() {
+  _wkc="${LK_WAKEUP_CLASS:-/sys/class/wakeup}"
+  [ -d "$_wkc" ] || return 1
+  ( cd "$_wkc" 2>/dev/null || exit 1
+    grep -H '' wakeup*/name wakeup*/active_count wakeup*/event_count wakeup*/wakeup_count \
+      wakeup*/total_time_ms wakeup*/active_time_ms wakeup*/prevent_suspend_time_ms 2>/dev/null )
+  return 0
+}
+# stdin: lk_wk_class_read. stdout: "name|total_ms|prevent_suspend_ms|active_count|active_ms",
+# sources that share a name summed (the first three columns are the debugfs baseline's).
+lk_wk_class_table() {
+  awk -v self="${LK_WAKELOCK_NAME:-}" '
+    { i = index($0, ":"); j = index($0, "/"); if (!i || !j || j > i) next
+      id = substr($0, 1, j - 1); f = substr($0, j + 1, i - j - 1); v = substr($0, i + 1)
+      if (f == "name") nm[id] = v; else x[id, f] = v + 0 }
+    END {
+      for (id in nm) { n = nm[id]; if (n == "" || n == self) continue; gsub(/[|\t ]/, "_", n); s[n] = 1
+        t[n] += x[id, "total_time_ms"]; p[n] += x[id, "prevent_suspend_time_ms"]
+        c[n] += x[id, "active_count"]; a[n] += x[id, "active_time_ms"] }
+      for (n in s) printf "%s|%d|%d|%d|%d\n", n, t[n], p[n], c[n], a[n]
+    }'
+}
+# The wake_sources.txt block where debugfs is absent - at the ends of a capture only. The
+# phase-boundary and 15-minute snapshots would read the class while the phone should sleep;
+# every screen-off stretch is bracketed by lk_wake_stretch_tick instead.
+lk_wakelock_class_snapshot() {
+  case "${1:-snap}" in phase:*|periodic) return 0 ;; esac
+  _wcs="$(lk_wk_class_read 2>/dev/null | lk_wk_class_table 2>/dev/null)"
+  [ -n "$_wcs" ] || return 0
+  {
+    echo "===== wakeup_sources ${1:-snap} $(date '+%Y-%m-%d %H:%M:%S') ====="
+    echo "# from /sys/class/wakeup (debugfs is not exposed); by total active time"
+    printf '%s\n' "$_wcs" | awk -F'|' '$4 > 0 || $5 > 0 || $3 > 0 {
+      printf "%-28s active=%-6d active_since_ms=%-10d total_ms=%-10d prevent_suspend_ms=%-10d\n", $1, $4, $5, $2, $3 }' \
+      | sort -t '=' -k4 -rn | head -40
+    echo ""
+  } >> "$LK_OUT_DIR/wake_sources.txt"
+}
+
+# Successful and failed suspends so far (builtin reads; empty where the node is missing).
+lk_suspend_counts() {
+  LK_SS_OK=""; LK_SS_FAIL=""
+  _ssd="${ASB_LKS_SUSP:-/sys/power/suspend_stats}"
+  [ -r "$_ssd/success" ] && { read -r LK_SS_OK 2>/dev/null < "$_ssd/success" || :; }
+  [ -r "$_ssd/fail" ] && { read -r LK_SS_FAIL 2>/dev/null < "$_ssd/fail" || :; }
+  case "$LK_SS_OK" in ''|*[!0-9]*) LK_SS_OK="" ;; esac
+  case "$LK_SS_FAIL" in ''|*[!0-9]*) LK_SS_FAIL="" ;; esac
+}
+# LK_STRETCH_POWER = charger | battery | unknown, from the gauge's status (builtin read).
+lk_stretch_power() {
+  _lsp=""
+  _lsp_f="${LK_BAT_DIR:-${ASB_LK_BATTERY_DIR:-/sys/class/power_supply/battery}}/status"
+  [ -r "$_lsp_f" ] && { read -r _lsp 2>/dev/null < "$_lsp_f" || :; }
+  # "Not charging" is a charger holding the level at a limit, not a phone on its battery.
+  case "$_lsp" in Charging|Full|Not\ charging) LK_STRETCH_POWER=charger ;; '') LK_STRETCH_POWER=unknown ;; *) LK_STRETCH_POWER=battery ;; esac
+}
+# Why the phone last resumed, where the kernel says (wakeup_reasons): one R row per screen-off
+# tick. Builtins only - this runs on every tick of a night.
+LK_Q200='????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????'
+lk_resume_reason_row() {
+  _rrf="${LK_RESUME_REASON_NODE:-/sys/kernel/wakeup_reasons/last_resume_reason}"
+  [ -r "$_rrf" ] || return 0
+  _rr=""; _rrn=0
+  while [ "$_rrn" -lt 4 ] && IFS= read -r _rrl; do
+    [ -n "$_rrl" ] || continue
+    _rr="${_rr:+$_rr; }$_rrl"; _rrn=$((_rrn + 1))
+  done 2>/dev/null < "$_rrf"
+  [ -n "$_rr" ] || return 0
+  _rrc="${_rr#$LK_Q200}"; [ "$_rrc" != "$_rr" ] && _rr="${_rr%"$_rrc"}"
+  echo "R	${1:-0}	$_rr" 2>/dev/null >> "$LK_OUT_DIR/wake_kernel_delta.tsv" || :
+}
+lk_wake_delta_header() {
+  [ -s "$LK_OUT_DIR/wake_kernel_delta.tsv" ] && return 0
+  {
+    echo "# kernel wake sources per screen-off stretch: /sys/class/wakeup read at the first tick that saw the screen off and at the first that saw it on again"
+    echo "# S	off_epoch	on_epoch	dur_s	suspend_ok	suspend_fail	end	power	sources_changed"
+    echo "# W	off_epoch	source	d_wakeup_count	d_event_count	d_active_count	d_total_ms	d_prevent_suspend_ms   (up to 24 a stretch, longest active first)"
+    echo "# R	epoch	last_resume_reason at a screen-off tick"
+  } 2>/dev/null > "$LK_OUT_DIR/wake_kernel_delta.tsv" || :
+}
+LK_WKS_OFF=0
+# Once per tick, after the phase is known. $1 = now.
+lk_wake_stretch_tick() {
+  [ -n "${LK_OUT_DIR:-}" ] || return 0
+  case "${LK_LAST_SCREEN:-}" in
+    Asleep|Dozing)
+      if [ "${LK_WKS_OFF:-0}" = 0 ]; then
+        LK_WKS_OFF="${1:-0}"
+        lk_wake_delta_header
+        if [ -d "${LK_WAKEUP_CLASS:-/sys/class/wakeup}" ]; then lk_wk_class_read 2>/dev/null > "$LK_OUT_DIR/.wks_off"
+        else : 2>/dev/null > "$LK_OUT_DIR/.wks_off"; fi
+        lk_suspend_counts; LK_WKS_OK="$LK_SS_OK"; LK_WKS_FAIL="$LK_SS_FAIL"
+        lk_stretch_power; LK_WKS_POWER="$LK_STRETCH_POWER"
+      fi
+      lk_resume_reason_row "${1:-0}" ;;
+    '') : ;;
+    *) [ "${LK_WKS_OFF:-0}" = 0 ] || lk_wake_stretch_close "${1:-0}" screen_on ;;
+  esac
+  return 0
+}
+# $1 = now, $2 = why the stretch ends here (screen_on | epoch_close | stop).
+lk_wake_stretch_close() {
+  _wsc_off="${LK_WKS_OFF:-0}"
+  [ "$_wsc_off" != 0 ] || return 0
+  LK_WKS_OFF=0
+  _wsc_now="${1:-0}"; _wsc_why="${2:-screen_on}"
+  _wsc_dur=$(( _wsc_now - _wsc_off )); [ "$_wsc_dur" -ge 0 ] || _wsc_dur=0
+  lk_suspend_counts
+  _wsc_ok="-"; _wsc_fail="-"
+  [ -n "$LK_SS_OK" ] && [ -n "${LK_WKS_OK:-}" ] && [ "$LK_SS_OK" -ge "$LK_WKS_OK" ] && _wsc_ok=$(( LK_SS_OK - LK_WKS_OK ))
+  [ -n "$LK_SS_FAIL" ] && [ -n "${LK_WKS_FAIL:-}" ] && [ "$LK_SS_FAIL" -ge "$LK_WKS_FAIL" ] && _wsc_fail=$(( LK_SS_FAIL - LK_WKS_FAIL ))
+  lk_stretch_power; _wsc_pw="$LK_STRETCH_POWER"
+  [ "$_wsc_pw" = "${LK_WKS_POWER:-$_wsc_pw}" ] || _wsc_pw=mixed
+  lk_wake_delta_header
+  _wsc_s="S	$_wsc_off	$_wsc_now	$_wsc_dur	$_wsc_ok	$_wsc_fail	$_wsc_why	$_wsc_pw"
+  _wsc_done=0
+  if [ -s "$LK_OUT_DIR/.wks_off" ]; then
+    lk_wk_class_read 2>/dev/null > "$LK_OUT_DIR/.wks_on"
+    if [ -s "$LK_OUT_DIR/.wks_on" ]; then
+      # A source keeps its wakeupN id while it is registered; an id seen under another name
+      # (or not at all) at the start is a source registered inside the stretch.
+      awk -v A="$LK_OUT_DIR/.wks_off" -v S="$_wsc_s" -v OFF="$_wsc_off" '
+        { i = index($0, ":"); j = index($0, "/"); if (!i || !j || j > i) next
+          id = substr($0, 1, j - 1); f = substr($0, j + 1, i - j - 1); v = substr($0, i + 1)
+          if (FILENAME == A) { if (f == "name") an[id] = v; else a[id, f] = v + 0 }
+          else { if (f == "name") bn[id] = v; else b[id, f] = v + 0 } }
+        function d(id, f, same,   x) { x = b[id, f] - (same ? a[id, f] : 0); return x < 0 ? b[id, f] : x }
+        END {
+          for (id in bn) {
+            n = bn[id]; if (n == "") continue
+            gsub(/[\t|]/, "_", n); same = (id in an) && an[id] == bn[id]
+            w[n] += d(id, "wakeup_count", same); e[n] += d(id, "event_count", same); c[n] += d(id, "active_count", same)
+            t[n] += d(id, "total_time_ms", same); p[n] += d(id, "prevent_suspend_time_ms", same); nm[n] = 1
+          }
+          for (n in nm) if (w[n] || e[n] || c[n] || t[n] || p[n]) ch++
+          printf "%s\t%d\n", S, ch
+          for (k = 1; k <= 24; k++) {
+            m = ""
+            for (n in nm) if (!(n in out) && (w[n] || e[n] || c[n] || t[n] || p[n]) && (m == "" || t[n] > t[m] || (t[n] == t[m] && (w[n] > w[m] || (w[n] == w[m] && n < m))))) m = n
+            if (m == "") break
+            out[m] = 1
+            printf "W\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", OFF, m, w[m], e[m], c[m], t[m], p[m]
+          }
+        }' "$LK_OUT_DIR/.wks_off" "$LK_OUT_DIR/.wks_on" >> "$LK_OUT_DIR/wake_kernel_delta.tsv" 2>/dev/null && _wsc_done=1
+    fi
+    : 2>/dev/null > "$LK_OUT_DIR/.wks_on"
+  fi
+  [ "$_wsc_done" = 1 ] || echo "$_wsc_s	-" 2>/dev/null >> "$LK_OUT_DIR/wake_kernel_delta.tsv" || :
+  : 2>/dev/null > "$LK_OUT_DIR/.wks_off"
+  # The last stretch, for the post-night snapshot. A long stretch whose snapshot is still due
+  # is not replaced by a glance and a short pause after it: the snapshot is about the night.
+  if [ "$_wsc_dur" -ge "${LK_POSTNIGHT_MIN_S:-1800}" ]; then
+    LK_PN_DUE=1
+  elif [ "${LK_PN_DUE:-0}" = 1 ]; then
+    return 0
+  fi
+  LK_PN_OFF="$_wsc_off"; LK_PN_ON="$_wsc_now"; LK_PN_OK="$_wsc_ok"; LK_PN_FAIL="$_wsc_fail"; LK_PN_POWER="$_wsc_pw"
+  return 0
+}
+
+# ── the night's evidence, before it is lost ───────────────────────────────────────────
+#
+# The recorder lost exactly the night it is there to explain: binder collectors wait while
+# the screen is off, the next snapshot waits for the hourly mark, and an update restarts the
+# recorder first. A 13R night at one resume every 17 s ended with the last batterystats and
+# network snapshots taken an hour and a half before it began, and the Wi-Fi chip's counter
+# back at zero in the next epoch. So: one snapshot after a screen-off stretch of 30 minutes
+# or more - half a minute after the screen came on, not on the tick of the unlock itself -
+# one before an epoch closes, and one at a stop that caught such a stretch without its
+# snapshot. Report only: no lever reads it.
+#  1. the Wi-Fi chip's wake counters (the line the hourly network snapshot keeps), also
+#     appended to network_trace.txt so the stretch is one interval between two snapshots;
+#  2. what resumed the SoC, counted inside the stretch from the batterystats history;
+#  3. who the waking packets were for: `dumpsys connmetrics` WakeupStats / WakeupEvent, where
+#     the ROM marks wakeup packets. Kept: interface, uid, protocol, ports, counts. Dropped:
+#     every address (MAC and IP) and the event times.
+LK_PN_DUE=0
+# Once per tick. $1 = now, $2 = 1 when this tick already ran the report or the hourly snapshot.
+lk_postnight_tick() {
+  [ "${LK_PN_DUE:-0}" = 1 ] || return 0
+  case "${LK_LAST_SCREEN:-}" in Asleep|Dozing|'') return 0 ;; esac
+  [ "${2:-0}" = 1 ] && return 0
+  [ $(( ${1:-0} - ${LK_WOKE_AT:-0} )) -ge "${LK_POSTNIGHT_WAIT_S:-30}" ] || return 0
+  LK_PN_DUE=0
+  # A phone that rests half an hour at a time all day is not a night every time: one an hour.
+  [ $(( ${1:-0} - ${LK_PN_LAST:-0} )) -ge "${LK_POSTNIGHT_GAP_S:-3600}" ] || return 0
+  LK_PN_LAST="${1:-0}"
+  lk_postnight_snapshot wake
+  return 0
+}
+lk_postnight_epoch_close() {
+  _pec="$(date +%s 2>/dev/null)"
+  case "$_pec" in ''|*[!0-9]*) return 0 ;; esac
+  lk_wake_stretch_close "$_pec" epoch_close
+  LK_PN_DUE=0
+  lk_postnight_snapshot epoch_close
+  return 0
+}
+# A stop: the open stretch gets its row, and a long stretch that has no snapshot yet (the
+# capture stopped in the dark, or within the half minute after the unlock) gets one. A stop
+# with nothing pending takes none - finalize reads batterystats and the network anyway.
+lk_postnight_finalize() {
+  _pnf="$(date +%s 2>/dev/null)"
+  case "$_pnf" in ''|*[!0-9]*) return 0 ;; esac
+  lk_wake_stretch_close "$_pnf" stop
+  [ "${LK_PN_DUE:-0}" = 1 ] || return 0
+  LK_PN_DUE=0
+  lk_postnight_snapshot stop
+  return 0
+}
+# stdin: dumpsys connmetrics. stdout: wakeup_stats / wakeup_event rows, numbers only.
+lk_connmetrics_wakeups() {
+  awk -v MAP="${LK_OUT_DIR:-.}/uid_map.txt" '
+    function tok(s, re) { return match(s, re) ? substr(s, RSTART, RLENGTH) : "" }
+    function val(s, re,   v) { v = tok(s, re); sub(/^[^0-9-]*/, "", v); return v }
+    BEGIN { while ((getline l < MAP) > 0) { split(l, a, " "); if (a[1] ~ /^[0-9]+$/) pk[a[1]] = a[2] } }
+    /WakeupStats[(]/ {
+      l = $0; sub(/.*WakeupStats[(]/, "", l); m = split(l, f, ", ")
+      ifc = f[1]; gsub(/[^A-Za-z0-9_.-]/, "", ifc); o = "iface=" (ifc == "" ? "?" : ifc)
+      for (i = 2; i <= m; i++) {
+        g = f[i]; sub(/[)].*$/, "", g)
+        if (g ~ /^[0-9]+s$/) o = o " dur_s=" (g + 0)
+        else if (g ~ /^total: [0-9]+$/) o = o " total=" val(g, ": [0-9]+")
+        else if (g ~ /^root: [0-9]+$/) o = o " root=" val(g, ": [0-9]+")
+        else if (g ~ /^system: [0-9]+$/) o = o " system=" val(g, ": [0-9]+")
+        else if (g ~ /^apps: [0-9]+$/) o = o " apps=" val(g, ": [0-9]+")
+        else if (g ~ /^non-apps: [0-9]+$/) o = o " non_apps=" val(g, ": [0-9]+")
+        else if (g ~ /^no uid: [0-9]+$/) o = o " no_uid=" val(g, ": [0-9]+")
+        else if (g ~ /^l2 unicast\/multicast\/broadcast: [0-9]+\/[0-9]+\/[0-9]+$/) {
+          sub(/^[^:]*: /, "", g); split(g, q, "/"); o = o " l2_unicast=" q[1] " l2_multicast=" q[2] " l2_broadcast=" q[3] }
+        else if (g ~ /^ipNxtHdr [0-9]+: [0-9]+$/) { split(g, q, /[ :]+/); o = o " proto_" q[2] "=" q[3] }
+      }
+      print "wakeup_stats: " o; ns++; next
+    }
+    /WakeupEvent[(]/ {
+      l = $0; sub(/.*WakeupEvent[(]/, "", l); m = split(l, f, ", ")
+      ifc = f[2]; gsub(/[^A-Za-z0-9_.-]/, "", ifc)
+      u = val(l, "uid: -?[0-9]+"); pr = val(l, "ipNxtHdr=[0-9]+"); sp = val(l, "srcPort=[0-9]+"); dp = val(l, "dstPort=[0-9]+")
+      k = (ifc == "" ? "?" : ifc) " " (u == "" ? "-" : u) " " (pr == "" ? "-" : pr) " " (sp == "" ? "-" : sp)
+      cn[k]++; ne++
+      if (!((k, dp) in ds)) { ds[k, dp] = 1; nd[k]++; ld[k] = dp }
+      next
+    }
+    END {
+      if (!ns && !ne) { print "wakeup_stats: none (no wakeup packet marks on this ROM, or nothing marked yet)"; exit }
+      printf "wakeup_events: %d in the buffer (Android keeps the last 1024)\n", ne
+      for (i = 1; i <= 12; i++) {
+        b = ""
+        for (k in cn) if (!(k in out) && (b == "" || cn[k] > cn[b] || (cn[k] == cn[b] && k < b))) b = k
+        if (b == "") break
+        out[b] = 1; split(b, z, " ")
+        app = (z[2] in pk) ? pk[z[2]] : (z[2] == "-" ? "-" : (z[2] + 0 < 0 ? "none" : (z[2] + 0 < 10000 ? "system" : "?")))
+        printf "wakeup_event: n=%d iface=%s uid=%s app=%s proto=%s src_port=%s dst_port=%s\n", cn[b], z[1], z[2], app, z[3], z[4], (nd[b] == 1 ? (ld[b] == "" ? "-" : ld[b]) : "various(" nd[b] ")")
+      }
+    }' 2>/dev/null
+}
+# $1 = wake | epoch_close | stop.
+lk_postnight_snapshot() {
+  [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
+  lk_have_dumpsys || return 0
+  _pn_iso="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  _pn_dur=""
+  case "${LK_PN_OFF:-}" in ''|*[!0-9]*) : ;; *) case "${LK_PN_ON:-}" in ''|*[!0-9]*) : ;; *) _pn_dur=$(( LK_PN_ON - LK_PN_OFF )) ;; esac ;; esac
+  _pn_wf="$(lk_dumpsys_file wifi)"; _pn_wl=""
+  [ -n "$_pn_wf" ] && { _pn_wl="$(lk_wifi_wake "$_pn_wf")"; rm -f "$_pn_wf" 2>/dev/null; }
+  [ -n "$_pn_wl" ] && { echo "===== NETWORK [postnight] $_pn_iso ====="; printf '%s\n' "$_pn_wl"; echo ""; } >> "$LK_OUT_DIR/network_trace.txt" 2>/dev/null
+  {
+    echo "===== POSTNIGHT [${1:-wake}] $_pn_iso ====="
+    if [ -n "$_pn_dur" ]; then
+      echo "stretch: off_epoch=$LK_PN_OFF on_epoch=$LK_PN_ON off_s=$_pn_dur suspend_ok=${LK_PN_OK:--} suspend_fail=${LK_PN_FAIL:--} power=${LK_PN_POWER:-unknown}"
+    else
+      echo "stretch: none"
+    fi
+    if [ -n "$_pn_wl" ]; then printf '%s\n' "$_pn_wl"; else echo "  wifi_wake: not printed (Wi-Fi off, or this ROM has no counter)"; fi
+    # What resumed the SoC, inside the stretch where the history carries absolute stamps.
+    _pn_a=""; _pn_b=""
+    if [ -n "$_pn_dur" ] && [ "$_pn_dur" -ge "${LK_POSTNIGHT_MIN_S:-1800}" ]; then
+      _pn_a="$(date -d "@$LK_PN_OFF" '+%m-%d %H:%M:%S' 2>/dev/null)"; _pn_b="$(date -d "@$LK_PN_ON" '+%m-%d %H:%M:%S' 2>/dev/null)"
+      case "$_pn_a/$_pn_b" in [0-1][0-9]-[0-3][0-9]\ [0-2][0-9]:[0-5][0-9]:[0-6][0-9]/[0-1][0-9]-[0-3][0-9]\ [0-2][0-9]:[0-5][0-9]:[0-6][0-9]) : ;; *) _pn_a=""; _pn_b="" ;; esac
+    fi
+    _pn_bf="$(lk_dumpsys_file batterystats)"
+    if [ -n "$_pn_bf" ]; then
+      awk -v A="$_pn_a" -v B="$_pn_b" '
+        index($0, "wake_reason=") {
+          if (!match($0, /wake_reason=[0-9]*:"[^"]+"/)) next
+          r = substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", r); sub(/"$/, "", r)
+          all[r]++; na++
+          if (A != "" && $1 ~ /^[0-9][0-9]-[0-9][0-9]$/ && $2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) {
+            k = $1 " " substr($2, 1, 8)
+            if ((A <= B) ? (k >= A && k <= B) : (k >= A || k <= B)) { win[r]++; nw++ }
+          }
+        }
+        END {
+          if (nw) { printf "wake_reason: window=stretch n=%d\n", nw; for (r in win) c[r] = win[r] }
+          else { printf "wake_reason: window=history n=%d\n", na; for (r in all) c[r] = all[r] }
+          for (i = 1; i <= 12; i++) {
+            b = ""
+            for (r in c) if (!(r in out) && (b == "" || c[r] > c[b] || (c[r] == c[b] && r < b))) b = r
+            if (b == "") break
+            out[b] = 1; printf "  x%-5d \"%s\"\n", c[b], substr(b, 1, 120)
+          }
+        }' "$_pn_bf" 2>/dev/null
+      rm -f "$_pn_bf" 2>/dev/null
+    else
+      echo "wake_reason: batterystats gave nothing"
+    fi
+    _pn_cf="$(lk_dumpsys_file connmetrics)"
+    if [ -n "$_pn_cf" ]; then
+      lk_connmetrics_wakeups < "$_pn_cf"
+      rm -f "$_pn_cf" 2>/dev/null
+    else
+      echo "wakeup_stats: none (connmetrics gave nothing)"
+    fi
+    echo ""
+  } >> "$LK_OUT_DIR/night_wakes.txt" 2>/dev/null || :
+  return 0
+}
+
+# The "top jobs" block of wake_sources.txt, as a ranking. It was the first 15 history lines
+# that matched "jobscheduler" - file order, no window: a closed epoch's block held lines from
+# the epoch before it, and a job restarting every 20 s had to be rebuilt by hand from
+# wake_live.txt. Built from the +job/-job pairs of the batterystats history: per uid and tag
+# the runs, the summed run time and the longest run, only the part of each run that falls
+# inside the capture window, sorted by run time. $1 = the batterystats dump.
+#  * the window needs the history's absolute stamps ("MM-DD HH:MM:SS.mmm"); a release that
+#    prints relative ones ("+1h2m3s4ms") is ranked over its whole history and the block says so;
+#  * "restart loop": five or more runs under 30 s, each starting within two minutes of the
+#    one before; "over 5 min": a run that long is a job running to the scheduler's limit.
+lk_wakelock_top_jobs() {
+  _tj_raw="${1:-}"
+  [ -r "$_tj_raw" ] || { echo "# --- top jobs (no batterystats history read) ---"; return 0; }
+  _tj_t0="${LK_START_EPOCH:-}"
+  case "$_tj_t0" in ''|*[!0-9]*) _tj_t0="$(cat "$LK_OUT_DIR/.capture_start_epoch" 2>/dev/null | tr -dc '0-9')" ;; esac
+  _tj_w=""
+  case "$_tj_t0" in ''|*[!0-9]*) : ;; *) _tj_w="$(date -d "@$_tj_t0" '+%m-%d %H:%M:%S' 2>/dev/null)" ;; esac
+  case "$_tj_w" in [0-1][0-9]-[0-3][0-9]\ [0-2][0-9]:[0-5][0-9]:[0-6][0-9]) : ;; *) _tj_w="" ;; esac
+  awk -v W="$_tj_w" -v MAP="$LK_OUT_DIR/uid_map.txt" '
+    function tod(s,   a) { split(s, a, ":"); return a[1] * 3600 + a[2] * 60 + a[3] }
+    function rel(s,   t) {
+      t = 0
+      if (match(s, /[0-9]+d/)) t += substr(s, RSTART, RLENGTH - 1) * 86400
+      if (match(s, /[0-9]+h/)) t += substr(s, RSTART, RLENGTH - 1) * 3600
+      if (match(s, /[0-9]+m[0-9]/)) t += substr(s, RSTART, RLENGTH - 2) * 60
+      if (match(s, /[0-9]+s/)) t += substr(s, RSTART, RLENGTH - 1)
+      if (match(s, /[0-9]+ms/)) t += substr(s, RSTART, RLENGTH - 2) / 1000
+      return t
+    }
+    function span(a, b,   d) { d = b - a; if (ABS && d < 0) d += 86400; return d }
+    function dur(v) { return sprintf("%dm %02ds", int(v / 60), int(v % 60)) }
+    function close_run(k, t, inw,   d, g) {
+      d = span(st[k], t)
+      if (d < 0 || d > 86400) { delete st[k]; return }
+      # A run that began before the window counts from the window start on.
+      if (ABS && W != "" && !sw[k]) { if (!inw) { delete st[k]; return }; g = span(wt, t); if (g < d) d = g }
+      if (!(k in runs)) nj++
+      runs[k]++; tot[k] += d; if (d > mx[k]) mx[k] = d
+      if (d >= 300) lng[k]++
+      if (d < 30) {
+        ch[k] = (k in le && span(le[k], st[k]) <= 120) ? ch[k] + 1 : 1
+        if (ch[k] > mch[k]) mch[k] = ch[k]
+      } else ch[k] = 0
+      le[k] = t; delete st[k]; n++
+    }
+    BEGIN {
+      while ((getline l < MAP) > 0) { split(l, a, " "); if (a[1] ~ /^[0-9]+$/) pk[a[1]] = a[2] }
+      if (W != "") { wmo = substr(W, 1, 2) + 0; wt = tod(substr(W, 7)) }
+    }
+    {
+      if ($1 ~ /^[0-9][0-9]-[0-9][0-9]$/ && $2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) {
+        ABS = 1; t = tod($2); inw = 1
+        if (W != "") { mk = (substr($1, 1, 2) - wmo + 12) % 12; if (mk > 6 || (mk == 0 && ($1 " " substr($2, 1, 8)) < W)) inw = 0 }
+      } else if (!ABS && $1 ~ /^([+][0-9][0-9dhms]*|0)$/ && $2 ~ /^[(][0-9]+[)]$/) { t = rel($1); inw = 1 }
+      else next
+      last = t; seen = 1
+      # A boot ends every job without a stop record.
+      if ($0 ~ / (START|SHUTDOWN)$/) { split("", st); next }
+      if (!match($0, /[+-]job=[^:" ]+:"[^"]*"/)) next
+      ev = substr($0, RSTART, RLENGTH); sg = substr(ev, 1, 1); k = substr(ev, 6)
+      if (sg == "+") { st[k] = t; sw[k] = inw; next }
+      if (k in st) close_run(k, t, inw)
+    }
+    END {
+      if (!seen) { print "# --- top jobs (no batterystats history in this dump) ---"; exit }
+      # Still running when the dump was taken: counted up to the last history record.
+      for (k in st) oq[++no] = k
+      for (i = 1; i <= no; i++) { opn[oq[i]] = 1; close_run(oq[i], last, 1) }
+      if (!ABS) print "# --- top jobs (by run time; this release stamps its history relative to its start, so the whole history is ranked, not the capture window) ---"
+      else if (W == "") print "# --- top jobs (by run time; capture start unknown, so the whole history is ranked) ---"
+      else print "# --- top jobs (by run time inside the capture window, from " W ") ---"
+      if (!n) { print "no job ran"; exit }
+      printf "# %d runs of %d jobs; run time, runs, longest run, uid (app), job\n", n, nj
+      for (i = 1; i <= 15; i++) {
+        b = ""
+        for (k in runs) if (!(k in out) && (b == "" || tot[k] > tot[b] || (tot[k] == tot[b] && (runs[k] > runs[b] || (runs[k] == runs[b] && k < b))))) b = k
+        if (b == "") break
+        out[b] = 1
+        u = b; sub(/:".*/, "", u); tag = b; sub(/^[^:]*:"/, "", tag); sub(/"$/, "", tag)
+        id = u; if (u ~ /^u[0-9]+a[0-9]+$/) { split(u, z, "a"); id = 10000 + z[2] }
+        f = ""
+        if (mch[b] >= 5) f = f sprintf("  [restart loop: %d runs under 30 s back to back]", mch[b])
+        if (lng[b]) f = f sprintf("  [over 5 min: %d]", lng[b])
+        if (b in opn) f = f "  [still running]"
+        printf "%8s  %4d runs, longest %7s  %s (%s)  %s%s\n", dur(tot[b]), runs[b], dur(mx[b]), u, (id in pk) ? pk[id] : (id + 0 < 10000 ? "system" : "?"), substr(tag, 1, 160), f
+      }
+    }' "$_tj_raw" 2>/dev/null
 }
 
 # Android-side wakelock + alarm attribution via batterystats/dumpsys. This is
@@ -2394,11 +2833,8 @@ lk_wakelock_batterystats_dump() {
       | head -25
     echo ""
 
-    # 4) Job scheduler activity (background jobs that wake the device).
-    echo "# --- top jobs (by count/time) ---"
-    grep -iE "Job [0-9]|JobScheduler|: [0-9]+ jobs" "$_raw" 2>/dev/null \
-      | sed 's/^[[:space:]]*//' \
-      | head -15
+    # 4) Job scheduler activity (background jobs that wake the device), ranked.
+    lk_wakelock_top_jobs "$_raw"
     echo ""
   } >> "$LK_OUT_DIR/wake_sources.txt"
 
@@ -2769,9 +3205,11 @@ lk_audio_wakelock_live_row() {
 lk_wakelock_live_row() {
   _e=$(date +%s)
   # active kernel sources count (excluding ours)
-  _ksrc=/sys/kernel/debug/wakeup_sources
+  _ksrc="${LK_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"
   [ -r "$_ksrc" ] || _ksrc=/d/wakeup_sources
-  _kactive=0; _ktop=""
+  # "?" where debugfs is not exposed: 0 claimed that no kernel source was active. The class in
+  # sysfs is not read here - 300 directories on every tick; see lk_wake_stretch_tick.
+  _kactive="?"; _ktop=""
   if [ -r "$_ksrc" ]; then
     _kactive=$(awk -v self="$LK_WAKELOCK_NAME" 'NR>1 && $1!=self && $2>0 {n++} END{print n+0}' "$_ksrc" 2>/dev/null)
     _ktop=$(awk -v self="$LK_WAKELOCK_NAME" 'NR>1 && $1!=self && $6>0 {print $1"("$6")"}' "$_ksrc" 2>/dev/null | head -3 | tr '\n' ',')
@@ -4227,6 +4665,59 @@ lk_wifi_wake() {   # $1 = file with dumpsys wifi
     /^[ \t]*Active lock owners:/ && !m { sub(/^[^:]*:[ \t]*/, ""); if ($0 ~ /^[{}0-9=, ]*$/) { print "  multicast_active: " $0; m = 1 } }' "$1" 2>/dev/null
 }
 
+# Whether a 5G carrier is really in use, as far as the framework prints it. stdin = dumpsys
+# telephony.registry. The data_rat line below says only what the status bar draws: on an LTE
+# anchor "overrideNetwork=NR_NSA" is the icon, and the data RAT and the registered cell read
+# LTE with and without an NR leg - a report claimed "LTE and 5G together in 5 of 5 checks" and
+# the capture could neither confirm nor refute it. Two lines per phone slot, Android's own
+# field names kept so a reader can match them:
+#   nr_state:  the packet-data registration - nrState (Android prints **** on a user build),
+#              the EN-DC / NR availability flags, carrier aggregation, the NR frequency range;
+#   phys_chan: the physical channel list - per carrier its connection status, radio type,
+#              band and downlink bandwidth. An NR entry here is a 5G carrier in use.
+# Nothing else is taken from the dump: no cell or physical cell id, no channel number or
+# frequency, no operator, subscriber or SIM field.
+lk_nr_carrier_lines() {
+  awk '
+    function tok(s, re) { return match(s, re) ? substr(s, RSTART, RLENGTH) : "" }
+    function add(o, v) { return v == "" ? o : (o == "" ? v : o " " v) }
+    /^[ \t]*Phone Id=[0-9]+/ { ph = $0; sub(/.*Phone Id=/, "", ph); sub(/[^0-9].*/, "", ph) }
+    index($0, "NetworkRegistrationInfo{") && !((ph "") in dn) {
+      s = $0
+      while ((i = index(s, "NetworkRegistrationInfo{")) > 0) {
+        s = substr(s, i + 24); j = index(s, "NetworkRegistrationInfo{"); g = j ? substr(s, 1, j - 1) : s
+        if (g !~ /domain=PS/ || g !~ /transportType=WWAN/) continue
+        o = ""
+        o = add(o, tok(g, "accessNetworkTechnology=[A-Z_0-9]+"))
+        o = add(o, tok(g, "nrState=[A-Z_*]+"))
+        o = add(o, tok(g, "isDcNrRestricted = (true|false)"))
+        o = add(o, tok(g, "isNrAvailable = (true|false)"))
+        o = add(o, tok(g, "isEnDcAvailable = (true|false)"))
+        o = add(o, tok(g, "isUsingCarrierAggregation=(true|false)"))
+        o = add(o, tok($0, "mNrFrequencyRange=-?[0-9]+"))
+        if (o != "" && nn < 2) { printf "  nr_state: phone=%s %s\n", (ph == "" ? "?" : ph), o; dn[ph ""] = 1; nn++ }
+        break
+      }
+    }
+    index($0, "mPhysicalChannelConfigs=") && !((ph "") in dp) && np < 2 {
+      s = substr($0, index($0, "mPhysicalChannelConfigs=") + 24)
+      m = split(s, E, "}"); o = ""; c = 0
+      for (i = 1; i <= m && c < 6; i++) {
+        if (E[i] !~ /mConnectionStatus=/) continue
+        e = tok(E[i], "mConnectionStatus=[A-Za-z]+")
+        v = tok(E[i], "mNetworkType=[A-Za-z_0-9]+"); if (v == "") v = tok(E[i], "mRat=[0-9]+"); if (v != "") e = e "," v
+        v = tok(E[i], "mBand=[0-9]+"); if (v != "") e = e "," v
+        v = tok(E[i], "mCellBandwidthDownlinkKhz=[0-9]+"); if (v != "") e = e "," v
+        o = o " {" e "}"; c++
+      }
+      printf "  phys_chan: phone=%s n=%d%s\n", (ph == "" ? "?" : ph), c, o; dp[ph ""] = 1; np++
+    }
+    END {
+      if (!nn) print "  nr_state: not in this dump"
+      if (!np) print "  phys_chan: not in this dump"
+    }' 2>/dev/null
+}
+
 lk_snapshot_network() {
   _tag="$1"
   _nf="$LK_OUT_DIR/network_trace.txt"
@@ -4260,6 +4751,7 @@ lk_snapshot_network() {
     printf '%s\n' "$_tr" | grep -oE 'rssi=-?[0-9]+ rsrp=-?[0-9]+ rsrq=-?[0-9]+ rssnr=-?[0-9]+' | head -1 | sed 's/^/  lte: /'
     printf '%s\n' "$_tr" | grep -oE 'mBands=\[[0-9,]*\]|mEarfcn=[0-9]+|mBandwidth=[0-9]+' | head -3 | tr '\n' ' ' | sed 's/^/  cell: /'
     echo ""
+    printf '%s\n' "$_tr" | lk_nr_carrier_lines
     echo "# wifi link"
     _wlf="$(lk_dumpsys_file wifi)"   # L12: a file, the wifi dump runs past 128 KB
     [ -n "$_wlf" ] && grep -m1 -oE 'Wi-Fi is [A-Za-z]+' "$_wlf" | sed 's/^/  /'

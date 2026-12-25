@@ -389,7 +389,10 @@ lk_sample_gpu_busy() {
 # thrown away, because it is what the user actually experiences.
 lk_audio_phase_name() {
   case "$LK_AUDIO_ROUTE" in
-    bt|bt_le|bt_sco) _apn="audio_bt" ;;
+    bt|bt_le) _apn="audio_bt" ;;
+    # The call link (HFP/SCO) carries a conversation, not playback: 29 minutes of VoIP calls
+    # over a headset were booked as audio_bt_scr and read as media time with the screen on.
+    bt_sco) _apn="call" ;;
     speaker)  _apn="audio_spk" ;;
     wired|usb) _apn="audio_wired" ;;
     *) _apn="audio" ;;
@@ -507,7 +510,8 @@ lk_detect_phase() {
     # night and the audio is recorded as an attribute of it. Short playback with the screen
     # off is unchanged - that really is an audio phase, not a night.
     if [ "$LK_AUDIO_PLAY" = "1" ]; then
-      if [ "$_off_for" -ge 1200 ] 2>/dev/null; then
+      # A call on the headset's call link stays a call however long it runs: it is not a night.
+      if [ "$_off_for" -ge 1200 ] 2>/dev/null && [ "$LK_AUDIO_ROUTE" != "bt_sco" ]; then
         LK_PHASE_AUDIO_NIGHT=1
         LK_PHASE_OUT="sleep"
       else
@@ -1111,7 +1115,7 @@ lk_phase_ledger_row() {
   # awake=100% dur=2s" entries from it.
   if [ "${LK_PH_SNAPSHOT:-0}" != 1 ]; then
     case "$LK_CUR_PHASE" in
-      gap|idle|sleep|audio|audio_bt|audio_spk|audio_wired)
+      gap|idle|sleep|audio|audio_bt|audio_spk|audio_wired|call)
         # One batterystats read per screen-off close: this phase's holders, and the baseline
         # for the next screen-off stretch (audio phases keep it current without printing).
         lk_dumpsys batterystats 2>/dev/null | lk_wh_app_parse > "$LK_OUT_DIR/.wh_a_now" 2>/dev/null
@@ -1388,7 +1392,7 @@ lk_capture_screenoff_class_row() {
   _sc_phase="${1:-}"
   # Only true screen-off phase labels may consume the classifier's state. The file remains
   # deliberately persistent after waking, so reading it for active/post_wake would be stale.
-  case "$_sc_phase" in sleep|idle|gap|audio_bt|audio_spk|audio_wired|audio) : ;; *) return 0 ;; esac
+  case "$_sc_phase" in sleep|idle|gap|audio_bt|audio_spk|audio_wired|audio|call) : ;; *) return 0 ;; esac
   _sc_file="${ASB_LK_SCREENOFF_CLASS:-/dev/.asb/screenoff_class}"
   [ -r "$_sc_file" ] || return 0
   _sc_ts="$(sed -n 's/^ts=//p' "$_sc_file" 2>/dev/null | head -n 1 | tr -dc '0-9')"
@@ -2411,6 +2415,8 @@ lk_emit_full_day_report() {
     echo "* 'audio_bt' / 'audio_spk' / 'audio_wired' = media was playing on that"
     echo "  route. Compare pct/h and cpuT between BT and speaker playback, and"
     echo "  read audio_trace.txt for codec / offload / effect state per route."
+    echo "* 'call' = sound on the headset's call link (HFP/SCO): a voice or VoIP call, a voice"
+    echo "  message, the assistant. It is not media playback and is kept out of the audio rows."
     # Single quotes inside the double quotes (fix140): these were backticks, so the shell ran
     # "hfp_audio_disconnect" as a command and the report printed "Bluetooth evidence:  is ...".
     echo "* Bluetooth evidence: 'hfp_audio_disconnect' is an HFP/SCO audio-link detach, not a device loss;"
@@ -2913,6 +2919,9 @@ lk_epoch_runtime_guard() {
   lk_phase_ledger_accumulate
   lk_phase_ledger_flush
   lk_smart_feedback_clear
+  # Before the epoch closes: the update restarts the recorder, and the next epoch starts from
+  # the counters as they are then.
+  command -v lk_postnight_epoch_close >/dev/null 2>&1 && lk_postnight_epoch_close
   lk_epoch_close_report
   # Released (and its totals saved) before the archive: the old epoch's recorder_overhead.env
   # moves with its report, and nothing from the old counters is written into the new root.
@@ -3119,6 +3128,9 @@ lk_finalize() {
   _lf_stack=$!
   lk_phase_ledger_accumulate
   lk_phase_ledger_flush
+  # The screen-off stretch the stop fell into, and the night's evidence where no snapshot took
+  # it yet (a stop in the dark, or within half a minute of the unlock).
+  command -v lk_postnight_finalize >/dev/null 2>&1 && lk_postnight_finalize
   lk_wakelock_kernel_snapshot "end"
   lk_wakelock_kernel_delta
   lk_wakelock_batterystats_dump
@@ -3283,7 +3295,7 @@ while : ; do
     # ordinary capture was affected - but a reconnect trace is about audio, and a snapshot
     # taken entering "idle" spends a logcat read to record nothing.
     case "$_new_phase" in
-      audio*)
+      audio*|call*)
         lk_snapshot_audio "enter:${_new_phase}"
         # Snapshot Bluetooth only when something Bluetooth-shaped changed.
         #
@@ -3323,6 +3335,9 @@ while : ; do
   lk_capture_screenoff_class_row "$_phase"
   lk_capture_fsm_media_trace_row "$_phase"
   lk_wakelock_live_row
+  # Kernel wake sources per screen-off stretch: read at the two ends of a stretch, a builtin
+  # read on the ticks in between.
+  command -v lk_wake_stretch_tick >/dev/null 2>&1 && lk_wake_stretch_tick "$_now"
   # Five `settings get` calls for switches only a hand on the screen can change: screen-on only,
   # and every five minutes (test6: they ran on every tick).
   if [ "$LK_TICK_OFF" = 1 ]; then LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1))
@@ -3431,6 +3446,13 @@ while : ; do
     lk_wakelock_batterystats_reset 2>/dev/null || true
     LK_SNAP_CS=$(( ${LK_SNAP_CS:-0} + $(lk_wl_now_cs) - _lkc1 )); LK_SNAP_N=$(( ${LK_SNAP_N:-0} + 1 ))
     _last_snapshot=$_now
+  fi
+  # The night's evidence, half a minute after the screen came on from a long screen-off stretch
+  # (not on the tick of the unlock) and not on a tick that ran the report or the hourly snapshot.
+  if command -v lk_postnight_tick >/dev/null 2>&1; then
+    _pn_busy=0
+    if [ "$_last_report" = "$_now" ] || [ "$_last_snapshot" = "$_now" ]; then _pn_busy=1; fi
+    lk_postnight_tick "$_now" "$_pn_busy"
   fi
 
   # The early-boot cadence ends by itself: re-read it each tick until the first hour is over.
