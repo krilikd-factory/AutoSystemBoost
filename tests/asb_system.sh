@@ -5221,7 +5221,7 @@ sh -n "$D" || fail "digest script has a syntax error"
 grep -qF 'printf "wlive\ttag=%s\tpct=%d\tmin=%d\tpkg=%s\tkind=%s\tn=%d\n"' "$D" || fail "the digest lost the live-holder rows"
 grep -qF 'printf "prof\tname=%s\ton_min=%d\toff_min=%d\ton_pctph=%.1f\toff_pctph=%.1f\n"' "$D" || fail "the digest lost the per-profile rows"
 grep -qF 'printf "chg\tmin=%d\tgain=%d\tsess=%d\n"' "$D" || fail "the digest lost the charging line"
-grep -qF "printf 'ltpo\tn=%s\tmin=%s\tbasis=%s\n'" "$D" || fail "the digest lost the ltpo line"
+grep -qF "printf 'ltpo\tn=%s\tmin=%s\tbasis=%s%s\n'" "$D" || fail "the digest lost the ltpo line"
 grep -qF "printf 'aod\tlit=%s\tof=%s\n'" "$D" || fail "the digest lost the aod line"
 grep -qF 'if (np >= 2)' "$D" || fail "a one-profile day must not emit a comparison"
 grep -qF ".page:not(.live-page) {" "$H" || fail "home page rule missing"
@@ -14061,7 +14061,7 @@ awk '/^# Stack plan F2:/ { f = 1 } f { print } /^# end F2$/ { exit }' "$ROOT/too
 grep -q '^# end F2$' "$T/f2.sh" || fail "extraction"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
 mkdir -p "$T/ss"
-run() { _o=""; for sh in bash dash "busybox sh"; do
+run() { _o=""; for sh in bash mksh dash "busybox sh"; do
     command -v ${sh%% *} >/dev/null 2>&1 || continue
     _r="$(T="$T" _ss="$T/ss" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; . "$T/f2.sh"' 2>&1)"
     [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
@@ -14081,8 +14081,21 @@ wk 1 wlan_rx_wake 40; wk 2 alarmtimer 3; wk 3 ipa_ws 90; wk 4 SuspendControl.X 9
 o="$(run)"
 printf '%s\n' "$o" | grep -q 'SLEEP IS FAILING: 120 of 320 suspend attempts failed' || fail "counter verdict: $o"
 printf '%s\n' "$o" | grep -q 'failing step: suspend (110 of the failures)$' || fail "step: $o"
-printf '%s\n' "$o" | grep -q 'likely culprit (aborted suspends per source): ipa_ws (90x), wlan_rx_wake (40x), alarmtimer (3x)$' || fail "abort counters: $o"
+printf '%s\n' "$o" | grep -q 'likely culprit (wake events per source since boot): ipa_ws (90x), wlan_rx_wake (40x), alarmtimer (3x)$' || fail "abort counters: $o"
 printf '%s\n' "$o" | grep -q -- '-> mobile data' || fail "mobile data hint: $o"
+# 2b. Owner 24.12: 245 failed suspends next to a source counted 181900 times. That counter rises on
+# every event while a suspend check is armed, so a top count above the failures names no culprit:
+# the list stays, the "likely culprit" label and the hint do not.
+echo 8 > "$T/ss/success"; echo 245 > "$T/ss/fail"; : > "$T/wlt"
+wk 1 fastrpc-non_secure 181900; wk 2 hbp_ws 34391; wk 3 IPA_WS 69674
+o="$(run)"
+printf '%s\n' "$o" | grep -q '(i)   wake events per source since boot: fastrpc-non_secure (181900x), IPA_WS (69674x), hbp_ws (34391x)$' || fail "implausible list: $o"
+printf '%s\n' "$o" | grep -q 'likely culprit: not named - the top source counts 181900 events against 245 failed suspends' || fail "implausible counts still name a culprit: $o"
+printf '%s\n' "$o" | grep -q -- '  -> \|likely culprit (' && fail "a hint from implausible counts: $o"
+# Android's own count of failed attempts is a bound too (the kernel's counter is this boot's).
+printf '%s\n' 'SuspendControl.FailedSuspendDelay|2518000|200000' > "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'likely culprit (wake events per source since boot): fastrpc-non_secure (181900x)' || fail "a count inside Android's failure count lost its line: $o"
 # 3. A healthy night: a few failures, short back-off - no alarm.
 rm -rf "$T/wk" "$T/ss"/failed_*; echo 900 > "$T/ss/success"; echo 12 > "$T/ss/fail"
 printf '%s\n' 'SuspendControl.FailedSuspendDelay|176000|284' > "$T/wlt"
@@ -14192,7 +14205,7 @@ awk '/^# A second, independent source/ { f = 1 } /^# Stack plan F2:/ { exit } f 
   | sed -e 's#^_ss=/sys/power/suspend_stats#_ss="$T/ss"#' -e "s#/proc/uptime#\$T/uptime#" -e "s#/proc/timer_list#\$T/timer_list#" > "$T/ss.sh"
 grep -q '^# end F2$' "$T/f2.sh" && grep -q 'second source' "$T/ss.sh" || fail "extraction"
 mkdir -p "$T/ss"
-run() { _o=""; for sh in bash dash "busybox sh"; do
+run() { _o=""; for sh in bash mksh dash "busybox sh"; do
     command -v ${sh%% *} >/dev/null 2>&1 || continue
     _r="$(T="$T" _ss="$T/ss" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; . "$T/$1"' x "$1" 2>&1)"
     [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
@@ -14492,6 +14505,19 @@ _cl="$(each rmc.sh | grep 'ASB CPU per script')"
 printf '%s\n' "$_cl" | grep -q ' asb_ltpo_video.sh=16100ms-in-24s(just-started)' && printf '%s\n' "$_cl" | grep -q ' governor=1500\( \|$\)' || fail "CPU per script: a just started script extrapolated: $_cl"
 echo '120.00 10.00' > "$T/proc/uptime"; echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 0 1000 50' > "$T/proc/4242/stat"
 each rmc.sh | grep -q 'ASB CPU per script.* (uptime 120 s: boot work' || fail "CPU per script: no boot note: $(each rmc.sh)"
+# 13R 24.12: the table at 845 s of uptime went into a comparison. A flag a parser can read sits
+# on the line under 900 s of uptime and nowhere else; the sum of every resident process is printed
+# beside it with the recorder apart, since the asb_cost figure counts the governor alone.
+each rmc.sh | grep -q 'ASB CPU per script.*=[0-9]* boot_inflated=1 (uptime 120 s' || fail "CPU per script: no boot_inflated flag: $(each rmc.sh)"
+each rmc.sh | grep -q 'ASB CPU, all resident processes.* boot_inflated=1$' || fail "CPU of all processes: no boot_inflated flag: $(each rmc.sh)"
+echo '7200.00 1000.00' > "$T/proc/uptime"
+echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 360000 1000 50' > "$T/proc/4242/stat"
+echo '4300 (sh) S 1 4300 4300 0 -1 4194560 10 0 0 0 30 10 5 5 20 0 1 0 0 1000 50' > "$T/proc/4300/stat"
+sed -i 's/"4301 4300 sh [^"]*"/"4400 1 sh \/data\/adb\/modules\/AutoSystemBoost\/tools\/logkit\/asb_log_full_day.sh run"/' "$T/rmc.sh"
+mkdir -p "$T/proc/4400"; echo '4400 (sh) S 1 4400 4400 0 -1 4194560 10 0 0 0 6000 2000 0 0 20 0 1 0 0 1000 50' > "$T/proc/4400/stat"
+o="$(each rmc.sh)"
+printf '%s\n' "$o" | grep -q 'boot_inflated' && fail "CPU per script: boot_inflated after 2 h: $o"
+printf '%s\n' "$o" | grep -q 'ASB CPU, all resident processes (ms/h incl. children, the recorder apart): all_ms_h=41750 recorder_ms_h=40000 rest_ms_h=1750$' || fail "CPU of all processes: $o"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
 )
 

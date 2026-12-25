@@ -162,9 +162,109 @@ kz_jni_verdict() {
 kz_events_fmt() {
   awk -v now="$1" '$1 ~ /^[0-9]+$/ { t = $1; sub(/^[0-9]+[ \t]*/, ""); gsub(/[^ -~]/, "")
       gsub(/[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)(\.[A-Za-z0-9_]+)+/, "<app>")
+      # Owner 24.12: "20783d ago  daemon started" - the daemon stamped the line (70303) before
+      # the clock was set at boot. Such a stamp is no date: no age is made of it.
+      if (t + 0 < 1000000000 && now + 0 >= 1000000000) { printf "%9s  %s  (stamped before the clock was set)\n", "at boot", substr($0, 1, 160); next }
       d = now - t; if (d < 0) d = 0
       a = (d < 3600) ? int(d / 60) "m" : (d < 86400) ? int(d / 3600) "h" int(d % 3600 / 60) "m" : int(d / 86400) "d"
       printf "%5s ago  %s\n", a, substr($0, 1, 160) }'
+}
+# The unlock-lift share for the report: the governor's lift_pct_now (the share in force) when the
+# state has it, else the setting. Owner 24.12: "ceilings to 80%" was the setting, printed beside
+# a line saying the lift reaches four fifths of it. $1 = unlock_lift_pct, $2 = lift_pct_now or empty.
+lift_share_now() {
+  case "$2" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$2" -ge 1 ] && [ "$2" -le 100 ] || return 1
+  printf '%s\n' "$2"
+}
+lift_share_text() {
+  _lst_n="$(lift_share_now "$1" "$2")" || _lst_n=""
+  if [ -n "$_lst_n" ] && [ "$_lst_n" != "$1" ]; then echo "ceilings to ${_lst_n}% of hardware max now (unlock_lift_pct ${1}%)"
+  else echo "ceilings to ${1}% of hardware max"; fi
+}
+# Smart authority rows from the desk's "class|name|set|now|days|need|n" lines (stdin). The day
+# counter runs on after the report period ("report day 18 of 14"): the text stops at the need.
+smart_auth_rows() {
+  awk -F'|' '$1 == "class" {
+      split("off report ask autopilot", L, " ")
+      d = ($6 + 0 > 0 && $5 + 0 >= $6 + 0) ? $6 " of " $6 " (done)" : $5 " of " $6
+      printf "    %-12s set %-9s now %-9s report day %s, would have changed %s time(s)\n", $2, L[$3 + 1], L[$4 + 1], d, $7 }'
+}
+# night_modem_idle does two things in the night window: it stretches TCP keepalive (any kernel)
+# and gates the radio wake sources (needs a power/wakeup handle the kernel may not expose).
+# Owner 24.12 / 13R: "will not reduce them here" read as "the switch does nothing", and a phone
+# whose night window never ran read the same. $1 = setting, $2 = 1 when a gate record exists,
+# $3 = wakeup-class nodes the gate matched, $4 = interfaces, $5 = gateable radio sources now
+# (empty when not known).
+night_modem_text() {
+  case "$1" in 1|on|true) ;; *) echo "night_modem_idle is OFF (setting) - the modem wakeup gate is disabled, not failing"; return 0 ;; esac
+  if [ "$2" != 1 ]; then
+    _nmt="no modem wakeup gate record yet - night_modem_idle is ON but the night window has not run since install (neither its keepalive stretch nor the modem wake gate has acted yet)"
+    [ "${5:-}" = 0 ] && _nmt="$_nmt; when it runs, only the keepalive stretch will act - no radio wake source is gateable on this kernel"
+    echo "$_nmt"; return 0
+  fi
+  case "${3:-0}" in
+    ''|0|*[!0-9]*) echo "night_modem_idle: keepalive stretch active in the night window · modem wake gate unavailable on this kernel (0 wake sources gateable, ${4:-0} interface switch(es) written)" ;;
+    *) echo "night_modem_idle: keepalive stretch active in the night window · modem wake gate active ($3 wake source(s), ${4:-0} interface(s))" ;;
+  esac
+}
+# Time Android itself held the CPU for an app's jobs and syncs, from batterystats on stdin:
+# "Wake lock *job*/<pkg>/<class>: 9m 30s 100ms partial (69 times) ..." under the app's uid.
+# $1 = packages to look for (space separated); prints "pkg|seconds" for each with any.
+# Fleet 15R (24.12): an app on the explicit limit list read "9 min ... read-back confirms it"
+# while the time was a work job restarting every 20 s. WAKE_LOCK=ignore stops the locks an app
+# takes itself; a lock the system takes to run its job or sync is booked to the app all the same.
+wl_job_locks() {
+  awk -v pk="$1" '
+    BEGIN { np = split(pk, P, " ") }
+    /^ +Wake lock \*(job|sync)\*/ && / partial/ {
+      l = $0; sub(/^ +Wake lock /, "", l); sub(/ partial.*/, "", l)
+      d = l; while ((q = index(d, ": ")) > 0) d = substr(d, q + 2)
+      nm = substr(l, 1, length(l) - length(d) - 2)
+      n = split(d, t, " "); sec = 0
+      for (i = 1; i <= n; i++) {
+        v = t[i]; if (v ~ /^[0-9]+ms$/) continue
+        if (v ~ /^[0-9]+d$/) sec += v * 86400; else if (v ~ /^[0-9]+h$/) sec += v * 3600
+        else if (v ~ /^[0-9]+m$/) sec += v * 60; else if (v ~ /^[0-9]+s$/) sec += v + 0
+      }
+      for (i = 1; i <= np; i++) if (index(nm, "/" P[i] "/") || index(nm, "@" P[i] "/")) S[P[i]] += sec
+    }
+    END { for (i = 1; i <= np; i++) if (S[P[i]] > 0) printf "%s|%d\n", P[i], S[P[i]] }'
+}
+# The synthesised CPU floors of a device_bounds.env ($1), checked per cluster: a lighter profile
+# must not hold a higher floor than a heavier one (Battery <= Balanced <= Performance). 13R
+# 24.12: BATTERY_CPU_MIN_MID=614400 above BALANCED_CPU_MIN_MID=499200 sat in the list unnoticed.
+bounds_floor_order() {
+  awk -F= '/^(BATTERY|BALANCED|PERFORMANCE)_CPU_MIN_[A-Z0-9]+=[0-9]+$/ {
+      p = $1; sub(/_CPU_MIN_.*/, "", p); c = $1; sub(/.*_CPU_MIN_/, "", c)
+      V[p "." c] = $2 + 0; H[p "." c] = 1; if (!(c in S)) { S[c] = 1; O[++n] = c } }
+    END { if (!n) exit
+      for (i = 1; i <= n; i++) { c = O[i]; ok = ok (ok == "" ? "" : ", ") c
+        if (H["BATTERY." c] && H["BALANCED." c] && V["BATTERY." c] > V["BALANCED." c])
+          bad = bad (bad == "" ? "" : "; ") c " Battery " V["BATTERY." c] " > Balanced " V["BALANCED." c]
+        if (H["BALANCED." c] && H["PERFORMANCE." c] && V["BALANCED." c] > V["PERFORMANCE." c])
+          bad = bad (bad == "" ? "" : "; ") c " Balanced " V["BALANCED." c] " > Performance " V["PERFORMANCE." c] }
+      if (bad == "") printf "floors ordered Battery <= Balanced <= Performance on every cluster (%s)\n", ok
+      else printf "floors NOT ordered Battery <= Balanced <= Performance: %s - a lighter profile holds the higher floor there; include this report when you write about drain\n", bad }' "$1" 2>/dev/null
+}
+# Play services trim: what is in force, from the outcome asb_gms_trim.sh records. Owner 24.12:
+# gms_trim=strict on a ROM that keeps Play services Doze-exempt as a system entry runs as lite,
+# and the report listed "strict" only. $1 = setting, $2 = recorded outcome. Silent without a
+# known outcome.
+gms_trim_text() {
+  case "$2" in
+    strict_system_exempt) _gtt="strict requested, lite in force (Play services is exempt by the ROM)" ;;
+    strict_pushfix) _gtt="strict requested, lite in force (the push fix keeps Play services Doze-exempt)" ;;
+    strict_removed) _gtt="strict in force (Play services is out of the Doze exemption list; notifications may lag)" ;;
+    lite) _gtt="lite in force" ;;
+    stock) _gtt="stock - nothing restricted" ;;
+    *) return 1 ;;
+  esac
+  # The outcome is written when the trim runs; a setting changed since then is said as such.
+  case "$1:$2" in
+    strict:strict_*|lite:lite|stock:stock|:*) echo "Play services trim (gms_trim=${1:-?}): $_gtt" ;;
+    *) echo "Play services trim (gms_trim=$1): last recorded outcome was for another setting ($_gtt) - it is recorded again when the trim next runs" ;;
+  esac
 }
 # KRILIKD plan N1: the ten device checks of KRILIKD's device_evidence.py, filled in by ASB on the
 # phone itself so a kernel build can be marked known-good from evidence instead of a manual
@@ -1024,8 +1124,9 @@ if [ -d /sys/class/wakeup ]; then
   done
   if [ "$_wn" -gt 0 ] && [ "$_wg" -eq 0 ]; then
     NOTE "none of the $_wn radio wake sources can be gated from userspace on this kernel"
-    NOTE "  night_modem_idle will not reduce them here - the wakeups are held by the"
-    NOTE "  modem subsystem itself, with no runtime-PM handle exposed"
+    NOTE "  night_modem_idle: its modem wake gate is unavailable here - the wakeups are held by the"
+    NOTE "  modem subsystem itself, with no runtime-PM handle exposed; its keepalive stretch in the"
+    NOTE "  night window does not need the gate"
   fi
 fi
 # And say what the gate itself did the last time it ran.
@@ -1048,13 +1149,13 @@ if [ -f "$_gr" ]; then
   if [ "${_gws:-0}" = "0" ] && [ "${_gif:-0}" = "0" ]; then
     NOTE "  the gate ran and found nothing to gate - expected on kernels that hide these nodes"
   fi
+  # The record is written by the night pass only, so the keepalive stretch ran with it.
+  case "$(cfg night_modem_idle)" in 1|on|true) NOTE "  $(night_modem_text 1 1 "${_gws:-0}" "${_gif:-0}")" ;; esac
 else
   # Say WHICH reason it is: "disabled by setting" and "not run yet" read the same in the
   # old line, and an audit asked that a disabled feature never look like a failure.
-  case "$(cfg night_modem_idle)" in
-    1|on|true) NOTE "no modem wakeup gate record yet - night_modem_idle is ON but the night window has not run since install" ;;
-    *)         NOTE "night_modem_idle is OFF (setting) - the modem wakeup gate is disabled, not failing" ;;
-  esac
+  _nmg=""; [ -d /sys/class/wakeup ] && [ "${_wn:-0}" -gt 0 ] 2>/dev/null && _nmg="${_wg:-}"
+  NOTE "$(night_modem_text "$(cfg night_modem_idle)" 0 "" "" "$_nmg")"
 fi
 
 SEC "0a2. WEBUI SCALE  (measured, not assumed)"
@@ -1634,6 +1735,9 @@ if [ -r "$_state" ]; then
           # The Smart lab's wake-lift test can run the lift lower than the setting (lift_pct).
           _cplb="$(sed -n 's/^now|.*|lift_pct=\([0-9][0-9]*\)|.*/\1/p' /dev/.asb/smart_lab.txt 2>/dev/null | head -n 1)"
           case "$_cplb" in ''|*[!0-9]*) ;; *) [ "$_cplb" -gt 0 ] && [ "$_cplb" -lt "$_cplp" ] && _cplp="$_cplb" ;; esac
+          # The governor's own figure for the share in force wins when the state has it.
+          _cpln="$(_rget lift_pct_now /dev/.asb/state 2>/dev/null)"
+          case "$_cpln" in ''|*[!0-9]*) ;; *) [ "$_cpln" -ge 1 ] && [ "$_cpln" -le 100 ] && _cplp="$_cpln" ;; esac
           _cpwhy=""
           if [ "${_cphw:-0}" -gt 0 ] 2>/dev/null; then
             # The writer's cpu_floor_ceiling snaps the floor UP to the next step (OP15 prime:
@@ -1700,7 +1804,7 @@ if [ -r "$_state" ]; then
     if [ "${_ulsec:-3}" = 0 ]; then
       NOTE "unlock lift: off (unlock_lift_s=0)"
     else
-      NOTE "unlock lift: $([ "$(_rget unlock_lift /dev/.asb/state 2>/dev/null)" = 1 ] && echo 'ACTIVE now' || echo idle) · ${_ull} lift(s) this session (wakes, first touches, app opens/closes, lock presses) · ceilings to $(cfg unlock_lift_pct)% of hardware max for ${_ulsec:-3} s"
+      NOTE "unlock lift: $([ "$(_rget unlock_lift /dev/.asb/state 2>/dev/null)" = 1 ] && echo 'ACTIVE now' || echo idle) · ${_ull} lift(s) this session (wakes, first touches, app opens/closes, lock presses) · $(lift_share_text "$(cfg unlock_lift_pct)" "$(_rget lift_pct_now /dev/.asb/state 2>/dev/null)") for ${_ulsec:-3} s"
       _utl="$(_rget unlock_touch_lifts /dev/.asb/state 2>/dev/null)"
       _utd="$(_rget unlock_touch_defers /dev/.asb/state 2>/dev/null)"
       [ -n "$_utl" ] && NOTE "  routine touches: ${_utl:-0} lift(s), ${_utd:-0} deferred · one new touch lift per 5 s on Smart and Balanced, per 30 s on Battery; a finger on the glass holds a running lift; app switches, cold starts, wakes and lock presses keep their own fast paths"
@@ -1708,7 +1812,7 @@ if [ -r "$_state" ]; then
       [ "${_ucb:-0}" -gt 0 ] 2>/dev/null && NOTE "  warm die on a cool body: ${_ucb} tick(s) without the warm veto (die at the comfort mark, skin more than 8 C under thermal_skin_c - a burst, not heat)"
       _uhd="$(_rget unlock_hot_die /dev/.asb/state 2>/dev/null)"
       [ "${_uhd:-0}" -gt 0 ] 2>/dev/null && NOTE "  die at the sustained-heat mark: ${_uhd} tick(s) with no lift allowed, however cool the skin"
-      [ "$(_rget unlock_smart_lean /dev/.asb/state 2>/dev/null)" = 1 ] && NOTE "  battery goal (smart_goal $(cfg smart_goal) >= 67): Battery's lift rules on Smart - a lift reaches four fifths of the share, routine touches every 30 s, no finger hold ($(_rget unlock_lean_holds /dev/.asb/state 2>/dev/null || echo 0) hold(s) not given), the warm die vetoes again; wakes, first touches, app switches and cold starts still lift"
+      [ "$(_rget unlock_smart_lean /dev/.asb/state 2>/dev/null)" = 1 ] && NOTE "  battery goal (smart_goal $(cfg smart_goal) >= 67): Battery's lift rules on Smart - a lift reaches $(_ulpn="$(lift_share_now "" "$(_rget lift_pct_now /dev/.asb/state 2>/dev/null)")" && echo "${_ulpn}% of hardware max now" || echo 'four fifths of the share'), routine touches every 30 s, no finger hold ($(_rget unlock_lean_holds /dev/.asb/state 2>/dev/null || echo 0) hold(s) not given), the warm die vetoes again; wakes, first touches, app switches and cold starts still lift"
       [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
       # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right
       # often enough, then a predicted glance gets a lower, 2 s lift (a touch re-arms the full one).
@@ -2089,6 +2193,7 @@ if [ -f "$_dbounds" ]; then
   if [ "${_nvals:-0}" -gt 0 ] 2>/dev/null; then
     P "  synthesised bounds (scaled from OP15 ratios, snapped to this device):"
     grep -E '^[A-Z].*=' "$_dbounds" 2>/dev/null | while IFS= read -r _l; do P "    $_l"; done
+    _dfo="$(bounds_floor_order "$_dbounds")"; [ -n "$_dfo" ] && NOTE "$_dfo"
     if [ "${_ovr_flag:-0}" != "1" ]; then
       NOTE "These are a PREVIEW — not applied (override flag is off). The governor is using its compiled defaults. On OP15 the synthesised values equal those defaults anyway."
     elif [ "${_dbstatus:-}" = "applied" ] && [ "${_dba:-0}" -gt 0 ] 2>/dev/null; then
@@ -2168,8 +2273,18 @@ if [ -n "$_asb_mem" ]; then
     # 2463158 ms/h): its CPU so far is given with its age.
     END { for (x in a) if (a[x] >= 60) printf " %s=%d", x, t[x] * 3600 / a[x] + 0.5
           for (x in a) if (a[x] < 60) printf " %s=%dms-in-%ds(just-started)", x, t[x], a[x] + 0.5
-          if (up + 0 < 900) printf " (uptime %d s: boot work counted over a few minutes, read it again later)", up }')"
+          # 13R 24.12: at 845 s of uptime the table read two to four times the steady figures and
+          # went into a comparison all the same - boot_inflated=1 is the flag a parser can drop it by.
+          if (up + 0 < 900) printf " boot_inflated=1 (uptime %d s: boot work counted over a few minutes, read it again later)", up }')"
   [ -n "$_asb_cpu" ] && NOTE "ASB CPU per script (ms/h incl. children):$_asb_cpu"
+  # 13R 24.12: the governor, the one process the asb_cost figure counts, was 7388 of about
+  # 456000 ms/h in this table. The sum of every resident ASB process, with the log recorder
+  # apart: it runs only while a recording is on. Scripts under a minute old have no hourly figure.
+  _asb_all="$(printf '%s\n' "$_asb_cpu" | tr ' ' '\n' | awk -F= '
+    $1 == "boot_inflated" { b = 1; next }
+    NF == 2 && $2 ~ /^[0-9]+$/ { if ($1 ~ /^asb_log_/) r += $2; else o += $2; n++ }
+    END { if (n) printf "all_ms_h=%d recorder_ms_h=%d rest_ms_h=%d%s", r + o, r, o, (b ? " boot_inflated=1" : "") }')"
+  [ -n "$_asb_all" ] && NOTE "ASB CPU, all resident processes (ms/h incl. children, the recorder apart): $_asb_all"
 else
   NOTE "ASB resident memory: no resident ASB process found"
 fi
@@ -3451,6 +3566,8 @@ else
     no) P "  push symptom: none (GMS is Doze-exempt)" ;;
     *) P "  push symptom: unknown (Doze allowlist not readable)" ;;
   esac
+  _gto="$(sed -n 's/^outcome=//p' /data/adb/asb/gms_trim.state 2>/dev/null | head -n 1)"
+  _gtl="$(gms_trim_text "$(cfg gms_trim 2>/dev/null)" "$_gto")" && NOTE "  $_gtl"
   _slots="$(printf '%s\n' "$_ip" | sed -n 's/^calls_slot\([0-9]*\)_2g=/slot \1: /p' | tr '\n' ' ')"
   P "  calls: 2G ${_slots:-$(_iv calls_2g)}| IMS $(_iv calls_ims)"
   case "$(_iv calls_symptom)" in
@@ -4672,7 +4789,7 @@ if [ -r "$_mmf" ]; then
   _mml() { sed -n "s/^$1|//p" "$_mmf" | head -1; }
   _mmv() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
   _mm="$(_mml mem)"; _ma="$(_mml accept)"; _mc="$(_mml cmp)"; _mh="$(_mml heavy)"
-  P "  Multitasking levers (stage 3, yes = class cached on Autopilot, smart_cached_procs=$(cfg smart_cached_procs)): $(_mmv "$_mm" mode) (smart_memory=$(cfg smart_memory)) · $(_mmv "$_mm" days) of $(_mmv "$_mm" need_days) report day(s) · RAM $(_mmv "$_mm" ram_gb) GB: working set of $(_mmv "$_mm" ws_size) app(s)"
+  P "  Multitasking levers (stage 3, yes = class cached on Autopilot, smart_cached_procs=$(cfg smart_cached_procs)): $(_mmv "$_mm" mode) (smart_memory=$(cfg smart_memory)) · $(_mmd="$(_mmv "$_mm" days)"; _mmn="$(_mmv "$_mm" need_days)"; case "$_mmd:$_mmn" in *[!0-9:]*|:*|*:|*:0) echo "$_mmd of $_mmn" ;; *) [ "$_mmd" -ge "$_mmn" ] && echo "$_mmn of $_mmn (done)" || echo "$_mmd of $_mmn" ;; esac) report day(s) · RAM $(_mmv "$_mm" ram_gb) GB: working set of $(_mmv "$_mm" ws_size) app(s)"
   [ "$(_mmv "$_mm" mode)" = report ] && NOTE "report only: counts what it would do; after 14 days it acts when the class Cached processes by RAM is on Autopilot (or smart_memory=2); nothing is ever killed"
   _mws="$(awk -F'|' '$1 == "ws" { printf "%s%s (%s, %s)", n++ ? ", " : "", $2, $3, $7 }' "$_mmf")"
   P "  working set          : ${_mws:-empty} · pins: $(_mml pins | tr '|' ' ')"
@@ -4717,9 +4834,7 @@ if [ -n "$_aus" ]; then
   _aul() { printf '%s\n' "$_aus" | grep "^$1|" | head -1; }
   _auf() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
   P "  Smart authority (stage 4): automatic changes in 24 h $(_auv daily_used) of $(_auv daily_limit) (smart_daily_changes, full trust $(_auv trust)) · safe mode $(_auv safe) · learned night $([ "$(_auv night_ready)" = 1 ] && _auv night || echo 'not ready')"
-  printf '%s\n' "$_aus" | awk -F'|' '$1 == "class" {
-      split("off report ask autopilot", L, " ")
-      printf "    %-12s set %-9s now %-9s report day %s of %s, would have changed %s time(s)\n", $2, L[$3 + 1], L[$4 + 1], $5, $6, $7 }' | while IFS= read -r _ml; do P "$_ml"; done
+  printf '%s\n' "$_aus" | smart_auth_rows | while IFS= read -r _ml; do P "$_ml"; done
   NOTE "every class reports for its first 14 days whatever it is set to; ask = an Accept/Decline list on the WebUI page \"What Smart changed\"; at most one new automatic change per pass and none while the class is still measuring; your own settings always win"
   _au1="$(_aul au)"
   if [ -n "$_au1" ]; then
@@ -5180,8 +5295,12 @@ if [ -n "$_sf_fsd" ]; then
   case "$_sf_fsd_n" in ''|*[!0-9]*) _sf_fsd_n=0 ;; esac
   _sf_fsd_s=$(( _sf_a / 1000 ))
 fi
-# Culprits: wakeup_count is the kernel's own "aborted a suspend" counter per source. Without
-# /sys/class/wakeup, sources whose activations track the failed-suspend count stand in.
+# Culprits: wakeup_count per source. Without /sys/class/wakeup, sources whose activations track
+# the failed-suspend count stand in.
+# Owner 24.12: "245 failed" next to "fastrpc-non_secure (181900x), IPA_WS (69674x)" and the hint
+# "mobile data". The kernel raises wakeup_count on every event of a source while a suspend check
+# is armed, not once per aborted suspend, so the list is wake events since boot; a top count above
+# the number of failed suspends cannot be their cause and gets no hint.
 _sf_who=""
 if [ -d "$_swk" ]; then
   _sf_who="$(for _d in "$_swk"/*; do
@@ -5195,7 +5314,7 @@ if [ -d "$_swk" ]; then
       case "$_n" in *'[timerfd]'*) [ "$_sf_ok" -gt 0 ] && [ $(( _c * 10 )) -ge $(( _sf_ok * 8 )) ] && [ $(( _c * 10 )) -le $(( _sf_ok * 12 )) ] && continue ;; esac
       printf '%s %s\n' "$_c" "$_n"
     done | sort -rn | head -3 | awk '{ printf "%s%s (%sx)", (n++ ? ", " : ""), $2, $1 }')"
-  [ -n "$_sf_who" ] && _sf_how="aborted suspends per source"
+  [ -n "$_sf_who" ] && _sf_how="wake events per source since boot"
 fi
 if [ -z "$_sf_who" ] && [ "$_sf_fsd_n" -gt 0 ]; then
   _sf_who="$(awk -F'|' -v n="$_sf_fsd_n" '
@@ -5233,7 +5352,15 @@ if [ "$_sf_bad" = 1 ]; then
   if [ "$_sf_okn" = 1 ]; then NOTE "$_sf_l"; else P "  [WARN] $_sf_l"; fi
   _sf_sn=""; [ "$_sf_stepn" -gt 0 ] && _sf_sn=" ($_sf_stepn of the failures)"
   [ -n "$_sf_step" ] && NOTE "  failing step: $_sf_step$_sf_sn"
-  if [ -n "$_sf_who" ]; then
+  # The first "(Nx)" is the top count; the bound is the larger of the two failure counts. The
+  # parentheses are escaped: mksh reads a bare one in a ${v#pattern} as the start of a group.
+  _sf_top="${_sf_who#* \(}"; _sf_top="${_sf_top%%x\)*}"
+  case "$_sf_top" in ''|*[!0-9]*) _sf_top=0 ;; esac
+  _sf_lim="$_sf_fail"; [ "$_sf_fsd_n" -gt "$_sf_lim" ] && _sf_lim="$_sf_fsd_n"
+  if [ -n "$_sf_who" ] && [ "$_sf_how" = "wake events per source since boot" ] && [ "$_sf_top" -gt "$_sf_lim" ]; then
+    NOTE "  $_sf_how: $_sf_who"
+    NOTE "  likely culprit: not named - the top source counts $_sf_top events against $_sf_lim failed suspends, so this counter does not say what broke the sleep"
+  elif [ -n "$_sf_who" ]; then
     NOTE "  likely culprit ($_sf_how): $_sf_who"
     case "$_sf_who" in
       # test44 (OP15 log): "[timerfd] (833x), qcom_rx_wakelock, qrtr_ws_srv" was explained as modem
@@ -5481,13 +5608,14 @@ SEC "5a5. WAKELOCKS  (what is keeping the phone awake)"
 # The snapshot is refreshed at most once an hour, only with the screen off, and survives a
 # reboot: 06.12 logs printed one from before the boot as if it were current. Say how old it is.
 _wlt_stale=1
+_wlt_pre=0; _wlk_snap=""
 if [ -s /data/adb/asb/wakelock_top ]; then
   _wlt_m="$(stat -c %Y /data/adb/asb/wakelock_top 2>/dev/null)"; _wlt_now="$(date +%s 2>/dev/null)"
   _wlt_up="$(cut -d. -f1 /proc/uptime 2>/dev/null)"; _wlt_age=""
   case "$_wlt_m:$_wlt_now:$_wlt_up" in
     *[!0-9:]*|:*|*::*|*:) ;;
     *) _wlt_stale=0; _wlt_age="taken $(( (_wlt_now - _wlt_m) / 60 )) min ago"
-       if [ "$_wlt_m" -lt $(( _wlt_now - _wlt_up )) ]; then _wlt_stale=1; _wlt_age="$_wlt_age, snapshot from before this boot"
+       if [ "$_wlt_m" -lt $(( _wlt_now - _wlt_up )) ]; then _wlt_stale=1; _wlt_pre=1; _wlt_age="$_wlt_age, snapshot from before this boot"
        elif [ $(( _wlt_now - _wlt_m )) -gt 7200 ]; then _wlt_stale=1; fi ;;
   esac
   NOTE "top sources holding the CPU (name | ms held | times taken)${_wlt_age:+ - $_wlt_age}:"
@@ -5501,7 +5629,18 @@ if [ -s /data/adb/asb/wakelock_top ]; then
     # produced. One unparsed field silently truncated the entire diagnostic.
     # No count (Wi-Fi multicast has none in batterystats): no "0x" that reads as never taken.
     _wcs="  ·  ${_wc}x"; [ -n "${_wc:-}" ] || _wcs=""
-    case "$_wn" in asb_logkit_*) _wcs="$_wcs  (ASB log recorder - held only while a capture runs)" ;; esac
+    # Fleet 15R (24.12): the recorder's own lock read "26417s · 1x" - one acquisition of 7.3 h -
+    # under "held only while a capture runs". A recorder tick holds it for seconds, so ten
+    # minutes in one acquisition is a stuck lock that kept the phone awake. The snapshot has
+    # no longest hold: total / times is its lower bound.
+    case "$_wn" in asb_logkit_*)
+      _wlk_m=0
+      case "${_wa:-}:${_wc:-}" in *[!0-9:]*|:*|*:) ;; *) [ "$_wc" -gt 0 ] && _wlk_m=$(( _wa / _wc / 60000 )) ;; esac
+      if [ "$_wlk_m" -ge 10 ]; then
+        _wcs="$_wcs  (ASB log recorder - STUCK: one hold of ${_wlk_m} min or more, see the warning below)"
+        _wlk_snap="${_wlk_snap:-}${_wlk_snap:+, }$_wn ${_wlk_m} min"
+      else _wcs="$_wcs  (ASB log recorder - held only while a capture runs)"; fi ;;
+    esac
     case "${_wa:-}" in
       ''|*[!0-9]*) P "    $_wn  ·  ${_wa:-?}$_wcs" ;;
       *)           P "    $_wn  ·  $(( _wa / 1000 ))s$_wcs" ;;
@@ -5511,6 +5650,29 @@ if [ -s /data/adb/asb/wakelock_top ]; then
   NOTE "a package name here is an app you can restrict, uninstall or exempt yourself"
 else
   NOTE "no snapshot yet - ASB refreshes it at most once an hour, only while the screen is off"
+fi
+# The recorder's own lock, from the kernel now: max_time is the longest single hold since this
+# boot (a hold still running counts), so a stuck lock shows even after many short ticks. Only
+# the asb_logkit_* sources are read; no debugfs and no class node means no verdict.
+_wlk_now=""; _wlk_src="${ASB_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"; _wlk_cls="${ASB_WAKEUP_CLASS:-/sys/class/wakeup}"
+if [ -r "$_wlk_src" ]; then
+  _wlk_now="$(head -n 3000 "$_wlk_src" 2>/dev/null | awk 'NR == 1 {
+      for (i = 1; i <= NF; i++) { if ($i == "name") n = i; if ($i == "max_time") m = i; if ($i == "active_since") a = i }
+      next }
+    n && m && $n ~ /^asb_logkit_/ && $m + 0 >= 600000 {
+      printf "%s%s %d min%s", (c++ ? ", " : ""), $n, $m / 60000, (a && $a + 0 >= 600000 ? " (still held)" : "") }')"
+elif [ -d "$_wlk_cls" ]; then
+  for _wlk_f in "$_wlk_cls"/*/name; do
+    [ -r "$_wlk_f" ] || continue
+    _wlk_n=""; read -r _wlk_n < "$_wlk_f" 2>/dev/null || :
+    case "$_wlk_n" in asb_logkit_*) ;; *) continue ;; esac
+    _wlk_x=""; read -r _wlk_x < "${_wlk_f%/name}/max_time_ms" 2>/dev/null || :
+    case "$_wlk_x" in ''|*[!0-9]*) continue ;; esac
+    [ "$_wlk_x" -ge 600000 ] || continue
+    _wlk_a=""; read -r _wlk_a < "${_wlk_f%/name}/active_time_ms" 2>/dev/null || :
+    case "$_wlk_a" in ''|*[!0-9]*) _wlk_a=0 ;; esac
+    _wlk_now="${_wlk_now}${_wlk_now:+, }$_wlk_n $(( _wlk_x / 60000 )) min$([ "$_wlk_a" -ge 600000 ] && echo ' (still held)')"
+  done
 fi
 # Stale or missing snapshot: one bounded, read-only look at the kernel's wakeup sources now
 # (totals since this boot), so the section is not answered from another boot.
@@ -5532,16 +5694,26 @@ if [ "${_wlt_stale:-1}" = 1 ]; then
     NOTE "read now from the kernel, held since this boot (name | held | times taken):"
     printf '%s\n' "$_wls" | while IFS='|' read -r _wn _wa _wc; do
       case "$_wa" in ''|*[!0-9]*) continue ;; esac
-      _wt=""; case "$_wn" in asb_logkit_*) _wt="  (ASB log recorder - held only while a capture runs)" ;; esac
+      _wt=""; case "$_wn" in asb_logkit_*) _wt="  (ASB log recorder - held only while a capture runs)"
+        case ", $_wlk_now" in *", $_wn "*) _wt="  (ASB log recorder - STUCK, see the warning below)" ;; esac ;; esac
       P "    $_wn  ·  $(( _wa / 1000 ))s${_wc:+  ·  ${_wc}x}$_wt"
     done
   else
     NOTE "kernel wakeup sources not readable now (neither debugfs nor /sys/class/wakeup)"
   fi
 fi
+[ -z "$_wlk_now" ] || P "  [WARN] ASB log recorder wakelock held for 10 min or more in one acquisition since this boot: $_wlk_now. A recorder tick holds it for seconds - the lock was stuck and the phone could not suspend under it; stop the log recording (a reboot releases it too) and send this report"
+# A snapshot from before this boot is the only witness of a lock the reboot released; one from
+# this boot speaks only when the kernel no longer lists the source.
+if [ -n "${_wlk_snap:-}" ] && { [ "${_wlt_pre:-0}" = 1 ] || [ -z "$_wlk_now" ]; }; then
+  P "  [WARN] ASB log recorder wakelock held for 10 min or more in one acquisition in the snapshot above: $_wlk_snap$([ "${_wlt_pre:-0}" = 1 ] && echo ' (before this boot - the reboot released it)'). A recorder tick holds it for seconds - the lock was stuck and the phone could not suspend under it; send this report"
+fi
 # Apps, resolved by uid. The kernel list above names sources; this names who asked.
 if [ -s /data/adb/asb/wakelock_apps ]; then
   NOTE "apps holding the CPU since the last unplug (package | held | verdict):"
+  # One batterystats read, and only when an app with an explicit limit still shows held time.
+  _waj=""; _wajp="$(awk -F'|' '$4 == "manual" && $2 + 0 >= 60 && $1 ~ /^[A-Za-z0-9_.]+$/ { printf "%s ", $1 }' /data/adb/asb/wakelock_apps 2>/dev/null)"
+  [ -n "$_wajp" ] && _waj="$(dumpsys batterystats 2>/dev/null | wl_job_locks "$_wajp")"
   while IFS='|' read -r _ap _as _ah _av; do
     [ -n "$_ap" ] || continue
     case "$_as" in ''|*[!0-9]*) _as=0 ;; esac
@@ -5559,6 +5731,10 @@ if [ -s /data/adb/asb/wakelock_apps ]; then
       strict_ignored) _avt="wakelock_fitness=strict is in force and the app STILL held the CPU - this ROM honours neither restriction for it" ;;
       *)          _avt="report only" ;;
     esac
+    if [ "$_av" = manual ] && [ -n "$_waj" ]; then
+      _wajs="$(printf '%s\n' "$_waj" | sed -n "s/^$_ap|//p" | head -n 1)"
+      case "$_wajs" in ''|*[!0-9]*) ;; *) [ "$_wajs" -ge 60 ] && _avt="WAKE_LOCK limit is in force (read-back confirms it), but $(( _wajs / 60 )) min in the battery statistics were held by Android's job and sync locks for this app, which the limit does not cover" ;; esac
+    fi
     P "    $_ap  ·  $_al  ·  $_avt"
   done < /data/adb/asb/wakelock_apps
 fi

@@ -28,7 +28,11 @@
 #   jstate   state=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
 #   jactive  intv=<n> frames=<n> pct=<x.x> jps=<x.xx>  (ordinary >=20 FPS intervals only)
 #   hz       mode=<60|90|120|..>  share=<n>  ma=<n>    (one row per refresh rate)
-#   asbcost  cpu_msh=<n>  writes_h=<n>  wakes_h=<n>
+#   idleq    min=<n> drop=<x> pieces=<n> longest_min=<n> cc_s=<n> cc_mah=<x>     (idle pieces of 30+ min)
+#   ccsum    all_s= all_mah= all_pts= use_s= use_mah= media_s= media_mah= idle_s= idle_mah=   (counter rows)
+#   cccheck  ok=<0|1> mah_per_pt=<x> nominal=<x> pts=<n> note=<why>              (second pass)
+#   sleepb   off_s=<n> ok=<n> sleep_s=<n|-> awake_s=<n|-> chg_s=<n>              (screen off, on battery)
+#   asbcost  cpu_msh=<n>  writes_h=<n>  wakes_h=<n>  [basis=delta  win_s=<n> win_cpu_ms=<n> win_on_s=<n>]
 #   capcheck total=<n> ok=<n> vendor=<n> other=<n>  (cap_verify observations)
 #   wifileave releases=<n> returned=<n> failed=<n> recovered=<n>
 #   gauge    factor=<x.xx>  windows=<n>  mult=<x.x>    (current_now vs SOC, fix220)
@@ -54,7 +58,7 @@
 #   scr      on_pctph=<x.x>  off_pctph=<x.x>  on_min=<n>  off_min=<n>
 #   phase    name=<p>  min=<n>  drop=<signed n>  pctph=<x.x>   (up to 10 rows, longest first)
 #   chg      min=<n>  gain=<n>  sess=<n>
-#   ltpo     n=<n>  min=<n>
+#   ltpo     n=<n>  min=<n>  basis=<capture|lifetime>  [state=covered]   (touch idle covers it)
 #   aod      lit=<n>  of=<n>
 #   crash    count=<n>  asb=<n>  latest=<cmdline|none>  ltime=<HH:MM>
 #   sysui    count=<n>  crash=<n>  (crash: restarts with a crash verdict)
@@ -127,10 +131,12 @@ _digest_post() {
   awk -F'\t' -v dir="$1" -v now="$(date +%s)" '
   function g(k,   i) { for (i = 2; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
   function num(x) { return (x ~ /^-?[0-9]+(\.[0-9]+)?$/) }
-  function kpi(id, v, unit, win, q, why, ma, src, n,   mw) {
+  function kpi(id, v, unit, win, q, why, ma, src, n, pv,   mw) {
     mw = (num(ma) && mv > 0) ? sprintf("%d", ma * mv / 1000) : "-"
-    printf "kpi\tid=%s\tv=%s\tunit=%s\twin_min=%s\tq=%s\twhy=%s\tma=%s\tmw=%s\tsrc=%s\tn=%s\n", id, (v == "" ? "-" : v), unit, (win == "" ? "-" : win), q, (why == "" ? "-" : why), (ma == "" ? "-" : ma), mw, (src == "" ? "-" : src), (n == "" ? "-" : n)
+    printf "kpi\tid=%s\tv=%s\tunit=%s\twin_min=%s\tq=%s\twhy=%s\tma=%s\tmw=%s\tsrc=%s\tn=%s%s\n", id, (v == "" ? "-" : v), unit, (win == "" ? "-" : win), q, (why == "" ? "-" : why), (ma == "" ? "-" : ma), mw, (src == "" ? "-" : src), (n == "" ? "-" : n), (pv == "" ? "" : "\tpct_v=" pv)
   }
+  # A figure from the charge counter: mAh over seconds as %/h of the full capacity.
+  function ccp(mah, sec) { return sprintf("%.1f", mah * 3600 / sec * 100 / cap) }
   function ma_of(p) { return (num(p) && cap > 0) ? sprintf("%d", p * cap / 100) : "" }
   function phys(rule, a, b) { printf "phys\trule=%s\ta=%s\tb=%s\n", rule, a, b; nphys++ }
   function med(V, n,   x, y, z) { for (x = 2; x <= n; x++) { y = V[x]; z = x - 1; while (z > 0 && V[z] > y) { V[z + 1] = V[z]; z-- } V[z + 1] = y }
@@ -148,6 +154,9 @@ _digest_post() {
     if (pn == "active" || pn == "post_wake") { um += pm; ud += pd }
     else if (pn ~ /game|video/ || (pn ~ /^audio/ && pn ~ /_scr$/)) { mm += pm; md += pd }
     if (pn ~ /^audio_bt/) btm += pm }
+  $1 == "idleq" { hiq = 1; iqm = g("min") + 0; iqd = g("drop") + 0; iqn = g("pieces"); iql = g("longest_min"); iqcs = g("cc_s") + 0; iqcm = g("cc_mah") + 0 }
+  $1 == "ccsum" { cas = g("all_s") + 0; cam = g("all_mah") + 0; cpts = g("all_pts") + 0; cus = g("use_s") + 0; cum = g("use_mah") + 0; cms = g("media_s") + 0; cmm = g("media_mah") + 0 }
+  $1 == "sleepb" { hsb = 1; sbo = g("off_s"); sbk = g("ok"); sbs = g("sleep_s"); sba = g("awake_s") }
   $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); kook = g("ss_ok_off"); kofl = g("ss_fail_off"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
   $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv"); jout = g("out"); if (jout != "") { jap = g("rest_pct"); jaf = g("rest_frames") } }
   $1 == "jwake" { jwp = g("pct"); jwn = g("wakes") }
@@ -158,7 +167,7 @@ _digest_post() {
   $1 == "throttle" { thc = g("clamps"); tby = "," g("by") ","; ta = tby; if (sub(/.*,asb:/, "", ta)) { sub(/,.*/, "", ta); if (num(thc) && num(ta)) thc = thc - ta }
     # V67-test6: the periods inside the hours the rate is divided by - screen on, off the charger.
     if (g("on_batt") != "") thc = g("on_batt") }
-  $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h") }
+  $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h"); abas = g("basis"); aws = g("win_s"); awc = g("win_cpu_ms"); awo = g("win_on_s") }
   $1 == "crash" { cra = g("count") }
   $1 == "sysui" { sui = g("crash"); if (sui == "") sui = g("count") }
   $1 == "btdrop" { if (g("who") != "phone") btd++ }   # L12: a disconnect asked for on the phone is no drop
@@ -186,17 +195,42 @@ _digest_post() {
     # U3: the twelve key metrics. A metric without data stays, with the reason.
     if (ndur == "") kpi("night", "", "pctph", "", "none", "no_3h_screen_off")
     else kpi("night", np, "pctph", ndur, (ndur + 0 >= 180 ? "ok" : "short"), (ndur + 0 >= 180 ? "" : "night_under_3h"), (num(nma) && nma + 0 > 0 ? nma : ma_of(np)), (num(kmah) ? "krilikd" : "estimate"))
+    # The counter check: its mAh per displayed point over the discharge rows it covers must be
+    # within 15 % of a hundredth of the full capacity, over 15 points or more. Then a figure
+    # whose rows the counter covers (four fifths or more) is taken from it, with the figure by
+    # percent steps beside it (pct_v): the displayed percent lags while the screen is off.
+    ccok = 0
+    if (cas > 0 && cap > 0) { cr = (cpts >= 15 ? cam / cpts : 0); if (cr >= cap * 0.0085 && cr <= cap * 0.0115) ccok = 1
+      printf "cccheck\tok=%d\tmah_per_pt=%.1f\tnominal=%.1f\tpts=%d\tnote=%s\n", ccok, cr, cap / 100, cpts, (ccok ? "percent_lags_screen_off" : (cpts < 15 ? "few_points" : "counter_disagrees")) }
     if (sidm == "" || sidm + 0 <= 0) kpi("idle", "", "pctph", "", "none", "no_idle")
-    else kpi("idle", sidp, "pctph", sidm, (sidm + 0 >= 60 ? "ok" : "short"), (sidm + 0 >= 60 ? "" : "idle_under_1h"), ma_of(sidp), "phases")
+    else if (!hiq) kpi("idle", sidp, "pctph", sidm, (sidm + 0 >= 60 ? "ok" : "short"), (sidm + 0 >= 60 ? "" : "idle_under_1h"), ma_of(sidp), "phases")
+    else if (iqm <= 0) kpi("idle", "", "pctph", sidm, "none", "idle_pieces_short", "", "", iqn)
+    else { v = sprintf("%.1f", iqd * 60 / iqm)
+      if (ccok && iqcs >= iqm * 48) kpi("idle", ccp(iqcm, iqcs), "pctph", iqm, (iqm >= 60 ? "ok" : "short"), (iqm >= 60 ? "" : "idle_under_1h"), sprintf("%d", iqcm * 3600 / iqcs + 0.5), "counter", iqn, v)
+      else kpi("idle", v, "pctph", iqm, (iqm >= 60 ? "ok" : "short"), (iqm >= 60 ? "" : "idle_under_1h"), ma_of(v), "phases", iqn) }
     if (um <= 0) kpi("screen_use", "", "pctph", "", "none", "no_screen_use")
-    else { v = sprintf("%.1f", ud * 60 / um); kpi("screen_use", v, "pctph", um, (um >= 30 ? "ok" : "short"), (um >= 30 ? "" : "screen_under_30m"), ma_of(v), "phases") }
+    else { v = sprintf("%.1f", ud * 60 / um)
+      if (ccok && cus >= um * 48) kpi("screen_use", ccp(cum, cus), "pctph", um, (um >= 30 ? "ok" : "short"), (um >= 30 ? "" : "screen_under_30m"), sprintf("%d", cum * 3600 / cus + 0.5), "counter", "", v)
+      else kpi("screen_use", v, "pctph", um, (um >= 30 ? "ok" : "short"), (um >= 30 ? "" : "screen_under_30m"), ma_of(v), "phases") }
     if (mm <= 0) kpi("screen_media", "", "pctph", "", "none", "no_media")
-    else { v = sprintf("%.1f", md * 60 / mm); kpi("screen_media", v, "pctph", mm, (mm >= 20 ? "ok" : "short"), (mm >= 20 ? "" : "media_under_20m"), ma_of(v), "phases") }
+    else { v = sprintf("%.1f", md * 60 / mm)
+      if (ccok && cms >= mm * 48) kpi("screen_media", ccp(cmm, cms), "pctph", mm, (mm >= 20 ? "ok" : "short"), (mm >= 20 ? "" : "media_under_20m"), sprintf("%d", cmm * 3600 / cms + 0.5), "counter", "", v)
+      else kpi("screen_media", v, "pctph", mm, (mm >= 20 ? "ok" : "short"), (mm >= 20 ? "" : "media_under_20m"), ma_of(v), "phases") }
     if (!num(kok) || kok + kfail == 0) kpi("kernel_sleep", "", "fail_pct", "", (st["suspend_stats"] == "missing" ? "nosignal" : "none"), (st["suspend_stats"] == "missing" ? "no_suspend_stats" : "no_ksusp"))
     # L12: the window is the screen-off time, so the ratio is too (screen-on attempts left out);
     # an older capture without the screen-off counts keeps the whole-capture ratio, no window.
     else if (num(kook) && num(kofl) && kook + kofl > 0) kpi("kernel_sleep", sprintf("%.1f", kofl * 100 / (kook + kofl)), "fail_pct", (num(koff) ? int(koff / 60) : ""), "ok", "", "", ksrc, kook + kofl)
     else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", "", "ok", "", "", ksrc, kok + kfail)
+    # 13R (24.12): two thirds of the suspends "failed" on every model - each wake costs one aborted
+    # retry, so that ratio does not tell a good sleeper from a bad one, and time on the charger
+    # (98 % awake) diluted it. Two figures from the screen-off rows on battery stand beside it:
+    # successful suspends (wake-ups from sleep) per hour, and the share of that time spent awake.
+    if (!hsb) { }
+    else if (!num(sbo) || sbo + 0 <= 0) { kpi("sleep_wakes", "", "per_h_off", "", "none", "no_screen_off_on_battery"); kpi("sleep_awake", "", "pct", "", "none", "no_screen_off_on_battery") }
+    else { sq = (sbo + 0 >= 1800 ? "ok" : "short"); sw = (sbo + 0 >= 1800 ? "" : "screen_off_under_30m")
+      kpi("sleep_wakes", sprintf("%.0f", sbk * 3600 / sbo), "per_h_off", int(sbo / 60), sq, sw, "", "kstate", sbk)
+      if (num(sbs) && num(sba) && sbs + sba > 0) kpi("sleep_awake", sprintf("%.0f", sba * 100 / (sbs + sba)), "pct", int(sbo / 60), sq, sw, "", "kstate")
+      else kpi("sleep_awake", "", "pct", int(sbo / 60), "none", "no_sleep_time") }
     if (jap == "") kpi("smooth", "", "late_pct", "", "none", "no_active_frames")
     else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? (jout == "" ? "" : "one_app_left_out") : "few_frames"), "", "gfxinfo", jaf)
     if (jwp == "") kpi("smooth_wake", "", "late_pct", "", "none", "no_wakes")
@@ -207,11 +241,18 @@ _digest_post() {
     if (thc == "") kpi("throttle", "", "per_h_screen", "", "none", "no_throttle_trace")
     else if (hon < 30) kpi("throttle", "", "per_h_screen", hon, "short", "screen_under_30m", "", "", thc)
     else kpi("throttle", sprintf("%.1f", thc * 60 / hon), "per_h_screen", hon, "ok", "", "", "trace", thc)
+    # Fleet 15R (24.12): an epoch of "510 min" with 12 recorded ones rated its 286 ms/h "ok".
+    # The window is what the rate was measured over: the delta window when the report used
+    # one, else the recorded minutes (screen on + off), else the elapsed time as before.
+    awm = (num(aws) && aws + 0 > 0 ? int(aws / 60) : (num(con) && num(coff) && con + coff < el + 0 ? con + coff : el))
     if (acpu == "") kpi("asb_cost", "", "ms_per_h", "", "none", "no_asbcost")
-    else kpi("asb_cost", acpu, "ms_per_h", el, (el + 0 >= 120 ? "ok" : "short"), (el + 0 >= 120 ? "" : "capture_under_2h"), "", "proc", awk_h)
+    else kpi("asb_cost", acpu, "ms_per_h", awm, (awm + 0 >= 120 ? "ok" : "short"), (awm + 0 >= 120 ? "" : (num(aws) && aws + 0 > 0 ? "window_under_2h" : "capture_under_2h")), "", "proc", awk_h)
     # The governor cost follows the screen (5-10 s of CPU per screen-on hour, next to nothing
     # while the phone sleeps), so two days with different use compare by this figure only.
-    if (num(acpu) && acpu + 0 > 0 && num(el) && num(con) && con + 0 >= 30) printf "asbcoston\tcpu_ms_onh=%d\ton_min=%d\n", acpu * el / con, con
+    # It is taken from the same window as the CPU delta; a delta whose window is not known
+    # gets no figure rather than the ratio of the whole capture.
+    if (num(aws) && aws + 0 > 0) { if (num(awc) && num(awo) && awo + 0 >= 1800) printf "asbcoston\tcpu_ms_onh=%d\ton_min=%d\twin_min=%d\n", awc * 3600 / awo, awo / 60, aws / 60 }
+    else if (abas != "delta" && num(acpu) && acpu + 0 > 0 && num(el) && num(con) && con + 0 >= 30) printf "asbcoston\tcpu_ms_onh=%d\ton_min=%d\n", acpu * el / con, con
     if (el == "" || el + 0 < 60) kpi("stability", "", "per_day", el, "short", "capture_under_1h")
     else kpi("stability", sprintf("%.1f", (cra + sui) * 1440 / el), "per_day", el, "ok", "", "", "tombstones", cra + sui)
     if (btm < 10) kpi("bt", "", "drops_per_h", btm, "none", "no_bt_playback")
@@ -962,14 +1003,59 @@ if [ -s "$_rn_f" ] && [ -n "${_fs0:-}" ]; then
     printf '%s\n' "$_rn_out" | sed "s/^\(rnet\t.*\tsince=\)[0-9]*/\1${_rn_h:-?}/"
   fi
 fi
+# Owner 24.12: "LTE + 5G NSA in 5 of 5 checks - two radios powered" came from overrideNetwork=
+# NR_NSA alone, which is the status-bar icon rule: three of those checks were taken while 5G
+# was out of the allowed mask. In NSA the data RAT and the serving cell stay LTE, so only a
+# carrier line can tell. A check is NSA only with one in the same snapshot: nrState=CONNECTED,
+# an NR entry in the physical channel list (mNetworkType=NR) or a valid NR signal (ssRsrp=-N).
+# "No 5G carrier" needs a line that says so: another nrState, or a channel list without NR.
+#   nsa   = a 5G carrier recorded next to the LTE anchor       sa = data on NR itself
+#   lte   = LTE without a 5G carrier; noleg of them showed the 5G icon all the same
+#   icon  = 5G icon shown and no carrier line in the snapshot: not recorded either way
+# The ratev lines (the epoch of a check that recorded 5G in use) stay inside the script, for the
+# LTE-hold minutes below.
+_rat_ev=""
 if [ -s "$_DIR/network_trace.txt" ]; then
-  awk '/^  data_rat: / {
-         n++
-         if ($0 ~ /network=NR([^_]|$)/) sa++
-         else if ($0 ~ /overrideNetwork=NR_(NSA|ADVANCED)/) nsa++
-         else if ($0 ~ /network=LTE/) lte++
+  _rat_out="$(awk '
+       function civ(y, mo, d, hh, mi, ss,   yy, era, yoe, doy, doe) {
+         yy = y - (mo <= 2 ? 1 : 0); era = int(yy / 400); yoe = yy - era * 400
+         doy = int((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + d - 1
+         doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+         return (era * 146097 + doe - 719468) * 86400 + hh * 3600 + mi * 60 + ss
        }
-       END { if (n > 0) printf "rat\tnsa=%d\tsa=%d\tlte=%d\tof=%d\n", nsa, sa, lte, n }' "$_DIR/network_trace.txt" 2>/dev/null
+       function flush() {
+         if (have) {
+           n++
+           if (isa) sa++
+           else if (leg) nsa++
+           else if (ico && !ev) icon++
+           else if (ilte || ico) { lte++; if (ico) noleg++ }
+           if (at > 0 && (isa || leg)) printf "ratev\t%d\n", at
+         }
+         have = 0; isa = 0; leg = 0; ico = 0; ev = 0; ilte = 0
+       }
+       /^===== NETWORK / {
+         flush(); at = 0
+         if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z/)) {
+           t = substr($0, RSTART, RLENGTH)
+           at = civ(substr(t, 1, 4) + 0, substr(t, 6, 2) + 0, substr(t, 9, 2) + 0, substr(t, 12, 2) + 0, substr(t, 15, 2) + 0, substr(t, 18, 2) + 0)
+         }
+         next
+       }
+       /^  data_rat: / {
+         if (have) flush()
+         have = 1
+         if ($0 ~ /network=NR([^_]|$)/) isa = 1
+         else if ($0 ~ /network=LTE/) ilte = 1
+         if ($0 ~ /overrideNetwork=NR_(NSA|ADVANCED)/) ico = 1
+       }
+       /nrState=[A-Z_]+/ { ev = 1; if ($0 ~ /nrState=CONNECTED/) leg = 1 }
+       /(mN|n)etworkType=[A-Z0-9_]+/ { ev = 1; if ($0 ~ /(mN|n)etworkType=NR([^_A-Za-z]|$)/) leg = 1 }
+       /mRat=[0-9]+/ { ev = 1; if ($0 ~ /mRat=20([^0-9]|$)/) leg = 1 }
+       /ssRsrp ?= ?-[0-9]+/ { ev = 1; leg = 1 }
+       END { flush(); if (n > 0) printf "rat\tnsa=%d\tsa=%d\tlte=%d\tof=%d\ticon=%d\tnoleg=%d\n", nsa, sa, lte, n, icon, noleg }' "$_DIR/network_trace.txt" 2>/dev/null)"
+  _rat_ev="$(printf '%s\n' "$_rat_out" | awk -F'\t' '$1 == "ratev" { printf "%s ", $2 }')"
+  printf '%s\n' "$_rat_out" | awk -F'\t' '$1 == "rat"'
 fi
 if [ -s "$_DIR/battery_trace.txt" ]; then
   awk -F'|' '$1 == "epoch" { for (i = 1; i <= NF; i++) C[$i] = i; next }
@@ -1041,14 +1127,25 @@ if [ -n "$_lte_snaps" ]; then
     awk '/^  lte_screenoff status:/ { t = 1; next }
          t && /^    [a-z_]+=/ { l = $0; sub(/^ +/, "", l); k = l; sub(/=.*/, "", k); v = l; sub(/^[^=]*=/, "", v); V[k] = v; next }
          t { exit }
-         END { if ("enabled" in V) printf "%s %s %s %s %s %s %s %s\n", V["enabled"], V["light"], V["applies"] + 0, V["lte_minutes"] + 0, V["light_watch"] + 0, V["unsupported"] + 0, V["quiet_windows"] + 0, V["stamp"] + 0 }' "$_sf" 2>/dev/null
-  done | awk '
-    NF >= 7 { n++; if (n == 1) { a0 = $3; m0 = $4; q0 = $7; s0 = $8 + 0 } en = $1; li = $2; a1 = $3; m1 = $4; q1 = $7; s1 = $8 + 0; if ($5 == 1) w++; if ($6 == 1) us = 1 }
+         END { if ("enabled" in V) printf "%s %s %s %s %s %s %s %s %s\n", V["enabled"], V["light"], V["applies"] + 0, V["lte_minutes"] + 0, V["light_watch"] + 0, V["unsupported"] + 0, V["quiet_windows"] + 0, V["stamp"] + 0, (V["applied"] == 1 ? 1 : 0) }' "$_sf" 2>/dev/null
+  done | awk -v ev="$_rat_ev" '
+    # Owner 24.12: "LTE chosen 0 times, 2 h 39 min on LTE" - a record kept across a reboot while
+    # 5G was allowed. The lever counts by its record; where a network check taken with a snapshot
+    # that says "applied" recorded 5G in use, the record was not in force, and the minutes it
+    # then counts for that stretch are left out (not_held_min), until the record goes or LTE is
+    # applied again. No such check: as before.
+    function on5g(t,   i) { for (i = 1; i <= ne; i++) if (ET[i] + 0 >= t - 60 && ET[i] + 0 <= t + 180) return 1; return 0 }
+    BEGIN { ne = split(ev, ET, " ") }
+    NF >= 7 { n++; if (n == 1) { a0 = $3; m0 = $4; q0 = $7; s0 = $8 + 0 }
+      else { if ($4 - pm > 0 && bad) nm += $4 - pm
+             if ($9 != 1 || $3 != a1) bad = 0 }
+      if ($9 == 1 && $8 + 0 > 0 && on5g($8 + 0)) bad = 1
+      pm = $4; en = $1; li = $2; a1 = $3; m1 = $4; q1 = $7; s1 = $8 + 0; if ($5 == 1) w++; if ($6 == 1) us = 1 }
     END { if (n >= 2 && (en == 1 || li == 1)) {
-            lm = m1 - m0; if (lm < 0) lm = 0
+            lm = m1 - m0 - nm; if (lm < 0) lm = 0
             # A restore closes a stretch that may have begun before the first snapshot: never more than the log itself.
             if (s0 > 0 && s1 > s0 && lm > int((s1 - s0) / 60)) lm = int((s1 - s0) / 60)
-            printf "lte\ten=%d\tlight=%d\tapplies=%d\tlte_min=%d\twatch=%d\tsnaps=%d\tunsup=%d\tquiet=%d\n", en, li, a1 - a0, lm, w, n, us, q1 - q0 } }'
+            printf "lte\ten=%d\tlight=%d\tapplies=%d\tlte_min=%d\twatch=%d\tsnaps=%d\tunsup=%d\tquiet=%d%s\n", en, li, a1 - a0, lm, w, n, us, q1 - q0, (nm > 0 ? sprintf("\tnot_held_min=%d", nm) : "") } }'
 fi
 
 # Recent scroll-hold verdicts are already event-driven governor output.  Republish
@@ -1365,12 +1462,44 @@ fi
 # Same awk pass emits the per-phase table (fix207): every phase's time, signed drop
 # (negative = charge gained) and drain rate - the detailed breakdown section.
 if [ "$_HAVE_LEDGER" = "1" ]; then
-  _cat_ledger | awk -F'\t' '
+  # 13R (24.12): "idle 4.4 %/h" was the sum of pieces of 2-7 min right after screen-off; the one
+  # piece of 16 min read 0.47 %/h. Idle is rated on pieces that can show it: idle/sleep rows in
+  # a row, counted from 10 min after the screen went off, outside the first hour after a boot
+  # recorded in the capture, 30 min or longer (idleq). The charger never counts: its rows end
+  # a piece.
+  # 15R (24.12): the displayed percent lags with the screen off and catches up after the wake,
+  # so percent steps book idle drain to the screen (9.0 against 6.5 %/h by the charge counter).
+  # Rows whose drain came from the counter (drainSrc cc) are summed apart (ccsum); the second
+  # pass uses them only when the counter agrees with the displayed percent over the capture.
+  _idb="$(awk -F'|' '!/^#/ && $1 ~ /^[0-9]+$/ { printf "%s ", $1 }' "$_DIR/reboots.txt" 2>/dev/null)"
+  _cat_ledger | awk -F'\t' -v boots="$_idb" '
+    function piece_end() {
+      if (qs >= 1800) { iqs += qs; iqd += qd; iqcs += qcs; iqcm += qcm; iqn++ }
+      if (qs > iql) iql = qs
+      qs = 0; qd = 0; qcs = 0; qcm = 0; inp = 0
+    }
+    BEGIN { nb = split(boots, B, " ") }
     /^#/ { next }
     NF >= 5 {
       ph = $1; dd = $3 - $2; d = $4 - $5
       if (dd <= 0) next
       dur[ph] += dd; drop[ph] += d; seen[ph] = 1
+      cc = (NF >= 18 && $18 == "cc" && $17 ~ /^[0-9]+$/) ? $17 * dd / 3600 : -1
+      scron = (ph ~ /_scr$/ || ph == "active" || ph == "gaming" || ph == "post_wake" || ph == "charging_active")
+      if (scron || sos == "") sos = scron ? 0 : $2
+      else if (sos == 0) sos = $2
+      if (ph == "idle" || ph == "sleep") {
+        a = $2; if (sos > 0 && sos + 600 > a) a = sos + 600
+        for (i = 1; i <= nb; i++) if (B[i] + 0 <= $3 && B[i] + 3600 > a) a = B[i] + 3600
+        if (a < $3) { f = ($3 - a) / dd; qs += $3 - a; if (d > 0) qd += d * f; if (cc >= 0) { qcs += $3 - a; qcm += cc * f } }
+        inp = 1; nid++
+      } else if (inp) piece_end()
+      if (cc >= 0 && ph !~ /^charging/ && ph != "gap") {
+        cas += dd; cam += cc; cap += d
+        if (ph == "active" || ph == "post_wake") { cus += dd; cum += cc }
+        else if (ph ~ /game|video/ || (ph ~ /^audio/ && ph ~ /_scr$/)) { cms += dd; cmm += cc }
+        else if (ph == "idle" || ph == "sleep") { cis += dd; cim += cc }
+      }
       if (ph ~ /^charging/ || ph == "gap") next
       if (ph ~ /_scr$/ || ph == "active" || ph == "gaming" || ph == "post_wake") {
         on += dd; if (d > 0) ond += d
@@ -1386,6 +1515,9 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
           (on > 0 && ond > 0 ? ond * 3600 / on : 0), \
           (off > 0 && offd > 0 ? offd * 3600 / off : 0), on / 60, off / 60, \
           (idl > 0 && idd > 0 ? idd * 3600 / idl : 0), idl / 60, mus / 60
+      if (inp) piece_end()
+      if (nid) printf "idleq\tmin=%d\tdrop=%.2f\tpieces=%d\tlongest_min=%d\tcc_s=%d\tcc_mah=%.1f\n", iqs / 60, iqd, iqn, iql / 60, iqcs, iqcm
+      if (cas > 0) printf "ccsum\tall_s=%d\tall_mah=%.1f\tall_pts=%d\tuse_s=%d\tuse_mah=%.1f\tmedia_s=%d\tmedia_mah=%.1f\tidle_s=%d\tidle_mah=%.1f\n", cas, cam, cap, cus, cum, cms, cmm, cis, cim
       np = 0
       for (p in seen) if (dur[p] >= 120) { np++; ord[np] = p }
       for (i = 1; i <= np; i++) for (j = i + 1; j <= np; j++)
@@ -1397,6 +1529,28 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
         printf "phase\tname=%s\tmin=%d\tdrop=%d\tpctph=%.1f\n", p, dur[p] / 60, drop[p], r
       }
     }' 2>/dev/null
+fi
+
+# Screen-off rows of the kernel sleep trace with the charger left out (the ledger's charging
+# phases): seconds, successful suspends, time asleep and awake. A row pair counts by its middle.
+if [ -s "$_DIR/kstate_trace.tsv" ]; then
+  _sbc=""
+  [ "$_HAVE_LEDGER" = "1" ] && _sbc="$(_cat_ledger | awk -F'\t' '!/^#/ && $1 ~ /^charging/ && $3 > $2 { printf "%s:%s ", $2, $3 }' 2>/dev/null)"
+  awk -F'\t' -v chg="$_sbc" '
+    function num(v) { return v ~ /^[0-9]+$/ }
+    BEGIN { nc = split(chg, C, " "); for (i = 1; i <= nc; i++) { split(C[i], x, ":"); CA[i] = x[1] + 0; CB[i] = x[2] + 0 } }
+    /^#/ { next }
+    { n++; e = $1 + 0
+      if (n > 1 && $2 == pb && $3 == "off" && ps == "off" && e > pe) {
+        m = (e + pe) / 2; oc = 0
+        for (i = 1; i <= nc; i++) if (m >= CA[i] && m < CB[i]) { oc = 1; break }
+        if (oc) cs += e - pe
+        else { off += e - pe
+          if (num($9) && num(p9) && $9 + 0 >= p9 + 0) ok += $9 - p9
+          if (num($5) && num(p5) && num($6) && num(p6) && $5 + 0 >= p5 + 0 && $6 + 0 >= p6 + 0) { sl += $5 - p5; aw += $6 - p6; ht = 1 } }
+      }
+      pb = $2; ps = $3; pe = e; p5 = $5; p6 = $6; p9 = $9 }
+    END { if (n > 1) printf "sleepb\toff_s=%d\tok=%d\tsleep_s=%s\tawake_s=%s\tchg_s=%d\n", off, ok, (ht ? int(sl / 1000) : "-"), (ht ? int(aw / 1000) : "-"), cs }' "$_DIR/kstate_trace.tsv" 2>/dev/null
 fi
 
 # Boundary-observed activity components for expensive screen-on phases. These are
@@ -1819,7 +1973,39 @@ if [ -f "$_RPT" ]; then
     _cbo="$(printf '%s\n' "$_cbs" | sed -n 's/.*screen on \([0-9][0-9]*\)\/h.*/\1/p')"
     _cbf="$(printf '%s\n' "$_cbs" | sed -n 's/.*screen off \([0-9][0-9]*\)\/h.*/\1/p')"
     _cbn=0; case "$_cbs" in *"none of them wakes a sleeping phone"*) _cbn=1 ;; esac
-    printf 'asbcost\tcpu_msh=%s\twrites_h=%s\twakes_h=%s\twakes_on=%s\twakes_off=%s\tnoalarm=%s\n' "$_cc" "${_cw:-0}" "${_ck:-0}" "${_cbo:-}" "${_cbf:-}" "$_cbn"
+    # Fleet 15R (24.12): "12705 ms per screen-on hour" was a 72-minute rate (2932 ms/h) times
+    # the whole epoch's elapsed/on ratio (806/186). When the report took this capture's own
+    # delta (earliest snapshot of the governor run to the newest counters), the same two files
+    # give the window here and the screen-on time is counted inside it. A window that does not
+    # reproduce the report's rate is not used.
+    _cwx=""
+    case "$(grep -m1 '^  governor cpu ' "$_RPT" 2>/dev/null)" in *"(this capture;"*)
+      _cwx="$(printf '\tbasis=delta')"
+      # One line per file: snapshot time (0 for after.txt), governor uptime, governor CPU. The
+      # end of the window is the longest governor run on record, its start the earliest
+      # snapshot of that run that reproduces the rate (a reboot inside the capture starts
+      # another run, which does not).
+      _cwp="$(for _cs in "$_DIR"/snapshot_*.txt "$_DIR/after.txt"; do
+          [ -r "$_cs" ] || continue
+          _ct="${_cs##*/snapshot_}"; _ct="${_ct%.txt}"; case "$_ct" in ''|*[!0-9]*) _ct=0 ;; esac
+          awk -v t="$_ct" '/^governor_uptime_s=[0-9]+$/ && u == "" { u = substr($0, 19) } /^governor_cpu_ms=[0-9]+$/ && c == "" { c = substr($0, 17) }
+            END { if (u != "" && c != "") print t, u, c }' "$_cs" 2>/dev/null
+        done | awk -v cc="$_cc" '{ n++; T[n] = $1; U[n] = $2 + 0; C[n] = $3 + 0; if (U[n] > mu) { mu = U[n]; e = n } }
+          END { tol = cc / 50 + 2
+            for (i = 1; i <= n; i++) { if (T[i] + 0 <= 0 || U[i] >= mu || C[e] < C[i]) continue
+              r = int((C[e] - C[i]) * 3600 / (mu - U[i])); d = r - cc; if (d < 0) d = -d
+              if (d <= tol && (b == 0 || U[i] < U[b])) b = i }
+            if (b) print T[b], mu - U[b], C[e] - C[b] }')"
+      if [ -n "$_cwp" ]; then
+        _cw0="${_cwp%% *}"; _cwc="${_cwp##* }"; _cws="${_cwp#* }"; _cws="${_cws%% *}"
+        _cwo="$(awk -F'|' -v a="$_cw0" -v b="$(( _cw0 + _cws ))" '$1 ~ /^[0-9]+$/ {
+            if (pe != "" && $1 - pe <= 300 && ps == "1") { x = (pe > a ? pe : a); y = ($1 < b ? $1 : b); if (y > x) on += y - x }
+            pe = $1; ps = $5
+          } END { printf "%d", on }' "$_DIR/battery_trace.txt" 2>/dev/null)"
+        _cwx="$(printf '\tbasis=delta\twin_s=%s\twin_cpu_ms=%s\twin_on_s=%s' "$_cws" "$_cwc" "${_cwo:-0}")"
+      fi ;;
+    esac
+    printf 'asbcost\tcpu_msh=%s\twrites_h=%s\twakes_h=%s\twakes_on=%s\twakes_off=%s\tnoalarm=%s%s\n' "$_cc" "${_cw:-0}" "${_ck:-0}" "${_cbo:-}" "${_cbf:-}" "$_cbn" "$_cwx"
   fi
   # Gauge check (fix220): "governor's gauge check: on screen-on windows current_now
   # integrates to x0.34 of the SOC-derived drain (40 windows) - multiply screen-on mA by
@@ -1856,7 +2042,22 @@ if [ -f "$_RPT" ]; then
     _ltb=lifetime
   fi
   if [ -n "$_lt" ]; then
-    printf 'ltpo\tn=%s\tmin=%s\tbasis=%s\n' "${_lt% *}" "${_lt#* }" "$_ltb"
+    # Owner 24.12: "0 times ... the reason is not available in this record" while the watcher's
+    # own log, saved in every snapshot, ended with "covered by touch idle - watcher stops":
+    # touch idle already drops the panel to its idle rate, so the watcher stays out. The last
+    # line of that log in the newest snapshot is its latest decision.
+    _lts=""
+    for _ltf in "$_ZG_L" "$_DIR/before.txt"; do
+      [ -r "$_ltf" ] || continue
+      case "$(awk '/^--- ltpo_video\.log \(tail\) ---$/ { t = 1; l = ""; next }
+                   t && / ltpo_video: / { l = $0; next }
+                   t { t = 0 }
+                   END { print l }' "$_ltf" 2>/dev/null)" in
+        *"ltpo_video: covered by touch idle"*) _lts="$(printf '\tstate=covered')" ;;
+      esac
+      break
+    done
+    printf 'ltpo\tn=%s\tmin=%s\tbasis=%s%s\n' "${_lt% *}" "${_lt#* }" "$_ltb" "$_lts"
   fi
   # Wi-Fi Leave's own action counters. A recovered failing streak is not a release and
   # none of these numbers proves a network or battery benefit.

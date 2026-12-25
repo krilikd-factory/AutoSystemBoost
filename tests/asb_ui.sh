@@ -7891,6 +7891,20 @@ chk(activityText.indexOf('com.example.app/.MainActivity → com.example.app/.Hea
 chk(activityText.indexOf('<img src=x>') < 0 && activityText.indexOf('com.excluded/.Short') < 0, 'activity renderer keeps malformed and short samples out');
 const reportOrder = reportBody.children.map(c => c.id).filter(Boolean);
 chk(reportOrder.indexOf('lgr-drain') < reportOrder.indexOf('lgr-night') && reportOrder.indexOf('lgr-night') < reportOrder.indexOf('lgr-wake') && reportOrder.indexOf('lgr-wake') < reportOrder.indexOf('lgr-profiles') && reportOrder.indexOf('lgr-profiles') < reportOrder.indexOf('lgr-thermal') && reportOrder.indexOf('lgr-dev') < reportOrder.indexOf('lgr-phases') && reportOrder.indexOf('lgr-thermal') < reportOrder.indexOf('lgr-smooth'), 'report sections follow the semantic evidence order: '+reportOrder.join(','));
+/* Logs of 24.12: three lines that said more, or less, than the capture knew. A 5G icon with no
+   recorded carrier is an icon, not "LTE + 5G"; a watcher that stays out because touch idle
+   covers the panel says so; Evolution windows that were too short are counted as such. */
+logReportRender(parseLogReport(txt.replace('ltpo\tn=79\tmin=11\tbasis=lifetime', 'ltpo\tn=0\tmin=0\tbasis=capture\tstate=covered') +
+  '\nradio\tmib=120\ton=100\nrat\tnsa=0\tsa=0\tlte=0\tof=5\ticon=5\tnoleg=0\nevo\tn=11\tkept=0\tshort=11\trej=0\treasons=-\tlast=short'));
+const truthText = allText(reportBody);
+const truthAll = (function all(e) { return (e._text || '') + ' ' + (e.textContent || '') + ' ' + e.children.map(all).join(' '); })(reportBody);
+chk(truthText.indexOf(I18N.ru.lr_ltpo_covered) >= 0 && truthText.indexOf(I18N.ru.lr_ltpo_covered_note) >= 0 && truthText.indexOf(I18N.ru.lr_ltpo_none) < 0 && truthText.indexOf(I18N.ru.lr_ltpo_none_note) < 0,
+  'LTPO for video says covered by touch idle, not that the reason is unknown');
+chk(truthText.indexOf(I18N.ru.lr_rat_icon.replace('{n}', '5').replace('{of}', '5')) >= 0 && truthText.indexOf('5G NSA') < 0, 'a 5G icon without a recorded carrier is not called LTE + 5G: ' + truthText.slice(truthText.indexOf(I18N.ru.lr_rat) - 20, truthText.indexOf(I18N.ru.lr_rat) + 200));
+chk(truthAll.indexOf(I18N.ru.lr_kpi_evo_short.replace('{s}', '11').replace('{r}', '0')) >= 0, 'the Evolution tile counts the windows that were too short');
+logReportRender(parseLogReport(txt.replace('ltpo\tn=79\tmin=11\tbasis=lifetime', 'ltpo\tn=0\tmin=0\tbasis=capture') + '\nradio\tmib=120\ton=100\nrat\tnsa=4\tsa=0\tlte=1\tof=5\ticon=0\tnoleg=0'));
+chk(allText(reportBody).indexOf(I18N.ru.lr_ltpo_none) >= 0 && allText(reportBody).indexOf(I18N.ru.lr_ltpo_covered) < 0 && allText(reportBody).indexOf(I18N.ru.lr_rat_nsa.replace('{n}', '4').replace('{of}', '5')) >= 0,
+  'without the covered state and with a recorded carrier the earlier texts stay');
 const zyDay = parseLogReport('meta\telapsed_min=120\tprofile=smart\nzygisk\tstate=confirmed\tstart_state=waiting\tcoverage=start_latest\tenabled=1\tsafe_mode=off\tfreshness=current\tloaded=0\tpolicy_generation=42\tpolicy_seen_generation=42\tpackages=2\tabis=arm64-v8a\tlifecycle_hints=1\tlaunch_hints=1\tspawn_ledger=0\tevents_total_start=10\tevents_total_latest=15\tevents_total_delta=5\tlaunch_events_delta=2\tlaunch_accepted_delta=1\tlaunch_screen_off_delta=1\tpolicy_hints_delta=3\thints_accepted_delta=2\thints_vetoed_delta=1\tipc_cpu_ms_delta=4\tipc_wakeups_delta=7\tdeltas=available\nzygov\tcoverage=start_latest\tzygisk_launch_accepted_delta=1\tzygisk_launch_vetoed_delta=0\tzygisk_refresh_accepted_delta=2\tzygisk_refresh_vetoed_delta=1\tunlock_cold_lifts_delta=1\tunlock_cold_extends_delta=0\tunlock_cold_long_delta=1\tunlock_cold_trims_delta=0\tdeltas=available\n');
 const zyImpact = asbPageText(logReportTweakEvidence(zyDay));
 chk(zyImpact.indexOf('1') >= 0 && zyImpact.indexOf('A/B') >= 0, 'Zygisk evidence shows actions without claiming a benefit');
@@ -9062,7 +9076,9 @@ line() { printf '%s\n' "$out" | grep "^$1	" || true; }
 _since="$(date -d "@$S0" '+%H:%M' 2>/dev/null || date -r "$S0" '+%H:%M')"
 [ "$(line rnet)" = "$(printf 'rnet\ttot=614.0\tsince=%s' "$_since")" ] || fail "per-app total over the capture window, mobile only: $(line rnet) (since $_since)"
 [ "$(line rapp)" = "$(printf 'rapp\tpkg=com.moonshot.kimichat\tmib=510.0\nrapp\tpkg=org.telegram.messenger\tmib=100.0')" ] || fail "apps by mobile data, named, under 8 MiB left out: $(line rapp)"
-[ "$(line rat)" = "$(printf 'rat\tnsa=2\tsa=0\tlte=1\tof=3')" ] || fail "radio network per check: $(line rat)"
+# Owner 24.12: the 5G icon (overrideNetwork=NR_NSA) with no recorded carrier is counted as an
+# icon, not as "LTE + 5G at once"; the carrier cases are in t_fullday_digest_truth_figures_runtime.
+[ "$(line rat)" = "$(printf 'rat\tnsa=0\tsa=0\tlte=1\tof=3\ticon=2\tnoleg=0')" ] || fail "radio network per check: $(line rat)"
 [ "$(line lte)" = "$(printf 'lte\ten=1\tlight=1\tapplies=2\tlte_min=15\twatch=1\tsnaps=3\tunsup=0\tquiet=1')" ] || fail "LTE switch activity between the snapshots: $(line lte)"
 [ "$(line bhold)" = "$(printf 'bhold\tkept=2\treleased=4\ttesting=0')" ] || fail "fix271: Battery hold verdicts from the last snapshot: $(line bhold)"
 [ "$(line tspike)" = "$(printf 'tspike\tholds=3\tlast_c=61\tpeer_hi=2\tpeer_n=5')" ] || fail "thermal spike evidence: $(line tspike)"
@@ -9077,6 +9093,137 @@ rm -f "$CAP/snapshot_"*.txt
 out="$(ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP")"
 [ -z "$(line lte)" ] || fail "one snapshot is no activity window: $(line lte)"
 echo "PASS digest network: screen-on data share, apps over the window from the UID section, NSA per check, LTE switch activity, current by traffic, refresh '?' row, ASB wakes by screen, Bluetooth drops vs stream pauses"
+)
+
+t_fullday_digest_truth_figures_runtime() (
+# Runtime (logs of 24.12): figures of the digest that said more than the capture knew.
+#  - a 5G icon with no recorded carrier read "LTE + 5G at once"; LTE-hold minutes counted while
+#    a check recorded a 5G carrier in use;
+#  - "LTPO for video: reason not available" while the watcher's log said covered by touch idle;
+#  - ASB cost per screen-on hour: a 72-minute rate times the whole capture's elapsed/on ratio;
+#  - screen and idle %/h from percent steps that lag with the screen off, while the charge
+#    counter covered the same rows; idle rated on pieces of a few minutes; charger time inside
+#    the screen-off sleep ratio.
+# One synthetic capture, the real script, three awks and two shells.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/logkit/asb_fullday_digest.sh"
+fail() { echo "FAIL digest truth figures: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+CAP="$T/asb_log_full_day_1"; mkdir -p "$CAP" "$T/state" "$T/none" "$T/bin"
+S0=1798000000
+net() { printf '===== NETWORK [t] %s =====\n  data_rat: network=%s, overrideNetwork=%s %s\n' "$(date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ')" "$2" "$3" "$4"; }
+mk() {
+  # $1 = the carrier line of the first check ("" = nothing recorded beside the icon)
+  { net $((S0 + 60)) LTE NR_NSA "$1"; net $((S0 + 3660)) LTE NR_NSA "<nrState=NOT_RESTRICTED>"
+    net $((S0 + 7260)) LTE NR_NSA ''; net $((S0 + 7300)) NR NONE ''; net $((S0 + 7400)) LTE NONE ''; } > "$CAP/network_trace.txt"
+}
+snap() { # file, governor uptime, governor cpu ms, lte minutes, stamp
+  { printf 'governor_uptime_s=%s\ngovernor_cpu_ms=%s\n' "$2" "$3"
+    printf '===== NET STATE =====\n  lte_screenoff status:\n    enabled=1\n    applied=1\n    reason=none\n    light=0\n    light_watch=0\n    pending=0\n    unsupported=0\n    last=x\n    applies=3\n    restores=2\n    lte_minutes=%s\n    quiet_windows=0\n    stamp=%s\n' "$4" "$5"
+    printf -- '--- ltpo_video.log (tail) ---\n2026-12-23 07:00:00 ltpo_video: lowered peak 120 -> 60 Hz for 30 fps video\n2026-12-23 07:10:00 ltpo_video: %s\n\n===== CURRENT PROFILE =====\n' "$6"; } > "$CAP/$1"
+}
+snap before.txt 100 50 10 $((S0 + 60)) 'covered by touch idle - watcher stops'
+snap snapshot_$((S0 + 3600)).txt 3700 2050 40 $((S0 + 3660)) 'covered by touch idle - watcher stops'
+snap snapshot_$((S0 + 7200)).txt 7300 6050 70 $((S0 + 7260)) 'covered by touch idle - watcher not started'
+# The report took this capture's delta between the two snapshots: (6050 - 2050) ms over 3600 s.
+printf '%s\n' '  governor cpu             : 4000 ms/h (this capture; 2983 ms/h since governor start, 6050 ms total)' \
+  '  physical write calls     : 100/h' '  timer wakeups            : 900/h (this capture; 800/h since governor start)' \
+  'ltpo_video (capture): lowered 0 times, 0 min at the lower rate, 0 restored by touch' > "$CAP/_full_day_report.txt"
+# Screen on for the first hour and for 30 of the 60 minutes of the delta window.
+awk -v s="$S0" 'BEGIN { for (t = 0; t <= 7200; t += 60) printf "%d|x|MODERATE|smart|%d|50|400|4000000|300\n", s + t, (t < 3600 || (t >= 5400 && t < 7200)) ? 1 : 0 }' > "$CAP/battery_trace.txt"
+printf 'full_capacity\tok\tsysfs\tmah=5000\nbattery_voltage\tok\tsysfs\tmv=4000\n' > "$CAP/signal_passport.tsv"
+# Ledger: an hour of use by the counter at 300 mA (6 %/h) that the percent books as 10 points,
+# a 90-minute idle piece at 25 mA the percent does not see, two 5-minute idle pieces after
+# short uses, and a charger stretch. 1000 mAh for 20 points = 50 mAh per point = nominal.
+row() { printf '%s\t%s\t%s\t%s\t%s\t40\t35\t1000000\t1\t0\t0\t%s\t%s\t0\t0\t0\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$7" "$8"; }
+{ printf '#phase\tstart\tend\tstart_pct\tend_pct\n'
+  row active $((S0)) $((S0 + 3600)) 90 80 100 300 cc
+  row idle $((S0 + 3600)) $((S0 + 9000)) 80 80 8 25 cc
+  row active $((S0 + 9000)) $((S0 + 12600)) 80 72 100 600 cc
+  row idle $((S0 + 12600)) $((S0 + 12900)) 72 71 90 475 cc
+  row charging_idle $((S0 + 12900)) $((S0 + 16500)) 71 95 98 0 chg
+  row idle $((S0 + 16500)) $((S0 + 16800)) 95 94 90 275 cc; } > "$CAP/phase_ledger.tsv"
+# Kernel sleep trace: an hour off on battery (120 suspends, 3000 s asleep), an hour off on the charger.
+{ printf '#epoch\tboot\tscreen\tsuspends\tsleep_ms\tawake_ms\tsleep_uah\tawake_uah\tss_success\tss_fail\n'
+  awk -v s="$S0" 'BEGIN { for (i = 0; i <= 60; i++) printf "%d\tb1\toff\t%d\t%d\t%d\t0\t0\t%d\t%d\n", s + 3600 + i * 60, i * 2, i * 50000, i * 10000, i * 2, i * 3
+    printf "%d\tb1\ton\t120\t3000000\t700000\t0\t0\t120\t180\n", s + 9000
+    for (i = 0; i <= 60; i++) printf "%d\tb1\toff\t%d\t%d\t%d\t0\t0\t%d\t%d\n", s + 12900 + i * 60, 200 + i, 4000000, 1000000 + i * 60000, 200 + i, 300 + i * 9 }'; } > "$CAP/kstate_trace.tsv"
+n=0
+for AWKN in mawk original-awk busybox; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  if [ "$AWKN" = busybox ]; then printf '#!/bin/sh\nexec busybox awk "$@"\n' > "$T/bin/awk"; else printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v "$AWKN")" > "$T/bin/awk"; fi
+  chmod 755 "$T/bin/awk"
+  for SHL in sh mksh; do
+    command -v "$SHL" >/dev/null 2>&1 || continue
+    n=$((n + 1))
+    run() { PATH="$T/bin:$PATH" ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" "$SHL" "$D" "$CAP" 2>&1; }
+    line() { printf '%s\n' "$out" | grep "^$1	" || true; }
+    kp() { printf '%s\n' "$out" | grep "^kpi	id=$1	" || true; }
+    mk ''; out="$(run)"
+    # 1. Radio: five checks. No carrier line: the two NR_NSA checks without evidence are icons,
+    # the one that says NOT_RESTRICTED is LTE with the icon; SA and plain LTE as before.
+    [ "$(line rat)" = "$(printf 'rat\tnsa=0\tsa=1\tlte=2\tof=5\ticon=2\tnoleg=1')" ] || fail "$AWKN/$SHL: icon without a carrier: $(line rat)"
+    [ "$(line lte)" = "$(printf 'lte\ten=1\tlight=0\tapplies=0\tlte_min=60\twatch=0\tsnaps=3\tunsup=0\tquiet=0')" ] || fail "$AWKN/$SHL: LTE hold without carrier evidence changed: $(line lte)"
+    # 2. LTPO: no lowered window in the capture and the newest log line says why.
+    [ "$(line ltpo)" = "$(printf 'ltpo\tn=0\tmin=0\tbasis=capture\tstate=covered')" ] || fail "$AWKN/$SHL: covered by touch idle not said: $(line ltpo)"
+    # 3. ASB cost: 4000 ms in a 60-minute window with 30 minutes of screen on = 8000 ms per
+    # screen-on hour; the whole capture's ratio would have said 4000 * 120 / 90.
+    case "$(line asbcost)" in *"$(printf '\tbasis=delta\twin_s=3600\twin_cpu_ms=4000\twin_on_s=1800')") ;; *) fail "$AWKN/$SHL: delta window: $(line asbcost)" ;; esac
+    [ "$(line asbcoston)" = "$(printf 'asbcoston\tcpu_ms_onh=8000\ton_min=30\twin_min=60')" ] || fail "$AWKN/$SHL: cost per screen-on hour: $(line asbcoston)"
+    case "$(kp asb_cost)" in *"$(printf '\tv=4000\tunit=ms_per_h\twin_min=60\tq=short\twhy=window_under_2h\t')"*) ;; *) fail "$AWKN/$SHL: asb_cost window and quality: $(kp asb_cost)" ;; esac
+    # 4. Counter: 1000 mAh for 20 points is the nominal 50 mAh per point - the check passes,
+    # screen use is 450 mA = 9.0 %/h by the counter with the percent figure (9.0) beside it.
+    [ "$(line cccheck)" = "$(printf 'cccheck\tok=1\tmah_per_pt=50.0\tnominal=50.0\tpts=20\tnote=percent_lags_screen_off')" ] || fail "$AWKN/$SHL: counter check: $(line cccheck)"
+    case "$(kp screen_use)" in *"$(printf '\tv=9.0\tunit=pctph\twin_min=120\tq=ok\twhy=-\tma=450\tmw=1800\tsrc=counter\tn=-\tpct_v=9.0')") ;; *) fail "$AWKN/$SHL: screen use by the counter: $(kp screen_use)" ;; esac
+    # 5. Idle: only the 90-minute piece counts, from its 10th minute (80 min); the two 5-minute
+    # pieces and the charger do not. 25 mA = 0.5 %/h by the counter, 0.0 by percent steps.
+    [ "$(line idleq)" = "$(printf 'idleq\tmin=80\tdrop=0.00\tpieces=1\tlongest_min=80\tcc_s=4800\tcc_mah=33.3')" ] || fail "$AWKN/$SHL: idle pieces: $(line idleq)"
+    case "$(kp idle)" in *"$(printf '\tv=0.5\tunit=pctph\twin_min=80\tq=ok\twhy=-\tma=25\tmw=100\tsrc=counter\tn=1\tpct_v=0.0')") ;; *) fail "$AWKN/$SHL: idle by the counter: $(kp idle)" ;; esac
+    # 6. Sleep: the charger hour is left out - 120 suspends in 3600 s, 600 of 3600 s awake.
+    [ "$(line sleepb)" = "$(printf 'sleepb\toff_s=3600\tok=120\tsleep_s=3000\tawake_s=600\tchg_s=3600')" ] || fail "$AWKN/$SHL: screen-off rows on battery: $(line sleepb)"
+    case "$(kp sleep_wakes)" in *"$(printf '\tv=120\tunit=per_h_off\twin_min=60\tq=ok\twhy=-\t')"*"$(printf '\tsrc=kstate\tn=120')") ;; *) fail "$AWKN/$SHL: sleep wakes: $(kp sleep_wakes)" ;; esac
+    case "$(kp sleep_awake)" in *"$(printf '\tv=17\tunit=pct\twin_min=60\tq=ok\t')"*) ;; *) fail "$AWKN/$SHL: awake share: $(kp sleep_awake)" ;; esac
+    # A carrier recorded with the first check: that check is NSA, and the minutes the record
+    # counts while it stays "applied" are left out.
+    mk '<nrState=CONNECTED>'; out="$(run)"
+    [ "$(line rat)" = "$(printf 'rat\tnsa=1\tsa=1\tlte=2\tof=5\ticon=1\tnoleg=1')" ] || fail "$AWKN/$SHL: a recorded carrier is not NSA: $(line rat)"
+    case "$(line lte)" in *"$(printf '\tlte_min=0\t')"*"$(printf '\tnot_held_min=60')") ;; *) fail "$AWKN/$SHL: minutes with 5G in use still counted as LTE hold: $(line lte)" ;; esac
+    # The recorder's own carrier lines: a masked nrState is no evidence, an NR entry in the
+    # physical channel list is a 5G carrier in use, a list of LTE entries only is its absence.
+    mk "$(printf '\n  nr_state: phone=0 accessNetworkTechnology=LTE nrState=**** isNrAvailable = true isEnDcAvailable = true\n  phys_chan: phone=0 n=2 {mConnectionStatus=PrimaryServing,mNetworkType=LTE,mBand=3} {mConnectionStatus=SecondaryServing,mNetworkType=NR,mBand=78}')"; out="$(run)"
+    [ "$(line rat)" = "$(printf 'rat\tnsa=1\tsa=1\tlte=2\tof=5\ticon=1\tnoleg=1')" ] || fail "$AWKN/$SHL: an NR physical channel is not NSA: $(line rat)"
+    mk "$(printf '\n  nr_state: phone=0 accessNetworkTechnology=LTE nrState=****\n  phys_chan: phone=0 n=2 {mConnectionStatus=PrimaryServing,mNetworkType=LTE,mBand=3} {mConnectionStatus=SecondaryServing,mRat=13,mBand=7}')"; out="$(run)"
+    [ "$(line rat)" = "$(printf 'rat\tnsa=0\tsa=1\tlte=3\tof=5\ticon=1\tnoleg=2')" ] || fail "$AWKN/$SHL: LTE channels only is not LTE with the icon: $(line rat)"
+    mk "$(printf '\n  nr_state: phone=0 accessNetworkTechnology=LTE nrState=****\n  phys_chan: phone=0 n=0\n  phys_chan: not in this dump')"; out="$(run)"
+    [ "$(line rat)" = "$(printf 'rat\tnsa=0\tsa=1\tlte=2\tof=5\ticon=2\tnoleg=1')" ] || fail "$AWKN/$SHL: a masked state and an empty channel list read as evidence: $(line rat)"
+  done
+done
+[ "$n" -ge 2 ] || fail "fewer than two awk/shell pairs ran"
+# No snapshot pair reproduces the report's rate: no window, and no per-screen-on-hour figure
+# made of the whole capture's ratio. A report without "this capture" keeps the old figure.
+sed -i 's/^governor_cpu_ms=2050$/governor_cpu_ms=3050/' "$CAP/snapshot_$((S0 + 3600)).txt"
+out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP" 2>&1)"
+printf '%s\n' "$out" | grep -q '^asbcoston	' && fail "a figure per screen-on hour without a known window: $(printf '%s\n' "$out" | grep '^asbcoston')"
+printf '%s\n' "$out" | grep -q "^asbcost	.*	basis=delta$" || fail "the unknown window is not marked: $(printf '%s\n' "$out" | grep '^asbcost')"
+sed -i 's/ (this capture; .*total)$/ (6050 ms total)/' "$CAP/_full_day_report.txt"
+out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP" 2>&1)"
+_el="$(printf '%s\n' "$out" | sed -n 's/^meta	elapsed_min=\([0-9]*\)	.*/\1/p')"
+[ "$(printf '%s\n' "$out" | grep '^asbcoston	')" = "$(awk -v e="$_el" 'BEGIN { printf "asbcoston\tcpu_ms_onh=%d\ton_min=90", 4000 * e / 90 }')" ] || fail "the boot-average figure changed: $(printf '%s\n' "$out" | grep '^asbcoston') (elapsed $_el)"
+# The counter disagreeing with the displayed percent (30 mAh per point): figures stay by percent.
+sed -i 's/	300	0	0	0	300	cc$/	180	0	0	0	180	cc/; s/	600	0	0	0	600	cc$/	360	0	0	0	360	cc/' "$CAP/phase_ledger.tsv"
+out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP" 2>&1)"
+printf '%s\n' "$out" | grep -q '^cccheck	ok=0	.*note=counter_disagrees$' || fail "a counter 40 % off passed: $(printf '%s\n' "$out" | grep '^cccheck')"
+printf '%s\n' "$out" | grep -q '^kpi	id=screen_use	v=9.0	.*	src=phases	n=-$' || fail "screen use left the percent figure on a failed check: $(printf '%s\n' "$out" | grep 'id=screen_use')"
+# Idle pieces all too short: no rate, with the reason.
+awk -F'\t' -v s="$S0" '!($1 == "idle" && $2 == s + 3600)' "$CAP/phase_ledger.tsv" > "$CAP/phase_ledger.tsv.n" && mv "$CAP/phase_ledger.tsv.n" "$CAP/phase_ledger.tsv"
+out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP" 2>&1)"
+printf '%s\n' "$out" | grep -q '^kpi	id=idle	v=-	unit=pctph	win_min=10	q=none	why=idle_pieces_short	' || fail "idle rated on pieces of five minutes: $(printf '%s\n' "$out" | grep 'id=idle')"
+# The ids the fleet table and the page know keep their names and units.
+for k in 'night	v=[^	]*	unit=pctph' 'idle	v=[^	]*	unit=pctph' 'screen_use	v=[^	]*	unit=pctph' 'screen_media	v=[^	]*	unit=pctph' 'kernel_sleep	v=[^	]*	unit=fail_pct' 'asb_cost	v=[^	]*	unit=ms_per_h'; do
+  printf '%s\n' "$out" | grep -q "^kpi	id=$k	" || fail "an existing KPI id or unit changed: $k"
+done
+echo "PASS digest truth figures ($n awk/shell pairs): a 5G icon without a recorded carrier is an icon and LTE-hold minutes drop while a carrier is in use, LTPO says covered by touch idle, the cost per screen-on hour comes from the CPU delta window, screen and idle figures come from the charge counter when it agrees with the percent, idle is rated on pieces of 30 min, and sleep wakes and awake share leave the charger out"
 )
 
 t_webui_liquid_glass_runtime() (

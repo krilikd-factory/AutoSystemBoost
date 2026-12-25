@@ -9523,6 +9523,217 @@ cmp -s "$D2" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from to
 exit "$fail"
 )
 
+t_wakelock_recorder_stuck_runtime() (
+# Fleet 15R (24.12): asbdiag printed the recorder's own lock as "asb_logkit_<pid> · 26417s · 1x"
+# - one acquisition of 7.3 h - under "held only while a capture runs". A tick holds that lock
+# for seconds: ten minutes in one acquisition is a [WARN]. The snapshot gives total / times as
+# the lower bound of the longest hold, the kernel's max_time gives it exactly for this boot.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL recorder wakelock stuck: $*" >&2; fail=1; }
+D2="$ROOT/tools/asb_diag.sh"
+body="$(sed -n '/^_wlt_stale=1$/,/^# Apps, resolved by uid/p' "$D2" | sed "s#/data/adb/asb/wakelock_top#$T/wakelock_top#g")"
+[ -n "$body" ] || f "snapshot block not found"
+printf '%s\n' "$body" > "$T/body.sh"
+# The same text in every shell the phone or a recovery may run it with.
+run() { "$SHL" -c 'P() { printf "%s\n" "$*"; }; NOTE() { printf "NOTE %s\n" "$*"; }; . "$0"' "$T/body.sh"; }
+for SHL in bash mksh dash; do
+command -v "$SHL" >/dev/null 2>&1 || continue
+f() { echo "FAIL recorder wakelock stuck ($SHL): $*" >&2; fail=1; }
+hdr='name\t\tactive_count\tevent_count\twakeup_count\texpire_count\tactive_since\ttotal_time\tmax_time\n'
+# 1. A snapshot from before this boot with one 7.3 h acquisition: the row and one warning.
+printf 'asb_logkit_22099|26417000|1\nPowerManagerService.WakeLocks|1009000|211\n' > "$T/wakelock_top"
+boot=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+touch -d "@$(( boot - 600 ))" "$T/wakelock_top"
+printf "$hdr"'qup_uart\t\t994\t994\t0\t0\t0\t42000\t100\n' > "$T/ws"
+export ASB_WAKEUP_SOURCES="$T/ws" ASB_WAKEUP_CLASS="$T/none"
+out="$(run)"
+printf '%s\n' "$out" | grep -qxF '    asb_logkit_22099  ·  26417s  ·  1x  (ASB log recorder - STUCK: one hold of 440 min or more, see the warning below)' || f "stuck row: $out"
+printf '%s\n' "$out" | grep -q 'held only while a capture runs' && f "a 7 h hold still reads as normal: $out"
+[ "$(printf '%s\n' "$out" | grep -c '^  \[WARN\] ')" = 1 ] || f "want one warning: $out"
+printf '%s\n' "$out" | grep -q '^  \[WARN\] ASB log recorder wakelock held for 10 min or more in one acquisition in the snapshot above: asb_logkit_22099 440 min (before this boot - the reboot released it)\.' || f "pre-boot warning: $out"
+# 2. Many short ticks (4 s each) are no warning, in the snapshot or live.
+printf 'asb_logkit_123|410000|103\n' > "$T/wakelock_top"
+printf "$hdr"'asb_logkit_123\t\t103\t103\t0\t0\t0\t410000\t9000\n' > "$T/ws"
+out="$(run)"
+printf '%s\n' "$out" | grep -q '\[WARN\]' && f "short ticks warned: $out"
+printf '%s\n' "$out" | grep -qxF '    asb_logkit_123  ·  410s  ·  103x  (ASB log recorder - held only while a capture runs)' || f "normal row: $out"
+# 3. This boot: 500 short ticks hide one 11 min hold in the average; the kernel's max_time shows
+#    it, a hold that still runs is said to, and the snapshot adds no second warning.
+printf 'asb_logkit_9|2700000|501\n' > "$T/wakelock_top"
+printf "$hdr"'asb_logkit_9\t\t501\t501\t0\t0\t700000\t2700000\t700000\nasb_logkit_9_fin\t\t1\t1\t0\t0\t0\t3000\t3000\n' > "$T/ws"
+out="$(run)"
+[ "$(printf '%s\n' "$out" | grep -c '^  \[WARN\] ')" = 1 ] || f "live: want one warning: $out"
+printf '%s\n' "$out" | grep -q '^  \[WARN\] ASB log recorder wakelock held for 10 min or more in one acquisition since this boot: asb_logkit_9 11 min (still held)\.' || f "live warning: $out"
+# 4. No debugfs: the class nodes give the same answer; a released lock is not "still held".
+mkdir -p "$T/cls/wakeup0" "$T/cls/wakeup1" "$T/cls/wakeup2"
+printf 'alarmtimer\n' > "$T/cls/wakeup0/name"; printf '9000000\n' > "$T/cls/wakeup0/max_time_ms"; printf '61000\n' > "$T/cls/wakeup0/total_time_ms"; printf '4\n' > "$T/cls/wakeup0/active_count"
+printf 'asb_logkit_77\n' > "$T/cls/wakeup1/name"; printf '1500000\n' > "$T/cls/wakeup1/max_time_ms"; printf '0\n' > "$T/cls/wakeup1/active_time_ms"; printf '1600000\n' > "$T/cls/wakeup1/total_time_ms"; printf '30\n' > "$T/cls/wakeup1/active_count"
+printf 'asb_logkit_78\n' > "$T/cls/wakeup2/name"; printf '5000\n' > "$T/cls/wakeup2/max_time_ms"
+rm -f "$T/wakelock_top"; export ASB_WAKEUP_SOURCES="$T/nodebugfs" ASB_WAKEUP_CLASS="$T/cls"
+out="$(run)"
+printf '%s\n' "$out" | grep -q '^  \[WARN\] .* since this boot: asb_logkit_77 25 min\. ' || f "class warning: $out"
+printf '%s\n' "$out" | grep -q 'alarmtimer [0-9]* min\|asb_logkit_78 [0-9]* min\|still held' && f "another source or a short hold warned: $out"
+printf '%s\n' "$out" | grep -qxF '    asb_logkit_77  ·  1600s  ·  30x  (ASB log recorder - STUCK, see the warning below)' || f "live row not marked: $out"
+# 5. Nothing readable and no snapshot: no verdict, no warning.
+export ASB_WAKEUP_SOURCES="$T/none" ASB_WAKEUP_CLASS="$T/none"
+out="$(run)"
+printf '%s\n' "$out" | grep -q '\[WARN\]' && f "warned with nothing readable: $out"
+done
+f() { echo "FAIL recorder wakelock stuck: $*" >&2; fail=1; }
+# The warning is printed by the main shell, so the closing WARN= total counts it.
+grep -q "^\[ -z \"\$_wlk_now\" \] || P \"  \[WARN\] " "$D2" || f "the live warning is not printed at top level"
+cmp -s "$D2" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+[ "$fail" = 0 ] && echo "PASS recorder wakelock stuck: one acquisition of 10 min or more of asb_logkit_* is a [WARN] (snapshot lower bound, kernel max_time now), short ticks stay unmarked"
+exit "$fail"
+)
+
+t_diag_report_wording_runtime() (
+# Runtime (owner 24.12, asbdiag): three lines of the report contradicted themselves. KriZygisk
+# events stamped before the clock was set read "20783d ago"; the unlock lift printed the setting
+# (80 %) beside a line saying the lift reaches four fifths of it; "report day 18 of 14". The real
+# helpers run in bash, mksh, dash and busybox sh.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL diag report wording: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+sed -n '/^kz_events_fmt() {/,/^}/p;/^lift_share_now() {/,/^}/p;/^lift_share_text() {/,/^}/p;/^smart_auth_rows() {/,/^}/p' "$D" > "$T/fn.sh"
+for f in kz_events_fmt lift_share_now lift_share_text smart_auth_rows; do grep -q "^$f() {" "$T/fn.sh" || fail "$f missing in asbdiag"; done
+n=0
+for SHL in bash mksh dash "busybox sh"; do
+  command -v ${SHL%% *} >/dev/null 2>&1 || continue
+  n=$((n + 1))
+  r() { $SHL -c '. "$0"; shift 0; eval "$1"' "$T/fn.sh" "$1" 2>&1; }
+  # A stamp from before the clock was set gets no age; a real one keeps it.
+  o="$(r 'printf "%s\n" "70303 daemon v4 started" "1798130000 module x did not load" | kz_events_fmt 1798139000')"
+  [ "$(printf '%s\n' "$o" | sed -n 1p)" = '  at boot  daemon v4 started  (stamped before the clock was set)' ] || fail "$SHL: boot stamp: $o"
+  [ "$(printf '%s\n' "$o" | sed -n 2p)" = '2h30m ago  module x did not load' ] || fail "$SHL: real stamp: $o"
+  printf '%s\n' "$o" | grep -q '[0-9][0-9][0-9]d ago' && fail "$SHL: an age made of a boot stamp: $o"
+  # The lift share: the governor's lift_pct_now when the state has it, else the setting.
+  [ "$(r 'lift_share_text 80 64')" = 'ceilings to 64% of hardware max now (unlock_lift_pct 80%)' ] || fail "$SHL: share in force: $(r 'lift_share_text 80 64')"
+  for v in '""' 80 abc 0 101; do
+    [ "$(r "lift_share_text 80 $v")" = 'ceilings to 80% of hardware max' ] || fail "$SHL: lift_pct_now=$v changed the setting's text: $(r "lift_share_text 80 $v")"
+  done
+  [ "$(r 'lift_share_now "" 64 && echo yes')" = "$(printf '64\nyes')" ] || fail "$SHL: lift_share_now 64"
+  [ -z "$(r 'lift_share_now "" "" && echo yes')" ] || fail "$SHL: lift_share_now without the key"
+  # The day counter stops at the report period.
+  o="$(r 'printf "%s\n" "class|refresh|3|3|18|14|0" "class|night|3|1|11|14|2" "junk|x" | smart_auth_rows')"
+  [ "$(printf '%s\n' "$o" | sed -n 1p)" = '    refresh      set autopilot now autopilot report day 14 of 14 (done), would have changed 0 time(s)' ] || fail "$SHL: day 18 of 14: $o"
+  [ "$(printf '%s\n' "$o" | sed -n 2p)" = '    night        set autopilot now report    report day 11 of 14, would have changed 2 time(s)' ] || fail "$SHL: day 11 of 14: $o"
+  [ "$(printf '%s\n' "$o" | wc -l | tr -d ' ')" = 2 ] || fail "$SHL: a non-class line was printed: $o"
+done
+[ "$n" -ge 2 ] || fail "fewer than two shells ran"
+grep -q 'lift_share_text "$(cfg unlock_lift_pct)" "$(_rget lift_pct_now /dev/.asb/state' "$D" || fail "the lift line does not read lift_pct_now"
+grep -q 'ceilings to $(cfg unlock_lift_pct)% of hardware max' "$D" && fail "the lift line still prints the setting only"
+grep -q '| smart_auth_rows | while' "$D" || fail "the authority rows do not use the clamped day text"
+# The phone runs asbdiag in mksh, which reads a bare parenthesis in a ${v#pattern} as a group
+# and then fails on the whole file: "bash -n" and "sh -n" do not see that.
+if command -v mksh >/dev/null 2>&1; then mksh -n "$D" || fail "asbdiag does not parse in mksh"; fi
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+echo "PASS diag report wording ($n shells): a stamp from before the clock was set gets no age, the lift line prints the share in force when the state has it, the report-day counter stops at its period"
+)
+
+t_diag_lever_states_runtime() (
+# Runtime (owner 24.12, 13R): two levers read as "on" or "does nothing" when the truth was in
+# between. night_modem_idle stretches TCP keepalive on any kernel and gates radio wake sources
+# only where the kernel exposes them; a night window that never ran is a third state. gms_trim=
+# strict runs as lite where the ROM keeps Play services exempt. The real helpers, four shells.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL diag lever states: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+sed -n '/^night_modem_text() {/,/^}/p;/^gms_trim_text() {/,/^}/p' "$D" > "$T/fn.sh"
+grep -q '^night_modem_text() {' "$T/fn.sh" && grep -q '^gms_trim_text() {' "$T/fn.sh" || fail "helpers missing in asbdiag"
+n=0
+for SHL in bash mksh dash "busybox sh"; do
+  command -v ${SHL%% *} >/dev/null 2>&1 || continue
+  n=$((n + 1))
+  r() { $SHL -c '. "$0"; eval "$1"' "$T/fn.sh" "$1" 2>&1; }
+  [ "$(r 'night_modem_text 0 0')" = 'night_modem_idle is OFF (setting) - the modem wakeup gate is disabled, not failing' ] || fail "$SHL: off: $(r 'night_modem_text 0 0')"
+  o="$(r 'night_modem_text 1 1 0 1')"
+  [ "$o" = 'night_modem_idle: keepalive stretch active in the night window · modem wake gate unavailable on this kernel (0 wake sources gateable, 1 interface switch(es) written)' ] || fail "$SHL: gate unavailable: $o"
+  o="$(r 'night_modem_text on 1 3 2')"
+  [ "$o" = 'night_modem_idle: keepalive stretch active in the night window · modem wake gate active (3 wake source(s), 2 interface(s))' ] || fail "$SHL: gate active: $o"
+  o="$(r 'night_modem_text 1 0 "" "" 0')"
+  case "$o" in 'no modem wakeup gate record yet - night_modem_idle is ON but the night window has not run since install'*'only the keepalive stretch will act'*) ;; *) fail "$SHL: window not run, nothing gateable: $o" ;; esac
+  o="$(r 'night_modem_text 1 0 "" "" ""')"
+  case "$o" in *'the night window has not run since install'*) ;; *) fail "$SHL: window not run: $o" ;; esac
+  case "$o" in *'only the keepalive stretch'*|*unavailable*) fail "$SHL: a gate verdict without a probe: $o" ;; esac
+  [ "$(r 'gms_trim_text strict strict_system_exempt')" = 'Play services trim (gms_trim=strict): strict requested, lite in force (Play services is exempt by the ROM)' ] || fail "$SHL: system exempt: $(r 'gms_trim_text strict strict_system_exempt')"
+  case "$(r 'gms_trim_text strict strict_pushfix')" in *'strict requested, lite in force (the push fix'*) ;; *) fail "$SHL: push fix" ;; esac
+  case "$(r 'gms_trim_text strict strict_removed')" in *'gms_trim=strict): strict in force'*) ;; *) fail "$SHL: strict removed" ;; esac
+  [ "$(r 'gms_trim_text lite lite')" = 'Play services trim (gms_trim=lite): lite in force' ] || fail "$SHL: lite"
+  case "$(r 'gms_trim_text lite strict_removed')" in *'last recorded outcome was for another setting'*) ;; *) fail "$SHL: a stale outcome read as the state in force" ;; esac
+  # No state file, an empty or an unknown outcome: the line is not printed at all.
+  for v in '""' junk 'strict'; do [ -z "$(r "gms_trim_text strict $v")" ] || fail "$SHL: outcome $v printed: $(r "gms_trim_text strict $v")"; done
+done
+[ "$n" -ge 2 ] || fail "fewer than two shells ran"
+grep -q "sed -n 's/^outcome=//p' /data/adb/asb/gms_trim.state" "$D" || fail "asbdiag does not read the trim outcome"
+grep -q 'night_modem_idle will not reduce them here' "$D" && fail "the gate note still says the switch does nothing"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+echo "PASS diag lever states ($n shells): night modem idle names the keepalive stretch and the wake gate apart and says when the night window has not run, Play services trim says strict-as-lite from the recorded outcome and stays silent without one"
+)
+
+t_diag_job_locks_floor_order_runtime() (
+# Runtime (fleet 24.12, asbdiag). 15R: an app on the explicit WAKE_LOCK list read "9 min ...
+# read-back confirms it" while the time was Android's own job lock for it, which the app-op
+# does not cover. 13R: a synthesised Battery floor above the Balanced one sat in the list of
+# bounds unnoticed. The real helpers in four shells and three awks; packages are examples.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL diag job locks and floor order: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+sed -n '/^wl_job_locks() {/,/^}/p;/^bounds_floor_order() {/,/^}/p' "$D" > "$T/fn.sh"
+grep -q '^wl_job_locks() {' "$T/fn.sh" && grep -q '^bounds_floor_order() {' "$T/fn.sh" || fail "helpers missing in asbdiag"
+printf '%s\n' '  u0a437:' \
+  '    Wake lock *job*r/#UploadWorker#@androidx.work.systemjobscheduler@com.example.chat/androidx.work.impl.background.systemjob.SystemJobService: 9m 30s 100ms partial (69 times) max=20011 actual=570100 realtime' \
+  '    Wake lock *job*/com.example.chat/.SyncJob: 1h 2m 3s 4ms partial (5 times) realtime' \
+  '    Wake lock *job*/com.example.chatty/.X: 5m 0s 0ms partial (5 times) realtime' \
+  '    Wake lock AudioMix: 40m 2s 1ms partial (3 times) realtime' \
+  '    Wake lock *sync*/com.example.mail/acct: 2m 1s 0ms partial (2 times) realtime' \
+  '    Wake lock *job*/com.example.mail/.J: 45s 10ms partial (1 times) realtime' > "$T/bs.txt"
+printf '%s\n' 'BATTERY_CPU_MIN_LITTLE=364800' 'BALANCED_CPU_MIN_LITTLE=460800' 'PERFORMANCE_CPU_MIN_LITTLE=672000' 'BATTERY_CPU_MAX_PRIME=2035200' \
+  'BATTERY_CPU_MIN_MID=614400' 'BALANCED_CPU_MIN_MID=499200' 'PERFORMANCE_CPU_MIN_MID=499200' 'BALANCED_CPU_CAP_MID=1190400' > "$T/bad.env"
+printf '%s\n' 'BATTERY_CPU_MIN_LITTLE=3' 'BALANCED_CPU_MIN_LITTLE=3' 'PERFORMANCE_CPU_MIN_LITTLE=5' 'BATTERY_CPU_MIN_MID=4' 'PERFORMANCE_CPU_MIN_MID=2' > "$T/ok.env"
+printf '%s\n' 'BATTERY_CPU_MAX_PRIME=9' '# nothing else' > "$T/none.env"
+mkdir -p "$T/bin"; n=0
+for AWKN in mawk original-awk busybox; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  if [ "$AWKN" = busybox ]; then printf '#!/bin/sh\nexec busybox awk "$@"\n' > "$T/bin/awk"; else printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v "$AWKN")" > "$T/bin/awk"; fi
+  chmod 755 "$T/bin/awk"
+  for SHL in bash mksh dash "busybox sh"; do
+    command -v ${SHL%% *} >/dev/null 2>&1 || continue
+    n=$((n + 1))
+    r() { PATH="$T/bin:$PATH" $SHL -c '. "$0"; eval "$1"' "$T/fn.sh" "$1" 2>/dev/null; }
+    # Job and sync locks per package: the work job (570 s) and the plain job (3723 s) of one app,
+    # the sync and the job of another; a longer package name, an app's own lock and an app
+    # without any are not counted.
+    o="$(r "wl_job_locks 'com.example.chat com.example.mail com.example.none' < '$T/bs.txt'")"
+    [ "$o" = "$(printf 'com.example.chat|4293\ncom.example.mail|166')" ] || fail "$AWKN/$SHL: job locks: $o"
+    [ -z "$(r "wl_job_locks 'com.example.none' < '$T/bs.txt'")" ] || fail "$AWKN/$SHL: an app without job locks was listed"
+    [ -z "$(r "wl_job_locks 'com.example.chat' < /dev/null")" ] || fail "$AWKN/$SHL: no batterystats, yet a figure"
+    # Floors: the cluster and both values are named; a missing profile is not compared.
+    o="$(r "bounds_floor_order '$T/bad.env'")"
+    case "$o" in 'floors NOT ordered Battery <= Balanced <= Performance: MID Battery 614400 > Balanced 499200 - '*) ;; *) fail "$AWKN/$SHL: unordered floors: $o" ;; esac
+    case "$o" in *LITTLE*) fail "$AWKN/$SHL: an ordered cluster was named: $o" ;; esac
+    [ "$(r "bounds_floor_order '$T/ok.env'")" = 'floors ordered Battery <= Balanced <= Performance on every cluster (LITTLE, MID)' ] || fail "$AWKN/$SHL: ordered floors: $(r "bounds_floor_order '$T/ok.env'")"
+    [ -z "$(r "bounds_floor_order '$T/none.env'")" ] || fail "$AWKN/$SHL: a file without floors got a verdict"
+    [ -z "$(r "bounds_floor_order '$T/absent.env'")" ] || fail "$AWKN/$SHL: a missing file got a verdict"
+  done
+done
+[ "$n" -ge 2 ] || fail "fewer than two awk/shell pairs ran"
+grep -q '_dfo="$(bounds_floor_order "$_dbounds")"; \[ -n "$_dfo" \] && NOTE "$_dfo"' "$D" || fail "the bounds section does not check the floor order"
+grep -q "\$4 == \"manual\" && \$2 + 0 >= 60" "$D" || fail "batterystats is read without a limited app that still holds time"
+grep -q "but \$(( _wajs / 60 )) min in the battery statistics were held by Android's job and sync locks for this app, which the limit does not cover" "$D" || fail "the limited app's line does not name the job locks"
+grep -n 'wl_job_locks\|_wajs' "$D" | grep -q 'com\.[a-z]*\.[a-z]' && fail "an app name in the source"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+echo "PASS diag job locks and floor order ($n awk/shell pairs): time Android's job and sync locks held for an explicitly limited app is summed per package from batterystats and said as not covered by the limit, and the synthesised floors are checked Battery <= Balanced <= Performance per cluster"
+)
+
 t_wakelock_fitness_runtime() (
 # Runtime: wakelock_fitness=limit denies WAKE_LOCK to fitness apps seen holding one, and
 # protect gives back exactly the mode each had before. Watch companions are never touched,

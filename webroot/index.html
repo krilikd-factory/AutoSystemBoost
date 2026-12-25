@@ -34387,6 +34387,7 @@ function logReportDashboard(d) {
   if (cpuPeak > 0) logReportKpi(g, T('lr_kpi_heat', 'CPU peak'), String(cpuPeak), '°C',
     logReportT('lr_kpi_warm', '{min} above 45 °C', { min: logReportDur(he ? he.wm : 0) }), band(he ? he.wm : 0, 15, 45), Math.min(100, cpuPeak), 'heat');
   if (evo && (+evo.n || 0) > 0) logReportKpi(g, T('lr_kpi_evo', 'Evolution'), String(evo.kept || 0) + ' / ' + String(evo.n), '',
+    (+evo.short || 0) > 0 ? logReportT('lr_kpi_evo_short', 'windows kept · {s} too short (a window needs 20 min of screen off, off the charger) · {r} not counted', { s: String(+evo.short), r: String(+evo.rej || 0) }) :
     logReportT('lr_kpi_evo_s', 'windows kept · {r} not counted', { r: String(+evo.rej || 0) }), (+evo.kept || 0) > 0 ? 'good' : 'mid', (+evo.n || 0) > 0 ? 100 * (+evo.kept || 0) / (+evo.n) : null, 'evo');
   if (radio && (+radio.mib || 0) > 0) logReportKpi(g, T('lr_kpi_data', 'Mobile data'), logReportMiB(radio.mib).replace(/ .*/, ''), logReportMiB(radio.mib).replace(/^[^ ]* /, ' '),
     sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null, 'data');
@@ -35188,8 +35189,10 @@ function* logReportRenderSteps(d, body) {
       }
       const rat = d.sections.rat || null;
       if (rat && (+rat.of || 0) > 0) {
-        const nsa = +rat.nsa || 0, sa = +rat.sa || 0, lt = +rat.lte || 0, of = String(rat.of);
-        const rk = nsa >= sa && nsa >= lt ? ['lr_rat_nsa', 'LTE + 5G NSA in {n} of {of} checks', nsa] :
+        const nsa = +rat.nsa || 0, sa = +rat.sa || 0, lt = +rat.lte || 0, of = String(rat.of), ic = +rat.icon || 0;
+        /* A 5G icon alone is not a second radio: it is said as an icon unless a carrier was recorded. */
+        const rk = ic > nsa && ic > sa && ic > lt ? ['lr_rat_icon', '5G icon shown in {n} of {of} checks; whether a 5G carrier was in use was not recorded', ic] :
+          nsa >= sa && nsa >= lt ? ['lr_rat_nsa', 'LTE + 5G NSA in {n} of {of} checks', nsa] :
           sa >= lt ? ['lr_rat_sa', '5G SA in {n} of {of} checks', sa] : ['lr_rat_lte', 'LTE only in {n} of {of} checks', lt];
         s.appendChild(logReportRow(T('lr_rat', 'Modem network'), logReportT(rk[0], rk[1], { n: String(rk[2]), of: of })));
       }
@@ -35505,10 +35508,13 @@ function* logReportRenderSteps(d, body) {
     if (ltpo) {
       const zeroCapture = ltpo.basis === 'capture' && (+ltpo.n || 0) === 0;
       s.appendChild(logReportRow(ltpo.basis === 'capture' ? T('lr_ltpo', 'LTPO video drop') : T('lr_ltpo_life', 'LTPO video drop (lifetime)'),
+        zeroCapture && ltpo.state === 'covered' ? T('lr_ltpo_covered', 'Covered by touch idle') :
         zeroCapture ? T('lr_ltpo_none', 'No confirmed lower-rate window in this capture') :
           logReportT('lr_ltpo_fmt', '{n} times · {min} at the lower rate', {
             n: String(ltpo.n), min: logReportDur(ltpo.min) })));
-      if (zeroCapture) s.appendChild(logReportNote(T('lr_ltpo_none_note',
+      if (zeroCapture && ltpo.state === 'covered') s.appendChild(logReportNote(T('lr_ltpo_covered_note',
+        'Without a touch the panel already drops to its idle rate, so the video watcher stays out. No lower-rate window of its own is expected in this recording.')));
+      else if (zeroCapture) s.appendChild(logReportNote(T('lr_ltpo_none_note',
         'The watcher being enabled does not prove that a compatible video window occurred or that battery was saved. Its decision reason is not exposed by this capture.')));
     }
     body.appendChild(s);
