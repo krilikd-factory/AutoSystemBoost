@@ -923,6 +923,7 @@ static int g_surface_from_skin = 0;        /* 1 = no surface/board zone, shell s
 #endif
 static char g_thermal_surface_type[32] = "";
 static int g_thermal_zones_seen = 0;       /* zones with a readable type at the last discovery */
+static int g_thermal_surface_named = 0;    /* of those, zones carrying a surface-channel name (read or not) */
 static int g_surface_pinned = 0;           /* 1 = the zone is pinned: the surface follows the board */
 static int g_surface_pin_c = 0;            /* the value it sits at */
 static int g_surface_pin_boot = 0;         /* 1 = known from an earlier boot, not re-learned */
@@ -1084,6 +1085,7 @@ int preserve_cpu = (g_thermal_cpu_zone >= 0 && g_thermal_cpu_type[0] != '\0');
     g_thermal_board_zone = -1;
 
     g_thermal_zones_seen = 0;
+    g_thermal_surface_named = 0;
     for (int z = 0; z < THERMAL_MAX_ZONES; z++) {
         snprintf(path, sizeof(path), THERMAL_BASE "/thermal_zone%d/type", z);
         if (sysfs_read_str(path, type, sizeof(type)) < 0) continue;
@@ -1256,6 +1258,7 @@ int cpu_prio = -1;
         else if (strcmp(type, "disp_therm") == 0)
             surface_prio = 5;  /* Tensor (Pixel): the display thermistor */
 
+        if (surface_prio > 0) g_thermal_surface_named++;
         if (surface_prio > 0 && surface_prio < best_surface_prio) {
             if (thermal_sensor_validate(z)) {
                 g_thermal_surface_zone = z;
@@ -1472,6 +1475,8 @@ int cpu_prio = -1;
 static time_t g_last_thermal_read_ts = 0;  /* when we last actually read temp */
 static int    g_last_thermal_value = 0;     /* cached last real temp */
 static time_t g_last_thermal_rescan = 0;    /* periodic rescan if skin zone missing */
+/* Rescans in a row that changed nothing on a phone with no surface zone (see the rescan). */
+static int    g_thermal_rescan_quiet = 0;
 
 /* Re-earn full confidence at runtime (fix129).
  *
@@ -1536,9 +1541,29 @@ static void metrics_read_thermal(asb_thermal_t *t, int need_headroom) {
         static time_t s_first_read = 0;
         if (s_first_read == 0) s_first_read = now;
         int rescan_s = (early_src && now - s_first_read < 300) ? 10 : 60;
-        if (need_rescan && now - g_last_thermal_rescan >= rescan_s) {
+        /* A phone without a surface zone is not waiting for one. The retry above is for a
+         * zone that failed one read at boot; a CPH2691 (SM8650) has 105 zones and none with
+         * a surface name, so the minute's rescan - every type file, then the core peers
+         * again - ran for as long as the governor did (surface_zone=-1 in all 191 rows of
+         * its trace). When the die and the skin are found, no zone even carries a surface name
+         * and a rescan finds the same number of zones as before, the next one waits five
+         * minutes and the ones after that an hour. A zone count that moved (sensors still
+         * registering), a surface zone that exists but did not read, or any other channel
+         * missing keeps the minute. No other zone is taken for the surface. */
+        int surf_absent = !early_src && g_thermal_cpu_zone >= 0 && g_thermal_skin_zone >= 0 &&
+                          g_thermal_surface_zone < 0 && g_thermal_surface_named == 0;
+        if (!surf_absent) g_thermal_rescan_quiet = 0;
+        else if (g_thermal_rescan_quiet >= 2) rescan_s = 3600;
+        else if (g_thermal_rescan_quiet == 1) rescan_s = 300;
+        if (need_rescan && (now - g_last_thermal_rescan >= rescan_s || now < g_last_thermal_rescan)) {
+            int zones_before = g_thermal_zones_seen;
+            /* The first read rescans at once (the stamp starts at 0): that one waited for
+             * nothing and does not count as a quiet minute. */
+            int waited = g_last_thermal_rescan != 0;
             g_last_thermal_rescan = now;
             thermal_discover();
+            if (g_thermal_zones_seen != zones_before) g_thermal_rescan_quiet = 0;
+            else if (surf_absent && waited && g_thermal_rescan_quiet < 2) g_thermal_rescan_quiet++;
         }
         thermal_conf_recheck(now);
     }

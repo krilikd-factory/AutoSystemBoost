@@ -203,7 +203,7 @@ typedef struct {
     uint64_t key;           /* app slots: the app's hash */
     char     pkg[48];       /* app slots: the package, for its frame counters */
     uint8_t  champion, challenger, converged, alt;
-    uint8_t  tried, fails, last_verdict, pad1;   /* last_verdict: LAB_V_* (dev14) */
+    uint8_t  tried, fails, last_verdict, pad1;   /* last_verdict: LAB_V_* (dev14); pad1: wake lift only, 1 = measured on a lean Smart's share */
     uint32_t trials, wins, pairs, blocks, conv_ts, last_ts, reopen, jank_pairs;
     double   pr_mean, pr_m2, pr_press, pr_jank, pr_heat;
     asb_lab_last_t last[2];
@@ -265,6 +265,7 @@ typedef struct {
     const char *app_pkg;
     int       app_base_x1000;   /* the situation's best lean, for the app slots */
     int       lift_cfg_pct;
+    int       lift_lean;        /* the governor takes four fifths of the lift share (a lean Smart, L12) */
     long long now_ms;
     long      wall;
 } asb_lab_in_t;
@@ -2444,6 +2445,24 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         asb_lab_radio_publish();
         g_lab_prev_on = -1;
         return;
+    }
+    /* The wake lift's two arms are shares of the lift the profile really gives, and a lean
+     * Smart (L12) takes four fifths of both: 80/65 becomes 64/52. Pairs made under one rule
+     * say nothing about the other, so the knob keeps the rule its evidence was taken under in
+     * its spare byte (0 in every older store: the full share, which is what they all ran on)
+     * and a change reopens it the way a changed meter does - a trial starts its pairs again,
+     * a decided default stays decided. The block and the frame count in flight were taken
+     * under the old rule and are dropped. */
+    {
+        asb_lab_knob_t *lk = &g_lab.k[LAB_LIFT];
+        uint8_t lean = in->lift_lean ? 1 : 0;
+        if (lk->pad1 != lean) {
+            if (g_lab_lift.active) { g_lab_lift.active = 0; asb_lab_short(LAB_LIFT); }
+            if (g_lab_pend_k == LAB_LIFT) g_lab_pend_k = -1;
+            asb_lab_mver_reopen(LAB_LIFT, LAB_V_MVER);
+            lk->pad1 = lean;
+            g_lab_dirty = 1;
+        }
     }
     asb_lab_frames_poll(in->wall);
     asb_lab_launch_poll(in->wall);

@@ -1350,6 +1350,35 @@ static int  g_cam_guard_on = 0;
  * working - it just stops being treated as a burst. */
 static time_t g_cam_guard_since = 0;
 static int    g_cam_guard_expired = 0;
+/* What stood in front the last time this camera session had a named app there: 0 nothing
+ * named yet, 1 a camera app, 2 any other app. The limit is for the second kind only.
+ *
+ * A camera app in front is the viewfinder or a recording - the guard's own case, and a long
+ * 4K60 take must not lose its ceilings at minute three. Any other app holding the camera is
+ * a call or an in-app scan, which is what the limit was written for. The launcher, the
+ * shade and a failed probe carry no name: they decide nothing and the last named app stands,
+ * so a call left in a floating window is still a call and a recording under the shade is
+ * still a recording. With no name at all since the camera opened the guard holds, as it
+ * always did - releasing a real recording cannot be taken back within the session. */
+static int    g_cam_guard_front = 0;
+static int writer_cam_pkg_is_camera(const char *pkg) {
+    static const char want[] = "camera";
+    if (!pkg) return 0;
+    for (; *pkg; pkg++) {
+        int i = 0;
+        while (want[i] && (pkg[i] | 0x20) == want[i]) i++;   /* either case; ends at the NUL */
+        if (!want[i]) return 1;
+    }
+    return 0;
+}
+/* The camera signal with the guard's limit in it: the camera streams and this session has
+ * not been stood down. Smart's battery lean, the modem's "fast" mode and the camera relax
+ * follow this one, so a call past the limit is an ordinary session for all of them at the
+ * same moment. What must never mistake a camera for something else (the game and comfort
+ * gates) keeps reading the camera itself. */
+static int writer_camera_burst(int camera_active) {
+    return camera_active && !g_cam_guard_expired;
+}
 static char g_cam_saved_fg_cpus[64]  = {0};
 static char g_cam_saved_top_cpus[64] = {0};
 static int  g_cam_saved_uc_top = -1;
@@ -2747,10 +2776,18 @@ static void writer_camera_guard_recover(void) {
     writer_camera_guard_apply_current_profile();
 }
 
-static void writer_camera_guard(int active) {
+static void writer_camera_guard(int active, const char *front_pkg) {
+    /* The camera itself, kept apart from `active`: the expiry below turns `active` off to
+     * reach the release branch, and the flag it sets has to outlive that. It used to be
+     * cleared by the very `!active` it had just produced, so the guard was raised again on
+     * the next tick with a new clock - a 25-minute video call read camera_hold=1 in 16 of 17
+     * samples with camera_hold_max_s=180. */
+    int cam = active;
+    if (!cam) g_cam_guard_front = 0;
+    else if (front_pkg && front_pkg[0]) g_cam_guard_front = writer_cam_pkg_is_camera(front_pkg) ? 1 : 2;
     /* Time-limit an active guard. A burst is a burst; past camera_hold_max_s this is a
      * session, and a session does not get to run with every ceiling removed. */
-    if (active && g_cam_guard_on && !g_cam_guard_expired &&
+    if (cam && g_cam_guard_on && !g_cam_guard_expired && g_cam_guard_front == 2 &&
         g_asb_cfg.camera_hold_max_s > 0 && g_cam_guard_since > 0 &&
         (time(NULL) - g_cam_guard_since) >= g_asb_cfg.camera_hold_max_s) {
         /* No asb_log here: this header is included before the logger is declared, and
@@ -2762,7 +2799,7 @@ static void writer_camera_guard(int active) {
     /* Stay released until the camera actually stops, or the next stream would immediately
      * re-raise it and the limit would mean nothing. */
     if (active && g_cam_guard_expired) return;
-    if (!active) g_cam_guard_expired = 0;
+    if (!cam) g_cam_guard_expired = 0;
 
     if (active && !g_cam_guard_on) {
         char present[64] = {0};

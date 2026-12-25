@@ -1188,6 +1188,237 @@ _c_camera_pcm_native > "$T/fx.c"
 "$T/fx"
 )
 
+t_camera_guard_limit_runtime() (
+# Runtime: the camera guard's time limit holds, and only for the apps it was written for.
+#
+# OP15 capture of a 25-minute video call: camera_hold=1 in 16 of 17 samples with
+# camera_hold_max_s=180, and the ceilings still raised at the one 0. On expiry
+# writer_camera_guard() set its own input to 0 to reach the release branch and then cleared
+# the "expired" flag on that same 0, so the next tick raised the guard again with a new
+# clock. The FSM's forced HEAVY had the twin: its clock was cleared on every tick the base
+# state was already HEAVY.
+# The REAL functions are cut from src/asb_writer.h and src/asb_fsm.h and run against fake
+# nodes and a fake clock (nothing here may reach a real /proc or cgroup node - the test host
+# has them too): a camera held for 600 s by an app that is not a camera app keeps the guard
+# for camera_hold_max_s at most, once, and gets its ceilings back; a camera app keeps it for
+# the whole take; a session with no named app at all keeps it, as before; the launcher or the
+# shade in front changes nothing; the bounded signal Smart's lean, the modem mode and the
+# camera relax read follows the guard; the FSM forces HEAVY for camera_hold_max_s of one
+# session however often the load itself touches HEAVY.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/src/asb_writer.h"; F="$ROOT/src/asb_fsm.h"; G="$ROOT/src/asb_governor.c"
+fail() { echo "FAIL camera guard limit: $*" >&2; exit 1; }
+# One bounded signal for the three exceptions; the state file carries the guard and the camera.
+grep -Fq 'writer_camera_guard(metrics.misc.camera_active, g_smart_rt.app_pkg_cached);' "$G" || fail "the guard is not told which app is in front"
+grep -Fq '!writer_camera_burst(metrics.misc.camera_active) && !metrics.bat.charging &&' "$G" || fail "Smart's battery lean still reads the unbounded camera state"
+grep -Fq '(writer_camera_burst(metrics.misc.camera_active) || g_smart_rt.app_hint >= ASB_APP_GAMING)))' "$G" || fail "the modem's fast mode still reads the unbounded camera state"
+grep -Fq 'asb_smart_apply_camera_relax(writer_camera_burst(m->misc.camera_active), &g_smart_rt);' "$G" || fail "the camera relax still reads the unbounded camera state"
+grep -Fq 'fprintf(f, "camera_hold=%d\ncamera_stream=%d\n", g_cam_guard_on ? 1 : 0,' "$G" || fail "camera_stream is not published next to camera_hold"
+# Classification never follows the limit: a camera past it is still not a game.
+[ "$(grep -c 'writer_camera_burst' "$F")" = 0 ] || fail "an FSM gate follows the bounded signal"
+[ "$(grep -c 'misc.camera_active' "$F")" -ge 9 ] || fail "an FSM camera gate is gone"
+CC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "PASS camera guard limit (source pins only)"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+sed -n '/^static int  g_cam_guard_on = 0;$/,/^#define CAM_GUARD_STATE /p' "$W" > "$T/g.c"
+sed -n '/^static void writer_camera_guard_save(void) {$/,/^static void writer_init_cache(void) {$/p' "$W" | sed '$d' >> "$T/g.c"
+grep -q '^static void writer_camera_guard(int active, const char \*front_pkg) {$' "$T/g.c" || fail "guard not found"
+sed -i -e "s#\"/dev/.asb/camera_guard\"#\"$T/guard_state\"#" \
+       -e "s#/data/adb/modules/AutoSystemBoost/#$T/#g" \
+       -e "s#\"/data/adb/asb/ucfg_last_good\"#\"$T/ucfg_last_good\"#" "$T/g.c"
+! grep -q '/data/adb\|"/dev/\|"/proc/\|"/sys/' "$T/g.c" || fail "the fixture would touch a real path"
+sed -n '/^static long cam_hold_start = 0;$/,/^}$/p' "$F" > "$T/f.c"
+grep -q '^static asb_state_t fsm_desired(const asb_metrics_t \*m) {$' "$T/f.c" || fail "fsm_desired not found"
+printf 'smart\n' > "$T/current_profile"
+cat > "$T/t.c" <<'X'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+static time_t NOW = 1800000000;
+#define time(p) (NOW)
+static int g_applies = 0;
+#define system(c) (g_applies++, 0)
+#define UCLAMP_TOP_MAX     "uc_top"
+#define UCLAMP_FG_MAX      "uc_fg"
+#define UCLAMP_BG_MAX      "uc_bg"
+#define UCLAMP_SYBG_MAX    "uc_sybg"
+#define CPUSET_FG_CPUS     "fg_cpus"
+#define CPUSET_TOP_CPUS    "top_cpus"
+#define PATH_CPU_PRESENT   "present"
+#define PATH_VM_SWAPPINESS "swap"
+#define ASB_BALANCED_FLOOR_UCLAMP_TOP 50
+static struct { int camera_hold_max_s; } g_asb_cfg = { 180 };
+static struct { int uclamp_top_max, uclamp_bg_max; } g_wcache;
+static int fsm_screen_is_on = 1;
+/* The nodes the guard touches, as the profile left them. */
+static int n_top = 60, n_fg = 50, n_bg = 30, n_sybg = 50, n_swap = 25;
+static char n_fgc[64] = "0-5", n_topc[64] = "0-6";
+static int *node_i(const char *p) {
+    return !strcmp(p, "uc_top") ? &n_top : !strcmp(p, "uc_fg") ? &n_fg : !strcmp(p, "uc_bg") ? &n_bg :
+           !strcmp(p, "uc_sybg") ? &n_sybg : !strcmp(p, "swap") ? &n_swap : NULL;
+}
+static char *node_s(const char *p) { return !strcmp(p, "fg_cpus") ? n_fgc : !strcmp(p, "top_cpus") ? n_topc : NULL; }
+static int sysfs_write_int(const char *p, int v) { int *n = node_i(p); if (!n) return -1; *n = v; return 0; }
+static int sysfs_read_int(const char *p, int d) { int *n = node_i(p); return n ? *n : d; }
+static int uclamp_read_pct(const char *p, int d) { return sysfs_read_int(p, d); }
+static int sysfs_write_str(const char *p, const char *v) { char *n = node_s(p); if (!n) return -1; snprintf(n, 64, "%s", v); return 0; }
+static int sysfs_read_str(const char *p, char *out, int n) {
+    const char *s = !strcmp(p, "present") ? "0-7" : node_s(p);
+    if (!s) return -1;
+    snprintf(out, (size_t)n, "%s", s);
+    return (int)strlen(out);
+}
+#include "g.c"
+
+typedef enum { ASB_STATE_DEEP_IDLE, ASB_STATE_LIGHT_IDLE, ASB_STATE_MODERATE, ASB_STATE_HEAVY, ASB_STATE_SUSTAINED, ASB_STATE_GAMING } asb_state_t;
+typedef struct { struct { int camera_active, screen_on; } misc; struct { long tv_sec; } ts; struct { int cpu_max_c; } therm; } asb_metrics_t;
+static struct { int camera_hold_enable, camera_hold_max_s; } g_fsm_cfg = { 1, 180 };
+static asb_state_t BASE = ASB_STATE_MODERATE;
+static int TRIP = 0;
+static asb_state_t fsm_desired_base(const asb_metrics_t *m) { (void)m; return BASE; }
+static int asb_config_profile_sustained_temp_enter(void *c, int on) { (void)c; (void)on; return TRIP; }
+#define g_asb_cfg g_fsm_cfg
+#include "f.c"
+#undef g_asb_cfg
+
+static int bad = 0;
+#define CHK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad = 1; } } while (0)
+static int nodes_raised(void) { return n_top == 100 && n_fg == 100 && n_bg == 100 && n_sybg == 100 && n_swap == 10 && !strcmp(n_fgc, "0-7") && !strcmp(n_topc, "0-7"); }
+static int nodes_back(void) { return n_top == 60 && n_fg == 50 && n_bg == 30 && n_sybg == 50 && n_swap == 25 && !strcmp(n_fgc, "0-5") && !strcmp(n_topc, "0-6"); }
+/* `secs` seconds of a streaming camera, one tick a second; returns the seconds the guard was up. */
+static int g_raises, g_last_up;
+static int stream(int secs, const char *pkg) {
+    int held = 0;
+    for (int t = 0; t < secs; t++) {
+        int was = g_cam_guard_on;
+        NOW++;
+        writer_camera_guard(1, pkg);
+        if (g_cam_guard_on) { held++; g_last_up = t; if (!was) g_raises++; }
+    }
+    return held;
+}
+static void camera_off(void) { NOW++; writer_camera_guard(0, ""); g_raises = 0; g_last_up = -1; }
+
+int main(void) {
+    int held;
+    CHK(writer_cam_pkg_is_camera("com.example.camera") && writer_cam_pkg_is_camera("com.example.ProCamera") &&
+        writer_cam_pkg_is_camera("org.example.CAMERA2.app") && !writer_cam_pkg_is_camera("com.example.chat") &&
+        !writer_cam_pkg_is_camera("com.example.camer") && !writer_cam_pkg_is_camera("") && !writer_cam_pkg_is_camera(NULL),
+        "which package is a camera app");
+
+    /* A video call: 600 s of camera under an app that is not a camera app. */
+    camera_off();
+    held = stream(600, "com.example.chat");
+    CHK(held <= g_asb_cfg.camera_hold_max_s && held >= g_asb_cfg.camera_hold_max_s - 2,
+        "a call held the guard for %d s of 600, the limit is %d", held, g_asb_cfg.camera_hold_max_s);
+    CHK(g_raises == 1, "the guard was raised %d times in one session", g_raises);
+    CHK(g_last_up < g_asb_cfg.camera_hold_max_s, "the guard was up again at second %d", g_last_up);
+    CHK(!g_cam_guard_on && g_cam_guard_expired && nodes_back(), "after the limit the ceilings are not the profile's");
+    CHK(!writer_camera_burst(1), "the bounded signal outlived the guard");
+    /* A camera app coming in front later does not raise it again: released until the camera stops. */
+    held = stream(120, "com.example.camera");
+    CHK(held == 0 && !writer_camera_burst(1), "an expired session was raised again (%d s)", held);
+    camera_off();
+    CHK(!g_cam_guard_expired && !writer_camera_burst(0), "the camera stopping did not end the session");
+    held = stream(20, "com.example.chat");
+    CHK(held == 20 && nodes_raised() && writer_camera_burst(1), "the next session did not get its own guard");
+    camera_off();
+    CHK(nodes_back(), "a short session did not put its ceilings back");
+
+    /* A recording: the camera app in front keeps the guard for the whole take. */
+    held = stream(600, "com.example.camera");
+    CHK(held == 600 && g_raises == 1 && nodes_raised() && writer_camera_burst(1) && !g_cam_guard_expired,
+        "a camera app lost the guard (%d s of 600)", held);
+    camera_off();
+    CHK(nodes_back(), "the recording did not put its ceilings back");
+    held = stream(600, "com.example.ProCamera");
+    CHK(held == 600, "a camera app with a capital in its name lost the guard (%d s)", held);
+    camera_off();
+
+    /* No named app at all (a failed probe): nothing is decided, the guard holds as it always did. */
+    held = stream(300, "") + stream(300, NULL);
+    CHK(held == 600 && !g_cam_guard_expired, "a session with no app name lost the guard (%d s)", held);
+    camera_off();
+
+    /* The launcher or the shade in front carries no name: the last named app stands. */
+    held = stream(60, "com.example.chat") + stream(540, "");
+    CHK(held <= g_asb_cfg.camera_hold_max_s && held >= g_asb_cfg.camera_hold_max_s - 2 && g_cam_guard_expired,
+        "a call left in a floating window kept the guard (%d s)", held);
+    camera_off();
+    held = stream(60, "com.example.camera") + stream(540, "");
+    CHK(held == 600 && !g_cam_guard_expired, "a recording under the shade lost the guard (%d s)", held);
+    camera_off();
+
+    /* The name read before the camera opened may still be the app before: the fresh one decides. */
+    held = stream(8, "com.example.chat") + stream(592, "com.example.camera");
+    CHK(held == 600, "a stale app name at the start cost a recording its guard (%d s)", held);
+    camera_off();
+    /* ...and a call that began on the camera app's stale name is a call once the name is fresh. */
+    held = stream(8, "com.example.camera") + stream(592, "com.example.chat");
+    CHK(held <= g_asb_cfg.camera_hold_max_s && held >= g_asb_cfg.camera_hold_max_s - 2, "a stale camera name kept a call's guard (%d s)", held);
+    camera_off();
+
+    /* camera_hold_max_s=0 keeps the old unbounded guard. */
+    g_asb_cfg.camera_hold_max_s = 0;
+    held = stream(600, "com.example.chat");
+    CHK(held == 600 && !g_cam_guard_expired, "camera_hold_max_s=0 is not unbounded (%d s)", held);
+    camera_off();
+    g_asb_cfg.camera_hold_max_s = 180;
+    CHK(nodes_back(), "the ceilings are not the profile's at the end");
+
+    /* The FSM's forced HEAVY: one clock per camera session. */
+    asb_metrics_t m; memset(&m, 0, sizeof(m));
+    m.misc.camera_active = 1; m.misc.screen_on = 1; m.therm.cpu_max_c = 45;
+    int forced = 0, last_forced = -1;
+    for (int t = 0; t < 600; t++) {
+        m.ts.tv_sec = 5000 + t;
+        BASE = (t % 60 < 5) ? ASB_STATE_HEAVY : ASB_STATE_MODERATE;   /* the call's own load touches HEAVY */
+        if (fsm_desired(&m) == ASB_STATE_HEAVY && BASE < ASB_STATE_HEAVY) { forced++; last_forced = t; }
+    }
+    CHK(forced > 150 && forced <= 180 && last_forced < 180, "HEAVY was forced for %d s of a 600 s call, last at %d", forced, last_forced);
+    /* The stream ends: the next session has its own clock. */
+    m.misc.camera_active = 0; m.ts.tv_sec = 5600; BASE = ASB_STATE_MODERATE;
+    CHK(fsm_desired(&m) == ASB_STATE_MODERATE, "HEAVY forced without a camera");
+    m.misc.camera_active = 1; forced = 0;
+    for (int t = 0; t < 400; t++) { m.ts.tv_sec = 5601 + t; if (fsm_desired(&m) == ASB_STATE_HEAVY) forced++; }
+    CHK(forced == 180, "a new session was forced for %d s, not camera_hold_max_s", forced);
+    /* So has the first one after the screen went off. */
+    m.misc.screen_on = 0; m.ts.tv_sec = 6001;
+    CHK(fsm_desired(&m) == ASB_STATE_MODERATE, "HEAVY forced with the screen off");
+    m.misc.screen_on = 1; m.ts.tv_sec = 6002;
+    CHK(fsm_desired(&m) == ASB_STATE_HEAVY, "the screen coming back did not start a new clock");
+    /* Load that is HEAVY by itself for the whole limit leaves nothing to force afterwards. */
+    m.misc.camera_active = 0; m.ts.tv_sec = 7000; fsm_desired(&m);
+    m.misc.camera_active = 1; forced = 0;
+    for (int t = 0; t < 400; t++) {
+        m.ts.tv_sec = 7001 + t;
+        BASE = t < 200 ? ASB_STATE_HEAVY : ASB_STATE_MODERATE;
+        if (fsm_desired(&m) == ASB_STATE_HEAVY && BASE < ASB_STATE_HEAVY) forced++;
+    }
+    CHK(forced == 0, "a session past its limit was forced for %d s more", forced);
+    /* The profile's own heat mark still ends the hold early; camera_hold_max_s=0 keeps it. */
+    m.misc.camera_active = 0; m.ts.tv_sec = 8000; BASE = ASB_STATE_MODERATE; fsm_desired(&m);
+    m.misc.camera_active = 1; m.ts.tv_sec = 8001; TRIP = 70; m.therm.cpu_max_c = 71;
+    CHK(fsm_desired(&m) == ASB_STATE_MODERATE, "HEAVY forced on a die at the sustained mark");
+    m.therm.cpu_max_c = 45; g_fsm_cfg.camera_hold_max_s = 0; m.ts.tv_sec = 9000;
+    CHK(fsm_desired(&m) == ASB_STATE_HEAVY, "camera_hold_max_s=0 no longer holds without a limit");
+    g_fsm_cfg.camera_hold_enable = 0;
+    CHK(fsm_desired(&m) == ASB_STATE_MODERATE, "HEAVY forced with the camera hold switched off");
+    (void)g_applies;
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -O1 -Wall -Werror -Wno-unused-function -Wno-unused-variable -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "fixture did not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS camera guard limit: a camera held by another app keeps the guard for camera_hold_max_s once and gets its ceilings back, a camera app keeps it, no app name decides nothing, the bounded signal follows the guard, the FSM hold has one clock per session"
+)
+
 t_charge_hold_runtime() (
 # Runtime (fix148): a charger online at "Not charging" is the charger, not the battery.
 #
@@ -6737,12 +6968,13 @@ need "$FALLBACK" '_valid_seconds "$_raw_cooldown" 1 3600'
 # request fast only after the explicit master authorises LPM.
 need "$GOV" 'int smart_battery_lean ='
 need "$GOV" 'g_asb_cfg.smart_battery_bias >= 400'
-need "$GOV" '!metrics.misc.camera_active && !metrics.bat.charging'
+# The camera exception is the bounded one: it ends with the camera guard's time limit.
+need "$GOV" '!writer_camera_burst(metrics.misc.camera_active) && !metrics.bat.charging'
 need "$GOV" 'g_smart_rt.app_hint < ASB_APP_GAMING'
 need "$GOV" 'fsm.state == ASB_STATE_GAMING ||'
 need "$GOV" '(fsm.state == ASB_STATE_HEAVY && !smart_battery_lean &&'
 # V67: a HEAVY feed or video without a game or the camera stays on the normal radio policy.
-need "$GOV" '(metrics.misc.camera_active || g_smart_rt.app_hint >= ASB_APP_GAMING)))'
+need "$GOV" '(writer_camera_burst(metrics.misc.camera_active) || g_smart_rt.app_hint >= ASB_APP_GAMING)))'
 need "$GOV" 'honours net_handover_fast inside asb_lpm.sh'
 
 # No second helper may write mobile_data_always_on. The only intended owner is LPM; normal/fast/

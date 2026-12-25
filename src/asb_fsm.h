@@ -2057,11 +2057,16 @@ static int  cam_hold_running = 0;
 
 static asb_state_t fsm_desired(const asb_metrics_t *m) {
     asb_state_t s = fsm_desired_base(m);
-    if (g_asb_cfg.camera_hold_enable && m->misc.camera_active &&
-        m->misc.screen_on && s < ASB_STATE_HEAVY) {
+    /* The clock is the camera session's: it starts with the stream and stops with it or with
+     * the screen. It used to be cleared on every tick the base state was already HEAVY, so a
+     * call whose own load touched HEAVY now and then was handed a new camera_hold_max_s each
+     * time and the limit never came. */
+    int cam_on = g_asb_cfg.camera_hold_enable && m->misc.camera_active && m->misc.screen_on;
+    if (!cam_on) cam_hold_running = 0;   /* not streaming: the next session starts its own clock */
+    else if (!cam_hold_running) { cam_hold_start = (long)m->ts.tv_sec; cam_hold_running = 1; }
+    if (cam_on && s < ASB_STATE_HEAVY) {
 
         long now_s = (long)m->ts.tv_sec;
-        if (!cam_hold_running) { cam_hold_start = now_s; cam_hold_running = 1; }
 
         int hold_ok = 1;
         int max_s = g_asb_cfg.camera_hold_max_s;
@@ -2073,8 +2078,6 @@ static asb_state_t fsm_desired(const asb_metrics_t *m) {
             hold_ok = 0;
 
         if (hold_ok) s = ASB_STATE_HEAVY;
-    } else {
-        cam_hold_running = 0;   /* not streaming: the next session starts its own clock */
     }
     return s;
 }

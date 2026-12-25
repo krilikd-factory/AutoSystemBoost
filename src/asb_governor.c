@@ -2257,6 +2257,7 @@ static void asb_s6_load_all(long wall) {
             g_mn_zram_sup > 0 ? "supported" : g_mn_zram_why, g_mn_cached_choice, g_mn_cached_why);
 }
 static void asb_lab_pick_from_energy(long wall);
+static int  asb_unlock_smart_lean(int profile_idx);   /* L12, defined with the lift */
 static int  _lab_app_base_now = 0;   /* Smart V8 (A2): the situation's best lean this tick, for the recipes */
 static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_rec_in_t *ri, int ma,
                         int on_busy, int off_busy, int app_base) {
@@ -2302,6 +2303,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     li.app_pkg = g_smart_rt.app_pkg_cached;
     li.app_base_x1000 = app_base;
     li.lift_cfg_pct = g_asb_cfg.unlock_lift_pct;
+    li.lift_lean = asb_unlock_smart_lean(fsm->profile_idx);
     li.now_ms = ri->now_ms;
     li.wall = now;
     g_lab_calm = m->misc.screen_on && (fsm->state == ASB_STATE_LIGHT_IDLE || fsm->state == ASB_STATE_MODERATE) &&
@@ -4088,9 +4090,12 @@ static int asb_unlock_lift_share(int profile_idx) {
     if (bb && g_gl_cheap_now && asb_rcp_r11_glance_ok(bb, g_asb_cfg.smart_recipe_transfer)) pct -= ASB_GL_CHEAP_DROP;
     if (pct < 50) pct = 50;
     if (pct > 100) pct = 100;
-    if (profile_idx == PROFILE_BATTERY ||
-        (asb_unlock_smart_lean(profile_idx) && !(g_lab_lift_pct > 0 && !g_proof_hold))) {
-        /* L12: a lean Smart too, unless the lab is testing its own wake-lift share */
+    if (profile_idx == PROFILE_BATTERY || asb_unlock_smart_lean(profile_idx)) {
+        /* L12: a lean Smart too, and on top of the lab's value rather than instead of it.
+         * The lab's output is the configured share or that minus 15 on every tick it runs,
+         * never 0, so "unless the lab is testing" meant "never while smart_lab=1": a
+         * smart_goal=100 phone lifted to 80 % (2899200/3648000 kHz) all day with the lean
+         * state published as on. The lab's two arms are now 64 and 52 there. */
         pct = pct * 4 / 5;
         if (pct < 50) pct = 50;
     }
@@ -4910,7 +4915,11 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_smart_media_guard_active,
             g_smart_media_guard_since > 0 ? (long)(time(NULL) - g_smart_media_guard_since) : 0L,
             g_smart_media_guard_reason);
-    fprintf(f, "camera_hold=%d\n", g_cam_guard_on ? 1 : 0);
+    /* camera_hold is the guard, which a call loses at camera_hold_max_s; camera_stream is
+     * the camera itself, for whoever must not treat a streaming camera as an idle screen
+     * after that (the panel-rate controller). */
+    fprintf(f, "camera_hold=%d\ncamera_stream=%d\n", g_cam_guard_on ? 1 : 0,
+            m->misc.camera_active ? 1 : 0);
     /* fix186: the Monitor's "Headroom" (the status JSON's headroom_real_pct) for the action
      * screen - the most limited cluster's live ceiling against its hardware maximum. */
     {
@@ -5418,6 +5427,9 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     fprintf(f, "unlock_hot_die=%lu\n", g_unlock_hot_die);
     fprintf(f, "unlock_smart_lean=%d\nunlock_lean_holds=%lu\n",
             asb_unlock_smart_lean(g_unlock_profile), g_unlock_lean_holds);
+    /* The share a lift reaches now, after the lab, the cheap glance, the lean and the
+     * recipes - unlock_lift_pct is only where that sum starts. */
+    fprintf(f, "lift_pct_now=%d\n", asb_unlock_lift_share(g_unlock_profile));
     fprintf(f, "unlock_touch_lifts=%lu\nunlock_touch_defers=%lu\n",
             g_unlock_touch_lifts, g_unlock_touch_defers);
     asb_gl_state(f);
@@ -8735,7 +8747,7 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
 
     /* camera relax runs last: it is the only modifier allowed to override the
      * soft thermal lean, and it must not be undone by one that runs after it. */
-    asb_smart_apply_camera_relax(m->misc.camera_active, &g_smart_rt);
+    asb_smart_apply_camera_relax(writer_camera_burst(m->misc.camera_active), &g_smart_rt);
 
     /* 5. Slot-update gating: should we rebuild g_smart_bounds? */
     /* Run the screen/app tuner on EVERY tick, not only when the slot recomputes.
@@ -11515,7 +11527,10 @@ int main(int argc, char **argv) {
                 }
             }
 
-            writer_camera_guard(metrics.misc.camera_active);
+            /* The app in front is the name the classification below already keeps (read
+             * again every ten seconds; the camera edge above drops the probe's own cache):
+             * no probe is spent on the guard. */
+            writer_camera_guard(metrics.misc.camera_active, g_smart_rt.app_pkg_cached);
 
             /*
              * Modem LPM.
@@ -11552,7 +11567,7 @@ int main(int argc, char **argv) {
                 int smart_battery_lean =
                     fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled &&
                     g_asb_cfg.smart_battery_bias >= 400 &&
-                    !metrics.misc.camera_active && !metrics.bat.charging &&
+                    !writer_camera_burst(metrics.misc.camera_active) && !metrics.bat.charging &&
                     g_smart_rt.app_hint < ASB_APP_GAMING;
                 g_smart_battery_lean_pub = smart_battery_lean;
                 const char *lpm_mode =
@@ -11566,7 +11581,7 @@ int main(int argc, char **argv) {
                       * The owner's 17.12 capture spent 12.5% of its time in "fast" with no
                       * game in front. A game still being confirmed and the camera keep it. */
                      (fsm.state == ASB_STATE_HEAVY && !smart_battery_lean &&
-                      (metrics.misc.camera_active || g_smart_rt.app_hint >= ASB_APP_GAMING)))
+                      (writer_camera_burst(metrics.misc.camera_active) || g_smart_rt.app_hint >= ASB_APP_GAMING)))
                                                         ? "fast" : "normal";
                 static const char *g_lpm_last = NULL;
                 static time_t g_lpm_last_ts = 0;

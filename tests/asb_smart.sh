@@ -4833,6 +4833,153 @@ _c_thermal_socd_validation > "$T/t.c"
 "$T/t"
 )
 
+t_thermal_rescan_backoff_runtime() (
+# Runtime (13R-5): a phone without a surface zone is not rescanned every minute for ever.
+#
+# CPH2691 (SM8650) capture: 105 thermal zones, none with a surface name, and surface_zone=-1
+# in all 191 rows of its trace - so metrics_read_thermal() ran thermal_discover() (every
+# type file, then the core peers again) once a minute for as long as the governor lived. The
+# REAL src/asb_metrics.h runs here on synthetic zones and a fake clock: with the die and the
+# skin found and no zone carrying a surface name, the rescans come after 60 s, 5 min and then
+# hourly while the zone count stays the same; a count that moved goes back to the minute; a
+# surface zone that turns up is taken at the next rescan and ends them; a surface zone that
+# exists but does not read, or a missing skin zone, keeps the minute; a clock stepped back
+# does not stall the next rescan; and no other zone is ever taken for the surface.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL thermal rescan backoff: $*" >&2; exit 1; }
+CCX="${HOST_CC:-${CC:-}}"
+[ -n "$CCX" ] || for c in cc gcc clang; do command -v "$c" >/dev/null 2>&1 && { CCX="$c"; break; }; done
+[ -n "$CCX" ] || { echo "SKIP thermal rescan backoff: no host C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+/* The fake clock: every time(NULL) in the production header reads it. */
+static time_t NOW = 1800000000;
+#define time(p) (NOW)
+#define ASB_SURFACE_PIN_FILE THERMAL_BASE "_surface_pinned"
+#include "asb_metrics.h"
+asb_runtime_config_t g_asb_cfg;
+
+static int bad = 0;
+#define CHK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad = 1; } } while (0)
+static void add_zone(int zone, const char *type, int raw) {
+    char dir[256], path[272];
+    snprintf(dir, sizeof(dir), THERMAL_BASE "/thermal_zone%d", zone);
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) { perror(dir); exit(2); }
+    snprintf(path, sizeof(path), "%s/type", dir);
+    FILE *f = fopen(path, "w"); if (!f) { perror(path); exit(2); } fprintf(f, "%s\n", type); fclose(f);
+    snprintf(path, sizeof(path), "%s/temp", dir);
+    f = fopen(path, "w"); if (!f) { perror(path); exit(2); } fprintf(f, "%d\n", raw); fclose(f);
+}
+static void reset(void) {
+    char path[256];
+    for (int z = 0; z < THERMAL_MAX_ZONES; z++) {
+        snprintf(path, sizeof(path), THERMAL_BASE "/thermal_zone%d/type", z); unlink(path);
+        snprintf(path, sizeof(path), THERMAL_BASE "/thermal_zone%d/temp", z); unlink(path);
+        snprintf(path, sizeof(path), THERMAL_BASE "/thermal_zone%d", z); rmdir(path);
+    }
+    mkdir(THERMAL_BASE, 0700);
+    g_thermal_source_confidence = 0;
+    g_thermal_cpu_zone = g_thermal_skin_zone = g_thermal_surface_zone = g_thermal_board_zone = -1;
+    g_thermal_cpu_fallback_zone = -1;
+    g_thermal_cpu_type[0] = g_thermal_cpu_reason[0] = g_thermal_rejected_type[0] = g_thermal_cpu_fallback_type[0] = '\0';
+    g_thermal_rejected_raw = 0; g_thermal_cpu_peer_n = 0;
+    g_last_thermal_rescan = 0; g_thermal_rescan_quiet = 0;
+    g_asb_cfg.thermal_throttle_temp = 60;
+    NOW += 100000;
+}
+/* The shape of the field phone: core zones, a shell and a skin zone, nothing named for the surface. */
+static void phone_without_surface(void) {
+    reset();
+    add_zone(0, "cpu-1-1-0", 41000);
+    add_zone(1, "cpu-0-5-0", 40000);
+    add_zone(2, "cpullc-0-0", 39000);
+    add_zone(3, "shell_back", 33000);
+    add_zone(4, "skin-msm-therm", 34000);
+    add_zone(5, "xo-therm", 35000);
+    thermal_discover();
+}
+/* `secs` of governor ticks ten seconds apart; the rescans are counted, their times kept. */
+static long g_at[512]; static int g_n;
+static int run(int secs) {
+    asb_thermal_t t; int n = 0;
+    for (int s = 0; s < secs; s += 10) {
+        time_t before = g_last_thermal_rescan;
+        NOW += 10;
+        metrics_read_thermal(&t, 0);
+        if (g_last_thermal_rescan != before) { if (g_n < 512) g_at[g_n++] = (long)NOW; n++; }
+    }
+    return n;
+}
+
+int main(void) {
+    phone_without_surface();
+    CHK(g_thermal_cpu_zone == 0 && g_thermal_skin_zone == 3 && g_thermal_surface_zone == -1 && g_thermal_surface_named == 0,
+        "setup: cpu=%d skin=%d surface=%d named=%d", g_thermal_cpu_zone, g_thermal_skin_zone, g_thermal_surface_zone, g_thermal_surface_named);
+    g_n = 0;
+    int n = run(3 * 3600);
+    CHK(n == 5, "%d rescans in three hours, expected 5 (it was one a minute)", n);
+    CHK(g_n == 5 && g_at[1] - g_at[0] == 60 && g_at[2] - g_at[1] == 300 && g_at[3] - g_at[2] == 3600 && g_at[4] - g_at[3] == 3600,
+        "the rescans are not 60 s, 5 min, then hourly apart");
+    CHK(g_thermal_surface_zone == -1 && g_thermal_skin_zone == 3, "another zone was taken for the surface (surface=%d skin=%d)",
+        g_thermal_surface_zone, g_thermal_skin_zone);
+
+    /* Sensors still registering: a zone count that moved goes back to the minute. */
+    add_zone(6, "pm-tz", 30000);
+    g_n = 0;
+    n = run(3600 + 60 + 300 + 20);
+    CHK(n == 3 && g_at[1] - g_at[0] == 60 && g_at[2] - g_at[1] == 300, "a changed zone count did not restart at the minute (%d rescans)", n);
+
+    /* A surface zone that turns up is taken at the next rescan, and the rescans end. */
+    add_zone(7, "sys-therm-6", 36000);
+    n = run(3600);
+    CHK(n == 1 && g_thermal_surface_zone == 7, "a late surface zone was not taken at the next rescan (%d rescans, surface=%d)", n, g_thermal_surface_zone);
+    n = run(3 * 3600);
+    CHK(n == 0, "%d rescans with every channel found", n);
+
+    /* A surface zone that exists but does not read is a failed read, not an absent channel. */
+    phone_without_surface();
+    add_zone(6, "sys-therm-6", 0);
+    thermal_discover();
+    CHK(g_thermal_surface_zone == -1 && g_thermal_surface_named == 1, "setup: unread surface zone (surface=%d named=%d)",
+        g_thermal_surface_zone, g_thermal_surface_named);
+    n = run(3600);
+    CHK(n == 60, "%d rescans in an hour for a surface zone that failed its read, expected one a minute", n);
+
+    /* Any other missing channel keeps the minute. */
+    reset();
+    add_zone(0, "cpu-1-1-0", 41000); add_zone(1, "cpu-0-5-0", 40000); add_zone(2, "cpullc-0-0", 39000);
+    thermal_discover();
+    CHK(g_thermal_skin_zone == -1, "setup: skin zone found");
+    n = run(3600);
+    CHK(n == 60, "%d rescans in an hour without a skin zone, expected one a minute", n);
+
+    /* A clock stepped back does not leave the hourly rescan a day away. */
+    phone_without_surface();
+    run(400);
+    CHK(g_thermal_rescan_quiet == 2, "setup: not on the hourly step");
+    NOW -= 86400;
+    n = run(20);
+    CHK(n == 1, "%d rescans right after the clock stepped back, expected 1", n);
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CCX" -D_GNU_SOURCE -std=c11 -O2 -Wno-unused-function -I "$ROOT/src" -DTHERMAL_BASE="\"$T/thermal\"" "$T/t.c" -lm -o "$T/t" 2>"$T/cc.log" \
+  || { cat "$T/cc.log" >&2; fail "fixture did not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS thermal rescan backoff: no surface zone on the phone -> rescans after 60 s, 5 min, then hourly; a moved zone count, a surface zone that failed its read or a missing skin zone keep the minute; a late surface zone is taken; no other zone stands in"
+)
+
 t_throttle_cause_runtime() (
 # Runtime (fix126): the full-day capture says, per cluster, WHO put a ceiling under ASB's
 # profile rail - ASB's own thermal-budget trim or a ceiling ASB did not write.
@@ -5396,6 +5543,8 @@ grep -q 'if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,' "$G" 
 grep -qF '!asb_unlock_smart_lean(fsm.profile_idx)) {' "$G" || fail "L12: a battery-goal Smart still lifts a warm die on a cool body"
 grep -qF 'if (asb_unlock_smart_lean(profile_idx)) return ASB_TOUCH_LIFT_GAP_MS;   /* L12 */' "$G" || fail "L12: a battery-goal Smart lost the 30 s gap"
 grep -qF 'unlock_smart_lean=%d' "$G" || fail "L12: the lean state is not exported"
+grep -qF 'if (profile_idx == PROFILE_BATTERY || asb_unlock_smart_lean(profile_idx)) {' "$G" || fail "L12: the lean share still steps aside for the lab"
+grep -qF 'fprintf(f, "lift_pct_now=%d\n", asb_unlock_lift_share(g_unlock_profile));' "$G" || fail "L12: the share a lift really reaches is not exported"
 # V67-test6: the cool body excuses a warm die only below the profile's sustained-heat mark.
 grep -qF '_ul_over ||' "$G" && grep -qF '!_ul_over &&' "$G" && grep -q 'unlock_hot_die=%lu' "$G" ||
   fail "V67-test6: a die at the sustained-heat mark still lifts on a cool skin"
@@ -5854,8 +6003,22 @@ int main(void) {
         g_asb_cfg.smart_goal = 66;
         CHK(asb_unlock_touch_hold_ok(PROFILE_SMART) == 1 && asb_unlock_lift_share(PROFILE_SMART) == 80,
             "L12: a moderate goal lost Smart's own rules");
-        g_lab_lift_pct = 70; g_asb_cfg.smart_goal = 100;
-        CHK(asb_unlock_lift_share(PROFILE_SMART) == 70, "L12: the lean share bent the lab's wake-lift test");
+        /* The lab's output is never 0 while smart_lab=1 (the configured share or that minus
+         * 15), so the lean step has to come on top of it: a smart_goal=100 phone with the lab
+         * on lifted to 80 % all day. Both arms take the four fifths; a neutral goal keeps the
+         * lab's own values; a U10 holdout runs the configured share, lean. */
+        g_asb_cfg.smart_goal = 100;
+        g_lab_lift_pct = 80;
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 64, "L12: the lab's champion arm kept a lean Smart at the full share");
+        g_lab_lift_pct = 65;
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 52, "L12: the lab's lower arm is not four fifths of 65 on a lean Smart");
+        g_lab_lift_pct = 55;
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 50, "L12: the lean share went under the 50 % floor");
+        g_proof_hold = 1; g_lab_lift_pct = 65;
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 64, "L12: a holdout on a lean Smart is not the configured share, lean");
+        g_proof_hold = 0;
+        g_asb_cfg.smart_goal = 66;
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 65, "L12: a moderate goal bent the lab's wake-lift test");
         g_lab_lift_pct = 0; g_asb_cfg.smart_goal = 0;
         up(0, 0, 1010000);
     }
@@ -8564,6 +8727,50 @@ int main(int argc, char **argv) {
                max_streak, g_lab_followups);
         return 0;
     }
+    if (!strcmp(mode, "lean")) {
+        /* L12: a lean Smart takes four fifths of both wake-lift arms (80/65 -> 64/52), so the
+         * pairs made under one rule are not carried into the other. */
+        asb_lab_knob_t *k = &g_lab.k[LAB_LIFT];
+        asb_lab_in_t in = base(); in.screen_on = 0;
+#define LEAN_GLANCES(n) do { \
+            for (int g = 0; g < 400 && k->pairs < (n); g++) { \
+                step(&in, 600); in.screen_on = 0; asb_lab_tick(&in); \
+                step(&in, 30); in.screen_on = 1; asb_lab_tick(&in); \
+                g_fr += 1500; g_jk += 15; \
+                asb_lab_glance(30, (float)(3400.0 * (1.0 + 0.02 * noise()) * 30.0 / 1000.0), 30.0f, &in); \
+                step(&in, 2); in.screen_on = 0; asb_lab_tick(&in); \
+                step(&in, 5); asb_lab_tick(&in); \
+            } } while (0)
+        LEAN_GLANCES(2);
+        unsigned before = k->pairs;
+        int testing = k->challenger != k->champion, blk = g_lab_lift.active;
+        unsigned long short0 = g_lab_short_kind[3];
+        step(&in, 5); asb_lab_tick(&in);
+        unsigned same = k->pairs;                      /* the rule did not change: nothing is dropped */
+        in.lift_lean = 1; step(&in, 5); asb_lab_tick(&in);
+        printf("lean before=%d testing=%d block=%d same=%d pairs=%u rule=%u last=%s cut=%lu\n",
+               before >= 2, testing, blk, same == before, k->pairs, (unsigned)k->pad1,
+               g_lab_verdict_names[k->last_verdict], g_lab_short_kind[3] - short0);
+        LEAN_GLANCES(2);
+        unsigned again = k->pairs;                     /* the new rule collects its own pairs */
+        if (asb_lab_save() != 0) return 1;
+        asb_lab_load();                                /* ...and they survive a restart */
+        k = &g_lab.k[LAB_LIFT];
+        step(&in, 5); asb_lab_tick(&in);
+        unsigned kept = k->pairs; unsigned rule_kept = k->pad1;
+        in.enabled = 0; in.lift_lean = 0; step(&in, 5); asb_lab_tick(&in);   /* another profile: the lab is off */
+        unsigned off = k->pairs;
+        in.enabled = 1; in.lift_lean = 1; step(&in, 5); asb_lab_tick(&in);
+        unsigned back_on = k->pairs;
+        in.lift_lean = 0; step(&in, 5); asb_lab_tick(&in);                    /* the goal moved back */
+        printf("lean again=%d kept=%d rule_kept=%u off=%d back_on=%d neutral_pairs=%u neutral_rule=%u\n",
+               again >= 2, kept == again, rule_kept, off == again, back_on == again, k->pairs, (unsigned)k->pad1);
+        /* A decided default stays decided: there is nothing older to go back to. */
+        k->champion = 0; asb_lab_converge(k, g_wall);
+        in.lift_lean = 1; step(&in, 5); asb_lab_tick(&in);
+        printf("lean decided=%d best=%d rule=%u\n", k->converged, k->champion, (unsigned)k->pad1);
+        return 0;
+    }
     return 2;
 }
 X
@@ -8654,6 +8861,17 @@ rm -f "$T/lab.bin"
 out="$("$T/lab" lift 3)" || fail "lift early-stop run failed"
 echo "$out" | grep 'lift champion=0 pct=80 wins=0' >/dev/null || fail "lift: a much jankier wake won: $out"
 echo "$out" | grep 'jank_pairs=2 early=1 last=lost_jank' >/dev/null || fail "lift: 3 points more janky frames did not stop the trial at two pairs, filed as lost_jank: $out"
+# L12: a lean Smart takes four fifths of both arms, so the wake lift's pairs are kept apart by
+# the share rule they were made under (the knob's spare byte; 0 in every older store). The rule
+# changing drops the trial's pairs and the block in flight once, the same rule drops nothing,
+# the pairs of the new rule survive a restart and a spell on another profile, and a decided
+# default stays decided.
+rm -f "$T/lab.bin" "$T/lab.bin.tmp"
+out="$("$T/lab" lean)" || fail "lean run failed: $out"
+echo "$out" | grep -x 'lean before=1 testing=1 block=1 same=1 pairs=0 rule=1 last=retest_measure_version cut=1' >/dev/null || fail "lean: the share rule changing did not restart the wake-lift pairs: $out"
+echo "$out" | grep -x 'lean again=1 kept=1 rule_kept=1 off=1 back_on=1 neutral_pairs=0 neutral_rule=0' >/dev/null || fail "lean: pairs of one rule lost without a change, or kept across one: $out"
+echo "$out" | grep -x 'lean decided=1 best=0 rule=1' >/dev/null || fail "lean: a decided default was reopened: $out"
+grep -q 'li.lift_lean = asb_unlock_smart_lean(fsm->profile_idx);' "$ROOT/src/asb_governor.c" || fail "lean: the governor does not tell the lab which share rule is in force"
 rm -f "$T/lab.bin"
 out="$("$T/lab" apps)"
 echo "$out" | grep 'apps slot2=1 front=1 offset=200 on_block=app2' >/dev/null || fail "apps: lab app in front not owned: $out"
