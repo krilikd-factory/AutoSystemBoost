@@ -1361,6 +1361,12 @@ static int    g_cam_guard_expired = 0;
  * still a recording. With no name at all since the camera opened the guard holds, as it
  * always did - releasing a real recording cannot be taken back within the session. */
 static int    g_cam_guard_front = 0;
+/* When the app that is not a camera app became the named one in front. The limit counts from
+ * here, not from when the guard was raised: the camera signal outlives its provider by
+ * camera_hold_grace_s, so a call that follows a recording, or a look at another app in the
+ * middle of one, lands in the same unbroken session, and a clock started with the guard had
+ * long run out by then. */
+static time_t g_cam_guard_other_since = 0;
 static int writer_cam_pkg_is_camera(const char *pkg) {
     static const char want[] = "camera";
     if (!pkg) return 0;
@@ -2783,21 +2789,31 @@ static void writer_camera_guard(int active, const char *front_pkg) {
      * the next tick with a new clock - a 25-minute video call read camera_hold=1 in 16 of 17
      * samples with camera_hold_max_s=180. */
     int cam = active;
-    if (!cam) g_cam_guard_front = 0;
-    else if (front_pkg && front_pkg[0]) g_cam_guard_front = writer_cam_pkg_is_camera(front_pkg) ? 1 : 2;
+    if (!cam) { g_cam_guard_front = 0; g_cam_guard_other_since = 0; }
+    else if (front_pkg && front_pkg[0]) {
+        int kind = writer_cam_pkg_is_camera(front_pkg) ? 1 : 2;
+        if (kind != g_cam_guard_front) {
+            g_cam_guard_front = kind;
+            g_cam_guard_other_since = kind == 2 ? time(NULL) : 0;
+            /* A camera app in front is the guard's own case again, whatever stood there
+             * before: a recording that follows a call within the grace, or a return from a
+             * look at another app, gets the guard back through the engage branch below. */
+            if (kind == 1) g_cam_guard_expired = 0;
+        }
+    }
     /* Time-limit an active guard. A burst is a burst; past camera_hold_max_s this is a
      * session, and a session does not get to run with every ceiling removed. */
     if (cam && g_cam_guard_on && !g_cam_guard_expired && g_cam_guard_front == 2 &&
-        g_asb_cfg.camera_hold_max_s > 0 && g_cam_guard_since > 0 &&
-        (time(NULL) - g_cam_guard_since) >= g_asb_cfg.camera_hold_max_s) {
+        g_asb_cfg.camera_hold_max_s > 0 && g_cam_guard_other_since > 0 &&
+        (time(NULL) - g_cam_guard_other_since) >= g_asb_cfg.camera_hold_max_s) {
         /* No asb_log here: this header is included before the logger is declared, and
          * pulling the declaration forward for one line would tangle the include order.
          * The state file already publishes camera_hold, so the transition is observable. */
         g_cam_guard_expired = 1;
         active = 0;   /* fall into the release branch below */
     }
-    /* Stay released until the camera actually stops, or the next stream would immediately
-     * re-raise it and the limit would mean nothing. */
+    /* Stay released until the camera stops or a camera app comes in front, or the next tick
+     * would immediately re-raise it and the limit would mean nothing. */
     if (active && g_cam_guard_expired) return;
     if (!cam) g_cam_guard_expired = 0;
 

@@ -126,18 +126,25 @@ if _has dumpsys; then
     exit 0
   fi
 fi
-asb_appops_set_kept "$GMS" RUN_ANY_IN_BACKGROUND ignore || true
-am set-standby-bucket "$GMS" rare                  >/dev/null 2>&1 || true
 # The outcome is what the live list says now, not what was asked for; a list that cannot be
 # read (or comes back empty - a real one always holds the ROM's own entries) leaves no claim.
+# Read before the background restriction goes on: with GMS still on the list (an entry that
+# will not go) that restriction is all cost - pushes can lag and Doze saves nothing - and the
+# outcome said "lite in force" while it was applied. Now it is lite that is in force.
 _gw=""; _gr=1
 if _has dumpsys; then _gw="$(dumpsys deviceidle whitelist 2>/dev/null)"; _gr=$?; fi
 case "$_gr:$_gw" in
-  [!0]*|0:|*"Can't find service"*) rm -f "$GMS_STATE" 2>/dev/null ;;
+  [!0]*|0:|*"Can't find service"*) : ;;
   *",$GMS,"*)
+    _gms_undo_strict
     _gms_outcome strict_system_exempt
-    echo "gms trim: strict - GMS is still on the doze whitelist (its entry did not go); background mode and bucket restricted"
+    echo "gms trim: strict - GMS is still on the doze whitelist (its entry did not go); lite restrictions only"
     exit 0 ;;
+esac
+asb_appops_set_kept "$GMS" RUN_ANY_IN_BACKGROUND ignore || true
+am set-standby-bucket "$GMS" rare                  >/dev/null 2>&1 || true
+case "$_gr:$_gw" in
+  [!0]*|0:|*"Can't find service"*) rm -f "$GMS_STATE" 2>/dev/null ;;
   *) _gms_outcome strict_removed ;;
 esac
 echo "gms trim: strict - GMS removed from the doze whitelist, notifications may lag"

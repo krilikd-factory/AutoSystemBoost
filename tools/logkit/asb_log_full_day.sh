@@ -1678,15 +1678,27 @@ lk_emit_mobile_traffic_context() {
       # Wi-Fi beside it (fix148, the third figure): CPH2769 was on Wi-Fi under a proxy for
       # most of capture 13290 - 3893 kernel wakeups from the Wi-Fi chip - while every phase
       # here read "0.0 MiB, the radio was idle", the mobile radio being the only one counted.
+      # A row whose counter cells are empty (the read failed, see recorder_faults.txt) is not
+      # a counter at zero: read as one, the next good row added everything counted since boot
+      # to this phase - one failed read in a night printed hundreds of MiB that never moved.
+      # Each counter keeps its own last good row, so the next good one spans the gap; a gap
+      # in which the screen state changed goes to the edge figure, as any such interval does.
       _meas="$(awk -F'|' -v A="$_a" -v Z="$_z" '$1 ~ /^[0-9]+$/ {
-          b = $26 + $27; w = $24 + $25
-          # An interval that starts inside the phase counts: the row that closes a phase is
-          # the first one of the next, a second after the phase end.
-          if (pe != "" && pe >= A && pe < Z && b >= pb) {
-            if (ps == "0" && $5 == "0" && $1 <= Z) { m += b - pb; if (w >= pw) wf += w - pw }
-            else if (ps != $5) e += b - pb
-          }
-          pe = $1; ps = $5; pb = b; pw = w
+          if ($26 ~ /^[0-9]+$/ && $27 ~ /^[0-9]+$/) {
+            b = $26 + $27
+            # An interval that starts inside the phase counts: the row that closes a phase is
+            # the first one of the next, a second after the phase end.
+            if (pe != "" && pe >= A && pe < Z && b >= pb) {
+              if (ps == "0" && $5 == "0" && !md && $1 <= Z) m += b - pb
+              else if (ps != $5 || md) e += b - pb
+            }
+            pe = $1; ps = $5; pb = b; md = 0
+          } else if (pe != "" && $5 != ps) md = 1
+          if ($24 ~ /^[0-9]+$/ && $25 ~ /^[0-9]+$/) {
+            w = $24 + $25
+            if (we != "" && we >= A && we < Z && w >= pw && ws == "0" && $5 == "0" && !wd && $1 <= Z) wf += w - pw
+            we = $1; ws = $5; pw = w; wd = 0
+          } else if (we != "" && $5 != ws) wd = 1
         } END { printf "%d %d %d", m + 0, e + 0, wf + 0 }' "$LK_OUT_DIR/battery_trace.txt" 2>/dev/null)"
       set -- $_meas; _meas="${1:-0}"; _edge="${2:-0}"; _wmeas="${3:-0}"
       awk -v A="$_a" -v Z="$_z" -v PH="$_ph" -v MAP="$LK_OUT_DIR/uid_map.txt" -v MEAS="${_meas:-0}" -v EDGE="${_edge:-0}" -v WIFI="${_wmeas:-0}" '

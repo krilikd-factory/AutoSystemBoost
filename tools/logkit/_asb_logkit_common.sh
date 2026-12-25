@@ -2157,6 +2157,11 @@ lk_capture_battery_trace_row() {
   # from the command's output every time, empty when it printed nothing.
   _rmb="$(lk_mobile_bytes)"
   _rrx="${_rmb%% *}"; _rtx="${_rmb#* }"; [ "$_rtx" != "$_rmb" ] || _rtx=""
+  # An empty cell is said where the capture keeps such things (the recorder defines the
+  # helper; the short capture scripts have none), so a gap in the counters has a reason.
+  if [ -z "$_rrx" ] || [ -z "$_rtx" ]; then
+    type lk_recorder_fault >/dev/null 2>&1 && lk_recorder_fault mobile_bytes_row
+  fi
   read -r _l1 _rest < /proc/loadavg
   _mfree=$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo 2>/dev/null)
   _swfree=$(awk '/^SwapFree:/{print $2; exit}' /proc/meminfo 2>/dev/null)
@@ -2434,7 +2439,14 @@ lk_wake_stretch_close() {
   : 2>/dev/null > "$LK_OUT_DIR/.wks_off"
   # The last stretch, for the post-night snapshot. A long stretch whose snapshot is still due
   # is not replaced by a glance and a short pause after it: the snapshot is about the night.
+  # Nor by a shorter long one: the alarm is dismissed, the screen goes dark again before the
+  # snapshot's half minute and the phone lies 35 minutes more - the snapshot then described
+  # those 35 minutes and the night of seven hours was only a row in the delta table. Of two
+  # stretches waiting for one snapshot the longer one is kept.
   if [ "$_wsc_dur" -ge "${LK_POSTNIGHT_MIN_S:-1800}" ]; then
+    if [ "${LK_PN_DUE:-0}" = 1 ] && [ "$_wsc_dur" -lt $(( ${LK_PN_ON:-0} - ${LK_PN_OFF:-0} )) ]; then
+      return 0
+    fi
     LK_PN_DUE=1
   elif [ "${LK_PN_DUE:-0}" = 1 ]; then
     return 0
@@ -2527,6 +2539,7 @@ lk_connmetrics_wakeups() {
       next
     }
     END {
+      if (!NR) { print "wakeup_stats: none (connmetrics gave nothing)"; exit }
       if (!ns && !ne) { print "wakeup_stats: none (no wakeup packet marks on this ROM, or nothing marked yet)"; exit }
       printf "wakeup_events: %d in the buffer (Android keeps the last 1024)\n", ne
       for (i = 1; i <= 12; i++) {
@@ -2589,13 +2602,10 @@ lk_postnight_snapshot() {
     else
       echo "wake_reason: batterystats gave nothing"
     fi
-    _pn_cf="$(lk_dumpsys_file connmetrics)"
-    if [ -n "$_pn_cf" ]; then
-      lk_connmetrics_wakeups < "$_pn_cf"
-      rm -f "$_pn_cf" 2>/dev/null
-    else
-      echo "wakeup_stats: none (connmetrics gave nothing)"
-    fi
+    # Straight into the parser, never through a file: the dump carries the addresses this
+    # snapshot drops, and a file in the capture folder would be sent with the logs if the
+    # recorder were stopped between the dump and its removal.
+    lk_dumpsys connmetrics 2>/dev/null | lk_connmetrics_wakeups
     echo ""
   } >> "$LK_OUT_DIR/night_wakes.txt" 2>/dev/null || :
   return 0

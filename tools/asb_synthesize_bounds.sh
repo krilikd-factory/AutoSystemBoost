@@ -237,21 +237,25 @@ _emit_cpu_range() {
 # the saving profile then holds a cluster higher than the fast ones. The same shares put
 # Balanced's big floor (19.2 % of the hardware ceiling) over Performance's (17.6 %) wherever
 # the two do not snap to one step. Per cluster the floors are
-# put in order, Battery <= Balanced <= Performance, by lowering only: the value taken is the
-# other profile's own floor, so it is a frequency this policy has, and no ceiling changes.
-# A line that cannot be read or rewritten is left as synthesized.
+# put in order, Battery <= Balanced <= Performance. Balanced is the rail Smart rides and is
+# never moved: a Battery floor above it comes down to it, and a Performance floor below it
+# goes up to it (the fast profile holding a cluster lower than the everyday one was the
+# artifact, and lowering Balanced instead would have changed Smart on every 2-cluster phone).
+# The value taken is Balanced's own floor, so it is a frequency this policy has, under both
+# other profiles' ceilings, and no ceiling changes. A line that cannot be read or rewritten
+# is left as synthesized.
 _floor_get() { sed -n "s/^$1_CPU_MIN_$2=\([0-9][0-9]*\)\$/\1/p" "$OUT.tmp" 2>/dev/null | head -1; }
 _floor_set() {
   sed "s/^$1_CPU_MIN_$2=.*/$1_CPU_MIN_$2=$3/" "$OUT.tmp" > "$OUT.tmp2" 2>/dev/null && [ -s "$OUT.tmp2" ] \
-    && echo "# floor_order: $1_CPU_MIN_$2 $4 -> $3 (not above the faster profile's floor)" >> "$OUT.tmp2" \
+    && echo "# floor_order: $1_CPU_MIN_$2 $4 -> $3 ($5)" >> "$OUT.tmp2" \
     && mv -f "$OUT.tmp2" "$OUT.tmp" 2>/dev/null
   rm -f "$OUT.tmp2" 2>/dev/null
 }
 for _fs in LITTLE MID BIG; do
   _fp="$(_floor_get PERFORMANCE "$_fs")"; _fb="$(_floor_get BALANCED "$_fs")"; _ft="$(_floor_get BATTERY "$_fs")"
-  if [ -n "$_fp" ] && [ -n "$_fb" ] && [ "$_fb" -gt "$_fp" ]; then _floor_set BALANCED "$_fs" "$_fp" "$_fb"; _fb="$_fp"; fi
+  if [ -n "$_fp" ] && [ -n "$_fb" ] && [ "$_fb" -gt "$_fp" ]; then _floor_set PERFORMANCE "$_fs" "$_fb" "$_fp" "not below the everyday profile's floor"; fi
   [ -n "$_fb" ] || _fb="$_fp"
-  if [ -n "$_fb" ] && [ -n "$_ft" ] && [ "$_ft" -gt "$_fb" ]; then _floor_set BATTERY "$_fs" "$_fb" "$_ft"; fi
+  if [ -n "$_fb" ] && [ -n "$_ft" ] && [ "$_ft" -gt "$_fb" ]; then _floor_set BATTERY "$_fs" "$_fb" "$_ft" "not above the faster profile's floor"; fi
 done
 # Write-then-rename, so the governor can never read a half-written file. The old form
 # truncated device_bounds.env first and filled it after; a process killed in between (an

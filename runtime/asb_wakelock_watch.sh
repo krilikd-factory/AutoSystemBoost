@@ -86,6 +86,12 @@ asb_wl_snapshot() {
 # the list then came from batterystats alone, totals since the last unplug and never "held
 # right now"). active_time_ms is how long a source has been held at this moment, 0 when it is
 # not. One grep over the class, once a pass; a source that goes away mid-read is stepped over.
+#
+# Only a hold of five seconds or more counts. Something is always active for a few
+# milliseconds at the moment of an hourly pass - the pass runs because the phone is awake -
+# and a list made of that alone replaced the batterystats totals, the Wi-Fi multicast row
+# with them: one row "held 4 ms" where four rows of minutes had stood. With nothing held that
+# long the read fails and batterystats is the list, as before this reader existed.
 asb_wl_snapshot_class() {
   _cls="${ASB_WAKEUP_CLASS:-/sys/class/wakeup}"
   [ -d "$_cls" ] || return 1
@@ -98,7 +104,7 @@ asb_wl_snapshot_class() {
         else if (f == "active_time_ms") at[id] = v + 0
         else if (f == "active_count") ac[id] = v + 0 }
       END {
-        for (id in nm) if (nm[id] != "" && at[id] > 0) {
+        for (id in nm) if (nm[id] != "" && at[id] >= 5000) {
           n = nm[id]; gsub(/[|]/, "_", n); printf "%s|%d|%d\n", n, at[id], ac[id] }
       }' | sort -t'|' -k2 -rn | head -12 > "$STATE" 2>/dev/null
   [ -s "$STATE" ]

@@ -1060,6 +1060,8 @@ fi
 if [ -s "$_DIR/battery_trace.txt" ]; then
   awk -F'|' '$1 == "epoch" { for (i = 1; i <= NF; i++) C[$i] = i; next }
     $1 ~ /^[0-9]+$/ && ("screen" in C) && ("bat_mA" in C) && ("rmnet_rx" in C) && ("rmnet_tx" in C) {
+      # A failed read leaves the counter cells empty; that is not a counter at zero.
+      if ($(C["rmnet_rx"]) !~ /^[0-9]+$/ || $(C["rmnet_tx"]) !~ /^[0-9]+$/) { pe = ""; next }
       b = $(C["rmnet_rx"]) + $(C["rmnet_tx"]); s = $(C["screen"]); ma = $(C["bat_mA"]) + 0
       if (ma >= 100000) ma = ma / 1000
       if (pe != "" && $1 - pe > 0 && $1 - pe <= 200 && ps == "1" && s == "1" && b >= pb && ma > 0) {

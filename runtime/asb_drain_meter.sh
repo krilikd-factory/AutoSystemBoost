@@ -164,8 +164,10 @@ dm_add_on() {
 # 0.65, and a field night that drew 23 mA read "0.00 %/h" because no step fell inside it.
 # The counter is used only when the gauge is believable: a full charge of 1-30 Ah in uAh, both
 # readings inside it (a counter in mAh is a thousand times too small and is not), going down,
-# and a result that agrees with the percent steps of the same window to within their own
-# resolution (two steps and a tenth). Anything else keeps the percent figure.
+# and a result inside what the percent steps of the same window allow: N whole steps mean more
+# than N-1 and less than N+1 percent were drawn, a fifth of slack either way for a gauge whose
+# percent is not exactly a hundredth of its full charge. A counter that barely moved while two
+# steps fell is a stale counter, not a night of 0.00 %/h. Anything else keeps the percent figure.
 # $1/$2 = the counter at the start and the end (uAh), $3 = whole percent moved. The answer in
 # _ccx: hundredths of a percent of the full charge.
 dm_cc_x() {
@@ -178,8 +180,9 @@ dm_cc_x() {
   [ "$_cf" -ge 1000000 ] && [ "$_cf" -le 30000000 ] || return 1
   [ "$1" -gt "$2" ] && [ "$1" -le $(( _cf + _cf / 5 )) ] && [ "$2" -ge $(( _cf / 200 )) ] || return 1
   _ccx=$(( ($1 - $2) / (_cf / 10000) ))
-  _ccd=$(( _ccx - $3 * 100 )); [ "$_ccd" -ge 0 ] || _ccd=$(( 0 - _ccd ))
-  [ "$_ccd" -le $(( 200 + $3 * 10 )) ] || return 1
+  case "${3:-x}" in ''|*[!0-9]*) return 1 ;; esac
+  _ccl=$(( ($3 - 1) * 80 )); [ "$_ccl" -ge 0 ] || _ccl=0
+  [ "$_ccx" -ge "$_ccl" ] && [ "$_ccx" -le $(( ($3 + 1) * 120 )) ] || return 1
   return 0
 }
 
@@ -190,7 +193,9 @@ dm_add_off() {
   # of zero: the window drew less than one step, and _aund is that bound (%/h x100) - published
   # next to the figure, which itself stays 0 as it always was for such a window.
   _ax=$(( $2 * 100 )); _asrc=1; _aund=0
-  case "${4:-}" in ''|*[!0-9]*) : ;; *) _ax="$4"; _asrc=2 ;; esac
+  # A counter figure too small to show in hundredths of a percent an hour is no measurement
+  # either: the percent figure and its bound say what is known about such a window.
+  case "${4:-}" in ''|*[!0-9]*) : ;; *) [ $(( $4 * 3600 / $1 )) -gt 0 ] && { _ax="$4"; _asrc=2; } ;; esac
   [ "$_asrc" = 1 ] && [ "$2" = 0 ] && _aund=$(( (360000 + $1 - 1) / $1 ))
   # Keep the just-finished window alongside the long-term aggregate. After a night the Monitor
   # must be able to show that night, not only an average dominated by older ones.

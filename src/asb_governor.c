@@ -2214,7 +2214,19 @@ static int asb_lab_radio_watcher_live(long now) {
     long pid = 0;
     if (fscanf(f, "%ld", &pid) != 1) pid = 0;
     fclose(f);
-    if (pid > 1 && kill((pid_t)pid, 0) == 0) g_lab_radio_ok = 1;
+    if (pid > 1 && kill((pid_t)pid, 0) == 0) {
+        /* The radio trial compares LTE with 5G, so it needs a place where 5G is: the watcher
+         * writes "seen" once a look found an NR leg. Until then the two arms are the same
+         * radio - in a region without 5G, with traffic too light for the watcher to reach its
+         * "never" verdict, the trial ran for weeks and could not end. Same file, same minute. */
+        char nr[8] = "";
+        FILE *n = fopen("/data/adb/asb/lte_light.nr", "re");
+        if (n) {
+            if (fscanf(n, "%7s", nr) != 1) nr[0] = '\0';
+            fclose(n);
+        }
+        if (strcmp(nr, "seen") == 0) g_lab_radio_ok = 1;
+    }
     return g_lab_radio_ok;
 }
 /* Smart V8 stage 5: the stores of the proof, the habits and the unusual day, and the fleet's hints

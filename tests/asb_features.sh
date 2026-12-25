@@ -1318,9 +1318,26 @@ int main(void) {
     CHK(g_last_up < g_asb_cfg.camera_hold_max_s, "the guard was up again at second %d", g_last_up);
     CHK(!g_cam_guard_on && g_cam_guard_expired && nodes_back(), "after the limit the ceilings are not the profile's");
     CHK(!writer_camera_burst(1), "the bounded signal outlived the guard");
-    /* A camera app coming in front later does not raise it again: released until the camera stops. */
-    held = stream(120, "com.example.camera");
-    CHK(held == 0 && !writer_camera_burst(1), "an expired session was raised again (%d s)", held);
+    /* The call goes on under the launcher: still released. */
+    held = stream(60, "");
+    CHK(held == 0 && !writer_camera_burst(1), "an expired call was raised again under the launcher (%d s)", held);
+    /* A camera app opened within the grace of that call is a recording: the guard is its own again. */
+    held = stream(600, "com.example.camera");
+    CHK(held == 600 && nodes_raised() && writer_camera_burst(1) && !g_cam_guard_expired,
+        "a recording right after an expired call got the guard for %d s of 600", held);
+    camera_off();
+    CHK(nodes_back(), "the recording after the call did not put its ceilings back");
+    /* A look at another app in the middle of a long recording costs nothing. */
+    held = stream(240, "com.example.camera") + stream(8, "com.example.gallery") + stream(600, "com.example.camera");
+    CHK(held == 848 && g_raises == 1 && !g_cam_guard_expired, "a look at another app cost a recording its guard (%d s of 848)", held);
+    camera_off();
+    /* A call that follows a recording in the same unbroken session has its own full limit, once. */
+    held = stream(300, "com.example.camera");
+    held = stream(600, "com.example.chat");
+    CHK(held <= g_asb_cfg.camera_hold_max_s && held >= g_asb_cfg.camera_hold_max_s - 2 && g_cam_guard_expired,
+        "a call after a recording held the guard for %d s", held);
+    stream(1, "com.example.chat");
+    CHK(nodes_back(), "the call after a recording did not get its ceilings back");
     camera_off();
     CHK(!g_cam_guard_expired && !writer_camera_burst(0), "the camera stopping did not end the session");
     held = stream(20, "com.example.chat");
@@ -1358,7 +1375,7 @@ int main(void) {
     camera_off();
     /* ...and a call that began on the camera app's stale name is a call once the name is fresh. */
     held = stream(8, "com.example.camera") + stream(592, "com.example.chat");
-    CHK(held <= g_asb_cfg.camera_hold_max_s && held >= g_asb_cfg.camera_hold_max_s - 2, "a stale camera name kept a call's guard (%d s)", held);
+    CHK(held <= g_asb_cfg.camera_hold_max_s + 8 && held >= g_asb_cfg.camera_hold_max_s + 6, "a stale camera name kept a call's guard (%d s)", held);
     camera_off();
 
     /* camera_hold_max_s=0 keeps the old unbounded guard. */
@@ -1982,6 +1999,7 @@ bad 'a counter at one end only' 7200 80 79 6059000 ""
 bad 'a counter that did not move' 7200 80 79 6059000 6059000
 bad 'a counter against the steps (5 % counted, 1 step seen)' 7200 80 79 6059000 5694000
 bad 'a counter above the full charge' 7200 80 79 9959000 9890000
+bad 'a counter that barely moved while a step fell (rounds to 0.00 %/h)' 7200 80 79 6059000 6058990
 bad 'a counter in mAh beside a full charge in uAh' 7200 80 79 6059 5990
 bad 'text in the node' 7200 80 79 6059000 '5990000 uAh'
 bad 'a negative counter' 7200 80 79 -100 -5000
@@ -2000,6 +2018,17 @@ dm_set smart off_last_src 0; dm_set smart night_last_src 0; dm_load
 [ "$dm_night_x" = 45 ] || f "a night file with its second line was not read back: $dm_night_x"
 printf 'smart 1770 300 17300 300 3 69 5150 25820 300 1170 1060 40 14400 1700035200\n' > "$T/asb/drain_meter"; dm_load
 [ "$(g off_last)" = 69 ] && [ "$(g night_last)" = 40 ] && [ "$(g off_last_src)" = 0 ] && [ "$(g night_last_under)" = 0 ] || f "an older 15-field file: $(g off_last)/$(g night_last)/$(g off_last_src)"
+# Whole steps bound the counter from below as well: two steps in eight hours are more than one
+# percent, so a counter that counted a twentieth of a percent is stale and the steps stand
+# (0.25 %/h), and a window without a step whose counter did not show keeps 0 with its bound.
+window 28800 80 78 6059000 6055350 $(( DAY + 600000 ))
+[ "$(g off_last)" = 25 ] && [ "$(g off_last_src)" = 1 ] && [ "$(g off_last_under)" = 0 ] || f "two steps, a counter that barely moved: $(g off_last)/$(g off_last_src)/$(g off_last_under), want 25/1/0"
+window 28800 80 78 6059000 5950000 $(( DAY + 700000 ))
+[ "$(g off_last)" = 18 ] && [ "$(g off_last_src)" = 2 ] || f "two steps, 1.49 % counted: $(g off_last) src $(g off_last_src), want 18 by the counter"
+window 28800 80 80 6059000 6058990 $(( DAY + 800000 ))
+[ "$(g off_last)" = 0 ] && [ "$(g off_last_src)" = 1 ] && [ "$(g off_last_under)" = 13 ] || f "no step, a counter that did not show: $(g off_last)/$(g off_last_src)/$(g off_last_under), want 0/1/13"
+window 7200 80 79 6059000 5990000 $(( DAY + 900000 ))
+[ "$(g off_last)" = 47 ] && [ "$(g off_last_src)" = 2 ] || f "the believable gauge again: $(g off_last) src $(g off_last_src)"
 # The loop asks the gauge only at the two ends of a window, with a shell read.
 grep -q '\[ -r "\$DM_PS/charge_counter" \] && read -r _lu < "\$DM_PS/charge_counter"' "$M" || f "the loop does not read the charge counter with a builtin"
 grep -q 'dm_step "\$_ln" "\$_lp" "\$_lc" "\$_ls" "\$_lf" "\$_lm" "\$_lu"' "$M" || f "the loop does not hand the counter to the step"
@@ -3807,10 +3836,14 @@ grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped f
 # not go is not "removed", and a list that cannot be read leaves no claim at all.
 mkdir -p "$T/bin2"; cp "$T/bin/"* "$T/bin2/"
 printf '#!/bin/sh\n[ -z "${3:-}" ] && cat "$WLFILE"\nexit 0\n' > "$T/bin2/dumpsys"
-echo "user,com.google.android.gms,10147" > "$T/wl"; rm -f "$T/mark"
+echo "user,com.google.android.gms,10147" > "$T/wl"; rm -f "$T/mark"; true > "$T/ops"
 o="$(WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin2:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
   sh "$ROOT/runtime/asb_gms_trim.sh" 2>/dev/null)"
 [ "$(st)" = outcome=strict_system_exempt ] || f "an entry that did not go was reported as $(st)"
+# "lite in force" is then true: no background restriction and no rare bucket on GMS.
+grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict's background restriction applied although the outcome says lite is in force"
+grep -q 'set-standby-bucket com.google.android.gms rare' "$T/ops" && f "the rare bucket applied although the outcome says lite is in force"
+case "$o" in *"lite restrictions only"*) : ;; *) f "an entry that did not go: $o" ;; esac
 case "$o" in *"removed from the doze whitelist"*) f "strict claimed a removal that did not happen: $o" ;; esac
 [ -f "$T/mark" ] && f "a removal that did not happen was marked"
 printf '#!/bin/sh\nexit 1\n' > "$T/bin2/dumpsys"
@@ -5034,6 +5067,11 @@ sh "$L" restore; [ "$(cat "$MASK")" = "$NR_ON" ] || f "an explicit restore (togg
 # unreadable mask keeps the behaviour above.
 echo "$NR_ON" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
 echo 1000 > "$T/st/lte_screenoff.since"; printf '3|2|600\n' > "$T/st/lte_screenoff.stats"
+# Not before the SIM is loaded: telephony then answers with its default mask, 5G included.
+printf '#!/bin/sh\n[ "$1" = gsm.sim.state ] && echo "${FX_SIM:-LOADED,ABSENT}"\nexit 0\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
+for _sim in 'NOT_READY' 'PIN_REQUIRED,ABSENT' 'ABSENT'; do
+  [ "$(FX_SIM="$_sim" sh "$L" boot)" = kept ] && [ -f "$T/st/lte_screenoff.saved" ] || f "boot dropped the record on a mask read with the SIM at $_sim"
+done
 [ "$(sh "$L" boot)" = dropped ] || f "boot kept a light record although 5G is allowed"
 [ -f "$T/st/lte_screenoff.saved" ] || [ -f "$T/st/lte_screenoff.since" ] && f "the stale record or its stamp stayed"
 [ "$(cat "$T/st/lte_screenoff.stats")" = '3|3|600' ] || f "LTE time was booked for a record that was not in force, or its apply was left open: $(cat "$T/st/lte_screenoff.stats")"
@@ -8562,6 +8600,28 @@ row() {
 echo '700100200 90300400' > "$T/mb"; r1="$(row)"; : > "$T/mb"; r2="$(row)"
 [ "$r1" = '700100200|90300400' ] || f "mobile counters in the battery row: $r1"
 [ "$r2" = '|' ] || f "a failed mobile read kept the counters of the row before: $r2"
+# ...and the report's reader of those cells does not take an empty one for a counter at zero:
+# the measured screen-off bytes are the same with and without a row whose read failed.
+meas() {
+  sed -n "/_meas=\"\$(awk -F'|' -v A=\"\$_a\" -v Z=\"\$_z\" '/,/END { printf \"%d %d %d\", m + 0, e + 0, wf + 0 }'/p" "$FD" \
+    | sed -e '1s/.*-v Z="\$_z" '"'"'//' -e '$s/'"'"'.*//' > "$T/meas.awk"
+  grep -q 'b = \$26 + \$27' "$T/meas.awk" || f "the report's counter reader was not found"
+  awk -F'|' -v A=1000 -v Z=2000 -f "$T/meas.awk" "$1"
+}
+mbrow() { awk -v e="$1" -v s="$2" -v w="$3" -v x="$4" -v r="$5" -v t="$6" 'BEGIN { for (i = 1; i <= 27; i++) c[i] = "x"; c[1] = e; c[5] = s; c[24] = w; c[25] = x; c[26] = r; c[27] = t; l = c[1]; for (i = 2; i <= 27; i++) l = l "|" c[i]; print l }'; }
+{ mbrow 1000 0 5000 100 400000000 80000000; mbrow 1100 0 5100 100 400100000 80000000
+  mbrow 1200 0 5200 100 400200000 80050000; mbrow 1300 0 5300 100 400300000 80050000
+  mbrow 1400 0 5400 100 400400000 80100000; } > "$T/bt_ok"
+{ mbrow 1000 0 5000 100 400000000 80000000; mbrow 1100 0 5100 100 400100000 80000000
+  mbrow 1200 0 '' '' '' ''; mbrow 1300 0 5300 100 400300000 80050000
+  mbrow 1400 0 5400 100 400400000 80100000; } > "$T/bt_gap"
+{ mbrow 1000 0 5000 100 400000000 80000000; mbrow 1100 0 5100 100 400100000 80000000
+  mbrow 1200 1 '' '' '' ''; mbrow 1300 0 5300 100 400300000 80050000
+  mbrow 1400 0 5400 100 400400000 80100000; } > "$T/bt_edge"
+m_ok="$(meas "$T/bt_ok")"; m_gap="$(meas "$T/bt_gap")"; m_edge="$(meas "$T/bt_edge")"
+[ "$m_ok" = '500000 0 400' ] || f "measured screen-off bytes of a clean trace: $m_ok"
+[ "$m_gap" = "$m_ok" ] || f "one failed counter read changed the measured bytes: $m_gap (clean: $m_ok)"
+[ "$m_edge" = '250000 250000 200' ] || f "a gap in which the screen came on is not counted apart: $m_edge"
 # No value of the recorder comes through a here-document any more (it needs a temp file).
 for x in "$FD" "$SK"; do grep -n '<<[-A-Z_'"'"']' "$x" | grep -v '^[0-9]*:#' | grep -q . && f "here-document left in ${x##*/}: $(grep -n '<<[-A-Z_'"'"']' "$x" | head -n 3)"; done
 grep -n 'read .*<<' "$C" | grep -q . && f "a read through a here-document left in the common library: $(grep -n 'read .*<<' "$C" | head -n 3)"
@@ -11791,16 +11851,20 @@ fail=0; f() { echo "FAIL wakelock class snapshot: $*" >&2; fail=1; }
 { sed -n '/^asb_wl_snapshot() {/,/^}/p' "$SRC"; sed -n '/^asb_wl_snapshot_class() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
 grep -q '^asb_wl_snapshot_class() {' "$T/fns.sh" || f "class reader not found"
 src() { mkdir -p "$T/wk/wakeup$1"; echo "$2" > "$T/wk/wakeup$1/name"; echo "$3" > "$T/wk/wakeup$1/active_time_ms"; echo "$4" > "$T/wk/wakeup$1/active_count"; }
-src 0 alarmtimer 0 41; src 1 wlan_rx 1500 310; src 2 'odd|name' 20 2; src 3 qup_uart 734000 1
+src 0 alarmtimer 0 41; src 1 wlan_rx 15000 310; src 2 'odd|name' 6000 2; src 3 qup_uart 734000 1; src 5 passing_by 4 5321
 mkdir -p "$T/wk/wakeup4"; echo half > "$T/wk/wakeup4/name"      # a source caught mid-registration
 snap() { ( D="$T/d"; STATE="$T/d/wakelock_top"; ASB_WAKEUP_SOURCES="$1"; ASB_WAKEUP_CLASS="$2"; . "$T/fns.sh"; asb_wl_snapshot ); }
 snap "$T/no_debugfs" "$T/wk" || f "class snapshot returned failure"
 exp='qup_uart|734000|1
-wlan_rx|1500|310
-odd_name|20|2'
+wlan_rx|15000|310
+odd_name|6000|2'
 [ "$(cat "$T/d/wakelock_top" 2>/dev/null)" = "$exp" ] || f "rows: $(cat "$T/d/wakelock_top" 2>/dev/null)"
-# Nothing held right now: failure, so the batterystats fallback of the main flow takes over.
+# Nothing held for five seconds or more: failure, so the batterystats fallback of the main flow
+# takes over with its totals. A source that is active for a few milliseconds at the moment of
+# the pass (passing_by, 4 ms) is not a list.
 for i in 1 2 3; do echo 0 > "$T/wk/wakeup$i/active_time_ms"; done
+snap "$T/no_debugfs" "$T/wk" && f "a source held for 4 ms replaced the batterystats totals: $(cat "$T/d/wakelock_top" 2>/dev/null)"
+echo 0 > "$T/wk/wakeup5/active_time_ms"
 snap "$T/no_debugfs" "$T/wk" && f "an idle class read as a snapshot"
 snap "$T/no_debugfs" "$T/no_class" && f "a missing class read as a snapshot"
 # debugfs, where it exists, stays the source.
@@ -11940,6 +12004,27 @@ grep -q '^stretch: off_epoch=1798066800 on_epoch=1798088400 off_s=21600 .* power
 grep -q '^wakeup_stats: none' "$S/out/night_wakes.txt" || fail "no plain line for a ROM without marks: $(cat "$S/out/night_wakes.txt")"
 row="$(dig "$S")"
 printf '%s\n' "$row" | grep -q "	power=charger	.*	attr=0	top_uid=-	.*	text=night wakes: 200 per hour (on the charger), Wi-Fi unicast 98 %, sender not attributable on this ROM$" || fail "digest row without attribution: $row"
+
+# 2b. The alarm is dismissed and the phone lies 35 minutes more before the snapshot's half
+#     minute: of two long stretches waiting for one snapshot the night is the one described.
+#     A longer stretch after a shorter pending one does take its place.
+S="$T/b2"; export CM_FILE=""
+out="$(run "$S" '
+night
+LK_LAST_SCREEN=Awake; LK_WOKE_AT=$ON; lk_wake_stretch_tick $ON
+LK_LAST_SCREEN=Asleep; lk_wake_stretch_tick $((ON + 20)); lk_postnight_tick $((ON + 20)) 0
+echo 1320 > "$T/ss/success"
+LK_LAST_SCREEN=Awake; LK_WOKE_AT=$((ON + 2120)); lk_wake_stretch_tick $((ON + 2120)); lk_postnight_tick $((ON + 2120)) 0
+lk_postnight_tick $((ON + 2160)) 0; echo "taken=$(snaps)"
+echo "pending=$LK_PN_OFF,$LK_PN_ON"
+LK_PN_DUE=1; LK_PN_OFF=100; LK_PN_ON=2000; LK_WKS_OFF=5000; LK_WKS_OK=1320; LK_WKS_FAIL=607
+lk_wake_stretch_close 9000 screen_on; echo "longer=$LK_PN_OFF,$LK_PN_ON"
+')"
+[ "$(g taken)" = 1 ] || fail "no snapshot after the second stretch: $out"
+grep -q '^stretch: off_epoch=1798066800 on_epoch=1798088400 off_s=21600 suspend_ok=1200 ' "$S/out/night_wakes.txt" || fail "a 35-minute stretch replaced the night it followed: $(cat "$S/out/night_wakes.txt")"
+[ "$(g pending)" = "1798066800,1798088400" ] || fail "pending stretch: $out"
+[ "$(g longer)" = "5000,9000" ] || fail "a longer stretch did not replace a shorter pending one: $out"
+[ "$(grep -c '^S	' "$S/out/wake_kernel_delta.tsv")" = 3 ] || fail "each stretch keeps its own row: $(cat "$S/out/wake_kernel_delta.tsv")"
 
 # 3. An update closes the epoch in the dark: the open stretch gets its row and the snapshot is taken.
 #    Here the marked packets belong to no app socket, and Android has already cleared the
@@ -25593,6 +25678,28 @@ grep -q 'lte_light.nonr \]; then _lc net nosup' "$ROOT/action.sh" || f "action l
 for l in ar de es fr hy id it pt ru tr uk zh; do
   grep -q '^T_N_LTE_LIGHT_NONR="' "$ROOT/runtime/i18n/action_$l.sh" || f "T_N_LTE_LIGHT_NONR missing: $l"
 done
+# The Smart lab's radio trial needs a place where 5G is: the REAL governor check answers 1
+# only with a live watcher AND the watcher's own "seen" - a look count, an empty file or no
+# file keeps the trial out (two arms on the same radio cannot be told apart).
+GC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { GC="$c"; break; }; done
+if [ -n "$GC" ]; then
+  mkdir -p "$T/rg"
+  { printf '#include <stdio.h>\n#include <string.h>\n#include <signal.h>\n#include <unistd.h>\n#include <sys/types.h>\n'
+    echo 'static int g_lab_radio_ok = 0; static long g_lab_radio_ts = 0;'
+    sed -n '/^static int asb_lab_radio_watcher_live(long now) {$/,/^}$/p' "$ROOT/src/asb_governor.c"
+    echo 'int main(void) { printf("%d\n", asb_lab_radio_watcher_live(1000)); return 0; }'; } > "$T/rg/t.c"
+  grep -q 'asb_lab_radio_watcher_live(long now) {' "$T/rg/t.c" || f "the governor's radio watcher check was not found"
+  sed -i "s#/data/adb/asb/#$T/rg/#g" "$T/rg/t.c"
+  grep -q '"/data/' "$T/rg/t.c" && f "the fixture would read a real path"
+  "$GC" -O1 -Wall -Werror -o "$T/rg/t" "$T/rg/t.c" 2>"$T/rg/cc.log" || f "radio check fixture did not compile: $(head -n 3 "$T/rg/cc.log")"
+  rg() { rm -f "$T/rg/lte_light.pid" "$T/rg/lte_light.nr"; [ -n "$1" ] && echo "$1" > "$T/rg/lte_light.pid"; [ "$2" = - ] || printf '%s\n' "$2" > "$T/rg/lte_light.nr"; "$T/rg/t"; }
+  [ "$(rg $$ seen)" = 1 ] || f "a live watcher with an NR leg seen does not open the radio trial"
+  [ "$(rg $$ 7)" = 0 ] || f "the radio trial runs on a look count without an NR leg"
+  [ "$(rg $$ -)" = 0 ] || f "the radio trial runs with no look taken yet"
+  [ "$(rg $$ '')" = 0 ] || f "the radio trial runs on an empty look file"
+  [ "$(rg '' seen)" = 0 ] || f "the radio trial runs without a watcher"
+  [ "$(rg 999999999 seen)" = 0 ] || f "the radio trial runs on a dead watcher"
+fi
 [ "$fail" = 0 ] && echo "PASS lte no 5g: a SIM or region without 5G stops the light watcher (Smart skips its 5G trial); 5G allowed again or a week later starts it"
 exit "$fail"
 )

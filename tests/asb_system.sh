@@ -8938,9 +8938,10 @@ t_synth_bounds_floor_order_test15() (
 # test15 (fleet, a 3-cluster SM8650 phone): the synthesized Battery profile held the mid cluster
 # at 614400 kHz while Balanced and Performance allowed 499200 - each floor is a share of its own
 # profile's ceiling, and the shares only keep their order on the reference hardware. The REAL
-# script on that phone's shape: per cluster Battery <= Balanced <= Performance, by lowering only
-# and only to a floor another profile already has; the lowering is named in the file; ceilings,
-# caps and a table that is already in order are left exactly as synthesized.
+# script on that phone's shape: per cluster Battery <= Balanced <= Performance with Balanced
+# (the rail Smart rides) never moved - Battery comes down to it, Performance goes up to it;
+# the change is named in the file; ceilings, caps and a table that is already in order are
+# left exactly as synthesized.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL synthesized floor order: $*" >&2; exit 1; }
@@ -8998,8 +8999,9 @@ grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BATTERY_CPU_MIN_MID=' "$
 grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BATTERY_CPU_MIN_MID=' "$T/ordered.env" > "$T/b"
 cmp -s "$T/a" "$T/b" || fail "the order step changed more than the inverted floor: $(diff "$T/a" "$T/b" | head -n 4)"
 # The reference 2-cluster shape with no frequency table: there the shares put Balanced's big
-# floor (19.2 % of the hardware ceiling) over Performance's (17.6 %). Balanced comes down to
-# Performance's floor, Battery was below both and stays, and again nothing but a floor moves.
+# floor (19.2 % of the hardware ceiling) over Performance's (17.6 %). Performance goes up to
+# Balanced's floor - Balanced, and Smart with it, stays where it was on the most common shape -
+# Battery was below both and stays, and again nothing but a floor moves.
 rm -rf "$T/cpufreq"
 cat > "$T/device_caps.env" <<'X'
 cpu_policy_count=2
@@ -9013,15 +9015,15 @@ _rb="$(val BALANCED_CPU_MIN_BIG)"; _rp="$(val PERFORMANCE_CPU_MIN_BIG)"; _rt="$(
 [ "$_rb" -gt "$_rp" ] && [ "$_rt" -le "$_rp" ] || fail "fixture drifted: raw big floors $_rt/$_rb/$_rp"
 cp "$T/synthesized.env" "$T/raw.env"
 ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/synthesize.sh" >/dev/null
-[ "$(val BALANCED_CPU_MIN_BIG)" = "$_rp" ] && [ "$(val BATTERY_CPU_MIN_BIG)" = "$_rt" ] && [ "$(val PERFORMANCE_CPU_MIN_BIG)" = "$_rp" ] \
-  || fail "2-cluster big floors: $(val BATTERY_CPU_MIN_BIG)/$(val BALANCED_CPU_MIN_BIG)/$(val PERFORMANCE_CPU_MIN_BIG) (want $_rt/$_rp/$_rp)"
-grep -q "^# floor_order: BALANCED_CPU_MIN_BIG $_rb -> $_rp " "$T/synthesized.env" || fail "the Balanced lowering is not named in the file"
+[ "$(val BALANCED_CPU_MIN_BIG)" = "$_rb" ] && [ "$(val BATTERY_CPU_MIN_BIG)" = "$_rt" ] && [ "$(val PERFORMANCE_CPU_MIN_BIG)" = "$_rb" ] \
+  || fail "2-cluster big floors: $(val BATTERY_CPU_MIN_BIG)/$(val BALANCED_CPU_MIN_BIG)/$(val PERFORMANCE_CPU_MIN_BIG) (want $_rt/$_rb/$_rb)"
+grep -q "^# floor_order: PERFORMANCE_CPU_MIN_BIG $_rp -> $_rb " "$T/synthesized.env" || fail "the Performance raise is not named in the file"
 ordered LITTLE BIG
 for _p in BATTERY BALANCED PERFORMANCE; do
   for _s in LITTLE BIG; do range_ok "$_p" "$_s" || fail "2-cluster $_p/$_s MIN/CAP/MAX range broken by the order"; done
 done
-grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BALANCED_CPU_MIN_BIG=' "$T/synthesized.env" > "$T/a"
-grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^BALANCED_CPU_MIN_BIG=' "$T/raw.env" > "$T/b"
+grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^PERFORMANCE_CPU_MIN_BIG=' "$T/synthesized.env" > "$T/a"
+grep -v -e '^# generated_at=' -e '^# floor_order:' -e '^PERFORMANCE_CPU_MIN_BIG=' "$T/raw.env" > "$T/b"
 cmp -s "$T/a" "$T/b" || fail "2-cluster: the order step changed more than the inverted floor: $(diff "$T/a" "$T/b" | head -n 4)"
 # Floors that are already in order (real tables, every floor on the lowest step it may use):
 # no line changes and nothing is noted.
@@ -9041,7 +9043,7 @@ printf 'cpu_policy_count=5\ncpu_policy_list=0 1 2 3 4\nfingerprint=OnePlus/test/
 sh "$T/synthesize.sh" >/dev/null
 grep -q '^confidence=low$' "$T/synthesized.env" || fail "an unsupported topology lost its provenance"
 grep -q '_CPU_MIN_' "$T/synthesized.env" && fail "an unsupported topology got floors"
-echo "PASS synthesized floor order: per cluster Battery <= Balanced <= Performance by lowering only, the change named in the file, everything else as synthesized"
+echo "PASS synthesized floor order: per cluster Battery <= Balanced <= Performance with Balanced unmoved, the change named in the file, everything else as synthesized"
 )
 
 t_net_route_watch_dormant_runtime() (
