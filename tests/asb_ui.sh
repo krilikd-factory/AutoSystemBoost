@@ -4265,7 +4265,7 @@ awk '/_meas="\$\(awk -F.\|. -v A="\$_a" -v Z="\$_z" .\$1/ { on = 1 }
      on { print }
      on && /END \{ printf "%d %d %d", m \+ 0, e \+ 0, wf \+ 0 \}/ { exit }' "$SRC" \
   | sed -e "1s/^.*-v Z=\"\$_z\" '//" -e "\$s/' \"\$LK_OUT_DIR.*\$//" > "$TMP/meas.awk"
-grep -q 'else if (ps != \$5) e += b - pb' "$TMP/meas.awk" || fail "edge accounting not found"
+grep -q 'else if (ps != \$5 || md) e += b - pb' "$TMP/meas.awk" || fail "edge accounting not found"
 # epoch|...|screen(5)|...|wifi_rx(24)|wifi_tx(25)|rmnet_rx(26)|rmnet_tx(27): only the columns
 # the program reads matter. fix148: Wi-Fi with the screen off is the third figure; a Wi-Fi
 # counter that went backwards (interface restarted) adds nothing.
