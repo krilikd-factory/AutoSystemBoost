@@ -17476,10 +17476,13 @@ assert 'if (_cfgOpen && !document.hidden) fn();' in after and 'else if (onSkip) 
 assert 'setInterval(' not in after and 'Worker(' not in after
 caps = body('function cfgEnsureCaps() {')
 assert caps.index('cfgAfterEnter(function ()') < caps.index('cfgLoadCaps()')
-assert 'function () { _capsLoaded = false; }' in caps
+assert 'function () { _capsLoaded = false; _cfgLate--; }' in caps
+# The kept place waits for these reads: every one that begins is also counted out again.
+assert caps.count('_cfgLate++') == 1 and caps.count('.finally(function () { _cfgLate--; })') == 1
 section = body('function cfgRenderSection(list, section, catKey, groupId) {')
 assert 'cfgAfterEnter(function () { cfgLoadGrade()' in section
-assert 'function () { ASB_GRADE = null; }' in section
+assert 'function () { ASB_GRADE = null; _cfgLate--; }' in section
+assert section.count('_cfgLate++') == 1 and section.count('.finally(function () { _cfgLate--; })') == 1
 cam = body('function cfgRenderCameraToolsCards(list) {')
 assert cam.count('ctLoad(false);') == 1
 assert 'cfgAfterEnter(function () { if (_el(\'ctWcCard\')) ctLoad(false); });' in cam
@@ -20760,6 +20763,10 @@ const web = process.argv[2];
       await h.p.waitForTimeout(900);
       /* The camera cards read their state after the paint; on a busy host that came during a press. */
       if (g === 'camera') { await h.p.waitForFunction(() => { const c = document.getElementById('ctWcCardHero'); return c && c.children.length > 0; }, null, { timeout: 20000 }); await h.p.waitForTimeout(400); }
+      /* So did the first reads of the list and the kernel panel (a row moved 35 px under the press
+       * with nobody's tap to blame): the presses begin on the settled list. */
+      await h.p.waitForFunction(g => _cfgLate === 0 && !_kernelPanel.loading && (g !== 'kernel' || _kernelPanel.loaded), g, { timeout: 20000 });
+      await h.p.waitForTimeout(400);
       const res = await h.p.evaluate(async () => {
         const pg = document.getElementById('configPage'), out = [], sl = ms => new Promise(f => setTimeout(f, ms));
         const row = k => pg.querySelector('#cfgList .cfg-row[data-key="' + k + '"]');
@@ -21451,34 +21458,48 @@ const W=process.argv[2];
  const b=await chromium.launch(); let bad=0; const chk=(c,m)=>{if(!c){console.error('BAD '+m);bad++}};
  const stub=()=>{window.ksu={toast(){},exec(c,o,cb){const d=/governor\.conf/.test(c)?'A=1\n':'';setTimeout(()=>window[cb]&&window[cb](0,d,''),15)}}};
  let st; const errs=[];
+ /* The fixed waits are the least a step takes; a loaded CI host needs longer, so each step is
+  * then waited for (15 s at most) and the checks below read the settled page. */
+ const until=(p,f,a)=>p.waitForFunction(f,a,{timeout:15000}).catch(()=>{});
+ const kept=(p,row)=>until(p,row=>{const r=JSON.parse(localStorage.getItem('asb_place_v1')||'null');return !!r&&!_place.timer&&JSON.stringify(asbPlaceNow())===_place.last&&(!row||!!r.a)},row);
+ const goes=async(p,w)=>{await until(p,w=>[asbNavCurrent(),_cfgGroup||'',_cfgSearch].join('|')===w,w);return at(p)};
  /* a new context with the old storage = the manager's new WebView */
  const open=async(w,h,o)=>{o=o||{};const c=await b.newContext({viewport:{width:w,height:h},screen:{width:w,height:h},storageState:st,colorScheme:o.dark?'dark':'light',locale:'ru-RU'});const p=await c.newPage();p.on('pageerror',e=>errs.push(String(e)));
   await p.addInitScript(()=>{localStorage.setItem('asb_lang','ru')});await p.addInitScript(stub);if(o.age)await p.addInitScript(()=>{const k='asb_place_v1',v=JSON.parse(localStorage.getItem(k)||'null');if(v){v.at-=31*60000;localStorage.setItem(k,JSON.stringify(v))}});
-  await p.goto(url);await p.waitForFunction(()=>typeof asbPlaceBack==='function');await p.waitForTimeout(o.wait==null?3400:o.wait);
+  await p.goto(url);await p.waitForFunction(()=>typeof asbPlaceBack==='function');await p.waitForTimeout(o.wait==null?3400:o.wait);if(o.wait!==60)await until(p,()=>!_place.busy);
   return {p,close:async()=>{st=await c.storageState();await c.close()}}};
  const at=p=>p.evaluate(()=>[asbNavCurrent(),_cfgGroup||'',_cfgSearch].join('|'));
  const top=(p,a)=>p.evaluate(a=>{const e=document.querySelector('#configPage [data-key="'+a+'"]');return e?Math.round(e.getBoundingClientRect().top):null},a);
  let v=await open(400,860,{wait:900});
  await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('battery')});await v.p.waitForTimeout(700);
- await v.p.evaluate(()=>{_el('configPage').scrollTop=900});await v.p.waitForTimeout(600);
+ /* the list is drawn anew when its first reads end; the row is noted on the settled list */
+ await until(v.p,()=>_cfgLate===0);
+ await v.p.evaluate(()=>{_el('configPage').scrollTop=900});await v.p.waitForTimeout(600);await kept(v.p,1);
  const rec=await v.p.evaluate(()=>JSON.parse(localStorage.getItem('asb_place_v1')));
- chk(rec&&rec.g==='battery'&&rec.a,'the place is kept');const y0=await top(v.p,rec.a);await v.close();
+ chk(rec&&rec.g==='battery'&&rec.a,'the place is kept');const y0=await top(v.p,rec.a);
+ /* noted while something lies over the list (a slow start's splash): still the row, not the scroll alone */
+ const cov=await v.p.evaluate(()=>{const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:2147483647';document.body.appendChild(d);asbPlaceSave();const r=JSON.parse(localStorage.getItem('asb_place_v1'));d.remove();asbPlaceSave();return r});
+ chk(cov.a===rec.a&&Math.abs(cov.o-y0)<=3,'a covered list loses its row: '+cov.a+' '+cov.o);await v.close();
  v=await open(860,400);chk(await at(v.p)==='config|battery|','turned: '+await at(v.p));let y=await top(v.p,rec.a);chk(y!=null&&y>=0&&y<400,'the row is on the screen: '+y);
  chk(await v.p.evaluate(()=>!_place.busy&&!document.documentElement.classList.contains('asb-place')),'restore ended');
  await v.close();v=await open(400,860,{wait:60});await v.close();   /* turned again while loading */
  v=await open(860,400,{wait:60});await v.close();
- v=await open(400,860);chk(await at(v.p)==='config|battery|','quick turns: '+await at(v.p));y=await top(v.p,rec.a);chk(y!=null&&Math.abs(y-y0)<=3,'the row moved: '+y0+' -> '+y);
- await v.p.goBack();await v.p.waitForTimeout(500);chk(await at(v.p)==='config||','Back leads to the hub: '+await at(v.p));
- await v.p.goBack();await v.p.waitForTimeout(500);chk(await at(v.p)==='home||','then Home: '+await at(v.p));
+ /* What the page promises is the row it noted last, at the height it noted; on the wide screen
+  * that can be the neighbour of the first one, whose distance then differs between the screens. */
+ const r2=JSON.parse(st.origins[0].localStorage.find(e=>e.name==='asb_place_v1').value);
+ v=await open(400,860);chk(await at(v.p)==='config|battery|','quick turns: '+await at(v.p));y=await top(v.p,r2.a);chk(!!r2.a&&y!=null&&Math.abs(y-Math.min(r2.o,344))<=3,'the noted row '+r2.a+' moved: '+r2.o+' -> '+y);
+ y=await top(v.p,rec.a);chk(y!=null&&Math.abs(y-y0)<=(r2.a===rec.a?3:120),'the row moved: '+y0+' -> '+y);
+ await v.p.goBack();await v.p.waitForTimeout(500);chk(await goes(v.p,'config||')==='config||','Back leads to the hub: '+await at(v.p));
+ await v.p.goBack();await v.p.waitForTimeout(500);chk(await goes(v.p,'home||')==='home||','then Home: '+await at(v.p));
  await v.close();v=await open(860,400);chk(await at(v.p)==='home||','Home stays Home');
- await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('net')});await v.p.waitForTimeout(600);await v.close();
+ await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('net')});await v.p.waitForTimeout(600);await kept(v.p);await v.close();
  v=await open(860,400,{wait:900});chk(await at(v.p)==='home||','the same screen opens on Home: '+await at(v.p));
- await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('net')});await v.p.waitForTimeout(600);await v.close();
+ await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('net')});await v.p.waitForTimeout(600);await kept(v.p);await v.close();
  v=await open(400,860,{age:1,wait:900});chk(await at(v.p)==='home||','an old place is dropped: '+await at(v.p));
- await v.p.evaluate(()=>{asbNavGo('config');const i=document.querySelector('.cfg-search');i.value='wi';i.oninput()});await v.p.waitForTimeout(800);await v.close();
+ await v.p.evaluate(()=>{asbNavGo('config');const i=document.querySelector('.cfg-search');i.value='wi';i.oninput()});await v.p.waitForTimeout(800);await until(v.p,()=>_cfgSearch==='wi');await kept(v.p);await v.close();
  v=await open(860,400,{wait:900});chk(await at(v.p)==='config||wi'&&await v.p.evaluate(()=>document.querySelector('.cfg-search').value==='wi'),'search: '+await at(v.p));
  for(const [n,f] of [['live',()=>{_cfgSearch='';asbNavGo('live')}],['report',()=>{asbNavGo('config');openReportPage()}],['device',()=>{asbNavGo('home');openDevicePage()}],['zygisk',()=>{closeDevicePage();openZygiskPage()}]]){
-  await v.p.evaluate(f);await v.p.waitForTimeout(800);const s=v.p.viewportSize();await v.close();v=await open(s.height,s.width,{wait:1200});chk((await at(v.p)).startsWith(n),n+': '+await at(v.p));}
+  await v.p.evaluate(f);await v.p.waitForTimeout(800);await kept(v.p);const s=v.p.viewportSize();await v.close();v=await open(s.height,s.width,{wait:1200});chk((await at(v.p)).startsWith(n),n+': '+await at(v.p));}
  await v.close();v=await open(860,400,{dark:1,wait:900});chk((await at(v.p)).startsWith('zygisk'),'theme change');
  if(errs.length)console.error('page errors: '+errs[0]);await b.close();srv.close();process.exit(bad||errs.length?1:0)})();
 JS
@@ -25114,7 +25135,13 @@ const RECTS = BOX => [...document.querySelectorAll(BOX + ', svg')].map(e => {
   for (const th of ['dark', 'light', 'glass', 'glassl']) {
     const s = await rp.open(WEB, { lang: 'ru', width: 412, height: 900, init: "localStorage.setItem('asb_theme', " + JSON.stringify(th === 'glassl' ? 'glass' : th) + ");localStorage.setItem('asb_glass_base', " + JSON.stringify(th === 'glassl' ? 'light' : 'dark') + ");" }); const p = s.p;
     await p.addStyleTag({ content: '*,*::before,*::after{animation-play-state:paused !important;transition:none !important}' });
+    /* A picture taken while the page is still being drawn shows an icon that is not there yet
+     * (contrast 1.00). What does not stand out is looked at again, up to eight times: an icon
+     * that is really unreadable stays so on every picture. */
     const look = async name => {
+      for (let k = 0; ; k++) { const b0 = bad.length, s0 = seen, c = await look1(name); if (bad.length === b0 || k === 7) return c; bad.length = b0; seen = s0; }
+    };
+    const look1 = async name => {
       await p.waitForTimeout(350);
       const rects = await p.evaluate(RECTS, BOX), im = png(await p.screenshot());
       const k = im.w / 412;
@@ -25132,9 +25159,21 @@ const RECTS = BOX => [...document.querySelectorAll(BOX + ', svg')].map(e => {
     await p.evaluate(() => { const b = document.querySelectorAll('.pbtn'); if (b[1]) b[1].classList.add('on'); }); n.home = await look('home');
     await p.evaluate(() => asbNavGo('config')); n.hub = await look('hub');
     await p.evaluate(() => cfgShowGroup('audio')); await p.waitForTimeout(500);
-    await p.evaluate(() => { document.querySelectorAll('.cfg-row').forEach((r, i) => { if (i % 3 !== 2) r.classList.add('is-on'); }); }); n.cat = await look('audio');
+    /* The page draws the list again when its slide is over (cfgAfterEnter), 0.4 s later on a fast
+     * host and seconds later on a loaded one, and that drops the marks this test puts on the rows:
+     * a CI run read "no plate" from rows nobody had marked any more. A look counts only when the
+     * marks outlived it. */
+    const mark = () => p.evaluate(() => { document.querySelectorAll('.cfg-row').forEach((r, i) => { if (i % 3 !== 2) r.classList.add('is-on'); }); });
+    for (let tries = 0; ; tries++) {
+      const b0 = bad.length, s0 = seen;
+      await mark(); n.cat = await look('audio');
+      if (await p.evaluate(() => { const r = [...document.querySelectorAll('.cfg-row')]; return r.length > 2 && r.every((e, i) => i % 3 === 2 || e.classList.contains('is-on')); })) break;
+      if (tries === 20) { bad.push(th + ': the list kept being drawn anew'); break; }
+      bad.length = b0; seen = s0;
+    }
     await p.evaluate(() => { let best = null; document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.offsetParent !== null && (!best || e.scrollHeight > best.scrollHeight)) best = e; }); if (best) best.scrollTop = 700; }); n.rows = await look('audio rows');
     /* the plates themselves */
+    await mark();
     const st = await p.evaluate(() => {
       const on = document.querySelector('.cfg-row.is-on > .cfg-row-top > .cfg-icon'), off = document.querySelector('.cfg-row:not(.is-on) > .cfg-row-top > .cfg-icon');
       const g = e => e ? { bg: getComputedStyle(e).backgroundImage, plate: getComputedStyle(e).getPropertyValue('--plate').trim(), ink: getComputedStyle(e.querySelector('svg')).color, filter: getComputedStyle(e.querySelector('svg')).filter } : null;

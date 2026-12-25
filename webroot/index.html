@@ -11604,7 +11604,7 @@ function closeLivePage() {
  * turns, folds or changes its theme, and ASB came back on Home. The open page, the category, the
  * search and the row at the top are kept in localStorage; a page that loads on ANOTHER screen
  * within 30 min goes back there. The same screen is an ordinary opening and starts on Home. */
-var _place = { key: 'asb_place_v1', busy: false, rec: null, last: '', timer: 0 };
+var _place = { key: 'asb_place_v1', busy: false, rec: null, last: '', timer: 0, row: '' };
 function asbPlaceScreen() {
   const dark = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   return { s: [screen.width, screen.height, window.devicePixelRatio, dark, navigator.language].join(), w: window.innerWidth || 0 };
@@ -11637,6 +11637,13 @@ function asbPlaceSave() {
       const el = hit && page.contains(hit) ? hit.closest('[data-key],[id]') : null, b = el && el !== page && el.getBoundingClientRect();
       if (b && b.height < vh * .8) { rec.a = el.getAttribute('data-key') || '#' + el.id; rec.o = Math.round(b.top); }
     }
+    /* Something lies over the list (the splash of a slow start, a sheet): the scroll alone lands
+     * a card off on a screen of another width, so the last row known is measured instead. */
+    if (!rec.a && _place.row) {
+      const el = asbPlaceFind(page, _place.row), b = el && el.getBoundingClientRect(), vh = window.innerHeight;
+      if (b && b.height && b.top > -vh * .3 && b.top < vh * .7) { rec.a = _place.row; rec.o = Math.round(b.top); }
+    }
+    if (rec.a) _place.row = rec.a;
   }
   asbPlaceWrite(rec);
 }
@@ -11661,7 +11668,7 @@ function asbPlaceBack() {
   const rec = _place.rec, root = document.documentElement;
   if (!rec) return;
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', asbPlaceBack, { once: true }); return; }
-  _place.rec = null;
+  _place.rec = null; _place.row = rec.a || '';
   root.classList.add('asb-place');   /* no slide: the page was already open */
   try {
     if (rec.p === 'live') openLivePage();
@@ -11685,7 +11692,9 @@ function asbPlaceBack() {
     root.classList.remove('asb-place'); _place.busy = false; asbPlaceNote(); asbPlaceSoon();
   };
   stop.forEach(function (n) { document.addEventListener(n, end, true); });
-  /* The rows arrive with the first reads, so the row is put back until the page has settled. */
+  /* The rows arrive with the first reads, so the row is put back until the page has settled. On a
+   * slow phone the capability and grade reads end after the 2.5 s, and the list drawn from them
+   * moved the row by a card's height: those two are waited for by name (_cfgLate). */
   (function put() {
     if (off) return;
     const ms = performance.now() - t0, el = rec.a && page ? asbPlaceFind(page, rec.a) : null;
@@ -11694,7 +11703,8 @@ function asbPlaceBack() {
       const d = b && b.height ? (b.top - Math.min(rec.o, window.innerHeight * .4)) / (k || 1) : rec.a ? 0 : rec.y - page.scrollTop;
       if (Math.abs(d) > 1) { asbOwnScroll(); page.scrollTop += d; }
     }
-    if (ms > 6000 || (ms > 2500 && (!rec.a || el)) || !(rec.y > 0) && ms > 500) { end(); return; }
+    const late = _cfgOpen && _cfgLate > 0;
+    if (ms > 9000 || (!late && (ms > 6000 || (ms > 2500 && (!rec.a || el)))) || !(rec.y > 0) && ms > 500) { end(); return; }
     setTimeout(put, 120);
   })();
 }
@@ -16049,20 +16059,23 @@ function cfgAfterEnter(fn, onSkip) {
     else if (onSkip) onSkip();
   }, wait);
 }
+/* First reads of the category list still on their way; each ends in a redraw of the list. */
+var _cfgLate = 0;
 function cfgEnsureCaps() {
   if (_capsLoaded) return;
-  _capsLoaded = true;
+  _capsLoaded = true; _cfgLate++;
   cfgAfterEnter(function () {
-    cfgLoadCaps().then(function () { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } });
-  }, function () { _capsLoaded = false; });
+    cfgLoadCaps().then(function () { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } })
+      .finally(function () { _cfgLate--; });
+  }, function () { _capsLoaded = false; _cfgLate--; });
 }
 
 function cfgRenderSection(list, section, catKey, groupId) {
   cfgEnsureCaps();
   if (ASB_GRADE === null) {
-    ASB_GRADE = {};
-    cfgAfterEnter(function () { cfgLoadGrade().then(function(){ try { cfgRender(); } catch(e){} }); },
-      function () { ASB_GRADE = null; });
+    ASB_GRADE = {}; _cfgLate++;
+    cfgAfterEnter(function () { cfgLoadGrade().then(function(){ try { cfgRender(); } catch(e){} }).finally(function () { _cfgLate--; }); },
+      function () { ASB_GRADE = null; _cfgLate--; });
   }
   const head = document.createElement('div');
   head.className = 'cfg-section' + (groupId ? ' ' + cfgGroupCatClass(groupId) : (catKey ? ' ' + cfgCatClass(catKey) : ''));
