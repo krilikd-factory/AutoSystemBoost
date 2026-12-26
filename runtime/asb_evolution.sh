@@ -167,14 +167,40 @@ _append() {  # kind payload
 _trim() {
   [ -s "$J" ] || return 0
   _cut=$(( $(_now) - ${P_retention_days:-30} * 86400 ))
-  _drop="$(awk -F'|' -v max="${P_journal_max:-400}" -v cut="$_cut" '{ n++; ts[n] = $2 } END {
+  # A running trial counts its pairs from its run start (EVAL_RUN_AWK), and that entry is
+  # written once: every pair, verdict and executor note after it pushes it towards the cut, so
+  # a trial longer than the journal lost the pairs it had measured. The count cut therefore
+  # stops in front of the oldest run start of a trial that is still running (this generation's,
+  # where the caller knows it). Two bounds stay: four times the limit, and the age - an entry
+  # past the retention goes whatever rests on it.
+  _trm="$(awk -F'|' -v jf="$J" -v max="${P_journal_max:-400}" -v cut="$_cut" -v gen="${GEN:-}" '
+    { n++; ts[n] = $2 }
+    NF >= 6 && $3 == "obs" { lk = kv($4, "knob"); ll[lk] = n; lt[lk] = kv($4, "try") }
+    '"$EVAL_RUN_AWK"'
+    END {
       d = n - max; if (d < 0) d = 0
+      keep = n + 1
+      for (k in bl) if (bok[k] && lt[k] != "" && lt[k] != "-" && (gen == "" || index(genk[k], gen "/") == 1) && bl[k] < keep) keep = bl[k]
+      if (d > keep - 1) d = keep - 1
+      if (n - d > 4 * max) d = n - 4 * max
       while (d < n && ts[d + 1] + 0 < cut) d++
-      print d }' "$J")"
+      printf "%d", d
+      for (k in ll) if (ll[k] <= d && lt[k] != "" && lt[k] != "-" && k ~ /^[a-z_0-9]+$/) printf " %s", k
+      print ""
+    }' "$J")"
+  _drop="${_trm%% *}"
   [ "${_drop:-0}" -gt 0 ] 2>/dev/null || return 0
   # The last dropped entry becomes the anchor: the kept tail stays verifiable from it.
   sed -n "${_drop}p" "$J" | awk -F'|' '{ print $1, $NF }' > "$D/anchor.tmp" && mv -f "$D/anchor.tmp" "$D/anchor"
   sed "1,${_drop}d" "$J" > "$J.tmp" && mv -f "$J.tmp" "$J"
+  # A running trial whose last observation went with the cut has nothing left to count from, and
+  # an unchanged lab line is never written twice: forgetting what was last written for it makes
+  # the next record observe it afresh, so the pairs after that count. A knob without a trial
+  # has no pairs to place and is left alone - its entry would only shorten the journal's reach.
+  case "$_trm" in *' '*)
+    [ -s "$D/last" ] && awk -v ks=" ${_trm#* } " '!(index($1, "obs:") == 1 && index(ks, " " substr($1, 5) " "))' "$D/last" > "$D/last.t" 2>/dev/null \
+      && mv -f "$D/last.t" "$D/last" 2>/dev/null ;;
+  esac
   # The checkpoint follows the cut at once (plan C10). Every caller holds the lock, verified the
   # journal before it appended, and appended only through _append, so the kept tail is the
   # verified one: its digest is taken here instead of being dropped. A full journal loses one
@@ -250,23 +276,27 @@ _verify() {
 # are recovered exactly from the two aggregate snapshots (the inverse of Welford's merge); the
 # pairs before it - another build, a rollback's old run, or a run first seen already under way -
 # never count. A run the journal cannot prove contributes no pairs.
-EVAL_AWK='
+#
+# Where a run starts is one piece of the program (bl[] is the journal line of each knob's run
+# start): the journal's trim reads the same rules to know which entry a running trial rests on.
+EVAL_RUN_AWK='
 function kv(p, key,   n, a, i) { n = split(p, a, ";"); for (i = 1; i <= n; i++) if (index(a[i], key "=") == 1) return substr(a[i], length(key) + 2); return "" }
 function numok(x) { return x ~ /^-?[0-9]+(\.[0-9]+)?$/ }
-# Arm names as the journal stores them (_clean in the shell): compared, never displayed.
-function san(x) { gsub(/ /, "_", x); gsub(/[^A-Za-z0-9_.:=,;+%\/-]/, "", x); return x }
 FILENAME == jf {
   if (split($0, f, "|") < 6 || f[3] != "obs") next
   p = f[4]; k = kv(p, "knob"); seg = kv(p, "best") "/" kv(p, "try"); g = kv(p, "id") "/" kv(p, "lab_build")
   ok = (kv(p, "sv") == "2") && numok(kv(p, "n")) && numok(kv(p, "mean")) && numok(kv(p, "var")) && numok(kv(p, "jp")) && numok(kv(p, "press")) && numok(kv(p, "jank")) && numok(kv(p, "heat"))
   nn = kv(p, "n") + 0
   if (seg != segk[k] || g != genk[k] || !ok || nn < bn[k] || nn == 0) {
-    segk[k] = seg; genk[k] = g; bok[k] = ok
+    segk[k] = seg; genk[k] = g; bok[k] = ok; bl[k] = FNR
     bn[k] = nn; bm[k] = kv(p, "mean") + 0; bv[k] = kv(p, "var") + 0; bjp[k] = kv(p, "jp") + 0
     bp[k] = kv(p, "press") + 0; bj[k] = kv(p, "jank") + 0; bh[k] = kv(p, "heat") + 0
   }
   next
-}
+}'
+EVAL_AWK="$EVAL_RUN_AWK"'
+# Arm names as the journal stores them (_clean in the shell): compared, never displayed.
+function san(x) { gsub(/ /, "_", x); gsub(/[^A-Za-z0-9_.:=,;+%\/-]/, "", x); return x }
 $1 == "knob" && (NF == 18 || NF == 20) { st[$2] = $3; be[$2] = $4; tr[$2] = $5; lv[$2] = (NF == 20 ? $19 : "-"); seen[$2] = 1; next }
 $1 == "kstat" && NF == 10 {
   if (!(numok($3) && numok($4) && numok($5) && numok($6) && numok($7) && numok($8) && numok($9))) { bad[$2] = 1; next }

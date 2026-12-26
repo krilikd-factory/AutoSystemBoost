@@ -9422,7 +9422,7 @@ has "$out" trust=untrusted && has "$out" trust_reason=fixture:membus_on && [ "$(
 run selftest >/dev/null
 # C5: pairs of the current build generation only. Three pairs on build A, then six on build B:
 # only B's six count, recovered exactly from the two aggregates.
-agg() { printf '%s\n' 0.10 0.12 0.08 -0.05 -0.06 -0.07 -0.055 -0.065 -0.06 | head -n "$1" | \
+agg() { printf '%s\n' 0.10 0.12 0.08 -0.05 -0.06 -0.07 -0.055 -0.065 -0.06 -0.06 | head -n "$1" | \
   awk '{ n++; d = $1 - m; m += d / n; m2 += d * ($1 - m) } END { printf "%d %.6f %.6f", n, m, (n > 1 ? m2 / (n - 1) : 0) }'; }
 gl() { set -- $(agg "$1"); lab membus_on testing 'bus free' 'bus 75%' "$1" "$2" "$3" "$1" 0.01 0.002 2 - > "$T/lab"; }
 rm -rf "$T/d"; gl 0; run record >/dev/null; gl 3; run record >/dev/null
@@ -9452,14 +9452,33 @@ body='1|1800000000|obs|knob=membus_on;state=testing;best=bus_free;try=bus_75%;n=
 printf '%s|%s\n' "$body" "$(printf '%s' "$body" | sha256sum | cut -c1-64)" > "$T/d/journal"
 run verify | grep -x 'journal=ok' >/dev/null || fail "the hand-made pre-3.5 entry does not verify"
 gl 9; [ "$(ev "$(run evaluate)" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a pre-3.5 run start counted"
-# Trim across a run start: the baseline moves later, so fewer pairs count - never more.
-rm -rf "$T/d"; sed -i 's/^journal_max=.*/journal_max=4/' "$T/mod/runtime/asb_evolution.policy"
-gl 0; run record >/dev/null; for i in 3 4 5 6 7 8 9; do gl "$i"; run record >/dev/null; done
+# Trim across a run start. The run start of a trial that is still running outlives the count
+# limit: every pair since it counts, however many pairs, verdicts and executor notes follow it.
+rm -rf "$T/d"; sed -i 's/^journal_max=.*/journal_max=8/' "$T/mod/runtime/asb_evolution.policy"
+gl 0; run record >/dev/null; for i in 3 4 5 6 7 8 9; do gl "$i"; run record >/dev/null; run note window "i=$i" >/dev/null; done
 out="$(run status)"
-[ "$(wc -l < "$T/d/journal")" -le 4 ] && [ -s "$T/d/anchor" ] && has "$out" journal=ok || fail "journal not bounded: $out"
-[ "$(evf "$out" membus_on 7)" -lt 9 ] && [ "$(ev "$out" membus_on)" != eligible_for_holdout:cheaper_significant ] || fail "a trimmed run start still counted every pair: $out"
-# Retention by age; an emptied journal behind its anchor still verifies, a deleted one does not.
-NOW=$((1800000000 + 40 * 86400)) run status >/dev/null; gl 2; NOW=$((1800000000 + 40 * 86400)) run status >/dev/null
+[ "$(wc -l < "$T/d/journal")" -gt 8 ] && has "$out" journal=ok && [ "$(evf "$out" membus_on 7)" = 9 ] && \
+  [ "$(evf "$out" membus_on 8)" = -0.0067 ] && [ "$(ev "$out" membus_on)" = inconclusive:within_noise ] || fail "the count limit cut a running trial's run start (all nine pairs: mean -0.0067): $out"
+# Four times the limit is the hard bound: past it the oldest entries go whatever rests on them.
+# A trial whose last observation went with them is observed afresh at the next record, so the
+# pairs before that are not counted (never more than the journal proves) and the next one is.
+i=0; while [ "$i" -lt 34 ]; do run note window "f=$i" >/dev/null; i=$((i + 1)); done
+[ "$(wc -l < "$T/d/journal")" -le 32 ] && [ -s "$T/d/anchor" ] && ! grep -q '|obs|' "$T/d/journal" || fail "journal not bounded: $(wc -l < "$T/d/journal") entries"
+out="$(run status)"
+has "$out" journal=ok && [ "$(grep -c '|obs|knob=membus_on;.*;n=9;' "$T/d/journal")" = 1 ] && [ "$(evf "$out" membus_on 7)" = 0 ] && \
+  [ "$(ev "$out" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a trial whose observations were all cut was not observed afresh: $out"
+gl 10; out="$(run status)"
+[ "$(evf "$out" membus_on 7)" = 1 ] && [ "$(ev "$out" membus_on)" = inconclusive:too_few_pairs ] || fail "the pair after a fresh observation did not count: $out"
+# A knob without a trial has no pairs to place: its cut observation is not written again.
+rm -rf "$T/d"; lab membus_on best 'bus 75%' - 0 0 0 0 0 0 0 - > "$T/lab"; run record >/dev/null
+i=0; while [ "$i" -lt 10 ]; do run note window "f=$i" >/dev/null; i=$((i + 1)); done
+run record >/dev/null; [ "$(wc -l < "$T/d/journal")" -le 8 ] && ! grep -q '|obs|' "$T/d/journal" || fail "a settled knob was observed again after the cut"
+# Retention by age outranks a run start; an emptied journal behind its anchor still verifies, a
+# deleted one does not.
+rm -rf "$T/d"; gl 0; run record >/dev/null; gl 9; run record >/dev/null
+out="$(NOW=$((1800000000 + 40 * 86400)) run status)"
+[ ! -s "$T/d/journal" ] && has "$out" journal=empty && [ "$(ev "$out" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a run start older than the retention was kept: $out"
+gl 2; NOW=$((1800000000 + 40 * 86400)) run status >/dev/null
 awk -F'|' '$2 < 1800000000 + 30 * 86400 { bad = 1 } END { exit bad }' "$T/d/journal" || fail "entries older than retention kept"
 rm -f "$T/d/journal"; run verify | grep -x 'journal=damaged' >/dev/null || fail "a deleted journal passed as empty"
 cp "$ROOT/runtime/asb_evolution.policy" "$T/mod/runtime/"
