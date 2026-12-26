@@ -8829,9 +8829,10 @@ const applyDay = parseLogReport([
 ].join('\n'));
 const applyRecs = logReportRecommendations(applyDay);
 const applyMap = {}; applyRecs.forEach(r => { applyMap[r.key] = r.value; });
-const applyExpected = { night_modem_idle:'1', doze_level:'night', net_screen_off_lte:'1', perf_ceiling_pct:'100', sustained_temp_mode:'smart' };
+const applyExpected = { night_modem_idle:'1', doze_level:'night', net_screen_off_lte:'1', perf_ceiling_pct:'100' };
 chk(Object.keys(applyMap).length === Object.keys(applyExpected).length && Object.keys(applyExpected).every(k => applyMap[k] === applyExpected[k]),
   'evidence-backed current→target operations are incomplete or unbounded: ' + JSON.stringify(applyRecs));
+chk(logReportTips(applyDay, true).some(t => t.key === 'lr_tip_heat_warm_set' && !t.op), 'Smart only raises the throttling point, so a hot day on Stock must not offer it as a switch');
 chk(applyRecs.every(r => r.from !== r.value && LOG_REPORT_APPLY_WHITELIST[r.key].indexOf(r.value) >= 0), 'a recommendation escaped the value whitelist');
 chk(logReportRecommendationLine(logReportTips(applyDay, true).find(t => t.op && t.op.key === 'perf_ceiling_pct'), applyDay).indexOf('85') >= 0,
   'the report does not show the current value beside the recommended ceiling');

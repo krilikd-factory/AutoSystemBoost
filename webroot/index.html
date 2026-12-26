@@ -18666,7 +18666,7 @@ function infFixFor(tip) {
   const opFix = {
     lr_tip_night_modem: ['night_modem_idle', '1'], lr_tip_night_doze: ['doze_level', 'night'], lr_tip_wl_enable: ['wakelock_action', '1'],
     lr_tip_doze_trim: ['doze_trim_whitelist', '1'], lr_tip_doze_trim_hold: ['doze_trim_whitelist', '1'], lr_tip_jank_cap_set: ['perf_ceiling_pct', '100'],
-    lr_tip_sradio_speed: ['net_screen_off_lte', '0'], lr_tip_heat_warm_set: ['sustained_temp_mode', 'smart'], lr_tip_heat_manual_set: ['sustained_temp_enter', '65'], lr_tip_heat_vendor: ['cpu_vendor_unlock', 'perf'],
+    lr_tip_sradio_speed: ['net_screen_off_lte', '0'], lr_tip_heat_manual_set: ['sustained_temp_enter', '65'], lr_tip_heat_vendor: ['cpu_vendor_unlock', 'perf'],
     lr_tip_ltpo_video: ['ltpo_video', '1'], lr_tip_hz_force: ['ltpo_force', '1'], lr_tip_hz_fast: ['ltpo_idle_speed', 'fast']
   }[key];
   if (opFix) return [{ kind: 'cfg', key: opFix[0], value: opFix[1] }];
@@ -18699,6 +18699,7 @@ function infFixFor(tip) {
     case 'lr_tip_sysui_other': return [{ kind: 'screen', screen: 'overlay' }, { kind: 'lsposed' }];
     case 'lr_tip_sradio': return [{ kind: 'cfg', key: 'net_screen_off_lte', value: '1' }];
     case 'lr_tip_ltpo': return [{ kind: 'cfg', key: 'ltpo_video', value: '1' }];
+    case 'lr_tip_heat_warm_set': return [{ kind: 'open', key: 'sustained_temp_mode' }];   /* Smart only raises the point */
     case 'lr_tip_heat_warm': return _selectedProfile !== 'smart' ? [{ kind: 'profile', p: 'smart' }, { kind: 'open', key: 'sustained_temp_mode' }] : [{ kind: 'open', key: 'sustained_temp_mode' }];
     case 'lr_tip_lte_idle': return [{ kind: 'open', key: 'net_screen_off_lte' }];
     case 'lr_tip_audio': return [{ kind: 'open', key: 'dsp_outputs' }];
@@ -27880,8 +27881,7 @@ function logReportTips(d, all) {
       const hv = { min: logReportDur(wm), longest: logReportDur(he.longest), phase: ph };
       if (cfg.sustained_temp_mode === 'stock') {
         hv.set = Tcfg('sustained_temp_mode', 'name', 'Throttling Point');
-        tips.push({ ic: 'warn', key: 'lr_tip_heat_warm_set', vars: hv,
-          op: { key: 'sustained_temp_mode', value: 'smart' } });
+        tips.push({ ic: 'warn', key: 'lr_tip_heat_warm_set', vars: hv });
       } else {
         tips.push({ ic: 'warn', key: 'lr_tip_heat_warm', vars: hv });
         if (cfg.sustained_temp_mode === 'manual' && /^[0-9]+$/.test(String(cfg.sustained_temp_enter || '')) && +cfg.sustained_temp_enter > 65) {
@@ -27985,7 +27985,7 @@ function logReportTips(d, all) {
  * are committed through cfgSet(), never through sed/echo. */
 const LOG_REPORT_APPLY_WHITELIST = {
   night_modem_idle: ['1'], net_screen_off_lte: ['0', '1'], doze_level: ['night'],
-  sustained_temp_mode: ['smart'], sustained_temp_enter: ['65'], perf_ceiling_pct: ['100'],
+  sustained_temp_enter: ['65'], perf_ceiling_pct: ['100'],
   doze_trim_whitelist: ['1'], wakelock_action: ['1'], ltpo_video: ['1'], ltpo_force: ['1'], ltpo_idle_speed: ['fast'], cpu_vendor_unlock: ['perf']
 };
 const LOG_REPORT_TIP_WEIGHTS = {
@@ -33436,7 +33436,7 @@ function logReportTipText(tip) {
     lr_tip_heat_warm: 'One continuous warm spell lasted {longest} ({min} above 45 °C in total); hottest named phase: {phase}. Reduce the workload measured in that phase or use a gentler profile.',
     lr_tip_heat_scattered: 'The CPU accumulated {min} above 45 °C across {n} warm spells; the longest was only {longest}. This does not support a sustained-load diagnosis.',
     lr_tip_heat_vendor: '"{set}" is Always: fast cores reach their hardware maximum outside Performance too ({min} above 45 °C). Performance profile keeps that lift for Performance only.',
-    lr_tip_heat_warm_set: 'The phone spent {min} hot, mostly in {phase} - check "{set}" in Settings if you want ASB thermal protection.',
+    lr_tip_heat_warm_set: 'The phone spent {min} hot, mostly in {phase} - a lower manual "{set}" makes ASB hold back sooner.',
     lr_tip_heat_manual_set: 'The phone spent {min} hot while "{set}" was {from}°C. A 65°C ASB threshold starts limiting sustained load earlier; the vendor thermal limits remain active.',
     lr_tip_heat_calm: 'No sustained heat or throttling detected; peak CPU temperature was {cpu}°C.',
     lr_tip_cost_ok: 'ASB itself is cheap: {ms} of CPU per hour.',
@@ -33655,7 +33655,7 @@ function logReportDxT(key, vars) {
     lr_dx_heat_long: "The CPU spent {min} above 45 °C in total; the hottest named phase was {phase}, with peak {cpu}°.",
     lr_dx_heat_sustained: 'One continuous CPU warm spell lasted {longest}; {min} above 45 °C in total. Hottest named phase: {phase}; peak {cpu}°.',
     lr_dx_fix_heat: 'Inspect the workload during the longest continuous warm spell and reduce that measured load, or use a gentler profile. This capture does not identify a specific activity such as games, calls or charging.',
-    lr_dx_fix_heat_set: "Check \"{set}\" in ASB settings - with Stock, ASB thermal protection is off.",
+    lr_dx_fix_heat_set: "Check \"{set}\" in ASB settings - a lower manual temperature there makes ASB hold back sooner.",
     lr_dx_heat_some: "The CPU spent {min} above 45 °C in total (peak {cpu}°). The total alone does not show whether the load was sustained.",
     lr_dx_heat_some_runs: "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°). No single spell reached 30 minutes.",
     lr_dx_heat_ok: "No overheating: the CPU peaked at {cpu}°.",
