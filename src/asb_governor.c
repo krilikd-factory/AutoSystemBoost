@@ -9680,6 +9680,13 @@ static long asb_clock_step_check(asb_fsm_t *fsm, time_t now) {
         &g_smart_last_periodic_ts, &g_disp_evt_ts, &g_disp_single_ts, &g_scr_off_since,
         &g_touch_last_ts, &g_screen_on_since, &g_gpu_trim_busy_ts, &g_cam_guard_since,
         &g_cam_guard_other_since, &g_fg_max_since, &g_fg_fix_window,
+        /* The contention windows: one that never closes keeps the vendor clamp count, and with
+         * it the stand-down that stops every ceiling write. */
+        &g_cap_recent_window_start, &g_cap_slow_window_start,
+        /* The camera search: with its last scan in the future no camera is found again. */
+        &g_cam_scan_ts, &g_cam_scr_on_since,
+        &g_smart_media_guard_since, &g_smart_budget_since, &g_smart_last_tune_ts,
+        &g_smart_screen_off_since, &g_anom_window_start,
         &fsm->ses_start_ts, &fsm->sus_last_exit, &fsm->auto_battery_last_action,
         &fsm->auto_battery_since,
     };
@@ -9688,6 +9695,7 @@ static long asb_clock_step_check(asb_fsm_t *fsm, time_t now) {
     time_t *const holds[] = {
         &g_vendor_override_backoff_until, &g_ac_backoff_until, &g_shield_rearm_until,
         &g_user_quarantine_until, &g_cap_vendor_hold_until, &g_fg_backoff_until, &g_ravg_check_at,
+        &g_cam_hold_until, &g_drain_spike_until,
         &fsm->gaming_retry_until, &fsm->sustained_reentry_until, &fsm->recovery_cautious_until,
     };
     for (size_t i = 0; i < sizeof(holds) / sizeof(holds[0]); i++) asb_hold_shift(holds[i], was, now);
@@ -12048,7 +12056,7 @@ int main(int argc, char **argv) {
          * a phone that spent the night with its screen off, which is the shape of the
          * second failure. strcmp costs nothing here and cannot depend on the toolchain. */
         if ((g_lpm_last == NULL || strcmp(lpm_mode, g_lpm_last) != 0) &&
-            (lpm_now - g_lpm_last_ts) >= 15) {
+            ((lpm_now - g_lpm_last_ts) >= 15 || lpm_now < g_lpm_last_ts)) {
                     /* Resolved module dir + logged failure: the old hardcoded spawn
                      * discarded its return value, so a missing asb_lpm.sh was invisible. */
                     asb_run_modscript("runtime/asb_lpm.sh", lpm_mode);
@@ -12109,7 +12117,7 @@ int main(int argc, char **argv) {
                  * side of the boundary changed. */
                 {
                     static time_t _doze_last = 0;
-                    if (_doze_last == 0) _doze_last = _mnow;
+                    if (_doze_last == 0 || _mnow < _doze_last) _doze_last = _mnow;
                     /* Only while the screen is off - this one runs the other way round.
                      *
                      * asb_doze_apply arms the night window: it pauses AOD, gates the modem wakeup

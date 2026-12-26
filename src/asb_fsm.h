@@ -1981,6 +1981,8 @@ if (m->gpu.load_pct >= _gpu_gate) {
         static int    _li_pin_slot = -1;      /* which slot that was */
         static time_t _li_pin_until = 0;
         time_t _now = time(NULL);
+        /* The wall clock was set back: the hold is no longer than its own length. */
+        if (_li_pin_until > _now + ASB_LI_PIN_HOLD_S) _li_pin_until = _now + ASB_LI_PIN_HOLD_S;
         /* Which cores carry the UI (fix109).
          *
          * Slot 0 is right on a 2-cluster part (OP13/OP15/Ace 5 Pro: six main cores). On a
@@ -3483,6 +3485,9 @@ if (!can_leave &&
         if (_esc_burst > 60) _esc_burst = 60;
         if (_esc_rest < 10) _esc_rest = 10;
         if (_esc_rest > 300) _esc_rest = 300;
+        /* The wall clock was set back: neither the burst nor the rest may outlast its length. */
+        if (_esc_since > _now) _esc_since = _now;
+        if (_esc_rest_until > _now + _esc_rest) _esc_rest_until = _now + _esc_rest;
         int _skin = m->therm.skin_temp_c;
         int _skin_ok = !(_skin > 20 && _skin < 70) || (_skin < g_asb_cfg.thermal_skin_c - 8);
         int _ok = g_asb_cfg.heavy_prime_escape &&

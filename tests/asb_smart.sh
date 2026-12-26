@@ -7377,6 +7377,11 @@ int main(void) {
     f.sustained_reentry_until = ahead + 24;
     f.gaming_retry_until = t0 + 5;                 /* over long ago: not revived */
     g_write_health[ASB_WRITE_UCL_BG].retry_at = ahead + 600;
+    /* A contention burst with the vendor: ASB stands down until its five-minute window closes. */
+    g_cap_recent_window_start = g_cap_slow_window_start = ahead;
+    g_cap_slow_vendor_clamps = 1000;
+    CHECK(asb_cap_writes_should_back_off(), "fixture: not standing down");
+    g_cam_scan_ts = ahead; g_cam_hold_until = ahead + 20; g_drain_spike_until = ahead + 30;
     fake_now -= 86400; fake_now += 2;
     CHECK(gpu_vendor_override_backoff_active(), "fixture: no backoff");
     CHECK(wake() == 86398, "the step back was not seen");
@@ -7388,10 +7393,36 @@ int main(void) {
     CHECK(f.sustained_reentry_until == fake_now + 24, "re-entry hold has %ld s left", (long)(f.sustained_reentry_until - fake_now));
     CHECK(g_write_health[ASB_WRITE_UCL_BG].retry_at == fake_now + 600, "retry hold");
     CHECK(f.gaming_retry_until == t0 + 5, "an expired hold was revived");
+    CHECK(g_cam_scan_ts == fake_now, "the camera search stayed shut");
+    CHECK(g_cam_hold_until == fake_now + 20 && g_drain_spike_until == fake_now + 30, "camera or drain hold");
     time_t hb = fake_now;
     fake_now += 16; CHECK(wake() == 0 && !gpu_vendor_override_backoff_active(), "the backoff outlived its 15 s");
     fake_now += 60; wake(); CHECK(g_last_state_touch == fake_now, "not due again within 60 s");
+    fake_now = hb + 301; CHECK(!asb_cap_writes_should_back_off(), "still standing down after the contention window");
     fake_now = hb + 900; wake(); CHECK(g_last_heartbeat == fake_now, "no heartbeat 15 min after the step");
+    /* The burst for work pinned at the prime ceiling keeps its budget and its rest across a step. */
+    fsm_profile_is_balanced = 0; fsm_profile_is_smart = 1; fsm_screen_is_on = 1;
+    asb_metrics_t m;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1; m.cpu.load1 = 24.0f; m.cpu.awake_tick_pct = 100; m.bat.current_ma = 600;
+    m.therm.cpu_max_c = 36; m.therm.temp_valid = 1; m.therm.skin_temp_c = 30; m.therm.source_confidence = 2;
+    m.cpu.cur_freq[1] = m.cpu.max_freq[1] = 1500;
+    g_cpu_policy_ids[0] = 0; g_cpu_policy_ids[1] = 6; g_cpu_policy_ids[2] = -1;
+    g_cpu_slot_hwmax[0] = 3600000; g_cpu_slot_hwmax[1] = 4600000;
+    asb_config_defaults(&g_asb_cfg);
+    g_asb_cfg.heavy_prime_escape = 1; g_asb_cfg.prime_escape_burst_s = 20; g_asb_cfg.prime_escape_rest_s = 40;
+    g_asb_cfg.balanced_sustained_temp_enter = 54; g_asb_cfg.balanced_sustained_temp_exit = 48;
+#define PASS_HEAVY() do { f.state = f.pending = ASB_STATE_HEAVY; f.pending_ticks = 0; fsm_update(&f, &m); } while (0)
+    fsm_init(&f, PROFILE_SMART);
+    for (int i = 0; i < 8 && !f.prime_escape; i++) { fake_now += 1; PASS_HEAVY(); }
+    CHECK(f.prime_escape, "fixture: no burst");
+    fake_now -= 86400; PASS_HEAVY();
+    fake_now += 21; PASS_HEAVY();
+    CHECK(!f.prime_escape, "a 20 s burst outlived a step back");
+    fake_now -= 86400; PASS_HEAVY();
+    fake_now += 41;
+    for (int i = 0; i < 8 && !f.prime_escape; i++) { fake_now += 1; PASS_HEAVY(); }
+    CHECK(f.prime_escape, "no burst after the 40 s rest: the step back held it shut");
     if (bad) return 1;
     printf("ok\n");
     return 0;
@@ -7401,7 +7432,7 @@ X
   || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
 out="$("$T/t")" || fail "$out"
 [ "$out" = ok ] || fail "$out"
-echo "PASS clock step back: a day forward and back publishes, checks the profile and re-asserts on the first wake, holds keep the seconds they had left, the heartbeat returns within 15 min"
+echo "PASS clock step back: a day forward and back publishes, checks the profile and re-asserts on the first wake, holds keep the seconds they had left, the heartbeat returns within 15 min, a stand-down before the vendor and a prime burst end on time"
 )
 
 t_highload_preset_documented_runtime() (
