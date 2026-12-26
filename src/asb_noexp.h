@@ -15,7 +15,8 @@
  *  - microphone: an ALSA capture stream runs (/proc/asound/.../pcmNc/subN/status RUNNING) -
  *    a call in the background, a voice chat, a recording with sound. A stream that runs for
  *    more than ASB_NOEXP_MIC_STUCK_S without a break is taken for an always-on one (a hotword
- *    or echo-reference path on some ROMs) and no longer holds the experiments back;
+ *    or echo-reference path on some ROMs) and no longer holds the experiments back. A kernel
+ *    without those files is asked through audioserver's input threads (asb_audiothreads.h);
  *  - navigation: a navigation app is in front;
  *  - camera: the camera is open (the governor's own detector);
  *  - screen recording: the ROM's recorder process runs at foreground-service priority
@@ -37,6 +38,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "asb_pidscan.h"
+#include "asb_audiothreads.h"
 
 #ifndef ASB_NOEXP_FW_FILE
 #define ASB_NOEXP_FW_FILE  "/data/adb/asb/smart_firmware.txt"
@@ -108,11 +110,11 @@ static int asb_noexp_pkg_nav(const char *p) {
     return asb_noexp_has(p, l);
 }
 
-/* An ALSA capture substream runs. */
+/* An ALSA capture substream runs - or, where the kernel lists none, an input thread does. */
 static int asb_noexp_mic_impl(void) {
     DIR *dc = opendir(ASB_NOEXP_ASOUND);
-    if (!dc) return 0;
-    int on = 0;
+    if (!dc) return asb_at_active(ASB_AT_IN, 0, ASB_AT_NOW()) == 1;
+    int on = 0, listed = 0;
     struct dirent *ec;
     while (!on && (ec = readdir(dc)) != NULL) {
         if (strncmp(ec->d_name, "card", 4) != 0 || ec->d_name[4] < '0' || ec->d_name[4] > '9') continue;
@@ -133,14 +135,16 @@ static int asb_noexp_mic_impl(void) {
                 if (strncmp(es->d_name, "sub", 3) != 0) continue;
                 char sp[224], buf[48];
                 snprintf(sp, sizeof(sp), "%s/%.12s/status", pdir, es->d_name);
-                if (asb_ps_read(sp, buf, sizeof(buf)) > 0 && strstr(buf, "RUNNING")) on = 1;
+                if (asb_ps_read(sp, buf, sizeof(buf)) <= 0) continue;
+                listed = 1;
+                if (strstr(buf, "RUNNING")) on = 1;
             }
             closedir(ds);
         }
         closedir(dp);
     }
     closedir(dc);
-    return on;
+    return listed ? on : asb_at_active(ASB_AT_IN, 0, ASB_AT_NOW()) == 1;
 }
 
 /* A tethering interface is up: Wi-Fi hotspot, USB (RNDIS/NCM) or Bluetooth PAN. */

@@ -16,6 +16,7 @@
 #include <sys/system_properties.h>
 #endif
 #include "asb_config.h"
+#include "asb_audiothreads.h"
 extern asb_runtime_config_t g_asb_cfg;
 
 #define PATH_BATT_CURRENT   "/sys/class/power_supply/battery/current_now"
@@ -2530,13 +2531,15 @@ static int metrics_camera_active(const struct timespec *now) {
 
 /* Is any playback stream running right now? (fix141)
  *
- * 1 = a playback substream reports RUNNING, 0 = none does, -1 = /proc/asound cannot be read
- * here. The kernel's own PCM state - the same signal service.sh's DSP route watcher uses -
+ * 1 = a playback substream reports RUNNING, 0 = none does, -1 = cannot tell. The kernel's own PCM state - the same signal service.sh's DSP route watcher uses -
  * so it covers the speaker, wired and the Bluetooth offload path alike without a dumpsys.
  * The status paths are listed once and re-listed every ten minutes (cards and PCM devices do
  * not come and go during a session); a call then costs one small read per playback
  * substream. Used by the screen-off drain tracker to tell an idle stretch from music
- * playing with the screen off. */
+ * playing with the screen off.
+ *
+ * A kernel that lists no such substream has not said that nothing plays - it says nothing at
+ * all. There the output threads of audioserver answer (asb_audiothreads.h). */
 #ifndef ASOUND_BASE
 #define ASOUND_BASE "/proc/asound"
 #endif
@@ -2544,6 +2547,7 @@ static int metrics_camera_active(const struct timespec *now) {
 static char   g_pcm_paths[ASB_PCM_PATHS_MAX][112];
 static int    g_pcm_npaths = -1;      /* -1 = never listed */
 static time_t g_pcm_list_ts = 0;
+static const char *g_pcm_probe = "none";   /* what answered last, published as pcm_probe */
 static void metrics_pcm_list(void) {
     g_pcm_npaths = 0;
     DIR *dc = opendir(ASOUND_BASE);
@@ -2582,7 +2586,12 @@ static int metrics_pcm_playing(void) {
         g_pcm_list_ts = now;
         metrics_pcm_list();
     }
-    if (g_pcm_npaths < 0) return -1;
+    if (g_pcm_npaths <= 0) {
+        int r = asb_at_active(ASB_AT_OUT, g_cam_scr_prev, ASB_AT_NOW());
+        g_pcm_probe = g_at_n > 0 ? "threads" : "none";
+        return r;
+    }
+    g_pcm_probe = "pcm";
     for (int i = 0; i < g_pcm_npaths; i++) {
         int fd = open(g_pcm_paths[i], O_RDONLY | O_CLOEXEC);
         if (fd < 0) continue;

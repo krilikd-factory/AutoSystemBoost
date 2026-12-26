@@ -287,8 +287,8 @@ static int    g_offdrain_on_pct = -1;
  * same capture (2830): every screen-off hour counted, and this user listens to YouTube over
  * Bluetooth with the screen off (2.96 %/h, 100% awake) - music, not idle. A window in which
  * a playback stream ran is no longer an idle sample. The kernel's PCM state is read only on
- * screen-off ticks and only until the window is marked; with no readable /proc/asound
- * (-1) every window counts, as before. */
+ * screen-off ticks and only until the window is marked; where nothing can tell (-1) every
+ * window counts, as before. */
 static int    g_offdrain_media = 0;
 static int    g_offdrain_media_skipped = 0;
 /* The same windows, per profile (fix189).
@@ -5315,6 +5315,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_awake_last_pct, g_awake_last_min, g_awake_last_end);
     fprintf(f, "offdrain_pctph_x100=%d\noffdrain_windows=%d\noffdrain_media_skipped=%d\n",
             g_offdrain_x100, g_offdrain_n, g_offdrain_media_skipped);
+    fprintf(f, "pcm_probe=%s\n", g_pcm_probe);
     /* fix189: the same measurement per profile, "name:rate:windows" (rate -1 = none yet). */
     fprintf(f, "offdrain_by_profile=");
     for (int _i = 0; _i < ASB_OFFDRAIN_NPROF; _i++)

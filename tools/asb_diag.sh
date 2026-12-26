@@ -5551,6 +5551,13 @@ fi
 case "$_odm" in ''|0|*[!0-9]*) : ;; *)
   NOTE "  left out since the governor started: $_odm screen-off stretch(es) with audio playing (music with the screen off is not idle)" ;;
 esac
+# How the governor sees playback here: many kernels publish no PCM state, and a phone where
+# neither source answers can never leave a music stretch out.
+case "$(grep -m1 '^pcm_probe=' /dev/.asb/state 2>/dev/null | cut -d= -f2)" in
+  pcm) NOTE "  playback is read from the kernel's PCM state" ;;
+  threads) NOTE "  playback is read from the audio service's threads (this kernel publishes no PCM state)" ;;
+  none) NOTE "  playback cannot be read here (no PCM state, no audio service threads) - stretches with music count as idle" ;;
+esac
 _dmf=/dev/.asb_drain_meter; [ -s "$_dmf" ] || _dmf=/data/adb/asb/drain_meter
 if [ -s "$_dmf" ]; then
   NOTE "LONG-TERM drain history by profile (NOT the current infinite-log capture):"

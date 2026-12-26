@@ -1575,8 +1575,8 @@ static int asb_esc_ceiling_foreign(const asb_metrics_t *m, int slot) {
  * While the screen is on, a playback stream reports RUNNING and the GPU holds that band,
  * the floor is MODERATE. Hysteresis keeps it from flapping at the band's edge once the
  * MODERATE ceilings lift busy%: engaged, it holds down to 25/40 of the band until the audio
- * stops or the compositing falls away. The PCM probe (a handful of small /proc/asound
- * reads) runs only on ticks already inside the GPU band, at most once a tick. Thermal
+ * stops or the compositing falls away. The PCM probe (a handful of small /proc reads)
+ * runs only on ticks already inside the GPU band, at most once a tick. Thermal
  * exits, SUSTAINED and the camera paths all still decide downstream; this never raises
  * anything above MODERATE. */
 static int           g_media_scr_hold = 0;
