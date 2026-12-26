@@ -27288,7 +27288,7 @@ function parseLogReport(txt) {
     } else if (tag === 'phase') {
       /* fix207: the per-phase breakdown - every phase's time, signed drop (negative is
          charge gained) and drain rate, longest first. */
-      if (kv.name) d.phases.push({ name: kv.name, min: +kv.min || 0, drop: +kv.drop || 0, pctph: +kv.pctph || 0 });
+      if (kv.name) d.phases.push({ name: kv.name, min: +kv.min || 0, drop: +kv.drop || 0, pctph: +kv.pctph || 0, ma: +kv.ma || 0 });
     } else if (tag === 'appact') {
       const component = function (v) { return /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.$-]{1,255}$/.test(String(v || '')) ? String(v) : 'unknown'; };
       if ((+kv.min || 0) >= 5 && (+kv.pctph || 0) >= 8)
@@ -34370,7 +34370,7 @@ function logReportKpiDetail(id, d) {
     if (+x.pctph > 0) row('lr_kd_full', '100% would last', logReportFullCharge(x.pctph));
     if (scr) row('lr_kd_onoff', 'Screen on / off', scr.on_pctph + ' / ' + scr.off_pctph + ' ' + perH);
     out.listTitle = T('lr_kd_fastest', 'Fastest phases');
-    out.list = (d.phases || []).filter(function (p) { return p.min >= 10 && p.pctph > 0; }).sort(function (a, b) { return b.pctph - a.pctph; })
+    out.list = (d.phases || []).filter(function (p) { return !logReportPhaseCoarse(p) && p.pctph > 0; }).sort(function (a, b) { return b.pctph - a.pctph; })
       .slice(0, 4).map(function (p) { return [ph(p.name), p.pctph + ' ' + perH, p.pctph]; });
     out.note = T('lr_kd_drain_n', 'The average of the whole capture. Each phase is its own drop over its own time.');
   } else if (id === 'on') {
@@ -34504,6 +34504,9 @@ function logReportKpiToggle(grid, el, d) {
   grid._kpiPanel = panel; grid._kpiOpen = el;
   return panel;
 }
+/* fix242: the gauge steps in whole percent - a rate from one step or over a few minutes
+   ("-1% - 11.0%/h" for a five-minute gap) is resolution, not drain. */
+function logReportPhaseCoarse(p) { return p.drop < 2 || p.min < 20; }
 function logReportBarBlock(title, right, parts) {
   const w = document.createElement('div'); w.className = 'lgr-barblk'; w._bar = { title: title, right: right || '', parts: parts };
   const h = document.createElement('div'); h.className = 'lgr-bar-h';
@@ -34585,14 +34588,20 @@ function logReportDashboard(d) {
       (+mw.nights || 0) > 0 ? logReportT('lr_kpi_wake_n', 'long-term average, nights: {n}', { n: String(+mw.nights) }) : ''].filter(Boolean).join(' · '), (+mw.per_night) <= 2 ? 'good' : 'mid', null, 'wake');
   (g._kpiTiles || []).forEach(function (t) { t.onclick = function () { if (typeof uiSound === 'function') uiSound('nav'); logReportKpiToggle(g, t, d); }; });
   if (g.children.length) wrap.appendChild(g);
-  /* Where the percent went: each phase's own drop, largest first; the rest merged. */
+  /* Where the percent went: each phase's own drop, largest first; the rest merged. The current
+     by the charge counter puts long and short phases on one scale; a phase without it shows a
+     percent rate only when its steps can carry one. The digest leaves out phases under two
+     minutes, so over one discharge the total of the capture brings their share back as "Other". */
   const ph = (d.phases || []).filter(function (p) { return (+p.drop || 0) > 0; }).sort(function (a, b) { return (+b.drop) - (+a.drop); });
   if (ph.length >= 2) {
-    const top = ph.slice(0, 5), rest = ph.slice(5).reduce(function (n, p) { return n + (+p.drop || 0); }, 0);
+    const sum = function (l) { return l.reduce(function (n, p) { return n + (+p.drop || 0); }, 0); };
+    const all = Math.max(sum(ph), drain && Math.max(1, +drain.segments || 1) === 1 ? +drain.total_drop || 0 : 0);
+    const top = ph.slice(0, 5), rest = all - sum(top);
     const parts = top.map(function (p) { return { v: +p.drop, name: T('lr_ph_' + p.name, String(p.name).replace(/_/g, ' ')),
-      label: '−' + p.drop + '% · ' + logReportDur(+p.min || 0) + ' · ' + p.pctph + T('lr_per_hour', '%/h') }; });
+      label: '−' + p.drop + '% · ' + logReportDur(+p.min || 0) +
+        (p.ma > 0 ? ' · ' + p.ma + ' ' + T('lr_unit_ma', 'mA') : logReportPhaseCoarse(p) ? '' : ' · ' + p.pctph + T('lr_per_hour', '%/h')) }; });
     if (rest > 0) parts.push({ v: rest, name: T('lr_dash_other', 'Other'), label: '−' + rest + '%' });
-    wrap.appendChild(logReportBarBlock(T('lr_dash_where', 'Where the battery went'), '−' + ph.reduce(function (n, p) { return n + (+p.drop || 0); }, 0) + '%', parts));
+    wrap.appendChild(logReportBarBlock(T('lr_dash_where', 'Where the battery went'), '−' + all + '%', parts));
   }
   /* The same screen-on/off split as the drain rows (scr), the coverage count only without it. */
   const tsrc = scr && (+scr.on_min || 0) + (+scr.off_min || 0) > 0 ? scr : cover;
@@ -35552,9 +35561,7 @@ function* logReportRenderSteps(d, body) {
     const totalDrop = d.phases.reduce(function (n, p) { return n + Math.max(0, +p.drop || 0); }, 0);
     const rows = d.phases.map(function (p) {
       let cell;
-      /* fix242: the gauge steps in whole percent - a rate from one step over a few minutes
-         ("−1% · 11.0%/h" for a five-minute gap) is resolution, not drain. */
-      const lowRes = p.drop > 0 && (p.drop < 2 || p.min < 20);
+      const lowRes = p.drop > 0 && logReportPhaseCoarse(p);
       if (p.drop < 0) cell = '+' + String(-p.drop) + '%';
       else if (p.drop === 0) cell = '0%';
       else if (lowRes) cell = '−' + String(p.drop) + '%';
@@ -35563,6 +35570,7 @@ function* logReportRenderSteps(d, body) {
            ("−28% · 11.4%/" / "ч"). The word joiner forbids it; the cell may still
            wrap at the "·" before the number. */
         .replace(/\//g, '/\u2060');
+      if (p.ma > 0) cell += ' · ' + p.ma + '\u00a0' + T('lr_unit_ma', 'mA');
       const share = totalDrop > 0 && p.drop > 0 ? Math.round(100 * p.drop / totalDrop) + '%' : '—';
       return [T('lr_ph_' + p.name, p.name), logReportDur(p.min),
               { txt: cell, warn: !lowRes && logReportScreenOnDrainState(p.pctph,

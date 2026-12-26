@@ -545,6 +545,9 @@ zygov    coverage and Governor counters as *_start, *_latest, *_delta (from the 
          blocks of before.txt / after.txt; no additional device read)
 cover    on_min, off_min, on_pct          (only with >= 10 min of battery_trace)
 drain    pctph, total_drop, hours, ma     (discharging phases only)
+phase    name, min, drop (signed), pctph, ma   (phases of 2 min or more, longest first; `ma` = the
+                                           phase's current by the charge counter, only when the
+                                           counter covered four fifths of it)
 night    dur_min, drop, pctph, awake      (longest idle/sleep chain >= 15 min)
 idlemax  awake, phase, dur_min            (worst screen-off awake share)
 thermal  cpu, surf                        (peak temperatures)

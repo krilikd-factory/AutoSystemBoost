@@ -7441,7 +7441,7 @@ EOF
   sed -n '/^const INF_MSG_RE = /p' "$H"
   for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportScreenOffSleep logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
-    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
+    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportPhaseCoarse logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
@@ -8820,6 +8820,26 @@ chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same 
   const mwT = dashTiles([mwRow, 'scr\ton_pctph=8.0\toff_pctph=1.0\ton_min=200\toff_min=300']).by.wake;
   chk(mwT && mwT._kpiSub.indexOf(logReportT('lr_kpi_wake_n', '', { n: '20' })) >= 0, 'the learned night wake-ups are named as a long-term average: ' + (mwT && mwT._kpiSub));
 }
+/* A phase of a few minutes is one percent step, 0 or 30 %/h at random: the bar and the table show
+   the counter's current instead of a rate, and minutes left out of the phases stay in the total. */
+{
+  const phDay = function (ma) { return parseLogReport(['meta\telapsed_min=200', 'drain\tpctph=5.4\ttotal_drop=18\thours=3.3\tma=300\tsegments=1',
+    'scr\ton_pctph=6.0\toff_pctph=2.0\ton_min=150\toff_min=48', 'phase\tname=active\tmin=140\tdrop=16\tpctph=6.9' + (ma ? '\tma=350' : ''),
+    'phase\tname=idle\tmin=6\tdrop=1\tpctph=10.0' + (ma ? '\tma=260' : ''), 'phase\tname=post_wake\tmin=9\tdrop=0\tpctph=0.0' + (ma ? '\tma=400' : ''), ''].join('\n')); };
+  const perH = T('lr_per_hour', '%/h'), mA = T('lr_unit_ma', 'mA');
+  const bar = function (d) { const f = function (e) { if (e._bar && e._bar.title === T('lr_dash_where')) return e; for (const c of e.children) { const h = f(c); if (h) return h; } return null; };
+    return asbPageBarText(f(logReportDashboard(d))._bar); };
+  const withMa = bar(phDay(true)), noMa = bar(phDay(false));
+  chk(withMa[0].indexOf('−18%') > 0 && withMa.length === 4 && withMa[3].indexOf(T('lr_dash_other')) >= 0 && /−1%$/.test(withMa[3]), 'the parts add up to the capture total: ' + withMa.join(' | '));
+  chk(/−16% · .* · 350 /.test(withMa[1]) && withMa[2].endsWith(' · 260 ' + mA), 'phases carry their current: ' + withMa.join(' | '));
+  chk(withMa.concat(noMa).join('\n').indexOf('10' + perH) < 0 && noMa[1].endsWith('6.9' + perH) && noMa[2].endsWith('−1% · ' + logReportDur(6)), 'a six-minute phase shows no percent rate: ' + noMa.join(' | '));
+  chk(logReportKpiDetail('drain', phDay(true)).list.length === 1, 'the fastest phases leave out a phase of one step');
+  const cellOf = function (d) { logReportRender(d); const f = function (e) { if (e.id === 'lgr-phases') return e; for (const c of e.children) { const h = f(c); if (h) return h; } return null; };
+    return allText(f(reportBody)).replace(/\u00a0/g, ' '); };
+  const tb = cellOf(phDay(true));
+  chk(tb.indexOf('−1% · 260 ' + mA) >= 0 && tb.indexOf('0% · 400 ' + mA) >= 0 && tb.indexOf('10.0%/') < 0, 'the phase table names the currents: ' + tb);
+  chk(cellOf(phDay(false)).indexOf(mA) < 0, 'a digest without currents keeps the percent cells');
+}
 /* A charge counter that disagrees with the capacity is said under the key figures, with the
    size and the direction of the gap; a counter that agrees, or too few points, says nothing. */
 const ccNotes = function (cc) {
@@ -9533,6 +9553,11 @@ for AWKN in mawk original-awk busybox; do
     # pieces and the charger do not. 25 mA = 0.5 %/h by the counter, 0.0 by percent steps.
     [ "$(line idleq)" = "$(printf 'idleq\tmin=80\tdrop=0.00\tpieces=1\tlongest_min=80\tcc_s=4800\tcc_mah=33.3')" ] || fail "$AWKN/$SHL: idle pieces: $(line idleq)"
     case "$(kp idle)" in *"$(printf '\tv=0.5\tunit=pctph\twin_min=80\tq=ok\twhy=-\tma=25\tmw=100\tsrc=counter\tn=1\tpct_v=0.0')") ;; *) fail "$AWKN/$SHL: idle by the counter: $(kp idle)" ;; esac
+    # The phases carry the counter's current: 900 mAh in 2 h of use, 100 mAh in 100 min of idle;
+    # the charger has none.
+    printf '%s\n' "$out" | grep -q "^phase	name=active	min=120	drop=18	pctph=9.0	ma=450$" || fail "$AWKN/$SHL: current of a phase: $(line phase)"
+    printf '%s\n' "$out" | grep -q "^phase	name=idle	min=100	drop=2	pctph=1.2	ma=60$" || fail "$AWKN/$SHL: current of the idle phase: $(line phase)"
+    printf '%s\n' "$out" | grep "^phase	name=charging_idle	" | grep -q 'ma=' && fail "$AWKN/$SHL: the charger got a drain current: $(line phase)"
     # 6. Sleep: the charger hour is left out - 120 suspends in 3600 s, 600 of 3600 s awake.
     [ "$(line sleepb)" = "$(printf 'sleepb\toff_s=3600\tok=120\tsleep_s=3000\tawake_s=600\tchg_s=3600')" ] || fail "$AWKN/$SHL: screen-off rows on battery: $(line sleepb)"
     case "$(kp sleep_wakes)" in *"$(printf '\tv=120\tunit=per_h_off\twin_min=60\tq=ok\twhy=-\t')"*"$(printf '\tsrc=kstate\tn=120')") ;; *) fail "$AWKN/$SHL: sleep wakes: $(kp sleep_wakes)" ;; esac
@@ -9553,6 +9578,16 @@ for AWKN in mawk original-awk busybox; do
   done
 done
 [ "$n" -ge 2 ] || fail "fewer than two awk/shell pairs ran"
+# A six-minute phase of one percent step still has its current; one whose current came from the
+# samples, or whose counter covers half of it, has none.
+CAP2="$T/asb_log_full_day_2"; mkdir -p "$CAP2"
+{ printf '#phase\tstart\tend\tstart_pct\tend_pct\n'
+  row active $((S0)) $((S0 + 3600)) 90 84 100 300 sampled
+  row idle $((S0 + 3600)) $((S0 + 3960)) 84 83 90 260 cc
+  row post_wake $((S0 + 3960)) $((S0 + 4560)) 83 83 100 400 cc
+  row post_wake $((S0 + 4560)) $((S0 + 5160)) 83 82 100 400 soc; } > "$CAP2/phase_ledger.tsv"
+out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP2" 2>&1 | grep '^phase	')"
+[ "$out" = "$(printf 'phase\tname=active\tmin=60\tdrop=6\tpctph=6.0\nphase\tname=post_wake\tmin=20\tdrop=1\tpctph=3.0\nphase\tname=idle\tmin=6\tdrop=1\tpctph=10.0\tma=260')" ] || fail "phase currents of a short capture: $out"
 # No snapshot pair reproduces the report's rate: no window, and no per-screen-on-hour figure
 # made of the whole capture's ratio. A report without "this capture" keeps the old figure.
 sed -i 's/^governor_cpu_ms=2050$/governor_cpu_ms=3050/' "$CAP/snapshot_$((S0 + 3600)).txt"

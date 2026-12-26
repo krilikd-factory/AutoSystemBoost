@@ -59,7 +59,7 @@
 #             30+ min on battery, from wake_kernel_delta.tsv)
 #   prof     name=<profile>  on_min=<n>  off_min=<n>  on_pctph=<x.x>  off_pctph=<x.x>
 #   scr      on_pctph=<x.x>  off_pctph=<x.x>  on_min=<n>  off_min=<n>
-#   phase    name=<p>  min=<n>  drop=<signed n>  pctph=<x.x>   (up to 10 rows, longest first)
+#   phase    name=<p>  min=<n>  drop=<signed n>  pctph=<x.x>  [ma=<n>]   (up to 10 rows, longest first; ma by the charge counter)
 #   chg      min=<n>  gain=<n>  sess=<n>
 #   ltpo     n=<n>  min=<n>  basis=<capture|lifetime>  [state=covered]   (touch idle covers it)
 #   aod      lit=<n>  of=<n>
@@ -1546,6 +1546,7 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       if (dd <= 0) next
       dur[ph] += dd; drop[ph] += d; seen[ph] = 1
       cc = (NF >= 18 && $18 == "cc" && $17 ~ /^[0-9]+$/) ? $17 * dd / 3600 : -1
+      if (cc >= 0) { ccs[ph] += dd; ccm[ph] += cc }
       scron = (ph ~ /_scr$/ || ph == "active" || ph == "gaming" || ph == "post_wake" || ph == "charging_active")
       if (scron || sos == "") sos = scron ? 0 : $2
       else if (sos == 0) sos = $2
@@ -1587,7 +1588,10 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       for (i = 1; i <= np; i++) {
         p = ord[i]
         r = (drop[p] > 0) ? drop[p] * 3600 / dur[p] : 0
-        printf "phase\tname=%s\tmin=%d\tdrop=%d\tpctph=%.1f\n", p, dur[p] / 60, drop[p], r
+        # A short phase is one or two percent steps, 0 or 30 %/h at random; the charge counter
+        # gives its current when it covered four fifths of the phase.
+        ma = (p !~ /^charging/ && ccs[p] >= 0.8 * dur[p]) ? int(ccm[p] * 3600 / ccs[p] + 0.5) : 0
+        printf "phase\tname=%s\tmin=%d\tdrop=%d\tpctph=%.1f%s\n", p, dur[p] / 60, drop[p], r, (ma > 0 ? "\tma=" ma : "")
       }
     }' 2>/dev/null
 fi
