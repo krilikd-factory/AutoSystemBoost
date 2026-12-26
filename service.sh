@@ -3286,7 +3286,7 @@ apply_logd_props() {
   for _lgk in persist.logd.size persist.logd.size.radio persist.logd.size.system \
               persist.logd.size.crash persist.logd.size.kernel persist.logd.size.security; do
     [ "$(getprop "$_lgk" 2>/dev/null)" = 32K ] || continue
-    _lgv="$(awk -F'|' -v k="$_lgk" '$1 == "prop" && $2 == k { print $3; exit }' "$ASB_BASELINE" 2>/dev/null)"
+    _lgv="$(awk -F'|' -v k="$_lgk" '$1 == "prop" && $2 == k { print $3; exit }' "${ASB_BASELINE:-/data/adb/asb/baseline.txt}" 2>/dev/null)"
     case "$_lgv" in
       ''|32K) resetprop -p --delete "$_lgk" >/dev/null 2>&1 ;;
       *) setprop "$_lgk" "$_lgv" 2>/dev/null ;;
