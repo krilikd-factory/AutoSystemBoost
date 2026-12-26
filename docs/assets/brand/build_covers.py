@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""Animated README covers for the three KRILIKD Factory projects.
+"""Animated README covers and the "one system" link row of the KRILIKD Factory projects.
 
-usage: python3 build_covers.py ASB_ROOT KRIZYGISK_ROOT KERNEL_ROOT   (run from this directory)
+usage: python3 build_covers.py ASB_ROOT KRIZYGISK_ROOT KERNEL_ROOT      (run from this directory)
+       python3 build_covers.py --row KEY OUT_DIR [--attached]            (the link row alone)
 
 Each cover is the project's own banner (docs/assets/banner.png; KriZygisk: docs/assets/banner-post.png,
 the Telegram release banner with the feature pills, written to readme-cover.svg; not the module
-card cover banner.png) with
-light that moves over it, and under it one shared strip, "one system": KRILIKD Kernel ->
-(exec gate) -> KriZygisk -> (Zygisk) -> AutoSystemBoost -> (wakeup blocker, Re-Kernel, SDP 900)
--> back to the kernel, with signals running along the links and the project of that README lit.
-Writes docs/assets/readme-banner.svg (the banner) and docs/assets/readme-link-1..3.svg (the strip,
-cut into three equal tiles: kernel, KriZygisk, ASB) in each repository. Links inside an SVG shown
-through <img> do nothing on GitHub and image maps are stripped, so the README puts the three tiles
-side by side, each wrapped in a link to its project: a tap on a project card opens that repository.
+card cover banner.png) with light that moves over it. Under it goes one shared strip, "one system":
+the five projects as cards in the order of the layers on the phone (projects.py) - KRILIKD Kernel,
+KriSUFS, KriZygisk, KRINTEGRITY, AutoSystemBoost - joined by running arrows, and AutoSystemBoost's
+path back to the kernel (wakeup blocker, Re-Kernel, SDP 900), with the project of that README lit.
+Writes docs/assets/readme-banner.svg (the banner) and docs/assets/readme-stack-1..5.svg (the strip,
+cut into five equal tiles, one per project) in each repository. Links inside an SVG shown through
+<img> do nothing on GitHub and image maps are stripped, so the README puts the five tiles side by
+side, each 20% wide and wrapped in a link to its project: a tap on a card opens that repository.
+The markup of the row is printed.
 The README gives every piece align="top" (vertical-align: top): without it each image line keeps
 room for text descenders and a gap opens between the banner and the strip. The banner has only its
-top corners rounded and the strip only its bottom ones, so the four images read as one cover.
-Rename the files when the design changes: GitHub's image proxy may keep serving an old file.
+top corners rounded and the strip only its bottom ones, so the six images read as one cover.
+
+--row writes only the five tiles for project KEY (kernel, krisufs, krizygisk, krintegrity, asb)
+into OUT_DIR: for a repository that keeps its own banner, as KRINTEGRITY and KriSUFS do. The strip
+then stands alone, all four corners rounded; with --attached it has square top corners and joins a
+banner of this generator above it.
+Rename the files when the design changes: GitHub's image proxy may keep serving an old file
+(the three-card strip was readme-link-1..3.svg).
 
 GitHub shows README SVGs through <img>: no scripts and no other files, so the banner and the
 icons are embedded as data URIs; motion is CSS keyframes and SMIL, both of which work there.
@@ -30,9 +38,16 @@ from pathlib import Path
 
 from PIL import Image
 
-W, H_BANNER, H = 1672, 941, 1225
+from projects import NAMES_EN, ORDER, PROJECTS
+
+W, H_BANNER = 1672, 941
+N = len(ORDER)
+TILE_W = W / N
+CARD_W, CARD_H = 296, 172
+CARD_Y = H_BANNER + 54
+RET_Y = CARD_Y + CARD_H + 40          # ASB's path back to the kernel, under the cards
+H = RET_Y + 46
 H_RAIL = H - H_BANNER
-TILE_W = W / 3
 FONT = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 HERE = Path(__file__).resolve().parent
 
@@ -46,16 +61,11 @@ def jpeg_uri(path, size, quality=80, bg=(4, 20, 15)):
     return f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode()}"
 
 
-ICONS = {k: jpeg_uri(HERE / f"icon_{k}.png", (160, 160), 86) for k in ("kernel", "krizygisk", "asb")}
+ICONS = {k: jpeg_uri(HERE / PROJECTS[k]["icon"], (160, 160), 86) for k in ORDER}
 
-NODES = (  # key, centre x, name, line under the name
-    ("kernel", 286, "KRILIKD Kernel", "GKI · KernelSU-Next · SUSFS"),
-    ("krizygisk", 836, "KriZygisk", "Zygisk + ZN API · hiding"),
-    ("asb", 1386, "AutoSystemBoost", "Smart mode · DSP · thermal"),
-)
-CARD_W, CARD_H, CARD_Y = 440, 124, 996
-LINK_Y = CARD_Y + CARD_H / 2
-RET_Y = 1180
+SUBS = {"kernel": "GKI · KernelSU-Next · SUSFS", "krisufs": "SUSFS root hiding", "krizygisk": "Zygisk + ZN API · hiding",
+        "krintegrity": "Play Integrity · TEE", "asb": "Smart mode · DSP · thermal"}
+NODES = tuple((k, TILE_W / 2 + i * TILE_W, PROJECTS[k]["name"], SUBS[k]) for i, k in enumerate(ORDER))  # key, centre x, name, line
 
 
 def defs(banner_uri):
@@ -63,6 +73,7 @@ def defs(banner_uri):
   <defs>
     <clipPath id="frame"><rect width="{W}" height="{H_BANNER + 80}" rx="28"/></clipPath>
     <clipPath id="railframe"><rect y="{H_BANNER - 80}" width="{W}" height="{H_RAIL + 80}" rx="28"/></clipPath>
+    <clipPath id="railalone"><rect y="{H_BANNER}" width="{W}" height="{H_RAIL}" rx="28"/></clipPath>
     {banner_uri and f'<image id="art" href="{banner_uri}" width="{W}" height="{H_BANNER}" preserveAspectRatio="xMidYMid slice"/>' or ''}
     <!-- bright parts of the banner (letters, strands, traces, glass) become the mask for the light -->
     <filter id="bright" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
@@ -97,15 +108,15 @@ def defs(banner_uri):
       <feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <filter id="blur"><feGaussianBlur stdDeviation="14"/></filter>
-    <clipPath id="icon"><rect width="92" height="92" rx="22"/></clipPath>
+    <clipPath id="icon"><rect width="84" height="84" rx="20"/></clipPath>
   </defs>"""
 
 
 STYLE = f"""
   <style>
     .t {{ font-family: {FONT}; fill: #ecfdf5; }}
-    .name {{ font-size: 30px; font-weight: 800; }}
-    .sub {{ font-size: 19px; fill: #9fd8c2; }}
+    .name {{ font-size: 27px; font-weight: 800; }}
+    .sub {{ font-size: 18px; fill: #9fd8c2; }}
     .lbl {{ font-size: 19px; font-weight: 700; fill: #6ee7b7; letter-spacing: .3px; }}
     .cap {{ font-size: 16px; font-weight: 700; fill: #6ee7b7; letter-spacing: 3px; }}
     .flow {{ stroke-dasharray: 8 10; animation: flow 1.4s linear infinite; }}
@@ -201,29 +212,30 @@ def particles(points):
             'filter="url(#glow)"/>' for i, (x, y) in enumerate(points)]
 
 
-def rail(current):
-    out = [f'<rect y="{H_BANNER}" width="{W}" height="{H - H_BANNER}" fill="url(#rail)"/>',
-           f'<rect y="{H_BANNER}" width="{W}" height="2" fill="url(#seam)"/>',
-           motion_dot(f"M0 {H_BANNER + 1} L{W} {H_BANNER + 1}", 4.5, 0, 8),
-           f'<text class="t cap" x="{W / 2}" y="{H_BANNER + 34}" text-anchor="middle">ONE SYSTEM · ОДНА СИСТЕМА</text>']
+def rail(current, alone=False, tile=None):
+    """The strip. tile: draw only that card's icon (the other cards lie outside that tile)."""
+    out = [f'<rect y="{H_BANNER}" width="{W}" height="{H - H_BANNER}" fill="url(#rail)"/>']
+    if not alone:
+        out += [f'<rect y="{H_BANNER}" width="{W}" height="2" fill="url(#seam)"/>',
+                motion_dot(f"M0 {H_BANNER + 1} L{W} {H_BANNER + 1}", 4.5, 0, 8)]
+    out.append(f'<text class="t cap" x="{W / 2}" y="{H_BANNER + 34}" text-anchor="middle">ONE SYSTEM · ОДНА СИСТЕМА</text>')
     xs = {k: x for k, x, *_ in NODES}
-    # links: kernel -> KriZygisk -> ASB, and ASB -> kernel under the cards
-    a, b, c = xs["kernel"] + CARD_W / 2, xs["krizygisk"] - CARD_W / 2, xs["krizygisk"] + CARD_W / 2
-    d = xs["asb"] - CARD_W / 2
-    links = [(f"M{a + 6} {LINK_Y} L{b - 8} {LINK_Y}", "exec gate", (a + b) / 2),
-             (f"M{c + 6} {LINK_Y} L{d - 8} {LINK_Y}", "Zygisk", (c + d) / 2)]
-    for path, label, mid in links:
+    link_y = CARD_Y + CARD_H / 2
+    # the layers in their order: an arrow from each card to the next
+    for i in range(N - 1):
+        a, b = xs[ORDER[i]] + CARD_W / 2, xs[ORDER[i + 1]] - CARD_W / 2
+        path = f"M{a + 4:.1f} {link_y} L{b - 9:.1f} {link_y}"
         out.append(f'<path d="{path}" stroke="#34d399" stroke-width="3" fill="none" class="flow"/>')
-        out.append(f'<path d="M{path.split("L")[1].split()[0]} {LINK_Y - 7} l10 7 l-10 7" stroke="#34d399" stroke-width="3" '
+        out.append(f'<path d="M{b - 14:.1f} {link_y - 7} l10 7 l-10 7" stroke="#34d399" stroke-width="3" '
                    'fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
-        out.append(f'<text class="t lbl" x="{mid}" y="{LINK_Y - 14}" text-anchor="middle">{label}</text>')
-        out.append(motion_dot(path, 1.6))
-    back = (f"M{xs['asb']} {CARD_Y + CARD_H + 4} L{xs['asb']} {RET_Y} L{xs['kernel']} {RET_Y} "
-            f"L{xs['kernel']} {CARD_Y + CARD_H + 10}")
+        out.append(motion_dot(path, 1.2, i * .3, 7))
+    # AutoSystemBoost -> kernel, under the cards
+    back = (f"M{xs['asb']:.1f} {CARD_Y + CARD_H + 4} L{xs['asb']:.1f} {RET_Y} L{xs['kernel']:.1f} {RET_Y} "
+            f"L{xs['kernel']:.1f} {CARD_Y + CARD_H + 10}")
     out.append(f'<path d="{back}" stroke="#34d399" stroke-opacity=".8" stroke-width="3" fill="none" class="flow"/>')
-    out.append(f'<path d="M{xs["kernel"] - 7} {CARD_Y + CARD_H + 16} l7 -10 l7 10" stroke="#34d399" stroke-width="3" '
+    out.append(f'<path d="M{xs["kernel"] - 7:.1f} {CARD_Y + CARD_H + 16} l7 -10 l7 10" stroke="#34d399" stroke-width="3" '
                'fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
-    out.append(motion_dot(back, 3.2, .4))
+    out.append(motion_dot(back, 3.6, .4))
     pill = "wakeup blocker · Re-Kernel · SDP 900 mA"
     out.append(f'<rect x="{W / 2 - 250}" y="{RET_Y - 21}" width="500" height="42" rx="21" fill="#071a15" stroke="#34d399" '
                'stroke-opacity=".7" stroke-width="2"/>')
@@ -232,20 +244,21 @@ def rail(current):
         on = key == current
         x0 = x - CARD_W / 2
         if on:
-            out.append(f'<rect class="halo" x="{x0 - 6}" y="{CARD_Y - 6}" width="{CARD_W + 12}" height="{CARD_H + 12}" '
+            out.append(f'<rect class="halo" x="{x0 - 6:.1f}" y="{CARD_Y - 6}" width="{CARD_W + 12}" height="{CARD_H + 12}" '
                        'rx="26" fill="none" stroke="#5eead4" stroke-width="4" filter="url(#glow)"/>')
-        out.append(f'<rect x="{x0}" y="{CARD_Y}" width="{CARD_W}" height="{CARD_H}" rx="22" fill="url(#card)" '
+        out.append(f'<rect x="{x0:.1f}" y="{CARD_Y}" width="{CARD_W}" height="{CARD_H}" rx="22" fill="url(#card)" '
                    f'stroke="{"#6ee7b7" if on else "#1f5a48"}" stroke-width="{3 if on else 2}"/>')
-        out.append(f'<g transform="translate({x0 + 16} {CARD_Y + 16})"><g clip-path="url(#icon)">'
-                   f'<image href="{ICONS[key]}" x="-12" y="-12" width="116" height="116"/></g></g>')
-        out.append(f'<text class="t name" x="{x0 + 124}" y="{CARD_Y + 56}"{" fill=\"#a7f3d0\"" if on else ""}>{name}</text>')
-        out.append(f'<text class="t sub" x="{x0 + 124}" y="{CARD_Y + 90}">{sub}</text>')
+        if tile is None or ORDER[tile] == key:
+            out.append(f'<g transform="translate({x - 42:.1f} {CARD_Y + 16})"><g clip-path="url(#icon)">'
+                       f'<image href="{ICONS[key]}" x="-10" y="-10" width="104" height="104"/></g></g>')
+        out.append(f'<text class="t name" x="{x:.1f}" y="{CARD_Y + 131}" text-anchor="middle"{" fill=\"#a7f3d0\"" if on else ""}>{name}</text>')
+        out.append(f'<text class="t sub" x="{x:.1f}" y="{CARD_Y + 157}" text-anchor="middle">{sub}</text>')
         if not on:  # "opens another repository"
             ax, ay = x0 + CARD_W - 34, CARD_Y + 18
-            out.append(f'<path d="M{ax} {ay + 16} l14 -14 m-9 0 h9 v9" stroke="#6ee7b7" stroke-opacity=".75" '
+            out.append(f'<path d="M{ax:.1f} {ay + 16} l14 -14 m-9 0 h9 v9" stroke="#6ee7b7" stroke-opacity=".75" '
                        'stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
         if on:
-            out.append(f'<circle cx="{x0 + CARD_W - 26}" cy="{CARD_Y + 26}" r="7" fill="#34d399" filter="url(#glow)">'
+            out.append(f'<circle cx="{x0 + CARD_W - 26:.1f}" cy="{CARD_Y + 26}" r="7" fill="#34d399" filter="url(#glow)">'
                        '<animate attributeName="opacity" values="1;.25;1" dur="1.6s" repeatCount="indefinite"/></circle>')
     return "\n".join(out)
 
@@ -263,27 +276,45 @@ def cover(banner, current, fx, label):
 """
 
 
-def rail_tile(current, i):
-    """One third of the strip: the whole strip is drawn, the viewBox shows tile i (0, 1, 2)."""
+def rail_tile(current, i, alone=False):
+    """One fifth of the strip: the whole strip is drawn, the viewBox shows tile i (0..4)."""
     key, _, name, _ = NODES[i]
+    frame = (f'<rect x="1" y="{H_BANNER + 1}" width="{W - 2}" height="{H_RAIL - 2}" rx="27"' if alone else
+             f'<rect x="1" y="{H_BANNER - 80}" width="{W - 2}" height="{H_RAIL + 79}" rx="27"')
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{TILE_W:.2f}" height="{H_RAIL}" viewBox="{i * TILE_W:.2f} {H_BANNER} {TILE_W:.2f} {H_RAIL}" role="img" aria-label="{name}: open the repository">
   <!-- generated by AutoSystemBoost docs/assets/brand/build_covers.py; edit the script, not this file -->{defs("")}{STYLE}
-  <g clip-path="url(#railframe)">
-    {rail(current)}
+  <g clip-path="url(#{"railalone" if alone else "railframe"})">
+    {rail(current, alone, i)}
   </g>
-  <rect x="1" y="{H_BANNER - 80}" width="{W - 2}" height="{H_RAIL + 79}" rx="27" fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
+  {frame} fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
 </svg>
 """
 
 
-SYSTEM = ("one system with KRILIKD Kernel (exec gate), KriZygisk (Zygisk) and AutoSystemBoost "
-          "(wakeup blocker, Re-Kernel, SDP 900 mA)")
+def write_row(current, outdir, alone=False, src="docs/assets"):
+    """The five tiles of the strip for one project; returns the README markup of the row."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    cells = []
+    for i, key in enumerate(ORDER):
+        tile = outdir / f"readme-stack-{i + 1}.svg"
+        tile.write_text(rail_tile(current, i, alone), encoding="utf-8")
+        print(f"{tile}: {tile.stat().st_size // 1024} KB")
+        cells.append(f'<a href="{PROJECTS[key]["repo"]}"><img src="{src}/{tile.name}" alt="{PROJECTS[key]["name"]}" '
+                     f'width="{100 / N:g}%" align="top"></a>')
+    return "".join(cells)
+
+
+SYSTEM = "one system of five: " + NAMES_EN
 
 
 def main():
-    if len(sys.argv) != 4:
+    args = sys.argv[1:]
+    if args[:1] == ["--row"] and len(args) in (3, 4) and args[1] in ORDER and args[3:] in ([], ["--attached"]):
+        print(write_row(args[1], Path(args[2]).resolve(), alone=not args[3:]))
+        return
+    if len(args) != 3:
         raise SystemExit(__doc__)
-    asb, kz, kernel = (Path(p).resolve() for p in sys.argv[1:])
+    asb, kz, kernel = (Path(p).resolve() for p in args)
     jobs = ((asb / "docs/assets/banner.png", asb / "docs/assets/readme-banner.svg", "asb", asb_fx(),
              "AutoSystemBoost for OnePlus: " + SYSTEM),
             (kz / "docs/assets/banner-post.png", kz / "docs/assets/readme-cover.svg", "krizygisk", krizygisk_fx(),
@@ -292,12 +323,9 @@ def main():
              "KRILIKD Kernel for OnePlus: " + SYSTEM))
     for banner, out, key, fx, label in jobs:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(cover(banner, key, fx, label))
+        out.write_text(cover(banner, key, fx, label), encoding="utf-8")
         print(f"{out}: {out.stat().st_size // 1024} KB")
-        for i in range(3):
-            tile = out.with_name(f"readme-link-{i + 1}.svg")   # unchanged strip: same names
-            tile.write_text(rail_tile(key, i))
-            print(f"{tile}: {tile.stat().st_size // 1024} KB")
+        print(write_row(key, out.parent))
 
 
 if __name__ == "__main__":
