@@ -22568,6 +22568,8 @@ const APPLY_MODE = {
   smart_goal:APPLY_LIVE, smart_media_guard:APPLY_LIVE, auto_battery_enable:APPLY_LIVE,
   heavy_prime_escape:APPLY_LIVE, prime_escape_burst_s:APPLY_LIVE, prime_escape_rest_s:APPLY_LIVE,
   wakelock_fitness:APPLY_LIVE, ltpo_video:APPLY_LIVE, ltpo_peak_force:APPLY_LIVE, ltpo_idle_speed:APPLY_LIVE,
+  /* Saved from Monitor and the Smart desk, not from a card; the governor reads both on its reload. */
+  smart_ws_pins:APPLY_LIVE, smart_last_until:APPLY_LIVE,
   smart_lab:APPLY_LIVE, smart_lab_mem:APPLY_LIVE, profile_class_auto:APPLY_LIVE, smart_records_balanced:APPLY_LIVE,
   charge_aware_enable:APPLY_LIVE, night_charge_enable:APPLY_LIVE, night_charge_start:APPLY_LIVE, night_charge_end:APPLY_LIVE, cool_gaming:APPLY_LIVE, bat_suppress_gaming:APPLY_LIVE,
   night_quiet_enable:APPLY_LIVE, night_modem_idle:APPLY_LIVE, net_screen_off_lte:APPLY_LIVE, net_lte_light:APPLY_LIVE, net_calls_2g:APPLY_LIVE, sustained_temp_mode:APPLY_LIVE,
@@ -24169,6 +24171,7 @@ async function cfgSet(key, val, ctl) {
                     /* Read by the governor on reload like the rest of this list. Its card
                      * said "applies immediately" while the toast sent the user to reboot. */
                     'smart_media_guard',
+                    'smart_lab','smart_lab_mem','smart_records_balanced','profile_class_auto',
                     /* Prime-core lift: the governor reads all three on reload. */
                     'heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s',
                     /* Plan B4: the Auto Battery levels and the static Quiet Night hours. */
@@ -24696,8 +24699,9 @@ async function cfgSet(key, val, ctl) {
           (ds === 'restore_failed' ? T('t_cfg_restore_failed', 'original value could not be restored') :
            T('t_cfg_write_rejected', 'the ROM did not confirm the setting')), 'err');
       }
-    } else if (/^smart_/.test(key) && applyModeOf(key) === APPLY_LIVE && typeof SL_CLASSES !== 'undefined') {
-      /* 14.12: no reboot, no DSP label for value 3 */
+    } else if (typeof SL_CLASSES !== 'undefined' && (key === 'smart_trust' || SL_CLASSES.some(function (x) { return x[1] === key; }))) {
+      /* 14.12: no reboot, no DSP label for value 3. Only the desk's own switches: any other
+       * smart_ key would be reported here under the name of Full trust. */
       const c = SL_CLASSES.filter(function (x) { return x[1] === key; })[0], lv = SL_LEVELS[Number(val)];
       toast('\u2713 ' + (c ? T(c[2], c[3]) + ': ' + (lv ? T(lv[0], lv[1]) : val) : T('sl_trust', 'Full trust') + ': ' + (val === '1' ? T('cfg_sw_on', 'On') : T('cfg_sw_off', 'Off'))) + T('t_cfg_live', ' \u00b7 applied'), 'good');
     } else if (BLUR_KEYS.indexOf(key) >= 0) {
@@ -24710,7 +24714,15 @@ async function cfgSet(key, val, ctl) {
       }
       toast(cfgToastText(key, val) + T('t_cfg_audio_reboot', ' \u00b7 reboot to apply'), cfgToastType(key));
     } else {
-      toast(cfgToastText(key, val) + T('t_cfg_saved', ' \u00b7 reboot to apply'), cfgToastType(key));
+      /* The card and the toast answer from the same table. A setting that waits for the next
+       * screen-off says that instead: with the page open the screen is on, and nothing has
+       * changed yet. */
+      const waits = (key === 'net_screen_off_lte' && String(val) === '1') || (key === 'wifi_powersave' && String(val) === 'screen_off');
+      const how = applyModeOf(key);
+      toast(cfgToastText(key, val) + (waits ? T('t_cfg_screenoff', ' \u00b7 acts while the screen is off')
+        : how === APPLY_LIVE ? T('t_cfg_live', ' \u00b7 applied')
+        : how === APPLY_NEXT ? T('t_cfg_next', ' \u00b7 restart the app')
+        : T('t_cfg_saved', ' \u00b7 reboot to apply')), cfgToastType(key));
     }
   } else {
     /* Show the reason, not just the fact.

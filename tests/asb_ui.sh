@@ -22997,6 +22997,57 @@ out="$(node "$T/t.js" "$WEB" "$ROOT")" || fail "$out"
 echo "PASS webui slider ends: the writer accepts the lowest and the highest position of every slider ($out)"
 )
 
+t_webui_save_toast_truth_runtime() (
+# The confirmation answers like the card. Every setting of the REAL page is saved with every
+# value it offers (root calls answer empty and accepted): one the card calls immediate never
+# asks for a reboot, one that waits for the screen to go off says that, and the Full trust
+# label belongs to Full trust alone. Trimming background apps is left out: its safe and
+# aggressive steps have a boot part of their own.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui save toast: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui save toast: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/t.js" <<'JS'
+const rp = require('./rp.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rp.open(process.argv[2], {});
+  const r = await s.p.evaluate(async () => {
+    const out = []; let got = [];
+    const real = window.toast; window.toast = m => { got.push(String(m)); };
+    window.cfgRender = () => {}; window.cfgRuleNotice = () => {};
+    /* A stored value the card cannot offer is not a save this page can make. */
+    const offers = it => it.type === 'bool' ? ['1', '0'] : it.opts ? it.opts.map(x => String(Array.isArray(x) ? x[0] : x)) : it.min != null ? [String(it.min)] : [];
+    const todo = CFG_ITEMS.map(it => [it.key, offers(it)]).concat([['smart_trust', ['1', '0']], ['smart_ws_pins', ['com.example.app', 'none']], ['smart_last_until', ['22:30', 'off']]], SL_CLASSES.map(c => [c[1], ['0', '3']]));
+    let saves = 0;
+    for (const [key, vals] of todo) for (const v of vals) {
+      if (key === 'BG_TRIM_LEVEL' && /safe|aggressive/.test(v)) continue;
+      got = []; saves++;
+      await Promise.race([cfgSet(key, v, null), new Promise(r => setTimeout(r, 4000))]);
+      out.push({ key, v, live: applyModeOf(key) === APPLY_LIVE, t: got.join(' | ') });
+    }
+    window.toast = real;
+    return { out, saves };
+  });
+  chk(r.saves > 250, 'only ' + r.saves + ' saves were made');
+  for (const x of r.out) {
+    if (x.live) chk(!/reboot/i.test(x.t), x.key + '=' + x.v + ' is immediate on its card and says: ' + x.t);
+    chk(/Full trust/.test(x.t) === (x.key === 'smart_trust'), x.key + '=' + x.v + ' says: ' + x.t);
+  }
+  const say = (k, v) => (r.out.filter(x => x.key === k && x.v === v)[0] || {}).t || '';
+  for (const [k, v, re] of [['net_screen_off_lte', '1', /while the screen is off/], ['net_screen_off_lte', '0', /applied/], ['wifi_powersave', 'screen_off', /while the screen is off/],
+    ['smart_lab', '0', /applied/], ['profile_class_auto', '1', /applied/], ['smart_ws_pins', 'none', /applied/], ['smart_last_until', 'off', /applied/], ['audio_dac_hifi', '1', /reboot/]])
+    chk(re.test(say(k, v)), k + '=' + v + ' says: ' + say(k, v));
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" || fail 'see above'
+echo 'PASS webui save toast: a setting its card calls immediate never asks for a reboot, a screen-off setting says so, Full trust names only itself'
+)
+
 t_webui_hidden_attribute_contract() (
 # test57 screenshot (owner, 04.12): the Infirmary showed "Calls without 3G" as an empty frame
 # and "Google features on the Chinese ROM" with an empty chip and an empty button. Both cards
