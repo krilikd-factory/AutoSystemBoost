@@ -6942,28 +6942,54 @@ _fz_live="$(settings get global cached_apps_freezer 2>/dev/null)"
 # test52 printed "frozen now: 0 of 0": the per-app cgroups are not always at the cgroup v2
 # root. Try the layouts Android uses (v2 root, v2 under apps/, the v1 freezer) and say which
 # one answered; with none of them there is no count to give, which is not the same as 0.
-_fz_n=""; _fz_all=""; _fz_src=""
+# A freeze shows in one of three places: cgroup.freeze of the process, cgroup.freeze of its uid
+# (the process file then stays 0), or "frozen 1" in the process's cgroup.events. Counting the
+# first alone read "0 of N" on ROMs that freeze a whole uid. grep and not awk opens the files: a
+# process that ends between the glob and the read must not stop the count.
+_fz_scan() {  # cgroup root; prints: frozen by any signal, on the process, on its uid, by cgroup.events, processes readable
+  grep -H '[01]' "$1"/uid_*/cgroup.freeze "$1"/uid_*/pid_*/cgroup.freeze "$1"/uid_*/pid_*/cgroup.events 2>/dev/null | awk -F: '
+    { d = $1; sub(/\/[^\/]*$/, "", d) }
+    d !~ /\/pid_[^\/]*$/ { if ($2 == "1") U[d] = 1; next }
+    { P[d] = 1 }
+    $1 ~ /cgroup\.freeze$/ && $2 == "1" { F[d] = 1 }
+    $2 == "frozen 1" { E[d] = 1 }
+    END { for (d in P) { u = d; sub(/\/pid_[^\/]*$/, "", u); r++
+        if (d in F) f++; if (u in U) q++; if (d in E) e++
+        if ((d in F) || (u in U) || (d in E)) n++ }
+      print n + 0, f + 0, q + 0, e + 0, r + 0 }'
+}
+_fz_n=""; _fz_all=""; _fz_src=""; _fz_how=""; _fz_seen=0
 for _fz_root in /sys/fs/cgroup /sys/fs/cgroup/apps; do
   ls -d "$_fz_root"/uid_*/pid_* >/dev/null 2>&1 || continue
   _fz_all="$(ls -d "$_fz_root"/uid_*/pid_* 2>/dev/null | wc -l | tr -d ' ')"
-  _fz_n="$(cat "$_fz_root"/uid_*/pid_*/cgroup.freeze 2>/dev/null | grep -c '^1$')"
+  read -r _fz_n _fz_p _fz_u _fz_e _fz_seen <<EOF_FZ
+$(_fz_scan "$_fz_root")
+EOF_FZ
+  _fz_how="; on the process $_fz_p, on its uid $_fz_u, by cgroup.events $_fz_e"
   _fz_src="${_fz_root#/sys/fs/cgroup}"; _fz_src="cgroup v2${_fz_src:+ $_fz_src}"
   break
 done
 if [ -z "$_fz_src" ] && [ -r /dev/freezer/frozen/cgroup.procs ]; then
   _fz_n="$(grep -c . /dev/freezer/frozen/cgroup.procs 2>/dev/null)"
   _fz_un="$(grep -c . /dev/freezer/unfrozen/cgroup.procs 2>/dev/null)"
-  _fz_all="$(( ${_fz_n:-0} + ${_fz_un:-0} ))"
+  _fz_all="$(( ${_fz_n:-0} + ${_fz_un:-0} ))"; _fz_seen="$_fz_all"
   _fz_src="cgroup v1 freezer"
 fi
 _fz_dc="$(device_config get activity_manager_native_boot use_freezer 2>/dev/null)"
 case "$_fz_dc" in true|false) : ;; *) _fz_dc="unset" ;; esac
 if [ -n "$_fz_src" ]; then
-  _fz_now="frozen now: ${_fz_n:-0} of ${_fz_all:-0} app processes ($_fz_src)"
+  _fz_now="frozen now: ${_fz_n:-0} of ${_fz_all:-0} app processes ($_fz_src$_fz_how)"
 else
   _fz_now="frozen now: not exposed (no per-app freezer cgroup found)"
 fi
 NOTE "app_freezer = $(cfg app_freezer)  ·  live: ${_fz_live:-null} (null = ROM default)  ·  use_freezer: $_fz_dc  ·  $_fz_now"
+# "Not seen", never "broken": a ROM can suspend apps in a way no cgroup shows. Asked only where
+# an empty count means something - enough app processes whose state could be read, and a phone up
+# long enough for apps to have reached the cached state.
+_fz_up="$(cut -d. -f1 /proc/uptime 2>/dev/null)"; case "$_fz_up" in ''|*[!0-9]*) _fz_up=0 ;; esac
+if [ "$(cfg app_freezer)" = on ] && [ "${_fz_seen:-0}" -ge 40 ] && [ "${_fz_n:-0}" = 0 ] && [ "$_fz_up" -ge 1800 ]; then
+  P "  [WARN] app_freezer is on, but no frozen app was seen among $_fz_seen app processes - this ROM may freeze apps in a way the count cannot see, or not at all; to find out, set the freezer back to stock, reboot and compare this line"
+fi
 if [ -r /proc/sys/kernel/sched_schedstats ]; then
   NOTE "kernel_sched_stats = $(cfg kernel_sched_stats)  ·  live: $(cat /proc/sys/kernel/sched_schedstats 2>/dev/null)  ·  saved baseline: $(head -n 1 /data/adb/asb/kernel_sched_stats.prev 2>/dev/null || echo none)"
 else

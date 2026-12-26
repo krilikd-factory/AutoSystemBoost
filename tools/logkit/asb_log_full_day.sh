@@ -3582,6 +3582,8 @@ while : ; do
   # Kernel wake sources per screen-off stretch: read at the two ends of a stretch, a builtin
   # read on the ticks in between.
   command -v lk_wake_stretch_tick >/dev/null 2>&1 && lk_wake_stretch_tick "$_now"
+  # Frozen app processes, once an hour for each display state; not on a tick kept light for a game.
+  if [ "$_light" != 1 ] && command -v lk_freezer_row >/dev/null 2>&1; then lk_freezer_row "$_now"; fi
   # Five `settings get` calls for switches only a hand on the screen can change: screen-on only,
   # and every five minutes (test6: they ran on every tick).
   if [ "$LK_TICK_OFF" = 1 ]; then LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1))

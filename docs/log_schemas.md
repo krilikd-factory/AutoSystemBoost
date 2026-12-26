@@ -822,6 +822,12 @@ start: `name`, `mtime`, `process` (the first word of the `Cmdline:` line) and th
 nothing else of a tombstone is copied. A tick rewrites it when a tombstone is newer than the list
 (`test -nt`); the boot, change and end snapshots rewrite it too.
 
+`freezer_trace.tsv` counts the frozen app processes, one row an hour for each display state (a dark
+one after ten minutes of darkness): `epoch`, `screen` (`on`/`off`), `processes`, `frozen` (by any of
+the three signals below, each process once), `by_process` and `by_uid` (`cgroup.freeze` = 1 on the
+process or on its uid), `by_events` (`frozen 1` in the process's `cgroup.events`). No file on a phone
+without the per-app cgroups. asbdiag prints the same count on its `app_freezer` line.
+
 The stack snapshot in `stack_timeline.txt` (start, every boot, every change, end) also carries
 `sched_bore`, `sched_burst_*`, `io_scheduler.<sd*>` (the bracketed scheduler), `zram.<dev>=algo=<active>
 mm_stat=<orig> <compr> <mem_used>`, `tcp_congestion`, `krizygisk_diag:` with only the `+`/`-` lines and
