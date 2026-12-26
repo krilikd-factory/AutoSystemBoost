@@ -1147,6 +1147,36 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
          t { exit }' "$_DIR/_full_day_report.txt" 2>/dev/null
   fi
 fi
+# Sound lost to underruns (audio_xrun.tsv), one row per route. Only the growth of the same track
+# between two snapshots counts: a track seen for the first time may have lost its frames before the
+# capture. ms = lost frames at the track's own rate; an app that pauses its stream without stopping
+# it adds to them as well, so this is an upper bound for audible gaps. lean_* = the stretches in
+# which every governor sample (fsm_media_trace.tsv) was LIGHT_IDLE or DEEP_IDLE.
+if [ -s "$_DIR/audio_xrun.tsv" ]; then
+  _axf=/dev/null; [ -s "$_DIR/fsm_media_trace.tsv" ] && _axf="$_DIR/fsm_media_trace.tsv"
+  awk '
+    /^#/ { next }
+    FILENAME != ARGV[2] { split($0, q, "|"); if (q[4] != "" && q[4] != "-") { m++; T[m] = q[1] + 0; L[m] = (q[4] ~ /^(LIGHT|DEEP)_IDLE$/) } next }
+    { split($0, q, "\t")
+      if (q[10] !~ /^[0-9]+$/) { hidden++; next }
+      k = q[2] SUBSEP q[6] SUBSEP q[8]; r = q[4]
+      if ((k in F) && R[k] == r && q[10] + 0 >= F[k] && q[1] + 0 > E[k]) {
+        lean = 0; seen = 0
+        for (i = 1; i <= m; i++) if (T[i] > E[k] && T[i] <= q[1] + 0) { seen++; if (L[i]) lean++ }
+        lean = (seen > 0 && lean == seen)
+        d = q[10] - F[k]; ms = (q[9] + 0 > 0) ? d * 1000 / q[9] : 0
+        if (!(r in N)) order[++nr] = r
+        N[r] += 0; if (d > 0) N[r]++; M[r] += ms
+        if (!((r, E[k], q[1]) in once)) { once[r, E[k], q[1]] = 1; S[r] += q[1] - E[k]; if (lean) LS[r] += q[1] - E[k] }
+        if (lean) { if (d > 0) LN[r]++; LM[r] += ms }
+      }
+      F[k] = q[10] + 0; E[k] = q[1] + 0; R[k] = r }
+    END {
+      for (i = 1; i <= nr; i++) { r = order[i]
+        printf "axrun\troute=%s\tmin=%d\tn=%d\tms=%.1f\tlean_min=%d\tlean_n=%d\tlean_ms=%.1f\n", r, S[r] / 60, N[r], M[r], LS[r] / 60, LN[r], LM[r] }
+      if (!nr && hidden) print "axrun\tnot_exposed=1"
+    }' "$_axf" "$_DIR/audio_xrun.tsv" 2>/dev/null
+fi
 # Bluetooth codec / sample-rate timeline, the KRILIKD + KriZygisk stack and kernel sleep
 # (asb_log_stack.sh): rows btcodec, stackx, ksusp and ktomb, computed from the capture's own files.
 _lks_here="$(CDPATH= cd -- "$(dirname "$0")" 2>/dev/null && pwd)"

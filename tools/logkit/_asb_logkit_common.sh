@@ -4531,9 +4531,58 @@ lk_sample_audio() {
   rm -f "$_adf" 2>/dev/null
 }
 
+# The output threads that play something right now, out of `dumpsys media.audio_flinger`, and what
+# their tracks lost to underruns. The threads come idle ones first, so the head of the dump never
+# reached the one that plays. The track row is matched by its shape - server position in hex,
+# buffer, ready, fill letter, underrun frames - and not by column: the optional track type and the
+# space inside "pid/  uid" shift the columns. AudioFlinger's Local log repeats the table for tracks
+# long gone; only the "N Tracks" one is live. stdin: the dump; $1: audio_xrun.tsv to append to;
+# $2: "epoch<TAB>boot<TAB>phase<TAB>route<TAB>state". stdout: one line per thread.
+lk_af_playing() {
+  awk -v out="$1" -v pre="$2" '
+    function flush(   i) {
+      if (nm != "" && na > 0) {
+        printf "  af_thread name=%s type=%s rate=%s format=%s standby=%s effect_chains=%d active_tracks=%d underrun_frames=%s mixer_underruns=%s\n", \
+          nm, ty, rt, fm, sb, ec, na, (bad ? "not_exposed" : uf), mx
+        for (i = 1; i <= na; i++) printf "%s\t%s\t%s\t%s\t%s\n", pre, nm, ty, row[i], mx >> out
+        shown++
+      }
+      nm = ""; na = 0; uf = 0; bad = 0; live = 0; ec = 0; ty = rt = fm = sb = mx = "-"
+    }
+    BEGIN { flush() }
+    /^[ \t]*Output thread / { flush(); nm = $0; if (sub(/.*, name /, "", nm)) sub(/,.*/, "", nm); else nm = "?"
+      ty = $0; if (sub(/.* type [^(]*\(/, "", ty)) sub(/\).*/, "", ty); else ty = "-"; next }
+    /^[ \t]*[A-Z][A-Za-z]* thread 0x/ && !/FastMixer/ { flush(); next }
+    nm == "" { next }
+    /^ *Standby: / { sb = $2; next }
+    /^ *Sample rate: / { rt = $3; next }
+    /^ *HAL format: / { fm = $0; sub(/.*AUDIO_FORMAT_/, "", fm); sub(/\).*/, "", fm); gsub(/[ \t]/, "", fm); next }
+    /numTracks=.* underruns=[0-9]/ { mx = $0; sub(/.* underruns=/, "", mx); sub(/[^0-9].*/, "", mx); next }
+    /^ *[0-9]+ Tracks/ { live = 1; next }
+    /Effect Chains/ { ec = $1 + 0; live = 0; next }
+    /Local log/ { live = 0; next }
+    !live { next }
+    / F Underruns/ { hdr = 1; next }
+    {
+      a = 0
+      for (i = 2; i <= NF && i <= 5; i++) if ($i == "yes") { a = i; break }
+      if (!a) next
+      u = "not_exposed"; r = "-"
+      for (i = a + 1; i < NF; i++) if (length($i) == 8 && length($(i + 1)) == 8 && ($i $(i + 1)) ~ /^[0-9A-F]+$/) { r = $(i + 2); break }
+      if (hdr) for (i = NF - 4; i > a; i--)
+        if (length($i) == 8 && $i ~ /^[0-9A-F]+$/ && $(i + 1) ~ /^[0-9]+[re]?$/ && $(i + 2) ~ /^[0-9]+$/ && $(i + 3) ~ /^[IfFA?]$/ && $(i + 4) ~ /^[0-9]+[<*?]?$/) {
+          u = $(i + 4); sub(/[^0-9]$/, "", u); break }
+      if (u == "not_exposed") bad = 1; else uf += u
+      row[++na] = $(a - 1) "\t" r "\t" u
+    }
+    END { flush(); if (!shown) print "  <no output thread has an active track>" }'
+}
+
 lk_snapshot_audio() {
   _tag="$1"
   _af="$LK_OUT_DIR/audio_trace.txt"
+  # One dump for every reading of AudioFlinger below.
+  _lk_afd="$(lk_dumpsys_file media.audio_flinger)"
   {
     echo "===== AUDIO [$_tag] $(date -u '+%Y-%m-%dT%H:%M:%SZ') play=$LK_AUDIO_PLAY route=$LK_AUDIO_ROUTE ====="
     echo "# ASB audio / offload provenance (requested versus published state)"
@@ -4559,7 +4608,7 @@ lk_snapshot_audio() {
     echo "  asb.dsp.heat = $(tr '\n' ' ' < /dev/.asb/dsp_thermal 2>/dev/null)"
     if [ "$(lk_get_prop persist.asb.dsp.enable)" = "1" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
       . "$MODDIR/runtime/asb_dsp_live.sh"
-      echo "  asb.dsp.effect_live = $(asb_dsp_live_state)"
+      echo "  asb.dsp.effect_live = $(asb_dsp_live_state "$_lk_afd")"
     fi
     echo "# codec / offload props"
     for p in persist.bluetooth.a2dp_offload.disabled persist.vendor.bluetooth.a2dp_offload.disabled \
@@ -4576,7 +4625,7 @@ lk_snapshot_audio() {
     # unknown; the state emitted below preserves that distinction for a valid future A/B.
     # It is written into every capture rather than a one-off asbdiag run because both sides
     # of an A/B experiment need the same evidence fields.
-    _lk_af="$(lk_dumpsys media.audio_flinger 2>/dev/null | grep -m1 -iE 'Offload|Compress' | sed 's/^[[:space:]]*//' | cut -c1-70)"
+    _lk_af="$(cat "${_lk_afd:-/dev/null}" | grep -m1 -iE 'Offload|Compress' | sed 's/^[[:space:]]*//' | cut -c1-70)"
     _lk_pdis="$(lk_get_prop persist.bluetooth.a2dp_offload.disabled)"
     _lk_vdis="$(lk_get_prop persist.vendor.bluetooth.a2dp_offload.disabled)"
     echo "  audioflinger.thread = ${_lk_af:-<no offload/compress thread reported>}"
@@ -4590,12 +4639,12 @@ lk_snapshot_audio() {
     # The active track carries a portId; if that portId appears on an offload thread, the
     # association is verified rather than assumed. Where the dump does not expose it we say
     # unknown, which is the honest answer and keeps the field machine-readable.
-    _lk_port="$(lk_dumpsys media.audio_flinger 2>/dev/null \
+    _lk_port="$(cat "${_lk_afd:-/dev/null}" \
                 | grep -iE 'portId|port id' | grep -iE 'active|started' \
                 | grep -oE '[0-9]+' | head -1)"
     _lk_ofport=""
     if [ -n "$_lk_port" ]; then
-      lk_dumpsys media.audio_flinger 2>/dev/null \
+      cat "${_lk_afd:-/dev/null}" \
         | sed -n '/Offload/,/^$/p' | grep -q "$_lk_port" && _lk_ofport=1
     fi
     if [ -z "$_lk_af" ]; then
@@ -4641,8 +4690,17 @@ lk_snapshot_audio() {
     # 13290 and the codec in use never showed (fix148).
     lk_dumpsys bluetooth_manager 2>/dev/null | lk_bt_dump_filter \
       | grep -iE 'codec|sample_?rate|bits_?per|channel_?mode|LHDC|LDAC|aptX|SBC|AAC|state: connected|mIsPlaying' | head -20 | cut -c1-260
-    echo "# audioflinger effects/output"
-    lk_dumpsys media.audio_flinger 2>/dev/null | grep -iE 'Effect|session|viper|Output thread|sampleRate|format|Latency|Frame' | head -25
+    echo "# audioflinger threads with an active track"
+    if [ -n "$_lk_afd" ]; then
+      case "$_tag" in enter:*) _lk_xph="${_tag#enter:}" ;; *) _lk_xph="${LK_PHASE_OUT:-}" ;; esac
+      _lk_xst="$(lk_state_kv state)"
+      [ -s "$LK_OUT_DIR/audio_xrun.tsv" ] \
+        || printf '# epoch\tboot\tphase\troute\tfsm_state\tthread\ttype\ttrack\ttrack_rate\tunderrun_frames\tmixer_underruns\n' > "$LK_OUT_DIR/audio_xrun.tsv"
+      lk_af_playing "$LK_OUT_DIR/audio_xrun.tsv" "$(printf '%s\t%s\t%s\t%s\t%s' "$(date +%s)" \
+        "$(cut -c1-8 "${ASB_LK_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)" "${_lk_xph:--}" "$LK_AUDIO_ROUTE" "${_lk_xst:--}")" < "$_lk_afd"
+    else
+      echo "  <no dump>"
+    fi
     echo "# alsa pcm status"
     for c in /proc/asound/card*/pcm*/sub*/status; do
       [ -r "$c" ] || continue
@@ -4650,6 +4708,7 @@ lk_snapshot_audio() {
     done | head -30
     echo ""
   } >> "$_af" 2>/dev/null || true
+  [ -z "$_lk_afd" ] || rm -f "$_lk_afd" 2>/dev/null
 }
 
 # Reuse the existing recorder cadence; emit only observed changes.  The saved

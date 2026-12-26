@@ -18872,6 +18872,62 @@ grep -q 'lks_kz_events' "$ROOT/tools/logkit/asb_log_stack.sh" || f "not wired"
 exit "$fail"
 )
 
+t_audio_underrun_trace_runtime() (
+# The audio snapshot names the output thread that plays and what its tracks lost to underruns, from
+# one AudioFlinger dump. The rows are printed with AudioFlinger's own format strings: the track
+# type may be blank, "pid/  uid" holds a space, and the Local log repeats the table for dead tracks.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL audio underrun trace: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/mod/config" "$T/bin"; : > "$T/mod/config/governor.conf"
+echo "aaaaaaaa-1111" > "$T/boot"; echo 'state=LIGHT_IDLE' > "$T/state"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncase "$*" in *media.audio_flinger*) cat "%s/af" ;; esac\n' "$T" "$T" > "$T/bin/dumpsys"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/getprop"
+printf '#!/bin/sh\n[ "$*" = +%%s ] && [ -n "${NOW:-}" ] && { echo "$NOW"; exit 0; }\nexec %s "$@"\n' "$(command -v date)" > "$T/bin/date"
+chmod +x "$T/bin/"*
+HD='    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency'
+row() { # type id active frames mark
+  printf '    %4s %6d%7s %7u/%5u %7u %7u %2s 0x%03X %08X %08X %6u %2u %3x %2x %5s %5s %5s %5s%s %11s %10s %08X %6u%s %6u %s %9u%s %7u %10s %12s %7.2lf t\n' \
+    "$1" "$2" "$3" 1234 1000 97 41 A 0 1 3 48000 3 15 2 0 0 0 0 ' ' 0 false 777600 3840 r 1920 A "$4" "$5" 0 false false 120.5; }
+dump() { # frames of the playing track, its id
+  printf 'Global session refs:\n  session  cnt     pid    uid  name\nOutput thread 0xb400000000000010, name AudioOut_D, tid 11, type 0 (MIXER):\n  Standby: yes\n  Sample rate: 48000 Hz\n  HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)\n'
+  printf '  FastMixer thread 0xb400000000000011 tid=10  FastMixer command=COLD_IDLE writeSequence=8 framesWritten=100\n            numTracks=1 writeErrors=0 underruns=5 overruns=0\n  1 Tracks of which 0 are active\n%s\n' "$HD"
+  row '   ' 5 no 900 ' '; printf '  0 Effect Chains\n  Local log:\n   01-01 10:00:00.000 AT::add       (0x1) %s\n' "$HD"
+  row '   ' 3 yes 5000 ' '
+  printf 'Output thread 0xb400000000000020, name AudioOut_1D, tid 21, type 0 (MIXER):\n  Standby: no\n  Sample rate: 96000 Hz\n  HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)\n'
+  printf '  FastMixer thread 0xb400000000000021 tid=20  FastMixer command=MIX_WRITE writeSequence=8 framesWritten=100\n            numTracks=1 writeErrors=0 underruns=2 overruns=0\n  3 Tracks of which 2 are active\n%s\n' "$HD"
+  row '   ' "$2" yes "$1" '*'; row 'F1 S' 12 yes 10 ' '; row '   ' 9 no 4000 ' '
+  printf '  1 Effect Chains\n    Effect ID 7:\n  Local log:\n'; row '   ' 2 yes 6000 ' '
+  printf 'Input thread 0xb400000000000030, name AudioIn_3E, tid 31, type 3 (RECORD):\n  1 Tracks of which 1 are active\n'; row '   ' 1 yes 7000 ' '; }
+export PATH="$T/bin:$PATH" MODDIR="$T/mod" LK_OUT_DIR="$T/out" ASB_LK_STATE_FILE="$T/state" ASB_LK_BOOT_ID_FILE="$T/boot"
+. "$ROOT/tools/logkit/_asb_logkit_common.sh"
+LK_OUT_DIR="$T/out"; LK_AUDIO_PLAY=1; LK_AUDIO_ROUTE=bt; LK_PHASE_OUT=audio_bt
+X="$T/out/audio_xrun.tsv"
+dump 4800 40 > "$T/af"; : > "$T/calls"
+export NOW=1000; lk_snapshot_audio enter:audio_bt_scr
+[ "$(grep -c 'media.audio_flinger' "$T/calls")" = 1 ] || f "AudioFlinger dumped $(grep -c 'media.audio_flinger' "$T/calls") times for one snapshot"
+grep -qx '  af_thread name=AudioOut_1D type=MIXER rate=96000 format=PCM_16_BIT standby=no effect_chains=1 active_tracks=2 underrun_frames=4810 mixer_underruns=2' "$T/out/audio_trace.txt" || f "playing thread: $(grep af_thread "$T/out/audio_trace.txt")"
+[ "$(grep -c af_thread "$T/out/audio_trace.txt")" = 1 ] || f "an idle or an input thread was reported"
+[ "$(grep -v '^#' "$X" 2>/dev/null | tr '\t\n' '|;')" = '1000|aaaaaaaa|audio_bt_scr|bt|LIGHT_IDLE|AudioOut_1D|MIXER|40|48000|4800|2;1000|aaaaaaaa|audio_bt_scr|bt|LIGHT_IDLE|AudioOut_1D|MIXER|12|48000|10|2;' ] || f "rows: $(cat "$X" 2>/dev/null)"
+[ -z "$(ls -A "$T/out" | grep '^\.dump_')" ] || f "the dump stayed in the capture"
+# 100 ms more in a lean stretch, 50 ms more in one that was not, then another track.
+dump 9600 40 > "$T/af"; NOW=1600; lk_snapshot_audio hourly
+dump 12000 40 > "$T/af"; NOW=2800; lk_snapshot_audio hourly
+dump 90000 55 > "$T/af"; NOW=3400; lk_snapshot_audio hourly
+grep -q '^1600	aaaaaaaa	audio_bt	bt	' "$X" || f "an hourly row has no phase: $(cat "$X")"
+printf '# head\n1100|x|audio_bt_scr|LIGHT_IDLE|s\n1500|x|audio_bt_scr|DEEP_IDLE|s\n1700|x|audio_bt|LIGHT_IDLE|s\n2000|x|audio_bt|MODERATE|s\n' > "$T/out/fsm_media_trace.tsv"
+dg() { unset NOW; ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/st" ASB_CFG_FILE="$T/nocfg" sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$T/out" 2>/dev/null | grep '^axrun'; }
+printf 'audio_bt\t1000\t3400\t90\t80\n' > "$T/out/phase_ledger.tsv"
+[ "$(dg)" = "$(printf 'axrun\troute=bt\tmin=40\tn=2\tms=150.0\tlean_min=10\tlean_n=1\tlean_ms=100.0')" ] || f "digest: $(dg)"
+# A dump without the column: said so, never guessed.
+HD="$(printf '%s' "$HD" | sed 's/ Underruns//')"; rm -f "$X"; dump 7 40 > "$T/af"; export NOW=5000; lk_snapshot_audio hourly
+grep -q 'active_tracks=2 underrun_frames=not_exposed ' "$T/out/audio_trace.txt" && [ "$(grep -v '^#' "$X" | cut -f10 | sort -u)" = not_exposed ] || f "a missing column was guessed: $(cat "$X")"
+[ "$(dg)" = "$(printf 'axrun\tnot_exposed=1')" ] || f "digest without the column: $(dg)"
+[ "$fail" = 0 ] && echo 'PASS audio underrun trace: the playing thread and its tracks from one dump, growth per track and route, lean stretches apart, a missing column named'
+exit "$fail"
+)
+
 t_forever_log_codec_stack_runtime() (
 # Owner request (V66 test36): the infinite log keeps the Bluetooth codec / sample-rate timeline
 # (the "192 kHz does not always hold" report) and the KRILIKD + KriZygisk stack per boot.

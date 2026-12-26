@@ -377,6 +377,12 @@ Pipe-delimited CSV. First non-comment line is the header (also starts with `#`).
 
 ---
 
+### `audio_xrun.tsv` — sound lost to underruns, per playing track
+
+`epoch  boot  phase  route  fsm_state  thread  type  track  track_rate  underrun_frames  mixer_underruns`, one row per track that plays at an audio snapshot (entry into an audio phase, hourly), from the `media.audio_flinger` dump that snapshot takes. `underrun_frames` is Android's running total for that track, in frames of `track_rate`; `not_exposed` where the dump has no such column. It also grows when an app stops feeding a stream it did not pause. `mixer_underruns` is the running count of the thread's fast mixer (`-` without one). `audio_trace.txt` carries the same per thread as `af_thread ...` lines.
+
+---
+
 ### `codec_timeline.tsv` — Bluetooth codec, sample rate and playback
 
 `epoch  iso  boot  uptime  route  playback  codec  quality  rate  caps_max  want_rate  outcome  rearm  rearm_count  watch  last_event  stack_codec  pb_src`, one row per change. `codec` … `caps_max`, `outcome` … `last_event` come from the codec helper's state file (`none` / `-` without it); `watch` = the helper runs. `playback` (0/1) is the helper's where it has one (`pb_src=helper`), else the recorder's own poll of the audio service (`pb_src=recorder`, exact to the poll interval). `stack_codec` is the Bluetooth stack's readout, "name rate bits"; a row for a start or stop only the recorder saw repeats the readout taken on that route. Files of older builds have no `pb_src` and `-` for playback without the helper.
@@ -582,6 +588,11 @@ hz       mode, share, ma                  (per-refresh-rate rows)
 asbcost  cpu_msh, writes_h, wakes_h       (ASB's own bill)
 capcheck total, ok, vendor, other           (cap_verify readback observations; not unique
                                            writes or an energy outcome)
+axrun    route, min, n, ms, lean_min, lean_n, lean_ms   (audio_xrun.tsv, per route: minutes
+                                           between two readings of the same track, stretches
+                                           with a loss, sound lost; lean_* = the stretches the
+                                           governor spent in LIGHT_IDLE/DEEP_IDLE throughout)
+                                           or not_exposed=1
 audio    spk_min, pctph, ma               (speaker playback, from the phase table whose
                                            header carries pct/h - never the sampled-
                                            current table, which reuses the column for mA)
@@ -872,7 +883,7 @@ battery/performance changes on a phone.
 
 These are human-readable snapshot streams, not positional CSV schemas. Each block begins with a UTC timestamp and a scenario tag. A missing property, route, sysfs node or PSI endpoint means **unavailable**, not a failed ASB write.
 
-`audio_trace.txt` records the observed playback state and route, then the ASB-requested `bt_a2dp_offload` value, published `persist.asb.dsp.*` state, platform/vendor A2DP-offload blocks, codec hints, active players and AudioFlinger effects. Device names and app package names in it are written as `<name>` and `<app>`; route type, codec, rates and uid stay. It is evidence for a future offload A/B experiment; it does not enable or disable offload itself.
+`audio_trace.txt` records the observed playback state and route, then the ASB-requested `bt_a2dp_offload` value, published `persist.asb.dsp.*` state, platform/vendor A2DP-offload blocks, codec hints, active players and the AudioFlinger threads that play (`af_thread`). Device names and app package names in it are written as `<name>` and `<app>`; route type, codec, rates and uid stay. It is evidence for a future offload A/B experiment; it does not enable or disable offload itself.
 
 `offload.state` is deliberately conservative. It reports `offload thread present on an active BT route` only when three signals agree: AudioFlinger names an Offload or Compress thread, the active route is Bluetooth, and playback is running. A thread on its own is **not** treated as proof — it may serve a different output or outlive playback — so that case reports `unknown (thread seen, but route or playback did not corroborate)`. Where the platform or vendor property blocks offload outright the state is `off`. Anything else is `unknown`.
 
