@@ -24306,6 +24306,33 @@ NIGHT="$T/asb_log_full_day_780"; cp -R "$CAP" "$NIGHT"; cp "$DAY/settings_snapsh
 OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/day.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$NIGHT")"
 has '^cfgrec	key=ltpo_video	value=1$'
 ! printf '%s\n' "$OUT" | grep -q '^setverdict	key=ltpo_video	kpi=drain' || fail "day captures were compared with a night capture"
+# A day capture that ran an hour and a half is too short to stand for its setting: the "after"
+# side keeps the one long day row from the history, and one capture on a side reads "few".
+SHORT="$T/asb_log_full_day_782"; mkdir -p "$SHORT"
+{ echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|x|cpu'
+  i=0; while [ $i -lt 19 ]; do echo "$((B + i * 300))|d|IDLE|smart|1|$((90 - i / 2))|-400|4100000|0|45"; i=$((i + 1)); done; } > "$SHORT/battery_trace.txt"
+printf 'active\t%s\t%s\t90\t81\t41\t35\t2100\t55\t0\t0\t-1\t420\t0\t0\t0\n' "$B" "$((B + 5400))" > "$SHORT/phase_ledger.tsv"
+printf ' capture: 24h target, 90 min elapsed\n' > "$SHORT/_full_day_report.txt"
+cp "$DAY/settings_snapshot.tsv" "$SHORT/settings_snapshot.tsv"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/day.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$SHORT")"
+has '^meta	elapsed_min=90	'
+has '^hcur	evo=0	final=1$'
+has '^setverdict	key=ltpo_video	kpi=drain	value=1	before=8	after=8	nb=2	na=1	verdict=few$'
+# The kind is read from the screen share the history line will carry. An hour on and a minute
+# over an hour off is 49 %: a night here and a night for the next report, never a day now.
+HALF="$T/asb_log_full_day_783"; mkdir -p "$HALF"
+{ echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|x|cpu'
+  i=0; while [ $i -lt 25 ]; do scr=1; [ $i -ge 12 ] && scr=0
+    echo "$((B + i * 300))|d|IDLE|smart|$scr|$((90 - i / 3))|-300|4100000|0|45"; i=$((i + 1)); done
+  echo "$((B + 7259))|d|IDLE|smart|0|82|-300|4100000|0|45"; } > "$HALF/battery_trace.txt"
+printf 'active\t%s\t%s\t90\t86\t41\t35\t2100\t55\t0\t0\t-1\t420\t0\t0\t0\n' "$B" "$((B + 3600))" > "$HALF/phase_ledger.tsv"
+printf 'idle\t%s\t%s\t86\t82\t31\t29\t400\t0\t0\t0\t10\t45\t0\t0\t0\n' "$((B + 3600))" "$((B + 7259))" >> "$HALF/phase_ledger.tsv"
+printf ' capture: 24h target, 121 min elapsed\n' > "$HALF/_full_day_report.txt"
+cp "$DAY/settings_snapshot.tsv" "$HALF/settings_snapshot.tsv"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/day.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$HALF")"
+has '^cover	on_min=60	off_min=60	on_pct=49$'
+has '^drain	pctph=[0-9.]+	'
+! printf '%s\n' "$OUT" | grep -q '^setverdict	key=ltpo_video	kpi=drain' || fail "a capture under half screen-on was compared with the day captures"
 { h 2026-11-28_22:00 2.0 3.0 40 light 0; } > "$T/state/report_history.tsv"
 # A Wi-Fi setting is judged only by captures that had Wi-Fi. This capture ran wifi_powersave=live
 # with Wi-Fi off in every network snapshot: it is marked and stays off the "after" side, and so

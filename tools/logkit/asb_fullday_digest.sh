@@ -145,7 +145,7 @@ _digest_post() {
   function fmt(x) { return (x == int(x)) ? sprintf("%d", x) : sprintf("%.2f", x) }
   { print }
   $1 == "meta" { el = g("elapsed_min"); started = g("started") }
-  $1 == "cover" { con = g("on_min"); coff = g("off_min") }
+  $1 == "cover" { con = g("on_min"); coff = g("off_min"); cop = g("on_pct") }
   $1 == "drain" { dh = g("hours"); dma = g("ma"); dp = g("pctph"); dtot = g("total_drop") }
   $1 == "night" { ndur = g("dur_min"); np = g("pctph"); nawk = g("awake") }
   $1 == "nightd" { nma = g("ma") }
@@ -347,7 +347,9 @@ _digest_post() {
     # counts on neither side.
     split("night drain jank cpu", KN, " "); FL["night"] = 0.1; FL["drain"] = 0.3; FL["jank"] = 0.5; FL["cpu"] = 2
     CU["night"] = np; CU["drain"] = dp; CU["jank"] = jpct; CU["cpu"] = tcpu
-    curc = (con + coff > 0) ? (con * 100 / (con + coff) >= 50 ? "day" : "night") : ""
+    # The kind comes from the same screen share the history line of this capture will carry, so
+    # a capture near the half is not one kind today and the other when the next report reads it.
+    curc = num(cop) ? (cop + 0 >= 50 ? "day" : "night") : ""
     for (i = 1; i <= nrk; i++) { k = RK[i]; cv = RV[k]
       for (x = 1; x <= 4; x++) { m = KN[x]; na = 0; nb = 0
         if (hfin == 1 && hevo != 1 && !(k in NA) && num(CU[m]) && (m == "night" || !(el + 0 > 0) || el + 0 >= 120)) A[++na] = CU[m] + 0
