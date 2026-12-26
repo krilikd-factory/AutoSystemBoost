@@ -676,6 +676,8 @@ Files the recorder writes once per epoch (a new module build closes an epoch, se
 | `tweak_events.tsv` | `time  tweak  event  value  result` | Rows of `/dev/.asb/tweak_events.tsv` (last 500) written while the capture ran: `dsp music_start_<path> <landed> ok\|fail\|skip`, `charge pause_start <temp_10x> <why>`, `charge pause_end <seconds> ok`, `maint night_run <seconds> <result>`. |
 | `epochs/epoch-NNN/epoch_digest.tsv` | digest lines | The closed epoch's digest at closing time. The WebUI recounts a closed epoch with the current digest when opened. |
 
+A capture that has not been stopped is continued in its own folder after a reboot. With no ledger there yet (a reboot during the first minutes of a new epoch) the epoch starts again in the same folder; a reboot while a closed epoch was being moved to `epochs/` finishes that move first, and the history row then ends at the epoch's last battery row.
+
 `epoch_history.tsv` gained `from_build  to_build  summary` (summary: `min=,on_min=,off_min=,on_pctph=,off_pctph=,night_pctph=,jank_pct=`).
 
 Lines the digest's second pass adds (they combine several sections; the first pass is unchanged):
