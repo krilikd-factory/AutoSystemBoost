@@ -874,6 +874,13 @@ lk_clock_set() {
   _cku="${_cku%%.*}"
   case "$_cku:$1" in :*|*:|*[!0-9:]*) LK_CLK_UP=0 ;; *) LK_CLK_UP="$_cku"; LK_CLK_EPOCH="$1" ;; esac
 }
+# The time now, from the loop's clock read plus the uptime since: no process.
+lk_clock_now() {
+  _ckn=""; read -r _ckn _ckr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  _ckn="${_ckn%%.*}"
+  case "$_ckn:${LK_CLK_UP:-0}" in :*|*:0|*[!0-9:]*) LK_RV="$(date +%s)"; return 0 ;; esac
+  if [ "$_ckn" -ge "$LK_CLK_UP" ]; then LK_RV=$(( LK_CLK_EPOCH + _ckn - LK_CLK_UP )); else LK_RV="$(date +%s)"; fi
+}
 lk_stage() {
   [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
   _lhs_stage="${1:-unknown}"
@@ -3289,6 +3296,7 @@ lk_phase_ledger_live
 while : ; do
   _now=$(date +%s)
   lk_clock_set "$_now"
+  _tick_now="$_now"
   _elapsed=$(( _now - LK_START_EPOCH ))
   [ "$LK_MAX_SEC" -gt 0 ] && [ "$_elapsed" -ge "$LK_MAX_SEC" ] && break
 
@@ -3333,6 +3341,10 @@ while : ; do
   lk_stage_mark audio_dump
   [ "$_light" = 1 ] || lk_sample_audio
   lk_stage_mark kernel_state
+  # Since the lock was let go the phone may have slept inside this tick, for minutes. The phase,
+  # the moment of a wake and the rows from here on carry the time it is now: with the time of the
+  # tick's start an unlock looked minutes old, and the report ran right after it.
+  [ "$LK_TICK_OFF" = 1 ] && { lk_clock_now; _now="$LK_RV"; }
   # Two small file reads each; a row / snapshot only when something changed.
   command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; lk_kstate_tick "$_now" "${LK_LAST_SCREEN:-}" "${LK_TICK_WAKEFULNESS:-}"; }
 
@@ -3532,7 +3544,7 @@ while : ; do
   lk_wl_release tick
   lk_tick_end
   _tick_cs=$(( $(lk_wl_now_cs) - _tick_t0 ))
-  lk_tick_plan "$_now" "$_phase" "$_light" "$_rows_done" "$_phase_changed" "$_tick_cs"
+  lk_tick_plan "$_tick_now" "$_phase" "$_light" "$_rows_done" "$_phase_changed" "$_tick_cs"
   lk_recorder_overhead_save
   lk_sleep_for_tick "$_phase" "$_tick_cs" "$LK_SLEEP_CAP"
   lk_stage sleep
