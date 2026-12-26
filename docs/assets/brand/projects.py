@@ -12,7 +12,7 @@ properties settles over a finished base).
 
 Accents: AutoSystemBoost keeps the brand emerald, KriZygisk amber, the kernel coral red.
 KRINTEGRITY takes the pale gold of its own rim and hairlines (--gold in its WebUI); KriSUFS
-takes the mint of its eye pushed to ice cyan, far enough from the emerald to tell the two apart.
+takes the cool end of its mint HUD pushed to sky blue, far enough from the emerald to tell the two apart.
 """
 import os
 
@@ -37,7 +37,7 @@ PROJECTS = {
         "en": "Lean SUSFS root hiding for KernelSU: mounts, paths, maps, uname",
         "ru": "Лёгкое скрытие root через SUSFS для KernelSU: mount'ы, пути, maps, uname",
         "sub": "SUSFS root hiding", "pill": "SUSFS root hiding",
-        "tone": "#5cc8f5", "chip": "#dff3fd", "label": "#9bdcf9", "card0": "#0f2733", "card1": "#061016",
+        "tone": "#60b6fb", "chip": "#deeffe", "label": "#9dd0fc", "card0": "#0f2438", "card1": "#060f19",
     },
     "krizygisk": {
         "name": "KriZygisk", "short": "KriZygisk", "repo": ORG + "/KriZygisk", "icon": "icon_krizygisk.png",

@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="267" viewBox="0 785 960 267" preserveAspectRatio="none" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUFS drives and hands Zygote to KriZygisk through the exec gate. KriSUFS hides mounts, paths and traces, hides the stack's Zygisk libraries and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order: KRILIKD Kernel, KriZygisk, AutoSystemBoost, KriSUFS, KRINTEGRITY.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#03100c"/><stop offset=".55" stop-color="#07131a"/><stop offset="1" stop-color="#0d0a0a"/>
+    </linearGradient>
+    <linearGradient id="card_kernel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e1413"/><stop offset="1" stop-color="#130808"/></linearGradient>
+<linearGradient id="card_krisufs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f2438"/><stop offset="1" stop-color="#060f19"/></linearGradient>
+<linearGradient id="card_krizygisk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2110"/><stop offset="1" stop-color="#120d06"/></linearGradient>
+<linearGradient id="card_krintegrity" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#29281a"/><stop offset="1" stop-color="#11110a"/></linearGradient>
+<linearGradient id="card_asb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e2c24"/><stop offset="1" stop-color="#071712"/></linearGradient>
+    <linearGradient id="loop" gradientUnits="userSpaceOnUse" x1="0" y1="197.0" x2="0" y2="893.0">
+      <stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#f2706a"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#34d399" stroke-opacity=".04"/>
+    </pattern>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="ic"><rect width="68" height="68" rx="17"/></clipPath>
+    <style>
+      .t { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; fill: #ecfdf5; }
+      .m { font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace; }
+      .h { font-size: 22px; font-weight: 800; }
+      .r { font-size: 10.5px; font-weight: 700; letter-spacing: 1.8px; }
+      .o { font-size: 10.5px; font-weight: 700; fill: #8fb3a8; }
+      .c { font-size: 12.5px; }
+      .s { font-size: 13px; fill: #9fc9bb; }
+      .l { font-size: 12px; font-weight: 700; }
+      .dash { stroke-dasharray: 5 7; animation: run 1.4s linear infinite; }
+      @keyframes run { to { stroke-dashoffset: -24; } }
+      .lit { animation: lit 4.8s ease-in-out infinite; }
+      @keyframes lit { 0%, 100% { stroke-opacity: .35; } 14% { stroke-opacity: .95; } 32% { stroke-opacity: .35; } }
+      .dot { animation: dot 4.8s ease-in-out infinite; }
+      @keyframes dot { 0%, 100% { opacity: .45; } 14% { opacity: 1; } 32% { opacity: .45; } }
+    </style>
+  </defs>
+  <rect width="960" height="1052" rx="22" fill="url(#bg)"/>
+  <rect width="960" height="1052" rx="22" fill="url(#grid)"/>
+  <rect x="1" y="1" width="958" height="1050" rx="21" fill="none" stroke="#10b981" stroke-opacity=".28"/>
+
+  <text class="t" x="480.0" y="40" text-anchor="middle" style="font-size:15px;fill:#6ee7b7;font-weight:800;letter-spacing:4px">ONE SYSTEM <tspan style="fill:#f5b544">·</tspan> ОДНА СИСТЕМА</text>
+  <text class="t s" x="480.0" y="63" text-anchor="middle">the full stack, from the kernel to your apps · полный стек — от ядра до приложений</text>
+
+  <rect x="62" y="84" width="836" height="32" rx="12" fill="none" stroke="#5eead4" stroke-opacity=".35" stroke-dasharray="4 5"/>
+  <text class="t s" x="480.0" y="105" text-anchor="middle">your apps · games · music · camera  —  ваши приложения работают поверх всего стека</text>
+  <rect x="62" y="976" width="836" height="30" rx="12" fill="#0e1416" stroke="#94a3b8" stroke-opacity=".25"/>
+  <text class="t s" x="480.0" y="996" text-anchor="middle" style="fill:#aab6c3">OnePlus · Snapdragon · Android GKI — measured on real phones, no made-up numbers</text>
+
+  <g>
+    <rect class="lit" x="62" y="132" width="836" height="130" rx="18" fill="url(#card_asb)" stroke="#34d399" stroke-width="1.3" style="animation-delay:2.4s"/>
+    
+    <circle class="dot" cx="172" cy="162" r="5" fill="#34d399" filter="url(#glow)" style="animation-delay:2.4s"/>
+    <text class="t h" x="186" y="170">AutoSystemBoost</text>
+    <text class="t m r" x="392.1" y="169" style="fill:#34d399">SYSTEM SERVICE</text>
+    <rect x="766.4" y="152" width="111.6" height="20" rx="10" fill="none" stroke="#34d399" stroke-opacity=".3"/>
+    <text class="t m o" x="822.2" y="165.5" text-anchor="middle">install 3 of 5</text>
+    <rect x="166.0" y="186" width="180.6" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="256.3" y="202.5" text-anchor="middle" style="fill:#d1fae5">Smart mode by time of day</text>
+    <rect x="356.6" y="186" width="119.4" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="416.3" y="202.5" text-anchor="middle" style="fill:#d1fae5">native governor</text>
+    <rect x="486.0" y="186" width="108.0" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="540.0" y="202.5" text-anchor="middle" style="fill:#d1fae5">thermal guard</text>
+    <rect x="604.0" y="186" width="211.5" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="709.8" y="202.5" text-anchor="middle" style="fill:#d1fae5">Hi-Res DSP · 192 kHz Bluetooth</text>
+    <rect x="166.0" y="218" width="156.9" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="244.4" y="234.5" text-anchor="middle" style="fill:#d1fae5">LTPO refresh control</text>
+    <rect x="332.9" y="218" width="164.1" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="414.9" y="234.5" text-anchor="middle" style="fill:#d1fae5">Doze · wakelock control</text>
+    <rect x="507.0" y="218" width="167.6" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="590.8" y="234.5" text-anchor="middle" style="fill:#d1fae5">TCP · qdisc per network</text>
+    <rect x="684.6" y="218" width="184.2" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="776.8" y="234.5" text-anchor="middle" style="fill:#d1fae5">Evolution: measured tuning</text>
+  </g>
+
+  <g>
+    <rect class="lit" x="62" y="306" width="836" height="130" rx="18" fill="url(#card_krintegrity)" stroke="#f4e3a1" stroke-width="1.3" style="animation-delay:1.8s"/>
+    
+    <circle class="dot" cx="172" cy="336" r="5" fill="#f4e3a1" filter="url(#glow)" style="animation-delay:1.8s"/>
+    <text class="t h" x="186" y="344">KRINTEGRITY</text>
+    <text class="t m r" x="351.8" y="343" style="fill:#f4e3a1">ATTESTATION</text>
+    <rect x="766.4" y="326" width="111.6" height="20" rx="10" fill="none" stroke="#f4e3a1" stroke-opacity=".3"/>
+    <text class="t m o" x="822.2" y="339.5" text-anchor="middle">install 5 of 5</text>
+    <rect x="166.0" y="360" width="272.6" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="302.3" y="376.5" text-anchor="middle" style="fill:#fdf7e0">Play Integrity: BASIC · DEVICE · STRONG</text>
+    <rect x="448.6" y="360" width="200.2" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="548.8" y="376.5" text-anchor="middle" style="fill:#fdf7e0">software TEE: TEESimulator</text>
+    <rect x="658.9" y="360" width="181.7" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="749.8" y="376.5" text-anchor="middle" style="fill:#fdf7e0">TrickyStoreOSS keystore</text>
+    <rect x="166.0" y="392" width="139.2" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="235.6" y="408.5" text-anchor="middle" style="fill:#fdf7e0">keybox management</text>
+    <rect x="315.2" y="392" width="131.3" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="380.9" y="408.5" text-anchor="middle" style="fill:#fdf7e0">PIF device profile</text>
+    <rect x="456.5" y="392" width="117.5" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="515.2" y="408.5" text-anchor="middle" style="fill:#fdf7e0">target manager</text>
+    <rect x="584.0" y="392" width="90.9" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="629.4" y="408.5" text-anchor="middle" style="fill:#fdf7e0">Widevine L1</text>
+    <rect x="684.9" y="392" width="114.9" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
+    <text class="t c" x="742.3" y="408.5" text-anchor="middle" style="fill:#fdf7e0">WebUI: RU / EN</text>
+  </g>
+
+  <g>
+    <rect class="lit" x="62" y="480" width="836" height="130" rx="18" fill="url(#card_krizygisk)" stroke="#f5b544" stroke-width="1.3" style="animation-delay:1.2s"/>
+    
+    <circle class="dot" cx="172" cy="510" r="5" fill="#f5b544" filter="url(#glow)" style="animation-delay:1.2s"/>
+    <text class="t h" x="186" y="518">KriZygisk</text>
+    <text class="t m r" x="305.4" y="517" style="fill:#f5b544">ZYGOTE RUNTIME</text>
+    <rect x="766.4" y="500" width="111.6" height="20" rx="10" fill="none" stroke="#f5b544" stroke-opacity=".3"/>
+    <text class="t m o" x="822.2" y="513.5" text-anchor="middle">install 2 of 5</text>
+    <rect x="166.0" y="534" width="180.0" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="256.0" y="550.5" text-anchor="middle" style="fill:#fdeccb">Zygisk API v5 + ZN API v4</text>
+    <rect x="356.0" y="534" width="223.9" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="467.9" y="550.5" text-anchor="middle" style="fill:#fdeccb">PLT: YukiPLT · LSPlt · ByteHook</text>
+    <rect x="589.9" y="534" width="205.1" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="692.4" y="550.5" text-anchor="middle" style="fill:#fdeccb">hiding: mounts · maps · sockets</text>
+    <rect x="166.0" y="566" width="137.8" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="234.9" y="582.5" text-anchor="middle" style="fill:#fdeccb">crash + boot guard</text>
+    <rect x="313.8" y="566" width="111.5" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="369.5" y="582.5" text-anchor="middle" style="fill:#fdeccb">modules by app</text>
+    <rect x="435.2" y="566" width="152.9" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="511.7" y="582.5" text-anchor="middle" style="fill:#fdeccb">root settings at once</text>
+    <rect x="598.1" y="566" width="185.5" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="690.9" y="582.5" text-anchor="middle" style="fill:#fdeccb">KernelSU · APatch · Magisk</text>
+    <rect x="793.6" y="566" width="74.1" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="830.7" y="582.5" text-anchor="middle" style="fill:#fdeccb">≈770 KB</text>
+  </g>
+
+  <g>
+    <rect class="lit" x="62" y="654" width="836" height="130" rx="18" fill="url(#card_krisufs)" stroke="#60b6fb" stroke-width="1.3" style="animation-delay:.6s"/>
+    
+    <circle class="dot" cx="172" cy="684" r="5" fill="#60b6fb" filter="url(#glow)" style="animation-delay:.6s"/>
+    <text class="t h" x="186" y="692">KriSUFS</text>
+    <text class="t m r" x="297.1" y="691" style="fill:#60b6fb">ROOT HIDING</text>
+    <rect x="766.4" y="674" width="111.6" height="20" rx="10" fill="none" stroke="#60b6fb" stroke-opacity=".3"/>
+    <text class="t m o" x="822.2" y="687.5" text-anchor="middle">install 4 of 5</text>
+    <rect x="166.0" y="708" width="173.0" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="252.5" y="724.5" text-anchor="middle" style="fill:#deeffe">sus-path · sus-path-loop</text>
+    <rect x="349.0" y="708" width="131.4" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="414.7" y="724.5" text-anchor="middle" style="fill:#deeffe">sus mounts hidden</text>
+    <rect x="490.4" y="708" width="194.4" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="587.6" y="724.5" text-anchor="middle" style="fill:#deeffe">sus-map for Zygisk libraries</text>
+    <rect x="694.8" y="708" width="97.6" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="743.6" y="724.5" text-anchor="middle" style="fill:#deeffe">uname spoof</text>
+    <rect x="166.0" y="740" width="111.8" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="221.9" y="756.5" text-anchor="middle" style="fill:#deeffe">AVC-log spoof</text>
+    <rect x="287.8" y="740" width="169.1" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="372.3" y="756.5" text-anchor="middle" style="fill:#deeffe">su_compat · selinux_hide</text>
+    <rect x="466.9" y="740" width="119.4" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="526.6" y="756.5" text-anchor="middle" style="fill:#deeffe">/sdcard hygiene</text>
+    <rect x="596.2" y="740" width="128.4" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="660.4" y="756.5" text-anchor="middle" style="fill:#deeffe">inotify, no polling</text>
+    <rect x="734.6" y="740" width="114.9" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
+    <text class="t c" x="792.1" y="756.5" text-anchor="middle" style="fill:#deeffe">WebUI: RU / EN</text>
+  </g>
+
+  <g>
+    <rect class="lit" x="62" y="828" width="836" height="130" rx="18" fill="url(#card_kernel)" stroke="#f2706a" stroke-width="1.3" style="animation-delay:0s"/>
+    <g transform="translate(82,859)"><image width="68" height="68" clip-path="url(#ic)" href="data:image/jpeg;base64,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"/></g>
+    <circle class="dot" cx="172" cy="858" r="5" fill="#f2706a" filter="url(#glow)" style="animation-delay:0s"/>
+    <text class="t h" x="186" y="866">KRILIKD Kernel</text>
+    <text class="t m r" x="366.4" y="865" style="fill:#f2706a">KERNEL SPACE</text>
+    <rect x="766.4" y="848" width="111.6" height="20" rx="10" fill="none" stroke="#f2706a" stroke-opacity=".3"/>
+    <text class="t m o" x="822.2" y="861.5" text-anchor="middle">install 1 of 5</text>
+    <rect x="166.0" y="882" width="174.7" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="253.4" y="898.5" text-anchor="middle" style="fill:#fde1de">KernelSU-Next + SUSFS</text>
+    <rect x="350.8" y="882" width="76.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="388.8" y="898.5" text-anchor="middle" style="fill:#fde1de">NoMount</text>
+    <rect x="436.9" y="882" width="80.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="477.1" y="898.5" text-anchor="middle" style="fill:#fde1de">VPN Hide</text>
+    <rect x="527.4" y="882" width="120.3" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="587.5" y="898.5" text-anchor="middle" style="fill:#fde1de">BORE scheduler</text>
+    <rect x="657.6" y="882" width="86.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="700.7" y="898.5" text-anchor="middle" style="fill:#fde1de">ADIOS I/O</text>
+    <rect x="753.8" y="882" width="98.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="803.0" y="898.5" text-anchor="middle" style="fill:#fde1de">calmer sleep</text>
+    <rect x="166.0" y="914" width="82.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="207.2" y="930.5" text-anchor="middle" style="fill:#fde1de">exec gate</text>
+    <rect x="258.5" y="914" width="86.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="301.8" y="930.5" text-anchor="middle" style="fill:#fde1de">Re-Kernel</text>
+    <rect x="355.0" y="914" width="114.6" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="412.3" y="930.5" text-anchor="middle" style="fill:#fde1de">wakeup blocker</text>
+    <rect x="479.6" y="914" width="170.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="564.9" y="930.5" text-anchor="middle" style="fill:#fde1de">boot check in every build</text>
+  </g>
+<path class="dash" d="M116 825 V789" stroke="#f2706a" stroke-width="2.4" fill="none"/><path d="M110 795 L116 787 L122 795" fill="none" stroke="#f2706a" stroke-width="2.4" stroke-linecap="round"/>
+<text class="t l" x="134" y="810.0" style="fill:#fca29c">KriSUFS drives the SUSFS built into the kernel</text>
+<path class="dash" d="M62 893.0 H48 Q40 893.0 40 885.0 V640.0 Q40 632.0 48 632.0 H108 Q116 632.0 116 624.0 V615" stroke="#f2706a" stroke-width="2.2" fill="none"/><path d="M110 621 L116 613 L122 621" fill="none" stroke="#f2706a" stroke-width="2.2" stroke-linecap="round"/><circle cx="62" cy="893.0" r="3.2" fill="#f2706a"/>
+<text class="t l" x="134" y="636.0" style="fill:#fca29c">exec gate hands Zygote to KriZygisk</text>
+<path class="dash" d="M844 651 V615" stroke="#60b6fb" stroke-width="2.4" fill="none"/><path d="M838 621 L844 613 L850 621" fill="none" stroke="#60b6fb" stroke-width="2.4" stroke-linecap="round"/>
+<text class="t l" x="826" y="636.0" text-anchor="end" style="fill:#9dd0fc">sus-map hides the stack's Zygisk libraries</text>
+<path class="dash" d="M116 477 V441" stroke="#f5b544" stroke-width="2.4" fill="none"/><path d="M110 447 L116 439 L122 447" fill="none" stroke="#f5b544" stroke-width="2.4" stroke-linecap="round"/>
+<text class="t l" x="134" y="462.0" style="fill:#fcd27b">Zygisk loads KRINTEGRITY's Play Integrity part</text>
+<path class="dash" d="M898 719.0 H904 Q912 719.0 912 711.0 V466.0 Q912 458.0 904 458.0 H852 Q844 458.0 844 450.0 V441" stroke="#60b6fb" stroke-width="2.2" fill="none"/><path d="M838 447 L844 439 L850 447" fill="none" stroke="#60b6fb" stroke-width="2.2" stroke-linecap="round"/><circle cx="898" cy="719.0" r="3.2" fill="#60b6fb"/>
+<text class="t l" x="826" y="462.0" text-anchor="end" style="fill:#9dd0fc">KriSUFS yields attestation properties to KRINTEGRITY</text>
+<path class="dash" d="M62 510 H48 Q40 510 40 502 V292.0 Q40 284.0 48 284.0 H108 Q116 284.0 116 276.0 V267" stroke="#f5b544" stroke-width="2.2" fill="none"/><path d="M110 273 L116 265 L122 273" fill="none" stroke="#f5b544" stroke-width="2.2" stroke-linecap="round"/><circle cx="62" cy="510" r="3.2" fill="#f5b544"/>
+<text class="t l" x="134" y="288.0" style="fill:#fcd27b">Zygisk API carries ASB's in-app features</text>
+<rect x="513.7" y="272.0" width="372.3" height="24" rx="12" fill="#0b1210" stroke="#94a3b8" stroke-opacity=".3"/><text class="t l" x="699.8" y="288.0" text-anchor="middle" style="fill:#aab6c3;font-weight:600">one owner per surface · один владелец на поверхность</text>
+
+  <path class="dash" d="M898 197.0 H922 Q928 197.0 928 203.0 V887.0 Q928 893.0 922 893.0 H900" stroke="url(#loop)" stroke-width="2" fill="none" stroke-opacity=".9"/>
+  <path d="M907 887.0 L899 893.0 L907 899.0" fill="none" stroke="#f2706a" stroke-width="2" stroke-linecap="round"/>
+  <rect x="546" y="794.0" width="340" height="24" rx="12" fill="#0b1210" stroke="#34d399" stroke-opacity=".55"/>
+  <text class="t l" x="716" y="810.0" text-anchor="middle" style="fill:#6ee7b7">ASB steers the kernel: wakeup blocker · Re-Kernel</text>
+
+  <text class="t s" x="480.0" y="1034" text-anchor="middle" style="fill:#8fb3a8">each works alone · together they cover the whole stack — каждый работает и отдельно · вместе — весь стек</text>
+</svg>
