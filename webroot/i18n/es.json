@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Sueño profundo",
   "lr_sum_sleep_detail": "Despierto el {awake}% durante la cadena de reposo de {min}.",
   "lr_sum_sleep_off_detail": "Despierto el {awake}% de {min} con la pantalla apagada y con batería; despertares del sueño por hora: {wakes}.",
+  "lr_sum_sleep_off_music": "Despierto el {awake}% de {min} con la pantalla apagada y con batería, sin contar {music} de reproducción; despertares del sueño por hora: {wakes}.",
   "lr_sum_smooth": "Fluidez",
   "lr_sum_smooth_detail": "{frames} fotogramas; ventanas de activación: {wake}.",
   "lr_sum_thermal": "Temperatura",

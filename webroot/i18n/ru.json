@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Глубокий сон",
   "lr_sum_sleep_detail": "Бодрствование {awake}% за цепочку покоя длиной {min}.",
   "lr_sum_sleep_off_detail": "Без сна {awake}% из {min} с выключенным экраном на батарее; пробуждений из сна в час: {wakes}.",
+  "lr_sum_sleep_off_music": "Без сна {awake}% из {min} с выключенным экраном на батарее, без учёта {music} воспроизведения; пробуждений из сна в час: {wakes}.",
   "lr_sum_smooth": "Плавность",
   "lr_sum_smooth_detail": "Кадров: {frames}; окна пробуждения: {wake}.",
   "lr_sum_thermal": "Температура",

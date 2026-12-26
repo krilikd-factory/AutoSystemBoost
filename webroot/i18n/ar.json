@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "السكون العميق",
   "lr_sum_sleep_detail": "اليقظة {awake}% خلال سلسلة خمول مدتها {min}.",
   "lr_sum_sleep_off_detail": "اليقظة {awake}% من {min} والشاشة مطفأة على البطارية؛ مرات الاستيقاظ من النوم في الساعة: {wakes}.",
+  "lr_sum_sleep_off_music": "اليقظة {awake}% من {min} والشاشة مطفأة على البطارية، دون احتساب {music} من التشغيل؛ مرات الاستيقاظ من النوم في الساعة: {wakes}.",
   "lr_sum_smooth": "السلاسة",
   "lr_sum_smooth_detail": "الإطارات: {frames}؛ نوافذ التنبيه: {wake}.",
   "lr_sum_thermal": "الحرارة",

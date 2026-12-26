@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Tidur nyenyak",
   "lr_sum_sleep_detail": "Terjaga {awake}% selama rantai diam {min}.",
   "lr_sum_sleep_off_detail": "Terjaga {awake}% dari {min} dengan layar mati saat memakai baterai; bangun dari tidur per jam: {wakes}.",
+  "lr_sum_sleep_off_music": "Terjaga {awake}% dari {min} dengan layar mati saat memakai baterai, tidak termasuk {music} pemutaran; bangun dari tidur per jam: {wakes}.",
   "lr_sum_smooth": "Kelancaran",
   "lr_sum_smooth_detail": "{frames} frame; jendela bangun: {wake}.",
   "lr_sum_thermal": "Suhu",

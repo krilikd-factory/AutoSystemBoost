@@ -8457,6 +8457,15 @@ chk(cdx.some(x => x.cause === 'lr_dx_idle_good' && x.state === 'good'), 'a good 
   chk(idle(dlow).state === 'problem' && lead(dlow).indexOf(badText) >= 0, 'twice the usual idle of the model is still a problem');
   const dmid = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.7')));
   chk(idle(dmid).state === 'normal' && lead(dmid).indexOf(badText) < 0, 'an idle rate usual for the model is no problem: ' + JSON.stringify(idle(dmid)));
+  /* Two hours of rest without one percent step read 0.0: that is no reason to fall back on the
+     steps of the short pauses; without a contradiction the old figure stays. */
+  const zero = quiet[2].replace('v=0.6', 'v=0.0').replace('src=counter', 'src=phases'), dz = idleDay([quiet[0], zero]);
+  chk(idle(dz).cause === 'lr_brief_idle_split' && idle(dz).state === 'normal' && idle(dz).cv.rate === '5.4' + T('lr_per_hour', '%/h') && lead(dz).indexOf(badText) < 0 &&
+    lead(dz).indexOf(logReportT('lr_brief_idle_split', '', idle(dz).cv).replace(/%\//g, '%/\u2060')) >= 0, 'a long rest without a percent step is not a bad idle: ' + lead(dz));
+  dz.diagnosis = [{ area: 'idle', state: 'problem' }];
+  chk(logReportWatch(dz, logReportAnalyze(dz)).some(w => w.rule === 'idle_verdict_vs_kpi'), 'the watchdog reads a key figure of 0.0 too');
+  const dz2 = idleDay([quiet[0], zero, 'scr\ton_pctph=8.0\toff_pctph=0.8\ton_min=200\toff_min=360\tidle_pctph=0.8\tidle_min=360\tmusic_min=0']);
+  chk(idle(dz2).cause === 'lr_dx_idle_good' && idle(dz2).cv.pct === '0.8', 'a rest of 0.0 in a quiet day keeps the measured figure: ' + JSON.stringify(idle(dz2)));
   /* No piece of half an hour: the old figure, as before. */
   const dold = idleDay(['kpi\tid=idle\tv=-\tunit=pctph\twin_min=360\tq=none\twhy=idle_pieces_short\tma=-\tmw=-\tsrc=-\tn=0']);
   chk(idle(dold).state === 'problem' && idle(dold).cv.pct === '1.8' && lead(dold).indexOf(badText) >= 0, 'without a rated piece the old figure stays');
@@ -8807,6 +8816,10 @@ chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same 
   chk(vd(sleepDay(pair(15, 40, 220, 'ok'))).state === 'good', 'a phone asleep 85 % of the screen-off time is good');
   chk(vd(sleepDay(['scr\ton_pctph=8.0\toff_pctph=2.0\ton_min=300\toff_min=300\tidle_pctph=1.0\tidle_min=200\tmusic_min=100'].concat(pair(67, 90, 300, 'ok')))).state === 'normal',
     'music with the screen off keeps the CPU awake on purpose and is no sleep problem');
+  const vM = vd(sleepDay(['scr\ton_pctph=8.0\toff_pctph=2.0\ton_min=300\toff_min=300\tidle_pctph=1.0\tidle_min=100\tmusic_min=200'].concat(pair(70, 90, 300, 'ok')))),
+    tM = logReportAnalysisT(vM.detail_key, vM.vars);
+  chk(vM.state === 'good' && vM.metric === '90%' && tM.indexOf('70') < 0 && tM.indexOf(logReportDur(200)) >= 0 && tM.indexOf(logReportDur(100)) >= 0 && !/\{[a-z]+\}/.test(tM),
+    'a rating without the playback shows the figures it was made from: ' + JSON.stringify(vM) + ' ' + tM);
   chk(vd(sleepDay([chain(450, 5)].concat(pair(25, 90, 700, 'ok')))).reason === 'longest_idle_chain', 'a two-hour quiet chain keeps the verdict');
   chk(vd(sleepDay(pair(85, 40, 20, 'short'))).state === 'unknown' && vd(sleepDay(pair(85, 40, 45, 'ok'))).state === 'unknown', 'under an hour of screen-off time gives no rating');
   const keep = window._asbLogReportNowKpis;
@@ -8975,7 +8988,7 @@ KEYS += ['lr_sec_summary','lr_sec_causes','lr_sec_actions','lr_sec_observations'
          'lr_scenario_screen_on_light','lr_scenario_mixed','lr_kind_fact','lr_kind_hypothesis',
          'lr_sum_drain_on','lr_sum_drain_night','lr_sum_drain_off','lr_sum_need_time',
          'lr_sum_thermal_detail','lr_sum_thermal_detail_skin','lr_sum_no_sensor','lr_sum_smooth_detail','lr_sum_need_frames',
-         'lr_sum_sleep_detail','lr_sum_sleep_off_detail','lr_sum_need_night','lr_sum_asb_crash','lr_sum_asb_cost',
+         'lr_sum_sleep_detail','lr_sum_sleep_off_detail','lr_sum_sleep_off_music','lr_sum_need_night','lr_sum_asb_crash','lr_sum_asb_cost',
          'lr_sum_asb_unknown','lr_quality_short','lr_quality_full',
          'lr_chain_asb_crash','lr_chain_heat','lr_chain_aod','lr_chain_radio','lr_chain_holder',
          'lr_chain_alarm','lr_chain_hold','lr_chain_wakegap','lr_chain_wake','lr_chain_audio',
@@ -9019,7 +9032,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_tip_awake_aod': ['{awake}', '{dur}', '{lit}', '{of}'], 'lr_tip_sradio': ['{mib}', '{set}'], 'zy_auto_current': ['%s']}
 PH.update({'lr_sum_drain_on':['{min}'], 'lr_sum_drain_night':['{min}','{deep}'],
       'lr_sum_drain_off':['{min}'], 'lr_sum_thermal_detail':['{warm}','{clamps}'], 'lr_sum_thermal_detail_skin':['{warm}','{skin}','{clamps}'],
-      'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'], 'lr_sum_sleep_off_detail':['{awake}','{min}','{wakes}'],
+      'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'], 'lr_sum_sleep_off_detail':['{awake}','{min}','{wakes}'], 'lr_sum_sleep_off_music':['{awake}','{min}','{music}','{wakes}'],
       'lr_sum_asb_cost':['{ms}','{per}'], 'lr_quality_short':['{min}'],
       'lr_chain_asb_crash':['{n}'], 'lr_chain_heat':['{min}','{clamps}','{owner}','{phase}'],
       'lr_chain_aod':['{awake}','{lit}','{of}'], 'lr_chain_radio':['{awake}','{mib}'],
@@ -9593,15 +9606,16 @@ for AWKN in mawk original-awk busybox; do
 done
 [ "$n" -ge 2 ] || fail "fewer than two awk/shell pairs ran"
 # A six-minute phase of one percent step still has its current; one whose current came from the
-# samples, or whose counter covers half of it, has none.
+# samples, whose counter covers half of it, or that ended higher than it began, has none.
 CAP2="$T/asb_log_full_day_2"; mkdir -p "$CAP2"
 { printf '#phase\tstart\tend\tstart_pct\tend_pct\n'
   row active $((S0)) $((S0 + 3600)) 90 84 100 300 sampled
   row idle $((S0 + 3600)) $((S0 + 3960)) 84 83 90 260 cc
   row post_wake $((S0 + 3960)) $((S0 + 4560)) 83 83 100 400 cc
-  row post_wake $((S0 + 4560)) $((S0 + 5160)) 83 82 100 400 soc; } > "$CAP2/phase_ledger.tsv"
+  row post_wake $((S0 + 4560)) $((S0 + 5160)) 83 82 100 400 soc
+  row gap $((S0 + 5160)) $((S0 + 5400)) 82 85 100 500 cc; } > "$CAP2/phase_ledger.tsv"
 out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP2" 2>&1 | grep '^phase	')"
-[ "$out" = "$(printf 'phase\tname=active\tmin=60\tdrop=6\tpctph=6.0\nphase\tname=post_wake\tmin=20\tdrop=1\tpctph=3.0\nphase\tname=idle\tmin=6\tdrop=1\tpctph=10.0\tma=260')" ] || fail "phase currents of a short capture: $out"
+[ "$out" = "$(printf 'phase\tname=active\tmin=60\tdrop=6\tpctph=6.0\nphase\tname=post_wake\tmin=20\tdrop=1\tpctph=3.0\nphase\tname=idle\tmin=6\tdrop=1\tpctph=10.0\tma=260\nphase\tname=gap\tmin=4\tdrop=-3\tpctph=0.0')" ] || fail "phase currents of a short capture: $out"
 # Charge health: 10 minutes to 100 %, half an hour full at 42.0 C at the peak, and after a hole of
 # two hours another 5 minutes. The last row before the hole opens no interval.
 ct() { printf '%s|d|%s|%s|x|1|?|%s|0|4000000|%s|1|5000000|?|?|?|Good|%s|?|S|smart\n' "$1" "$2" "$3" "$4" "$5" "$6"; }

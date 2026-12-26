@@ -2779,6 +2779,7 @@
   "lr_sum_sleep": "Deep sleep",
   "lr_sum_sleep_detail": "Awake {awake}% during the {min} idle chain.",
   "lr_sum_sleep_off_detail": "Awake {awake}% of the {min} with the screen off on battery; wake-ups from sleep per hour: {wakes}.",
+  "lr_sum_sleep_off_music": "Awake {awake}% of the {min} with the screen off on battery, {music} of playback not counted; wake-ups from sleep per hour: {wakes}.",
   "lr_sum_smooth": "Smoothness",
   "lr_sum_smooth_detail": "{frames} frames; wake windows: {wake}.",
   "lr_sum_thermal": "Thermals",

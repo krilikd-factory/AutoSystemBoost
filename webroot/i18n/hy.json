@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Խորը քուն",
   "lr_sum_sleep_detail": "Արթուն {awake}% պարապուրդի {min} տևողությամբ շղթայում։",
   "lr_sum_sleep_off_detail": "Արթուն {awake}%՝ մարտկոցով և անջատված էկրանով {min}-ից. քնից արթնացումներ ժամում՝ {wakes}։",
+  "lr_sum_sleep_off_music": "Արթուն {awake}%՝ մարտկոցով և անջատված էկրանով {min}-ից, առանց {music} նվագարկման. քնից արթնացումներ ժամում՝ {wakes}։",
   "lr_sum_smooth": "Սահունություն",
   "lr_sum_smooth_detail": "Կադրեր՝ {frames}; արթնացման պատուհաններ՝ {wake}։",
   "lr_sum_thermal": "Ջերմություն",

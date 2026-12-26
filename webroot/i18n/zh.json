@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "深度睡眠",
   "lr_sum_sleep_detail": "在 {min} 的待机链中唤醒占 {awake}%。",
   "lr_sum_sleep_off_detail": "使用电池且熄屏的 {min} 中有 {awake}% 处于唤醒状态；每小时从睡眠唤醒次数：{wakes}。",
+  "lr_sum_sleep_off_music": "使用电池且熄屏的 {min} 中有 {awake}% 处于唤醒状态，未计入 {music} 的播放；每小时从睡眠唤醒次数：{wakes}。",
   "lr_sum_smooth": "流畅度",
   "lr_sum_smooth_detail": "帧数：{frames}；唤醒窗口：{wake}。",
   "lr_sum_thermal": "温度",

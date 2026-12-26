@@ -27488,50 +27488,53 @@ function logReportHolderName(w) {
   if (['sync', 'worker', 'job', 'alarm'].indexOf(w.kind) < 0) return w.pkg;
   return what && what !== w.pkg ? w.pkg + ' (' + what + ')' : w.pkg;
 }
-/* fix200: the advice engine. Every rule is a finding from the capture plus, where the fix
- * is one switch, the ASB setting that does it - named the way the Settings screen names it
- * (Tcfg), in the UI language. Worst things first; at most six cards so the list stays
- * readable. The settings are the CURRENT ones: a saved log from last week still advises
- * against the switches as they are set today. */
 /* Sleep of a recording without a two-hour quiet chain, from the kernel's own time asleep over
  * every screen-off minute on battery. Screen-off playback keeps the CPU awake on purpose, so its
  * minutes are taken out before rating. Every glance adds an awake minute or two after the screen
  * goes off: an ordinary day of short pauses reads 25-60 % awake, so only more than that is a
- * problem, and "good" starts at 20 %, not at the 10 % asked of a quiet night. */
+ * problem, and "good" starts at 20 %, not at the 10 % asked of a quiet night. The figures it
+ * hands out are the rated ones, so a day with much playback never reads "good, 70 % awake". */
 function logReportScreenOffSleep(d) {
   const kpi = function (id) { return (d.kpis || []).find(function (x) { return x.id === id && x.q === 'ok' && /^\d+$/.test(x.v); }); };
   const a = kpi('sleep_awake'), w = kpi('sleep_wakes');
   if (!a || !w) return null;
-  const min = +a.win || 0, music = Math.max(0, +((d.sections || {}).scr || {}).music_min || 0), rest = min - music;
+  const min = +a.win || 0, scr = (d.sections || {}).scr || {}, music = (+scr.music_min || 0) >= 10 ? +scr.music_min : 0, rest = min - music;
   if (rest < 60) return null;
-  const own = Math.max(0, +a.v * min / 100 - music) * 100 / rest;
-  return { state: own > 60 ? 'problem' : own <= 20 ? 'good' : 'normal', awake: +a.v, wakes: w.v, min: min };
+  const own = Math.round(Math.max(0, +a.v * min / 100 - music) * 100 / rest);
+  return { state: own > 60 ? 'problem' : own <= 20 ? 'good' : 'normal', awake: own, wakes: w.v, min: rest, music: music };
 }
 /* The one idle figure the page judges by. scr.idle_pctph is whole-percent steps over every
  * screen-off minute, so a day of short pauses reads as heavy idle beside a key figure that says
  * the phone rests well. When the digest rated the pieces of half an hour and longer (kpi idle),
  * that rate is the verdict, and the rest of the screen-off time is named apart (split). A usual
  * range for the model moves the line either way: what is ordinary there is no problem, and a
- * figure over 1 %/h above it stays one. Captures without such a piece keep the old figure. */
+ * figure over 1 %/h above it stays one. A long rest without one percent step reads 0.0: enough to
+ * say where the drain was not, too coarse to be a rate of its own. Captures without such a piece
+ * keep the old figure. */
 function logReportIdleFigure(d) {
   const s = (d && d.sections) || {}, scr = s.scr || null;
   if (!scr || !((+scr.idle_min || 0) > 0) || scr.idle_pctph === undefined) return null;
   const all = +scr.idle_pctph || 0, allMin = +scr.idle_min || 0;
   const k = (d.kpis || []).find(function (x) { return x.id === 'idle'; });
-  if (!k || !(+k.v > 0) || !(+k.win > 0) || !s.idleq || !(k.q === 'ok' || (k.q === 'short' && k.src === 'counter')))
-    return { v: all, min: allMin, rest: false, bad: all > 1.5, split: null };
+  const old = { v: all, min: allMin, rest: false, bad: all > 1.5, split: null };
+  if (!k || !/^\d/.test(k.v) || !(+k.win > 0) || !s.idleq || !(k.q === 'ok' || (k.q === 'short' && k.src === 'counter'))) return old;
   const v = +k.v, min = +k.win, hi = +((d.kpinorm || {}).idle || {}).hi || 0;
   const bad = v > Math.max(1.5, hi) || (hi > 0 && all > 1.5 && v > Math.max(1, hi));
   let split = null;
   const tMin = allMin - min;
   if (!bad && all > 1.5 && all >= 1.5 * v && tMin >= 1) {
     const cc = s.ccsum || {}, tS = (+cc.idle_s || 0) - (+s.idleq.cc_s || 0), tM = (+cc.idle_mah || 0) - (+s.idleq.cc_mah || 0);
-    split = { pct: String(v), dur: logReportDur(min), tdur: logReportDur(tMin),
+    split = { pct: String(k.v), dur: logReportDur(min), tdur: logReportDur(tMin),
       rate: k.src === 'counter' && tM > 0 && tS >= tMin * 48 ? Math.round(tM * 3600 / tS) + ' ' + T('lr_unit_ma', 'mA')
         : Math.max(0, (all * allMin - v * min) / tMin).toFixed(1) + T('lr_per_hour', '%/h') };
   }
-  return { v: v, min: min, rest: true, bad: bad, split: split };
+  return v > 0 || split ? { v: v, min: min, rest: true, bad: bad, split: split } : old;
 }
+/* fix200: the advice engine. Every rule is a finding from the capture plus, where the fix
+ * is one switch, the ASB setting that does it - named the way the Settings screen names it
+ * (Tcfg), in the UI language. Worst things first; at most six cards so the list stays
+ * readable. The settings are the CURRENT ones: a saved log from last week still advises
+ * against the switches as they are set today. */
 function logReportHeatEvidence(s) {
   const heat = s.heat || null, thermal = s.thermal || null, throttle = s.throttle || null;
   const wm = heat ? +heat.warm_min || 0 : 0, sm = heat ? +heat.skin_min || 0 : 0;
@@ -28193,7 +28196,7 @@ function logReportAnalyze(d) {
   /* fix242: idle without the music - screen-off playback is work, not idle. */
   const idleOnly = !!(scr && (+scr.idle_min || 0) >= 30 && scr.idle_pctph !== undefined);
   const idleFig = idleOnly ? logReportIdleFigure(d) : null;
-  if (!drainDone && idleFig && idleFig.v > 0) {
+  if (!drainDone && idleFig && (idleFig.v > 0 || idleFig.split)) {
     const v = idleFig.v;
     verdict('drain', idleFig.bad ? 'problem' : v <= 1 && !idleFig.split ? 'good' : 'normal', v.toFixed(1) + perHour,
       'lr_sum_drain_idle', { min: logReportDur(idleFig.min) }, 'screen_off_idle_ledger');
@@ -28239,8 +28242,8 @@ function logReportAnalyze(d) {
       { awake: String(awake), min: logReportDur(night.dur_min) }, 'longest_idle_chain');
   } else {
     const so = logReportScreenOffSleep(d);
-    if (so) verdict('deep_sleep', so.state, Math.max(0, 100 - so.awake) + '%', 'lr_sum_sleep_off_detail',
-      { awake: String(so.awake), wakes: so.wakes, min: logReportDur(so.min) }, 'screen_off_kernel_time');
+    if (so) verdict('deep_sleep', so.state, Math.max(0, 100 - so.awake) + '%', so.music ? 'lr_sum_sleep_off_music' : 'lr_sum_sleep_off_detail',
+      { awake: String(so.awake), wakes: so.wakes, min: logReportDur(so.min), music: logReportDur(so.music) }, 'screen_off_kernel_time');
     else verdict('deep_sleep', 'unknown', '—', 'lr_sum_need_night', {}, 'no_two_hour_idle_chain');
   }
 
@@ -28433,7 +28436,7 @@ function logReportWatch(d, analysis) {
   /* The idle card against the key figure beside it, read here on its own and not through
      logReportIdleFigure, so a change there that brings the contradiction back is caught. */
   const ik = (d.kpis || []).find(function (x) { return x.id === 'idle'; });
-  if (ik && ik.q === 'ok' && +ik.v > 0 && +ik.v <= 1 && (d.diagnosis || []).some(function (x) { return x.area === 'idle' && x.state === 'problem'; }))
+  if (ik && ik.q === 'ok' && /^\d/.test(ik.v) && +ik.v <= 1 && (d.diagnosis || []).some(function (x) { return x.area === 'idle' && x.state === 'problem'; }))
     out.push({ rule: 'idle_verdict_vs_kpi', detail: String(ik.v) + '/' + String((S.scr || {}).idle_pctph) });
   return out;
 }
@@ -33263,6 +33266,7 @@ function logReportAnalysisT(key, vars) {
     lr_sum_need_frames: 'Fewer than 20,000 frames: no stable verdict.',
     lr_sum_sleep_detail: 'Awake {awake}% during the {min} idle chain.',
     lr_sum_sleep_off_detail: 'Awake {awake}% of the {min} with the screen off on battery; wake-ups from sleep per hour: {wakes}.',
+    lr_sum_sleep_off_music: 'Awake {awake}% of the {min} with the screen off on battery, {music} of playback not counted; wake-ups from sleep per hour: {wakes}.',
     lr_sum_need_night: 'Needs an idle chain of at least two hours.',
     lr_sum_asb_crash: 'ASB-related native crashes require a diagnostic log.',
     lr_sum_asb_cost: 'Governor {ms} ms/h; {per} ms per wake. Net benefit needs a paired A/B capture.',
@@ -33413,7 +33417,7 @@ function logReportBrief(d, analysis, pick) {
   const lteIdle = logReportLteIdle(s);
   if (lteIdle) add('lr_brief_lte_idle', lteIdle, true);
   const offBad = offRate > 0 && idleFig ? idleFig.bad : offRate > 1.5;
-  if (quiet >= 60 && offRate > 0) {
+  if (quiet >= 60 && (offRate > 0 || (idleFig && idleFig.split))) {
     const idleWin = logReportDur(idleFig ? idleFig.min : scr.off_min);
     if (idleFig && idleFig.split) add('lr_brief_idle_split', idleFig.split);
     else if (offBad) add('lr_brief_idle_bad', { pct: String(offRate), dur: idleWin }, true);

@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Глибокий сон",
   "lr_sum_sleep_detail": "Неспання {awake}% за ланцюг спокою тривалістю {min}.",
   "lr_sum_sleep_off_detail": "Без сну {awake}% із {min} з вимкненим екраном на батареї; пробуджень зі сну за годину: {wakes}.",
+  "lr_sum_sleep_off_music": "Без сну {awake}% із {min} з вимкненим екраном на батареї, без урахування {music} відтворення; пробуджень зі сну за годину: {wakes}.",
   "lr_sum_smooth": "Плавність",
   "lr_sum_smooth_detail": "Кадрів: {frames}; вікна пробудження: {wake}.",
   "lr_sum_thermal": "Температура",

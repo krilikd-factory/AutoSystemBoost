@@ -1590,8 +1590,9 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
         p = ord[i]
         r = (drop[p] > 0) ? drop[p] * 3600 / dur[p] : 0
         # A short phase is one or two percent steps, 0 or 30 %/h at random; the charge counter
-        # gives its current when it covered four fifths of the phase.
-        ma = (p !~ /^charging/ && ccs[p] >= 0.8 * dur[p]) ? int(ccm[p] * 3600 / ccs[p] + 0.5) : 0
+        # gives its current when it covered four fifths of the phase. A phase that ended higher
+        # than it began had a charger in it: no drain to name.
+        ma = (p !~ /^charging/ && drop[p] >= 0 && ccs[p] >= 0.8 * dur[p]) ? int(ccm[p] * 3600 / ccs[p] + 0.5) : 0
         printf "phase\tname=%s\tmin=%d\tdrop=%d\tpctph=%.1f%s\n", p, dur[p] / 60, drop[p], r, (ma > 0 ? "\tma=" ma : "")
       }
     }' 2>/dev/null

@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Derin uyku",
   "lr_sum_sleep_detail": "{min} boşta zinciri boyunca %{awake} uyanık.",
   "lr_sum_sleep_off_detail": "Pildeyken ekran kapalı geçen {min} sürenin %{awake} kadarında uyanık; saatte uykudan uyanma: {wakes}.",
+  "lr_sum_sleep_off_music": "Pildeyken ekran kapalı geçen {min} sürenin %{awake} kadarında uyanık, {music} oynatma sayılmadı; saatte uykudan uyanma: {wakes}.",
   "lr_sum_smooth": "Akıcılık",
   "lr_sum_smooth_detail": "{frames} kare; uyanma aralıkları: {wake}.",
   "lr_sum_thermal": "Sıcaklık",

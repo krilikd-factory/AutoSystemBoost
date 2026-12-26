@@ -2967,6 +2967,7 @@
   "lr_sum_sleep": "Veille profonde",
   "lr_sum_sleep_detail": "Éveillé {awake} % pendant la chaîne de repos de {min}.",
   "lr_sum_sleep_off_detail": "Éveillé {awake} % des {min} écran éteint sur batterie ; réveils du sommeil par heure : {wakes}.",
+  "lr_sum_sleep_off_music": "Éveillé {awake} % des {min} écran éteint sur batterie, sans compter {music} de lecture ; réveils du sommeil par heure : {wakes}.",
   "lr_sum_smooth": "Fluidité",
   "lr_sum_smooth_detail": "{frames} images ; fenêtres de réveil : {wake}.",
   "lr_sum_thermal": "Température",
