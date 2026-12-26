@@ -14027,7 +14027,7 @@ for shl in sh bash mksh "sh old" "mksh old"; do
   env ${_old:+TW_OLD=1} ASB_LTPO_STATS="$T/stats" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
     ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" "$shl" "$W" & P=$!
   _i=0; while [ "$_i" -lt 30 ]; do echo x >&5; sleep 0.1; _i=$((_i + 1)); done
-  if [ -n "$_old" ]; then _want="$(grep -c '^quiet' "$T/calls")"; else _want="$(grep -c '^serve' "$T/calls")"; [ "$(grep -c '^quiet\|^event' "$T/calls")" = 0 ] || _want=0; fi
+  if [ -n "$_old" ]; then _want="$(grep -c '^quiet' "$T/calls" || true)"; else _want="$(grep -c '^serve' "$T/calls" || true)"; [ "$(grep -c '^quiet\|^event' "$T/calls")" = 0 ] || _want=0; fi
   : > "$T/greps"
   [ "$_want" = 1 ] && [ ! -s "$T/spawns" ] || { kill $P; fail "$shl: a 3 s gesture started more than one wait: $(cat "$T/calls" "$T/spawns")"; }
   [ "$(cat "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: writes during the gesture: $(cat "$T/writes")"; }
