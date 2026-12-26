@@ -746,7 +746,7 @@
       "name": "Şarj aralığı başlangıcı"
     },
     "night_modem_idle": {
-      "desc": "Öğrenilmiş gece penceresinde mobil keepalive aralıklarını uzatır ve modem veri yolunun bir kısmını sakinleştirir; modem daha uzun boşta kalabilir. Aramalar ve SMS etkilenmez.\n\n🔋 Pil ömrü: Açık\n🔔 Bildirimler zamanında: Kapalı\n✋ Emin değilseniz: Kapalı",
+      "desc": "Öğrenilmiş gece penceresinde mobil keepalive aralıklarını uzatır ve modem veri yolunun bir kısmını sakinleştirir; modem daha uzun boşta kalabilir. Aramalar ve SMS etkilenmez. Bu pencere öğrenilene kadar Sessiz gece saatleri kullanılır.\n\n🔋 Pil ömrü: Açık\n🔔 Bildirimler zamanında: Kapalı\n✋ Emin değilseniz: Kapalı",
       "descOpt": {
         "0": "Bütün gece normal keepalive.",
         "1": "Gece daha az modem uyanması; push ve eşitleme bir sonraki uyanmaya kadar bekleyebilir."

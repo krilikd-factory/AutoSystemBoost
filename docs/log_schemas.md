@@ -155,6 +155,7 @@ This is **not** JSON despite logkit's `lk_status_json()` parsing it. Each line i
 - `cap_temp` — current `cpu_max_c` from active thermal source
 - `headroom_pct` — current headroom 0-100 or -1 if invalid
 - `offdrain_pctph_x100`, `offdrain_windows` — screen-off drain (%/h x100) over windows of 60+ min on battery that lost 2+ %, all profiles together, smoothed 3:1 (file `/data/adb/asb/offdrain_pctph_x100`: `rate windows 2`); `offdrain_by_profile` (fix189) — the same per profile, `name:rate:windows,...` for battery, balanced, performance, smart (rate -1 = none yet), counting only a window one profile held from screen-off to screen-on (file `/data/adb/asb/offdrain_profiles`: `name rate windows` per line). The profile cards show only the per-profile figures; the phone-wide one feeds time-to-empty estimates, marked "~".
+- `offdrain_media_skipped` — screen-off windows left out of that figure since the governor started because audio played; `pcm_probe` — what told the governor so at the last look: `pcm` (the kernel's `/proc/asound/.../status`), `threads` (the kernel publishes none: run counts of audioserver's `AudioOut_*` threads, playback of about half a minute and more), `none` (neither answers, every window counts), `unasked` (no look yet since the governor started).
 - `/data/adb/asb/drain_meter` (fix253) — per-profile `on_s on_x off_s off_x off_n off_last off_last_s off_last_at`; the first six fields keep the older aggregate format, while the last three are the just-finished qualifying screen-off window's rate (%/h x100), duration and end time. Six-field files remain valid. `/data/adb/asb/drain_meter.rej` (fix189) — windows not counted: `media short charge last` (sustained playback of 10+ min, windows under an hour, windows ended on the charger; `last` = `profile:reason:minutes`).
 - `runtime/asb_rom_telemetry.sh` prints `cpus_online` (fix189), the online CPU count, for the Monitor's load share.
 - `msm_asb_hold`, `msm_asb` (fix188) — 1 while ASB holds a HEAVY/GAMING registration in `/sys/kernel/msm_performance/parameters/cpu_max_freq`, and the per-slot kHz it last wrote there (`slot0,slot1,slot2`; the hardware maximum after a release, 0 = never written). asbdiag uses them to tell ASB's values in that node from the vendor's.
@@ -269,6 +270,9 @@ For spike handling, an upward candidate at least 25 °C above the hottest indepe
 - `night_window_active` — 1 while current time is inside the learned window
 - `night_sleep_min`, `night_wake_min` — learned minutes-of-day (-1 until first sample)
 - `night_samples` — number of complete nights observed
+- `night_samples_accepted`, `night_samples_rejected` — nights learned, and nights turned down because the wake was outside the plausible window (`night_reject_reason` = 1), since the governor started
+- `night_drops` — every reason a dark stretch was not learned, with its count since the governor started: `wake_out_of_window` (the rejection above), `not_begun_at_night` (three dark hours that began by day), `late_too_long`, `late_first_held` (one late night against learned hours), `dark_under_3h` (one to three dark hours that began at bedtime)
+- `night_chains` — the last four dark stretches, oldest first: `first_off:end:dark_minutes:verdict` with the first two as minutes of the day and the verdict `accepted` or a reason from `night_drops`
 
 ---
 

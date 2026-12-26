@@ -287,8 +287,8 @@ static int    g_offdrain_on_pct = -1;
  * same capture (2830): every screen-off hour counted, and this user listens to YouTube over
  * Bluetooth with the screen off (2.96 %/h, 100% awake) - music, not idle. A window in which
  * a playback stream ran is no longer an idle sample. The kernel's PCM state is read only on
- * screen-off ticks and only until the window is marked; with no readable /proc/asound
- * (-1) every window counts, as before. */
+ * screen-off ticks and only until the window is marked; where nothing can tell (-1) every
+ * window counts, as before. */
 static int    g_offdrain_media = 0;
 static int    g_offdrain_media_skipped = 0;
 /* The same windows, per profile (fix189).
@@ -1578,6 +1578,22 @@ static int    g_night_samples_rejected = 0;
 static int    g_night_reject_reason = 0;
 #define ASB_NIGHT_REJECT_NONE 0
 #define ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW 1
+/* Every other way a dark stretch ends without being learned. They left no trace: a phone whose
+ * nights all went one of these ways published "0 accepted, 0 rejected" for weeks and nothing
+ * said which rule its nights fail. Counted and named, not changed. */
+#define ASB_NIGHT_DROP_NOT_AT_NIGHT 2   /* three dark hours, none of them begun at bedtime */
+#define ASB_NIGHT_DROP_LATE_LONG    3   /* begun after a night awake, over twelve dark hours */
+#define ASB_NIGHT_DROP_LATE_FIRST   4   /* one late night against learned hours, held back */
+#define ASB_NIGHT_DROP_SHORT        5   /* begun at bedtime, one to three dark hours */
+#define ASB_NIGHT_DROP_N            6
+static const char *const g_night_drop_names[ASB_NIGHT_DROP_N] = {
+    "accepted", "wake_out_of_window", "not_begun_at_night", "late_too_long", "late_first_held", "dark_under_3h"
+};
+static int    g_night_drops[ASB_NIGHT_DROP_N];
+/* The last dark stretches and what became of each: first screen-off, end, dark minutes. */
+#define ASB_NIGHT_CHAINS 4
+static struct { int from, to, dark, verdict; } g_night_chains[ASB_NIGHT_CHAINS];
+static int    g_night_chains_n = 0;     /* seen since the start; the ring holds the last ones */
 static long   g_night_dark_accum_s = 0;
 static int    g_night_prev_screen = -1;
 static int    g_night_pending_wake_min = -1;
@@ -1676,6 +1692,17 @@ static int asb_night_window_active(time_t now) {
     return asb_min_in_window(m, from, to);
 }
 
+/* Is it night for the levers the user switched on: 3 = inside the learned window, 2 = inside
+ * the hours set in the WebUI, 0 = no. The hours answer until the window is learned, and for
+ * good where learning is off - the rule asb_doze_apply.sh and the hours' own description
+ * follow. Smart's learned night, records and reports ask asb_night_window_active() instead:
+ * they are about this user's real nights, not about a setting. */
+static int asb_night_hours_active(time_t now) {
+    if (asb_night_window_ready()) return asb_night_window_active(now) ? 3 : 0;
+    return asb_min_in_window(asb_minute_of_day(now), g_asb_cfg.night_quiet_hour_start * 60,
+                             g_asb_cfg.night_quiet_hour_end * 60) ? 2 : 0;
+}
+
 /* One night is one dark chain (fix166).
  *
  * The learner used to take an onset from any screen-off that lasted an hour inside
@@ -1718,6 +1745,29 @@ static void asb_night_chain_end(void) {
     g_night_pending_wake_ts = 0;
 }
 
+/* Note what became of the chain, before it is cleared: 0 = learned, else why not. */
+static void asb_night_chain_note(int verdict, int wake) {
+    int i = g_night_chains_n++ % ASB_NIGHT_CHAINS;
+    g_night_chains[i].from = g_night_chain_min;
+    g_night_chains[i].to = wake;
+    g_night_chains[i].dark = (int)(g_night_dark_accum_s / 60);
+    g_night_chains[i].verdict = verdict;
+    if (!verdict) return;
+    g_night_drops[verdict]++;
+    if (g_night_chain_min >= 0 && wake >= 0)
+        asb_log("night_window: dark %02d:%02d-%02d:%02d (%d min) not learned: %s",
+                g_night_chain_min / 60, g_night_chain_min % 60, wake / 60, wake % 60,
+                g_night_chains[i].dark, g_night_drop_names[verdict]);
+}
+
+/* The chain ended with under three hours of darkness. An hour of it that began at bedtime may
+ * be the start of a night that was cut in two; the many short ones of an evening are not noted. */
+static void asb_night_chain_short(void) {
+    if (g_night_chain_night && g_night_dark_accum_s >= 3600)
+        asb_night_chain_note(ASB_NIGHT_DROP_SHORT, asb_minute_of_day(g_night_on_since));
+    asb_night_chain_end();
+}
+
 /* A screen-on that held for ten minutes ends the chain; decide what it was.
  *
  * Every verdict waits for this point. A glance shorter than that is part of the night, so a
@@ -1727,11 +1777,13 @@ static void asb_night_wake_confirm(void) {
     int wake = g_night_pending_wake_min;
     if (!g_night_chain_night) {
         /* Three hours of darkness that never began at night: a phone on a desk. */
+        asb_night_chain_note(ASB_NIGHT_DROP_NOT_AT_NIGHT, wake);
         asb_night_chain_end();
         return;
     }
     int late = g_night_chain_night == 2;
     if (late && g_night_dark_accum_s > ASB_NIGHT_LATE_SLEEP_MAX_S) {
+        asb_night_chain_note(ASB_NIGHT_DROP_LATE_LONG, wake);
         asb_night_chain_end();
         return;
     }
@@ -1741,6 +1793,7 @@ static void asb_night_wake_confirm(void) {
            irregular night (nap, travel, odd schedule). Reject the
            sample rather than dragging the learned wake time toward
            a one-off outlier. */
+        asb_night_chain_note(ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW, wake);
         asb_night_chain_end();
         g_night_samples_rejected++;
         g_night_reject_reason = ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW;
@@ -1755,6 +1808,7 @@ static void asb_night_wake_confirm(void) {
         if (off > 720) off = 1440 - off;
         if (off > ASB_NIGHT_LATE_FAR_MIN) {
             /* One night out does not move a habit that is already learned; two in a row do. */
+            asb_night_chain_note(ASB_NIGHT_DROP_LATE_FIRST, wake);
             asb_log("night_window: one late night %02d:%02d-%02d:%02d, learned hours kept",
                     g_night_chain_min / 60, g_night_chain_min % 60, wake / 60, wake % 60);
             g_night_late_run = 1;
@@ -1767,6 +1821,7 @@ static void asb_night_wake_confirm(void) {
     asb_night_ewma(&g_night_wake_min, wake);
     if (g_night_samples < 100000) g_night_samples++;
     g_night_samples_accepted++;
+    asb_night_chain_note(0, wake);
     asb_mw_night_end();   /* fix184: this night's checks, before the chain is cleared */
     if (onset >= 0)
         asb_log("night_window: night %02d:%02d-%02d:%02d -> learned %02d:%02d-%02d:%02d (n=%d)",
@@ -1780,6 +1835,20 @@ static void asb_night_wake_confirm(void) {
                 g_night_samples);
     asb_night_chain_end();
     asb_night_window_save();
+}
+
+static void asb_night_drops_state(FILE *f) {
+    fprintf(f, "night_drops=");
+    for (int i = 1; i < ASB_NIGHT_DROP_N; i++)
+        fprintf(f, "%s%s:%d", i > 1 ? "," : "", g_night_drop_names[i], g_night_drops[i]);
+    fprintf(f, "\nnight_chains=");
+    int n = g_night_chains_n < ASB_NIGHT_CHAINS ? g_night_chains_n : ASB_NIGHT_CHAINS;
+    for (int i = 0; i < n; i++) {
+        int k = (g_night_chains_n - n + i) % ASB_NIGHT_CHAINS;
+        fprintf(f, "%s%d:%d:%d:%s", i ? "," : "", g_night_chains[k].from, g_night_chains[k].to,
+                g_night_chains[k].dark, g_night_drop_names[g_night_chains[k].verdict]);
+    }
+    fprintf(f, "\n");
 }
 
 static void asb_night_window_step(int screen_on, time_t now) {
@@ -1801,7 +1870,7 @@ static void asb_night_window_step(int screen_on, time_t now) {
                off again; the screen-on duration decides, not which tick saw it. */
             if (g_night_on_since > 0 && now - g_night_on_since >= ASB_NIGHT_AWAKE_BREAK_S) {
                 if (g_night_pending_wake_min >= 0) asb_night_wake_confirm();
-                else asb_night_chain_end();
+                else asb_night_chain_short();
             } else {
                 /* mid-night check, not a real wake — keep accumulating */
                 g_night_pending_wake_min = -1;
@@ -1836,7 +1905,7 @@ static void asb_night_window_step(int screen_on, time_t now) {
     if (!screen_on || g_night_on_since <= 0 || now - g_night_on_since < ASB_NIGHT_AWAKE_BREAK_S)
         return;
     if (g_night_pending_wake_min >= 0) asb_night_wake_confirm();
-    else if (g_night_chain_min >= 0 || g_night_dark_accum_s > 0) asb_night_chain_end();
+    else if (g_night_chain_min >= 0 || g_night_dark_accum_s > 0) asb_night_chain_short();
 }
 
 static void asb_night_window_tick(int screen_on, time_t now) {
@@ -5295,6 +5364,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_awake_last_pct, g_awake_last_min, g_awake_last_end);
     fprintf(f, "offdrain_pctph_x100=%d\noffdrain_windows=%d\noffdrain_media_skipped=%d\n",
             g_offdrain_x100, g_offdrain_n, g_offdrain_media_skipped);
+    fprintf(f, "pcm_probe=%s\n", g_pcm_probe);
     /* fix189: the same measurement per profile, "name:rate:windows" (rate -1 = none yet). */
     fprintf(f, "offdrain_by_profile=");
     for (int _i = 0; _i < ASB_OFFDRAIN_NPROF; _i++)
@@ -5494,6 +5564,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
                    "night_reject_reason=%d\n",
                 g_night_samples_accepted, g_night_samples_rejected,
                 g_night_reject_reason);
+        asb_night_drops_state(f);
         fprintf(f, "charging=%d\nsmart_charge_assist=%d\nsmart_charge_cool=%d\n"
                    "smart_charge_class=%d\nsmart_charge_w_x10=%d\n",
                 m->bat.charging,
@@ -11103,24 +11174,8 @@ int main(int argc, char **argv) {
              * it is now part of it. */
             int _qn_window = 0;
             if (g_asb_cfg.night_quiet_enable && fsm.state == ASB_STATE_DEEP_IDLE &&
-                !metrics.misc.screen_on) {
-                time_t _t = time(NULL);
-                if (asb_night_window_ready()) {
-                    /* V50: learned per-user window replaces static hours */
-                    if (asb_night_window_active(_t)) _qn_window = 3;
-                } else {
-                    struct tm _tm;
-                    if (localtime_r(&_t, &_tm)) {
-                        int _h = _tm.tm_hour;
-                        int _hs = g_asb_cfg.night_quiet_hour_start;
-                        int _he = g_asb_cfg.night_quiet_hour_end;
-                        int _in_window = (_hs > _he)
-                                         ? (_h >= _hs || _h < _he)   /* crosses midnight */
-                                         : (_h >= _hs && _h < _he);  /* same-day window */
-                        if (_in_window) _qn_window = 2;
-                    }
-                }
-            }
+                !metrics.misc.screen_on)
+                _qn_window = asb_night_hours_active(time(NULL));
             /* Eligibility. This used to require a battery-like profile only - and Smart
              * counts as battery-like only while its learned battery weight is >= 0.8. A full
              * OP15 night (23:23-06:36, Smart, weight 0.45-0.79) never entered Quiet Night at
@@ -11871,9 +11926,10 @@ int main(int argc, char **argv) {
                  * phone still drew 96 mA, because something kept knocking on the door.
                  *
                  * "night" stretches keepalives much further and lets the radio settle - affordable
-                 * at 3am, not at 3pm. It engages only inside a window the learner derived from this
+                 * at 3am, not at 3pm. It engages inside the window the learner derived from this
                  * user's own nights, so a shift worker gets theirs rather than someone's idea of
-                 * night. */
+                 * night - and until there is one, inside the hours set for Quiet Night. Without
+                 * them the switch did nothing at all on a phone whose nights are not learned. */
                 /* Smart can deliberately lean into the Battery envelope (bias >= 400),
                  * which means its active session is asking for economy over latency.  Do not
                  * defeat that choice by holding mobile_data_always_on in fast merely because
@@ -11889,7 +11945,7 @@ int main(int argc, char **argv) {
                 g_smart_battery_lean_pub = smart_battery_lean;
                 const char *lpm_mode =
                     (g_asb_cfg.night_modem_idle && (!metrics.misc.screen_on || g_mw_active) &&
-                     asb_night_window_active(time(NULL)))   ? "night" :
+                     asb_night_hours_active(time(NULL)))    ? "night" :
                     !metrics.misc.screen_on                 ? "save" :
                     (fsm.profile_idx == PROFILE_BATTERY)    ? "save" :
                     (fsm.state == ASB_STATE_GAMING ||

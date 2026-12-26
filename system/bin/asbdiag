@@ -219,11 +219,13 @@ smart_auth_rows() {
 # whose night window never ran read the same. $1 = setting, $2 = 1 when a gate record exists,
 # $3 = wakeup-class nodes the gate matched, $4 = interfaces, $5 = gateable radio sources now,
 # interface switches included (empty when not known), $6 = what the gate's last pass said of itself
-# (failed = a switch did not take: the night pass then stops before the keepalive stretch).
+# (failed = a switch did not take: the night pass then stops before the keepalive stretch),
+# $7 = which hours count as night (only told while there is no record).
 night_modem_text() {
   case "$1" in 1|on|true) ;; *) echo "night_modem_idle is OFF (setting) - the modem wakeup gate is disabled, not failing"; return 0 ;; esac
   if [ "$2" != 1 ]; then
     _nmt="no modem wakeup gate record yet - night_modem_idle is ON but the night window has not run since install (neither its keepalive stretch nor the modem wake gate has acted yet)"
+    [ -n "${7:-}" ] && _nmt="$_nmt; it acts with the screen off $7"
     [ "${5:-}" = 0 ] && _nmt="$_nmt; when it runs, only the keepalive stretch will act - no radio wake source is gateable on this kernel"
     echo "$_nmt"; return 0
   fi
@@ -271,6 +273,24 @@ bounds_floor_order() {
           bad = bad (bad == "" ? "" : "; ") c " Balanced " V["BALANCED." c] " > Performance " V["PERFORMANCE." c] }
       if (bad == "") printf "floors ordered Battery <= Balanced <= Performance on every cluster (%s)\n", ok
       else printf "floors NOT ordered Battery <= Balanced <= Performance: %s - a lighter profile holds the higher floor there; include this report when you write about drain\n", bad }' "$1" 2>/dev/null
+}
+# Why nights are or are not learned, from the governor's state file ($1): the counts since it
+# started and the last dark stretches. Prints nothing for a governor that does not publish them.
+night_learn_text() {
+  awk -F= '
+    function hm(m) { return m < 0 ? "?" : sprintf("%02d:%02d", int(m / 60), m % 60) }
+    function say(r) { gsub(/_/, " ", r); return r }
+    $1 == "night_samples_accepted" { acc = $2 + 0 }
+    $1 == "night_drops" { d = $2; have = 1 }
+    $1 == "night_chains" { c = $2 }
+    END {
+      if (!have) exit
+      n = split(d, a, ","); m = 0; why = ""
+      for (i = 1; i <= n; i++) { split(a[i], b, ":"); if (b[2] + 0 > 0) { m += b[2]; why = why (why == "" ? "" : ", ") say(b[1]) " x" b[2] } }
+      printf "nights since the governor started: %d learned, %d dark stretch(es) not learned%s\n", acc, m, why == "" ? "" : " (" why ")"
+      n = c == "" ? 0 : split(c, a, ",")
+      for (i = 1; i <= n; i++) { split(a[i], b, ":"); printf "  %s-%s, dark %d h %02d min: %s\n", hm(b[1]), hm(b[2]), int(b[3] / 60), b[3] % 60, say(b[4]) }
+    }' "$1" 2>/dev/null
 }
 # Play services trim: what is in force, from the outcome asb_gms_trim.sh records. Owner 24.12:
 # gms_trim=strict on a ROM that keeps Play services Doze-exempt as a system entry runs as lite,
@@ -1188,7 +1208,14 @@ else
       case "$(cat "$_wd/device/power/wakeup" 2>/dev/null)" in enabled|disabled) _nmg=$((_nmg + 1)) ;; esac
     done
   fi
-  NOTE "$(night_modem_text "$(cfg night_modem_idle)" 0 "" "" "$_nmg")"
+  # The governor's rule: the learned window once it is ready, the configured hours until then.
+  if [ "$(grep -m1 '^night_auto_ready=' /dev/.asb/state 2>/dev/null)" = night_auto_ready=1 ]; then
+    _nmw="in the learned night window"
+  else
+    _nmhs="$(cfg night_quiet_hour_start)"; _nmhe="$(cfg night_quiet_hour_end)"
+    _nmw="between ${_nmhs:-23}:00 and ${_nmhe:-6}:00 (the Quiet Night hours - no learned window is in use)"
+  fi
+  NOTE "$(night_modem_text "$(cfg night_modem_idle)" 0 "" "" "$_nmg" "" "$_nmw")"
 fi
 
 SEC "0a2. WEBUI SCALE  (measured, not assumed)"
@@ -5553,6 +5580,13 @@ fi
 case "$_odm" in ''|0|*[!0-9]*) : ;; *)
   NOTE "  left out since the governor started: $_odm screen-off stretch(es) with audio playing (music with the screen off is not idle)" ;;
 esac
+# How the governor sees playback here: many kernels publish no PCM state, and a phone where
+# neither source answers can never leave a music stretch out.
+case "$(grep -m1 '^pcm_probe=' /dev/.asb/state 2>/dev/null | cut -d= -f2)" in
+  pcm) NOTE "  playback is read from the kernel's PCM state" ;;
+  threads) NOTE "  playback is read from the audio service's threads (this kernel publishes no PCM state)" ;;
+  none) NOTE "  playback cannot be read here (no PCM state, no audio service threads) - stretches with music count as idle" ;;
+esac
 _dmf=/dev/.asb_drain_meter; [ -s "$_dmf" ] || _dmf=/data/adb/asb/drain_meter
 if [ -s "$_dmf" ]; then
   NOTE "LONG-TERM drain history by profile (NOT the current infinite-log capture):"
@@ -6747,6 +6781,7 @@ if [ -r /data/adb/asb/night_window.conf ] && ! grep -qE '^samples=0*$|^sleep_min
 else
   NOTE "no learned window yet (no night learned so far) - static hours in use"
 fi
+[ "$(cfg night_quiet_auto)" = 0 ] || night_learn_text /dev/.asb/state | while IFS= read -r _nll; do NOTE "$_nll"; done
 # AOD is borrowed, not disabled: the baseline file existing means it is currently paused,
 # and its absence means either the window is closed or the user never had AOD on.
 [ -f /data/adb/asb/aod_baseline ] \

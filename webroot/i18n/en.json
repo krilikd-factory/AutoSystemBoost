@@ -648,7 +648,7 @@
       "name": "Charge window start"
     },
     "night_modem_idle": {
-      "desc": "In the learned night window, stretches mobile keepalives and quiets part of the modem data path so the modem can stay idle longer. Calls and SMS are not affected.\n\n🔋 Battery life: On\n🔔 Notifications on time: Off\n✋ Not sure: Off",
+      "desc": "In the learned night window, stretches mobile keepalives and quiets part of the modem data path so the modem can stay idle longer. Calls and SMS are not affected. Until that window is learned, the Quiet Night hours are used.\n\n🔋 Battery life: On\n🔔 Notifications on time: Off\n✋ Not sure: Off",
       "descOpt": {
         "0": "Normal keepalives all night.",
         "1": "Fewer modem wakeups at night; push and sync can wait until the next wake."

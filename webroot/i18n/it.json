@@ -746,7 +746,7 @@
       "name": "Inizio intervallo di ricarica"
     },
     "night_modem_idle": {
-      "desc": "Nella finestra notturna appresa allunga i keepalive mobili e calma parte del percorso dati del modem, così può restare inattivo più a lungo. Chiamate e SMS non sono interessati.\n\n🔋 Autonomia: On\n🔔 Notifiche puntuali: Off\n✋ Nel dubbio: Off",
+      "desc": "Nella finestra notturna appresa allunga i keepalive mobili e calma parte del percorso dati del modem, così può restare inattivo più a lungo. Chiamate e SMS non sono interessati. Finché la finestra non è appresa, valgono le ore della Notte tranquilla.\n\n🔋 Autonomia: On\n🔔 Notifiche puntuali: Off\n✋ Nel dubbio: Off",
       "descOpt": {
         "0": "Keepalive normali tutta la notte.",
         "1": "Meno risvegli del modem di notte; push e sincronizzazione possono attendere il prossimo risveglio."

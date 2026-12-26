@@ -26,7 +26,12 @@ _c_camera_pcm_native() {
 #include <unistd.h>
 
 #define ASOUND_BASE "/tmp/asb_fx141_asound"
+#define ASB_NOEXP_ASOUND ASOUND_BASE
+#define ASB_AT_PROC "/tmp/asb_fx141_proc"
+static long g_clock = 1000;
+#define ASB_AT_NOW() g_clock
 #include "asb_metrics.h"
+#include "asb_noexp.h"
 
 asb_runtime_config_t g_asb_cfg;
 
@@ -61,7 +66,105 @@ static void put(const char *path, const char *text) {
     fclose(f);
 }
 
+/* audioserver as pid 100: 201 and 202 are outputs, 301 the microphone's input thread */
+#define SRV ASB_AT_PROC "/100"
+static void thread_add(int tid, const char *comm) {
+    char p[96];
+    snprintf(p, sizeof(p), SRV "/task/%d", tid); mkdir(p, 0755);
+    snprintf(p, sizeof(p), SRV "/task/%d/comm", tid); put(p, comm);
+}
+static void thread_runs(int tid, long runs) {
+    char p[96], b[64];
+    snprintf(p, sizeof(p), SRV "/task/%d/schedstat", tid);
+    snprintf(b, sizeof(b), "1000 200 %ld\n", runs);
+    put(p, b);
+}
+static int play_after(long secs) { g_clock += secs; return metrics_pcm_playing(); }
+
+static void audio_threads(void) {
+    if (system("rm -rf " ASOUND_BASE " " ASB_AT_PROC) != 0) g_failures++;
+    /* the kernel has the card and the capture device, but not one status file */
+    mkdir(ASOUND_BASE, 0755); mkdir(ASOUND_BASE "/card0", 0755); mkdir(ASOUND_BASE "/card0/pcm1c", 0755);
+    mkdir(ASB_AT_PROC, 0755); mkdir(ASB_AT_PROC "/90", 0755); put(ASB_AT_PROC "/90/comm", "init\n");
+    mkdir(SRV, 0755); mkdir(SRV "/task", 0755); put(SRV "/comm", "audioserver\n");
+    thread_add(100, "audioserver\n"); thread_runs(100, 5);
+    thread_add(201, "AudioOut_D\n");  thread_runs(201, 50);
+    thread_add(202, "AudioOut_1D\n"); thread_runs(202, 10);
+    asb_at_forget(); g_at_find_ts = 0; g_pcm_npaths = -1; g_cam_scr_prev = 0;
+
+    /* device directories whose status cannot be read say no more than missing ones */
+    mkdir(ASOUND_BASE "/card0/pcm0p", 0755); mkdir(ASOUND_BASE "/card0/pcm0p/sub0", 0755);
+
+    check_i("no PCM state: the first look cannot tell", play_after(0), -1);
+    check_i("the answer comes from the threads", strcmp(g_pcm_probe, "threads"), 0);
+    check_i("threads at rest -> 0", play_after(10), 0);
+    thread_runs(201, 51);
+    check_i("one stray run -> 0", play_after(10), 0);
+
+    /* a message sound: one busy interval, or two when a tick falls into it, is not playback */
+    thread_runs(201, 151); check_i("a sound is not playback", play_after(10) == 1, 0);
+    thread_runs(201, 251); check_i("nor when it crosses a tick", play_after(10) == 1, 0);
+    check_i("quiet again -> 0", play_after(10), 0);
+
+    /* music: busy in every interval; the second output takes over halfway */
+    thread_runs(202, 200); check_i("music, first interval", play_after(10) == 1, 0);
+    thread_runs(202, 400); check_i("music, second interval", play_after(10) == 1, 0);
+    thread_runs(201, 500); check_i("music, third interval -> 1", play_after(10), 1);
+    check_i("asked again within the tick: the same answer", metrics_pcm_playing(), 1);
+    check_i("music stops -> 0", play_after(10), 0);
+
+    /* an offload stream wakes its thread about once a second, 45 s between ticks */
+    long r = 500;
+    for (int i = 0; i < 3; i++) { r += 40; thread_runs(202, r); (void)play_after(45); }
+    check_i("offloaded music at the deep idle cadence -> 1", metrics_pcm_playing(), 1);
+    r += 10; thread_runs(202, r);
+    check_i("a few runs in 45 s are not a stream", play_after(45), 0);
+
+    /* a video closed as the screen goes off is not playback with the screen off */
+    g_cam_scr_prev = 1;
+    for (int i = 0; i < 5; i++) { r += 200; thread_runs(202, r); (void)play_after(4); }
+    check_i("a video with the screen on -> 1", metrics_pcm_playing(), 1);
+    g_cam_scr_prev = 0;
+    r += 50; thread_runs(202, r);
+    check_i("the tick the screen goes off", play_after(1) == 1, 0);
+    r += 60; thread_runs(202, r);
+    check_i("the sound that fades out after it", play_after(10) == 1, 0);
+    check_i("and quiet", play_after(10), 0);
+
+    /* the phone slept: what ran in that time cannot be told from a stream */
+    for (int i = 0; i < 4; i++) { r += 9000; thread_runs(202, r); check_i("busy across a long sleep", play_after(900) == 1, 0); }
+
+    /* a path that never rests is not music */
+    check_i("quiet before the always-on path", play_after(10), 0);
+    for (int i = 0; i < 280; i++) { r += 400; thread_runs(202, r); (void)play_after(40); }
+    check_i("busy for over three hours without a break -> 0", metrics_pcm_playing(), 0);
+    check_i("it rested once", play_after(40), 0);
+    for (int i = 0; i < 3; i++) { r += 400; thread_runs(202, r); (void)play_after(40); }
+    check_i("then it counts again", metrics_pcm_playing(), 1);
+
+    /* the microphone: its thread exists only while something records */
+    check_i("no input thread -> no microphone", asb_noexp_mic_impl(), 0);
+    thread_add(301, "AudioIn_46\n"); thread_runs(301, 300);
+    g_clock += 10;
+    check_i("a recording that just started -> microphone", asb_noexp_mic_impl(), 1);
+    g_clock += 10;
+    check_i("the input rests -> no microphone", asb_noexp_mic_impl(), 0);
+
+    /* audioserver restarts under another pid, then is gone */
+    if (rename(SRV, ASB_AT_PROC "/140") != 0) g_failures++;
+    (void)play_after(10); (void)play_after(70);
+    check_i("a restarted audioserver is found again", g_at_pid, 140);
+    check_i("and answers", play_after(10), 0);
+    if (system("rm -rf " ASB_AT_PROC) != 0) g_failures++;
+    (void)play_after(10); (void)play_after(70);
+    check_i("neither source -> -1", play_after(10), -1);
+    check_i("and it says so", strcmp(g_pcm_probe, "none"), 0);
+    check_i("no microphone answer holds nothing back", asb_noexp_mic_impl(), 0);
+}
+
 int main(void) {
+    check_i("no look at playback yet: neither source is called missing", strcmp(g_pcm_probe, "none") != 0, 1);
+
     /* --- camera guard --- */
     g_asb_cfg.camera_hold_enable = 1;
     g_asb_cfg.camera_busy_pct = 15;
@@ -103,11 +206,16 @@ int main(void) {
     g_pcm_npaths = -1;
     check_i("nothing playing (capture running) -> 0", metrics_pcm_playing(), 0);
     check_i("two playback substreams listed", g_pcm_npaths, 2);
+    check_i("the kernel's state answers, no thread is looked at", !strcmp(g_pcm_probe, "pcm") && g_at_pid == 0, 1);
+    check_i("a capture stream is the microphone, as before", asb_noexp_mic_impl(), 1);
     put(ASOUND_BASE "/card0/pcm12p/sub0/status", "state: RUNNING\nowner_pid   : 1234\n");
     check_i("a playback substream running -> 1", metrics_pcm_playing(), 1);
     if (system("rm -rf " ASOUND_BASE) != 0) { printf("  FAIL cannot remove the fixture\n"); g_failures++; }
     g_pcm_npaths = -1;
     check_i("no /proc/asound -> -1 (unknown, every window counts)", metrics_pcm_playing(), -1);
+
+    /* --- the same two answers where the kernel lists no stream --- */
+    audio_threads();
 
     if (g_failures) { printf("FAIL camera/pcm native: %d check(s)\n", g_failures); return 1; }
     printf("PASS camera/pcm native: no camera guard with the screen off; PCM playback probe\n");
@@ -1186,6 +1294,16 @@ _c_camera_pcm_native > "$T/fx.c"
 "$CCX" -D_GNU_SOURCE -std=c11 -O1 -Wno-unused-function -I "$ROOT/src" "$T/fx.c" -lm -o "$T/fx" \
   || { echo "FAIL camera/pcm native: build failed" >&2; exit 1; }
 "$T/fx"
+# The state file says which source answers, and asbdiag puts it into words.
+grep -Fq 'fprintf(f, "pcm_probe=%s\n", g_pcm_probe);' "$ROOT/src/asb_governor.c" || { echo "FAIL camera/pcm native: pcm_probe is not published" >&2; exit 1; }
+{ echo 'NOTE() { echo "$*"; }'
+  sed -n "/^case \"\$(grep -m1 '^pcm_probe='/,/^esac/p" "$ROOT/tools/asb_diag.sh" | sed "s#/dev/.asb/state#$T/state#"; } > "$T/diag.sh"
+for w in "pcm:the kernel's PCM state" "threads:the audio service's threads" "none:cannot be read here"; do
+  echo "pcm_probe=${w%%:*}" > "$T/state"
+  sh "$T/diag.sh" | grep -Fq "${w#*:}" || { echo "FAIL camera/pcm native: asbdiag does not say ${w%%:*}" >&2; exit 1; }
+done
+: > "$T/state"; [ -z "$(sh "$T/diag.sh")" ] || { echo "FAIL camera/pcm native: asbdiag names a source an older governor never published" >&2; exit 1; }
+echo pcm_probe=unasked > "$T/state"; [ -z "$(sh "$T/diag.sh")" ] || { echo "FAIL camera/pcm native: asbdiag gives a verdict before the first look" >&2; exit 1; }
 )
 
 t_camera_guard_limit_runtime() (
@@ -9815,7 +9933,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL diag lever states: $*" >&2; exit 1; }
 D="$ROOT/tools/asb_diag.sh"
-sed -n '/^night_modem_text() {/,/^}/p;/^gms_trim_text() {/,/^}/p' "$D" > "$T/fn.sh"
+sed -n '/^night_modem_text() {/,/^}/p;/^gms_trim_text() {/,/^}/p;/^night_learn_text() {/,/^}/p' "$D" > "$T/fn.sh"
+cat > "$T/st" <<'X'
+night_samples_accepted=1
+night_drops=wake_out_of_window:0,not_begun_at_night:2,late_too_long:0,late_first_held:0,dark_under_3h:1
+night_chains=840:1080:240:not_begun_at_night,1380:60:120:dark_under_3h,90:480:390:accepted
+X
+printf 'night_samples_accepted=0\nnight_drops=wake_out_of_window:0,not_begun_at_night:0\nnight_chains=\n' > "$T/st0"
+echo 'night_samples_accepted=0' > "$T/st_old"
 grep -q '^night_modem_text() {' "$T/fn.sh" && grep -q '^gms_trim_text() {' "$T/fn.sh" || fail "helpers missing in asbdiag"
 n=0
 for SHL in bash mksh dash "busybox sh"; do
@@ -9838,11 +9963,20 @@ for SHL in bash mksh dash "busybox sh"; do
   o="$(r 'night_modem_text 1 0 "" "" ""')"
   case "$o" in *'the night window has not run since install'*) ;; *) fail "$SHL: window not run: $o" ;; esac
   case "$o" in *'only the keepalive stretch'*|*unavailable*) fail "$SHL: a gate verdict without a probe: $o" ;; esac
+  case "$o" in *'it acts with'*) fail "$SHL: hours named without being known: $o" ;; esac
+  o="$(r 'night_modem_text 1 0 "" "" 0 "" "between 22:00 and 5:00"')"
+  case "$o" in *'it acts with the screen off between 22:00 and 5:00'*'only the keepalive stretch will act'*) ;; *) fail "$SHL: the hours in use are not named: $o" ;; esac
   [ "$(r 'gms_trim_text strict strict_system_exempt')" = 'Play services trim (gms_trim=strict): strict requested, lite in force (Play services is exempt by the ROM)' ] || fail "$SHL: system exempt: $(r 'gms_trim_text strict strict_system_exempt')"
   case "$(r 'gms_trim_text strict strict_pushfix')" in *'strict requested, lite in force (the push fix'*) ;; *) fail "$SHL: push fix" ;; esac
   case "$(r 'gms_trim_text strict strict_removed')" in *'gms_trim=strict): strict in force'*) ;; *) fail "$SHL: strict removed" ;; esac
   [ "$(r 'gms_trim_text lite lite')" = 'Play services trim (gms_trim=lite): lite in force' ] || fail "$SHL: lite"
   case "$(r 'gms_trim_text lite strict_removed')" in *'last recorded outcome was for another setting'*) ;; *) fail "$SHL: a stale outcome read as the state in force" ;; esac
+  [ "$(r "night_learn_text $T/st")" = 'nights since the governor started: 1 learned, 3 dark stretch(es) not learned (not begun at night x2, dark under 3h x1)
+  14:00-18:00, dark 4 h 00 min: not begun at night
+  23:00-01:00, dark 2 h 00 min: dark under 3h
+  01:30-08:00, dark 6 h 30 min: accepted' ] || fail "$SHL: night learner: $(r "night_learn_text $T/st")"
+  [ "$(r "night_learn_text $T/st0")" = 'nights since the governor started: 0 learned, 0 dark stretch(es) not learned' ] || fail "$SHL: no stretch yet: $(r "night_learn_text $T/st0")"
+  [ -z "$(r "night_learn_text $T/st_old")" ] && [ -z "$(r "night_learn_text $T/none")" ] || fail "$SHL: a governor without the counts is given some"
   # No state file, an empty or an unknown outcome: the line is not printed at all.
   for v in '""' junk 'strict'; do [ -z "$(r "gms_trim_text strict $v")" ] || fail "$SHL: outcome $v printed: $(r "gms_trim_text strict $v")"; done
 done
