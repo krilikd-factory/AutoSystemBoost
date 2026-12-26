@@ -8215,6 +8215,27 @@ out="$(run set --always a0 a1 a2 a3 a4 a5 a6 a7 --sleep a7 b0 b1 b2 b3 b4 b5 b6 
 [ "$out" = 'wakeup_blocker|applied|8|unknown' ] || fail "16-name deduplicated union rejected: $out"
 set +e; out="$(run set --always a0 a1 a2 a3 a4 a5 a6 a7 --sleep a7 b0 b1 b2 b3 b4 b5 b6 b7 b8)"; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ "$out" = 'wakeup_blocker|too_many_rules||' ] || fail '17-name effective union accepted'
+# The screen change itself switches the lists: the tuner, which the governor starts on every
+# screen change, up to its first section. Everything else of it is left out.
+sed '/^# Smart V8 (T5) helpers begin$/,$d' "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/tune.sh"
+grep -q '^_sdt_stale || _wb_screen_rules$' "$T/tune.sh" || fail 'the tuner no longer switches the lists before its first section'
+mkdir -p "$T/shim" "$T/run"; printf '#!/bin/sh\necho "$*" >> "%s"\nexec bash "$@"\n' "$T/starts" > "$T/shim/sh"; chmod +x "$T/shim/sh"
+tune() { # tune <screen 0|1> <mode>
+  : > "$T/starts"
+  BASH_ENV="$T/env.sh" WB_STATE="$T/state" WB_FAIL_ON='' WB_CLEARS="$T/clears" MODDIR="$T/mod" ASB_CONF=/dev/null \
+    ASB_WAKEUP_BLOCKLIST_NODE="$T/node" ASB_WAKEUP_MODE_STATE="$T/mode_state" ASB_WAKEUP_SNAPSHOT="$T/snapshot" ASB_WAKEUP_EVENTS_NODE="$T/events" \
+    ASB_EVN_CFG="$T/run/evn_cfg" ASB_EVN_ON="$T/run/evn_on" ASB_EVN_APPLIED="$T/run/evn_app" ASB_SDT_GEN="$T/run/gen" ASB_SAFE_MODE_FILE="$T/run/safe" \
+    PATH="$T/shim:$PATH" /bin/sh "$T/tune.sh" 2 0 "$1" "$2"; }
+run set --always alpha --sleep night >/dev/null
+for m in smart manual; do
+  tune 0 $m; cmp -s "$T/state" <(command printf 'alpha\nnight\n') || fail "$m: the screen going off did not put the screen-off list in force: $(command cat "$T/state")"
+  tune 0 $m; [ ! -s "$T/starts" ] || fail "$m: a second run with the list in force started the helper again"
+  tune 1 $m; cmp -s "$T/state" <(command printf 'alpha\n') || fail "$m: the screen coming on left a screen-off rule blocked: $(command cat "$T/state")"
+done
+: > "$T/run/safe"; tune 0 smart; [ ! -s "$T/starts" ] && cmp -s "$T/state" <(command printf 'alpha\n') || fail 'Safe mode: the tuner wrote a wakeup rule'
+rm -f "$T/run/safe"
+run set --always alpha --sleep >/dev/null; rm -f "$T/mode_state"
+tune 0 smart; [ ! -s "$T/starts" ] || fail 'without screen-off rules the helper was started'
 grep -Fq 'asb_wakeup_blocker.sh" apply auto' "$ROOT/service.sh" || fail 'five-minute screen-state reconciliation missing'
 # buildfix21: the bounded boot_completed waiter performs a second exact-list apply
 # after Android is up, without Safe mode or another persistent worker.
@@ -8244,7 +8265,7 @@ printf '999999\n' > "$T/mod/config/wakeup_blocklist.conf.lock/pid"
 out="$(run set --always pedometer_minute_lock --sleep qcom,rx)"
 [ "$out" = 'wakeup_blocker|applied|1|unknown' ] || fail "stale PID lock was not recovered: $out"
 [ ! -e "$T/mod/config/wakeup_blocklist.conf.lock" ] || fail 'Save left its lock directory behind'
-echo 'PASS wakeup blocker: first-try exact split Save/readback, live busy and stale-PID locking, screen-state unions, fail-closed writes, Safe mode and no worker'
+echo 'PASS wakeup blocker: first-try exact split Save/readback, live busy and stale-PID locking, screen-state unions, lists switched by the screen change itself, fail-closed writes, Safe mode and no worker'
 )
 
 t_wakeup_observation_runtime() (

@@ -113,6 +113,27 @@ case "$_sdt_prev" in
      fi ;;
 esac
 
+# The KRILIKD wakeup blocker's "only while the screen is off" list. The five-minute pass of
+# service.sh was the only thing that looked at it between boots, and its sleep counts awake
+# time: the better a phone slept, the later in the night the list went live, and after the
+# unlock it stayed for minutes of use. The governor runs this script on every screen change, so
+# the list follows the screen here; that pass stays the safety net. After the wait above, so
+# the newest screen state is written last. Without such rules, or once the list for this
+# screen state is in force, it is a file test and no process.
+WBM="${ASB_WAKEUP_MODE_STATE:-/dev/.asb/wakeup_blocker_mode}"
+_wb_screen_rules() {
+  _wbd="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+  [ -s "${ASB_WAKEUP_SLEEP_POLICY:-$_wbd/config/wakeup_blocklist_sleep.conf}" ] || return 0
+  [ -w "${ASB_WAKEUP_BLOCKLIST_NODE:-/sys/kernel/asb_wakeup/blocklist}" ] || return 0
+  [ ! -f "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] && [ -f "$_wbd/runtime/asb_wakeup_blocker.sh" ] || return 0
+  case "$SCREEN" in 0) _wbs=off ;; *) _wbs=on ;; esac
+  _wbm=""; [ -r "$WBM" ] && read -r _wbm < "$WBM" 2>/dev/null
+  case "$_wbm" in "$_wbs|"*) return 0 ;; esac
+  MODDIR="$_wbd" ASB_WAKEUP_SCREEN_STATE="$_wbs" sh "$_wbd/runtime/asb_wakeup_blocker.sh" apply auto >/dev/null 2>&1
+  return 0
+}
+_sdt_stale || _wb_screen_rules
+
 # Smart V8 (T5) helpers begin
 # Smart's memory policy (src/asb_memory.h) only CHOOSES: a trial value or a kept winner per RAM
 # size, in /dev/.asb/smart_mem_choice, written only after the report period and with the yes
