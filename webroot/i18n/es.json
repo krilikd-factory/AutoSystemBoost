@@ -2525,6 +2525,7 @@
   "lr_brief_heat_runs": "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°).",
   "lr_brief_idle_bad": "Reposo sin música ({dur}): {pct}%/h es mucho - un teléfono en reposo debería quedarse en torno a 1%/h o menos.",
   "lr_brief_idle_ok": "Reposo sin música ({dur}): {pct}%/h - el teléfono descansó bien.",
+  "lr_brief_idle_split": "En reposo largo ({dur}): {pct}%/h. Los otros {tdur} con la pantalla apagada fueron pausas cortas y los primeros minutos tras apagarla, a unos {rate}: el gasto extra está ahí, no en el reposo.",
   "lr_brief_lte_idle": "«{set}» estaba activado pero no funcionó ni una vez en esta captura: un fallo de ASB en los perfiles manuales, corregido en esta versión.",
   "lr_brief_next": "«Acciones prioritarias» enumera los primeros cambios; «Causas y qué hacer» explica las conclusiones.",
   "lr_brief_night_hot": "Con la pantalla apagada la CPU llegó a {cpu}° por momentos. La temperatura por sí sola no identifica trabajo en segundo plano ni una aplicación.",

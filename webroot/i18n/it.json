@@ -2525,6 +2525,7 @@
   "lr_brief_heat_runs": "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°).",
   "lr_brief_idle_bad": "Riposo senza musica ({dur}): {pct}%/h è molto - un telefono a riposo dovrebbe restare intorno a 1%/h o meno.",
   "lr_brief_idle_ok": "Riposo senza musica ({dur}): {pct}%/h - il telefono ha riposato bene.",
+  "lr_brief_idle_split": "A riposo lungo ({dur}): {pct}%/h. Gli altri {tdur} a schermo spento erano pause brevi e i primi minuti dopo lo spegnimento, a circa {rate}: il consumo in più è lì, non a riposo.",
   "lr_brief_lte_idle": "«{set}» era attivo ma in questa registrazione non è mai entrato in funzione: un difetto di ASB sui profili manuali, corretto in questa build.",
   "lr_brief_next": "«Azioni prioritarie» elenca i primi cambiamenti; «Cause e cosa fare» spiega le conclusioni.",
   "lr_brief_night_hot": "A schermo spento la CPU ha raggiunto a tratti {cpu}°. La sola temperatura non identifica lavoro in background o un’app.",

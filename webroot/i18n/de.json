@@ -2525,6 +2525,7 @@
   "lr_brief_heat_runs": "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°).",
   "lr_brief_idle_bad": "Leerlauf ohne Musik ({dur}): {pct}%/h ist viel - ein ruhendes Telefon sollte bei etwa 1%/h oder weniger bleiben.",
   "lr_brief_idle_ok": "Leerlauf ohne Musik ({dur}): {pct}%/h - das Telefon hat gut geruht.",
+  "lr_brief_idle_split": "In langer Ruhe ({dur}): {pct}%/h. Die übrigen {tdur} mit ausgeschaltetem Display waren kurze Pausen und die ersten Minuten nach dem Ausschalten, mit etwa {rate}: Der Mehrverbrauch liegt dort, nicht in der Ruhe.",
   "lr_brief_lte_idle": "„{set}“ war an, lief in dieser Aufzeichnung aber kein einziges Mal - ein ASB-Fehler auf den manuellen Profilen, in diesem Build behoben.",
   "lr_brief_next": "„Vorrangige Schritte“ nennt die ersten Änderungen; „Ursachen und was zu tun ist“ erklärt die Schlussfolgerungen.",
   "lr_brief_night_hot": "Bei ausgeschaltetem Bildschirm erreichte die CPU zeitweise {cpu}°. Die Temperatur allein identifiziert weder Hintergrundarbeit noch eine App.",

@@ -7439,7 +7439,7 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -8426,6 +8426,41 @@ chk(cap && cap.owner === 'asb' && cap.send && cap.state === 'problem' && cap.cv.
 chk(cdx.some(x => x.cause === 'lr_dx_screen_unknown' && x.owner === 'asb' && x.send), 'unexplained screen-on drain asks for the log');
 chk(!cdx.some(x => x.cause === 'lr_dx_smooth_ok'), 'a 7.5% day is never called smooth because the ceilings explain it');
 chk(cdx.some(x => x.cause === 'lr_dx_idle_good' && x.state === 'good'), 'a good idle says so');
+/* Idle is judged by the pieces of half an hour and longer when the digest rated them: the
+   percent steps over every screen-off minute book the minutes after each screen-off as idle. */
+{
+  const idleDay = function (rows) { return parseLogReport(['meta\telapsed_min=700\ttarget_h=24\trunning=0\tprofile=smart',
+    'scr\ton_pctph=8.0\toff_pctph=1.8\ton_min=200\toff_min=360\tidle_pctph=1.8\tidle_min=360\tmusic_min=0',
+    'night\tdur_min=280\tdrop=4\tpctph=0.8\tawake=15'].concat(rows).join('\n')); };
+  const lead = function (d) { return logReportBrief(d, logReportAnalyze(d), true).map(l => l.text).join('\n'); };
+  const badText = I18N[ASB_LANG].lr_brief_idle_bad.split('{pct}')[1].replace(/%\//g, '%/\u2060');
+  const idle = function (d) { return logReportDiagnose(d).find(x => x.area === 'idle'); };
+  const quiet = ['idleq\tmin=240\tdrop=2.40\tpieces=1\tlongest_min=240\tcc_s=14400\tcc_mah=160.0',
+    'ccsum\tall_s=30000\tall_mah=2000.0\tall_pts=40\tuse_s=9000\tuse_mah=1500.0\tmedia_s=0\tmedia_mah=0.0\tidle_s=21600\tidle_mah=460.0',
+    'kpi\tid=idle\tv=0.6\tunit=pctph\twin_min=240\tq=ok\twhy=-\tma=40\tmw=160\tsrc=counter\tn=1\tpct_v=0.6',
+    'kpinorm\tid=idle\tn=10\tlo=1.2\tmed=1.5\thi=2.4'];
+  const dq = idleDay(quiet), iq = idle(dq);
+  chk(lead(dq).indexOf(badText) < 0 && lead(dq).indexOf(logReportT('lr_brief_idle_split', '', iq.cv).replace(/%\//g, '%/\u2060')) >= 0, 'a phone that rests at 0.6 %/h is not told its idle is a lot: ' + lead(dq));
+  chk(iq.state === 'normal' && iq.cause === 'lr_brief_idle_split' && iq.cv.pct === '0.6' && iq.cv.dur === logReportDur(240) && iq.cv.tdur === logReportDur(120) && iq.cv.rate === '150 ' + T('lr_unit_ma', 'mA'),
+    'the split names the long rest and the current of the rest of the screen-off time: ' + JSON.stringify(iq));
+  chk(!logReportWinWarn(dq, 'idle', { rate: 1.8, min: 360 }), 'the all-minutes window carries a mark the verdict does not share');
+  dq.diagnosis = logReportDiagnose(dq);
+  chk(!logReportWatch(dq, logReportAnalyze(dq)).some(w => w.rule === 'idle_verdict_vs_kpi'), 'the watchdog sees no idle contradiction');
+  dq.diagnosis = [{ area: 'idle', state: 'problem' }];
+  chk(logReportWatch(dq, logReportAnalyze(dq)).some(w => w.rule === 'idle_verdict_vs_kpi'), 'an idle problem beside a good key figure is caught');
+  const steps = idle(idleDay([quiet[0], quiet[2].replace('src=counter', 'src=phases')]));
+  chk(steps.cause === 'lr_brief_idle_split' && steps.cv.rate === '4.2' + T('lr_per_hour', '%/h'), 'without the charge counter the split is in percent: ' + JSON.stringify(steps));
+  /* A long rest that is bad itself stays flagged, over the model's range or over a low one. */
+  const dbad = idleDay(quiet.map(r => r.replace('v=0.6', 'v=2.8')));
+  chk(idle(dbad).state === 'problem' && idle(dbad).cv.pct === '2.8' && lead(dbad).indexOf(badText) >= 0, 'a bad long rest is still a problem: ' + lead(dbad));
+  const dlow = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.2').replace(/lo=.*/, 'lo=0.4\tmed=0.5\thi=0.6')));
+  chk(idle(dlow).state === 'problem' && lead(dlow).indexOf(badText) >= 0, 'twice the usual idle of the model is still a problem');
+  const dmid = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.7')));
+  chk(idle(dmid).state === 'normal' && lead(dmid).indexOf(badText) < 0, 'an idle rate usual for the model is no problem: ' + JSON.stringify(idle(dmid)));
+  /* No piece of half an hour: the old figure, as before. */
+  const dold = idleDay(['kpi\tid=idle\tv=-\tunit=pctph\twin_min=360\tq=none\twhy=idle_pieces_short\tma=-\tmw=-\tsrc=-\tn=0']);
+  chk(idle(dold).state === 'problem' && idle(dold).cv.pct === '1.8' && lead(dold).indexOf(badText) >= 0, 'without a rated piece the old figure stays');
+}
 chk(cdx[0].state === 'problem' && cdx[cdx.length - 1].state === 'good', 'problems first, healthy last');
 capDay.sections.nightd = { cpu_t:'45', skin_t:'38' };
 capDay.sections.tspike = { holds:'3', last_c:'61', peer_hi:'2', peer_n:'5' };
@@ -8964,13 +8999,13 @@ PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], '
       'lr_dx_fix_heat_set':['{set}'], 'lr_dx_heat_some':['{min}','{cpu}'], 'lr_dx_heat_ok':['{cpu}'], 'lr_dx_also_clamps':['{n}'],
       'lr_dx_asb_crash':['{n}'], 'lr_dx_asb_cost':['{ms}','{per}'], 'lr_dx_asb_ok':['{ms}','{per}'], 'lr_dx_asb_norm':['{ms}','{lo}','{hi}','{per}','{wakes}'], 'lr_dx_sysui_inj':['{n}','{m}','{pkg}'],
       'lr_dx_fix_inj':['{pkg}'], 'lr_dx_crashes':['{n}'], 'lr_dx_gauge':['{x}'], 'lr_dx_short':['{min}']})
-KEYS += ['lr_sec_brief','lr_brief_drain','lr_brief_drain_short','lr_brief_split','lr_brief_idle_bad','lr_brief_idle_ok',
+KEYS += ['lr_sec_brief','lr_brief_drain','lr_brief_drain_short','lr_brief_split','lr_brief_idle_bad','lr_brief_idle_ok','lr_brief_idle_split',
          'lr_brief_cause','lr_brief_cause_radio','lr_brief_cause_none','lr_brief_night_hot','lr_brief_smooth_ok',
          'lr_brief_smooth_mid','lr_brief_smooth_bad','lr_brief_sysui_net','lr_brief_heat','lr_brief_heat_ok','lr_brief_next',
          'lr_auth_contacts','lr_auth_calendar','lr_hold_sync','lr_hold_worker','lr_hold_job','lr_hold_alarm','lr_wl_live_note',
          'lr_tip_awake_sync','lr_tip_awake_worker','lr_tip_sync_loop','lr_tip_worker','lr_chain_sync']
 PH.update({'lr_brief_drain':['{drop}','{h}','{pct}','{est}'], 'lr_brief_drain_short':['{drop}','{h}','{pct}'],
-      'lr_brief_split':['{on}','{onr}','{off}','{offr}'], 'lr_brief_idle_bad':['{pct}'],
+      'lr_brief_split':['{on}','{onr}','{off}','{offr}'], 'lr_brief_idle_bad':['{pct}'], 'lr_brief_idle_split':['{dur}','{pct}','{tdur}','{rate}'],
       'lr_brief_cause':['{awake}','{who}','{pct}'], 'lr_brief_cause_radio':['{awake}','{mib}'], 'lr_brief_cause_none':['{awake}'],
       'lr_brief_night_hot':['{cpu}'], 'lr_brief_smooth_ok':['{pct}'], 'lr_brief_smooth_mid':['{pct}'], 'lr_brief_smooth_bad':['{pct}'],
       'lr_brief_heat':['{min}','{cpu}'], 'lr_brief_heat_ok':['{cpu}'], 'lr_hold_sync':['{what}'], 'lr_hold_worker':['{name}'],
@@ -22334,7 +22369,7 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
     const r = await render('ru', raw);
     chk(r.d.ok && r.saved.length > 5000, n + ' renders and saves');
     chk(!r.d._watch.length, n + ': the watchdog found ' + JSON.stringify(r.d._watch));
-    chk(/\nrwatch\tschema=1\trules=5\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
+    chk(/\nrwatch\tschema=1\trules=6\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
     chk(/\nrfired\treport_schema=1\tverdicts=([a-z_]+:[a-z]+,?)+\tactions=[a-z0-9_,]*\n/.test(r.saved), n + ': the fired verdicts and actions are appended (I13)');
     if (MODE === 'update') fs.writeFileSync(ref, r.saved);
     else if (!fs.existsSync(ref)) chk(false, 'no reference file for ' + n);

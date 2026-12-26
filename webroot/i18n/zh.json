@@ -2525,6 +2525,7 @@
   "lr_brief_heat_runs": "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°).",
   "lr_brief_idle_bad": "无音乐待机（{dur}）：{pct}%/小时 偏高——静置的手机应在 1%/小时 左右或更低。",
   "lr_brief_idle_ok": "无音乐待机（{dur}）：{pct}%/小时——手机休眠良好。",
+  "lr_brief_idle_split": "长时间静置（{dur}）：{pct}%/小时。其余 {tdur} 的熄屏时间是短暂停顿和熄屏后的头几分钟，约 {rate}：多出的耗电在那里，而不在静置时。",
   "lr_brief_lte_idle": "“{set}”已开启，但本次记录中一次也没有运行 - 这是 ASB 在手动配置文件上的故障，本版本已修复。",
   "lr_brief_next": "“优先操作”列出首先要做的更改；“原因和处理方法”解释结论。",
   "lr_brief_night_hot": "熄屏时 CPU 不时升到 {cpu}°。仅凭温度无法确定后台工作或具体应用。",

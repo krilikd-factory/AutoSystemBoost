@@ -2525,6 +2525,7 @@
   "lr_brief_heat_runs": "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°).",
   "lr_brief_idle_bad": "Idle tanpa musik ({dur}): {pct}%/jam itu banyak - ponsel yang beristirahat seharusnya sekitar 1%/jam atau kurang.",
   "lr_brief_idle_ok": "Idle tanpa musik ({dur}): {pct}%/jam - ponsel beristirahat dengan baik.",
+  "lr_brief_idle_split": "Saat istirahat panjang ({dur}): {pct}%/jam. {tdur} lainnya dengan layar mati adalah jeda singkat dan menit-menit pertama setelah layar mati, sekitar {rate}: pemakaian ekstra ada di sana, bukan saat istirahat.",
   "lr_brief_lte_idle": "«{set}» aktif tetapi tidak pernah berjalan dalam rekaman ini - kesalahan ASB pada profil manual, diperbaiki di build ini.",
   "lr_brief_next": "«Tindakan prioritas» mencantumkan perubahan pertama; «Penyebab dan yang perlu dilakukan» menjelaskan kesimpulannya.",
   "lr_brief_night_hot": "Saat layar mati CPU sesekali mencapai {cpu}°. Suhu saja tidak mengidentifikasi pekerjaan latar belakang atau aplikasi.",

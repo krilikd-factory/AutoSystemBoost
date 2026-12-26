@@ -2337,6 +2337,7 @@
   "lr_brief_heat_runs": "The CPU spent {min} above 45 °C across {n} warm spells (longest {longest}; peak {cpu}°).",
   "lr_brief_idle_bad": "Idle without music ({dur}): {pct}%/h is a lot - a phone at rest should stay around 1%/h or less.",
   "lr_brief_idle_ok": "Idle without music ({dur}): {pct}%/h - the phone rested well.",
+  "lr_brief_idle_split": "At long rest ({dur}): {pct}%/h. The other {tdur} with the screen off were short pauses and the first minutes after it went off, at about {rate}: the extra drain is there, not at rest.",
   "lr_brief_lte_idle": "\"{set}\" was on but never ran in this recording - an ASB fault on the manual profiles, fixed in this build.",
   "lr_brief_next": "Priority actions lists the first changes to make; Causes and what to do explains the reasoning.",
   "lr_brief_night_hot": "With the screen off the CPU reached {cpu}° at times. Temperature alone does not identify background work or an app.",

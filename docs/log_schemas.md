@@ -582,7 +582,7 @@ error    no_capture                       (nothing found - the only failure line
 
 | Line | Keys | Meaning |
 |:--|:--|:--|
-| `rwatch` | `schema`, `rules`, `violations` | the contradiction watchdog (report plan I3) |
+| `rwatch` | `schema`, `rules`, `violations` | the contradiction watchdog (report plan I3): `good_vs_action`, `attention_count`, `trend_margin`, `phase_sum`, `screen_off_rate`, `idle_verdict_vs_kpi` |
 | `rwatchv` | `rule`, `detail` | one line per violation |
 | `rfired` | `report_schema`, `verdicts`, `actions` | report plan I13: the page's schema (1) and every verdict (`domain:state`, comma-separated) and priority action key it showed |
 | `applabel` | `pkg`, `label` | the app labels the manager gave, so a re-render off the phone names apps the same way |

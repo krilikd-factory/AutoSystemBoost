@@ -27493,6 +27493,31 @@ function logReportHolderName(w) {
  * (Tcfg), in the UI language. Worst things first; at most six cards so the list stays
  * readable. The settings are the CURRENT ones: a saved log from last week still advises
  * against the switches as they are set today. */
+/* The one idle figure the page judges by. scr.idle_pctph is whole-percent steps over every
+ * screen-off minute, so a day of short pauses reads as heavy idle beside a key figure that says
+ * the phone rests well. When the digest rated the pieces of half an hour and longer (kpi idle),
+ * that rate is the verdict, and the rest of the screen-off time is named apart (split). A usual
+ * range for the model moves the line either way: what is ordinary there is no problem, and a
+ * figure over 1 %/h above it stays one. Captures without such a piece keep the old figure. */
+function logReportIdleFigure(d) {
+  const s = (d && d.sections) || {}, scr = s.scr || null;
+  if (!scr || !((+scr.idle_min || 0) > 0) || scr.idle_pctph === undefined) return null;
+  const all = +scr.idle_pctph || 0, allMin = +scr.idle_min || 0;
+  const k = (d.kpis || []).find(function (x) { return x.id === 'idle'; });
+  if (!k || !(+k.v > 0) || !(+k.win > 0) || !s.idleq || !(k.q === 'ok' || (k.q === 'short' && k.src === 'counter')))
+    return { v: all, min: allMin, rest: false, bad: all > 1.5, split: null };
+  const v = +k.v, min = +k.win, hi = +((d.kpinorm || {}).idle || {}).hi || 0;
+  const bad = v > Math.max(1.5, hi) || (hi > 0 && all > 1.5 && v > Math.max(1, hi));
+  let split = null;
+  const tMin = allMin - min;
+  if (!bad && all > 1.5 && all >= 1.5 * v && tMin >= 1) {
+    const cc = s.ccsum || {}, tS = (+cc.idle_s || 0) - (+s.idleq.cc_s || 0), tM = (+cc.idle_mah || 0) - (+s.idleq.cc_mah || 0);
+    split = { pct: String(v), dur: logReportDur(min), tdur: logReportDur(tMin),
+      rate: k.src === 'counter' && tM > 0 && tS >= tMin * 48 ? Math.round(tM * 3600 / tS) + ' ' + T('lr_unit_ma', 'mA')
+        : Math.max(0, (all * allMin - v * min) / tMin).toFixed(1) + T('lr_per_hour', '%/h') };
+  }
+  return { v: v, min: min, rest: true, bad: bad, split: split };
+}
 function logReportHeatEvidence(s) {
   const heat = s.heat || null, thermal = s.thermal || null, throttle = s.throttle || null;
   const wm = heat ? +heat.warm_min || 0 : 0, sm = heat ? +heat.skin_min || 0 : 0;
@@ -28153,10 +28178,11 @@ function logReportAnalyze(d) {
   }
   /* fix242: idle without the music - screen-off playback is work, not idle. */
   const idleOnly = !!(scr && (+scr.idle_min || 0) >= 30 && scr.idle_pctph !== undefined);
-  if (!drainDone && idleOnly && (+scr.idle_pctph || 0) > 0) {
-    const v = +scr.idle_pctph;
-    verdict('drain', v > 1.5 ? 'problem' : v <= 1 ? 'good' : 'normal', v.toFixed(1) + perHour,
-      'lr_sum_drain_idle', { min: logReportDur(scr.idle_min) }, 'screen_off_idle_ledger');
+  const idleFig = idleOnly ? logReportIdleFigure(d) : null;
+  if (!drainDone && idleFig && idleFig.v > 0) {
+    const v = idleFig.v;
+    verdict('drain', idleFig.bad ? 'problem' : v <= 1 && !idleFig.split ? 'good' : 'normal', v.toFixed(1) + perHour,
+      'lr_sum_drain_idle', { min: logReportDur(idleFig.min) }, 'screen_off_idle_ledger');
     drainDone = true;
   }
   if (!drainDone && !idleOnly && scr && (+scr.off_min || 0) >= 30 && (+scr.off_pctph || 0) > 0) {
@@ -28324,6 +28350,8 @@ function logReportWinWarn(d, id, x) {
   const S = (d && d.sections) || {}, night = S.night, quiet = night ? +night.dur_min || 0 : 0;
   if (x.rate === null) return false;
   if (id === 'on') return typeof logReportOnDrainProblem === 'function' && !!logReportOnDrainProblem(x.rate, x.min, d.analysis ? d.analysis.scenario : '');
+  const fig = id === 'idle' ? logReportIdleFigure(d) : null;
+  if (fig && fig.rest) return fig.bad && quiet >= 60;
   if (id === 'idle' || id === 'off') return x.rate > 1.5 && x.min >= 30 && quiet >= 60;
   if (id === 'night') return x.rate > 0.8 && x.min >= 120;
   return false;
@@ -28383,12 +28411,17 @@ function logReportWatch(d, analysis) {
   }
   const off = logReportFact(d, 'off');
   if (off && S.scr && off.rate !== +S.scr.off_pctph) out.push({ rule: 'screen_off_rate', detail: String(off.rate) + '/' + String(S.scr.off_pctph) });
+  /* The idle card against the key figure beside it, read here on its own and not through
+     logReportIdleFigure, so a change there that brings the contradiction back is caught. */
+  const ik = (d.kpis || []).find(function (x) { return x.id === 'idle'; });
+  if (ik && ik.q === 'ok' && +ik.v > 0 && +ik.v <= 1 && (d.diagnosis || []).some(function (x) { return x.area === 'idle' && x.state === 'problem'; }))
+    out.push({ rule: 'idle_verdict_vs_kpi', detail: String(ik.v) + '/' + String((S.scr || {}).idle_pctph) });
   return out;
 }
 function logReportRawPlus(raw, d) {
   if (!raw) return raw;
   const w = d && d._watch ? d._watch : [];
-  return String(raw).replace(/\s+$/, '') + '\n' + 'rwatch\tschema=1\trules=5\tviolations=' + w.length +
+  return String(raw).replace(/\s+$/, '') + '\n' + 'rwatch\tschema=1\trules=6\tviolations=' + w.length +
     w.map(function (x) { return '\nrwatchv\trule=' + x.rule + '\tdetail=' + String(x.detail).replace(/[\t\n=]/g, ' '); }).join('') +
     /* Report plan I13: the report schema and every verdict and action this page showed, so the
        logs archive can count which conclusions fire and how often. */
@@ -33322,6 +33355,7 @@ function logReportBrief(d, analysis, pick) {
     add(key, v);
   }
   let offRate = 0;
+  const idleFig = logReportIdleFigure(d);
   const quiet = night ? +night.dur_min || 0 : 0;
   /* fix248: "screen off for 21 min: 0 %/h" is a whole-percent step that never came, not a
      rate. Under an hour off, or with no quiet stretch of an hour, the brief says the off
@@ -33330,7 +33364,7 @@ function logReportBrief(d, analysis, pick) {
     if ((+scr.off_min || 0) >= 60 && quiet >= 60) {
       /* Report plan O7: the split quotes the screen-off window itself (the same figure as the
          tile); the idle rate without music is a different window and is named as such below. */
-      offRate = ((+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined) ? +scr.idle_pctph || 0 : +scr.off_pctph || 0;
+      offRate = idleFig ? idleFig.v : +scr.off_pctph || 0;
       add('lr_brief_split', { on: logReportDur(scr.on_min), onr: String(scr.on_pctph), off: logReportDur(scr.off_min), offr: String(scr.off_pctph) });
     } else add('lr_brief_split_short', { on: logReportDur(scr.on_min), onr: String(scr.on_pctph), off: logReportDur(scr.off_min) });
   }
@@ -33347,9 +33381,11 @@ function logReportBrief(d, analysis, pick) {
   }
   const lteIdle = logReportLteIdle(s);
   if (lteIdle) add('lr_brief_lte_idle', lteIdle, true);
+  const offBad = offRate > 0 && idleFig ? idleFig.bad : offRate > 1.5;
   if (quiet >= 60 && offRate > 0) {
-    const idleWin = (+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined ? logReportDur(scr.idle_min) : logReportDur(scr.off_min);
-    if (offRate > 1.5) add('lr_brief_idle_bad', { pct: String(offRate), dur: idleWin }, true);
+    const idleWin = logReportDur(idleFig ? idleFig.min : scr.off_min);
+    if (idleFig && idleFig.split) add('lr_brief_idle_split', idleFig.split);
+    else if (offBad) add('lr_brief_idle_bad', { pct: String(offRate), dur: idleWin }, true);
     else if (offRate <= 1) add('lr_brief_idle_ok', { pct: String(offRate), dur: idleWin });
   }
   const awk = logReportIdleAwake(s), awkDur = logReportDur(logReportIdleWindow(s));
@@ -33361,7 +33397,7 @@ function logReportBrief(d, analysis, pick) {
     else add('lr_brief_cause_none', { awake: String(awk), dur: awkDur }, true);
   }
   if (nightd && quiet >= 60 && (+nightd.cpu_t || 0) >= 50)
-    add('lr_brief_night_hot', { cpu: String(nightd.cpu_t) }, offRate > 1.5);
+    add('lr_brief_night_hot', { cpu: String(nightd.cpu_t) }, offBad);
   if (jank && (+jank.frames || 0) >= 20000) {
     const jp = +jank.pct || 0;
     add(jp <= 2 ? 'lr_brief_smooth_ok' : jp < 6 ? 'lr_brief_smooth_mid' : 'lr_brief_smooth_bad', { pct: String(jank.pct) }, jp >= 6);
@@ -33387,6 +33423,7 @@ function logReportBrief(d, analysis, pick) {
     lr_brief_lte_idle: '"{set}" was on but never ran in this capture - an ASB fault on the manual profiles, fixed in this build.',
     lr_brief_idle_bad: 'Idle without music ({dur}): {pct}%/h is a lot - a phone at rest should stay around 1%/h or less.',
     lr_brief_idle_ok: 'Idle without music ({dur}): {pct}%/h - the phone rested well.',
+    lr_brief_idle_split: 'At long rest ({dur}): {pct}%/h. The other {tdur} with the screen off were short pauses and the first minutes after it went off, at about {rate}: the extra drain is there, not at rest.',
     lr_brief_cause: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time; the main reason: {who}, in {pct}% of the checks.',
     lr_brief_cause_radio: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time; background mobile data with the screen off over the recording: {mib} MiB.',
     lr_brief_cause_none: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time; no single app stood out.',
@@ -33425,6 +33462,7 @@ function logReportDxT(key, vars) {
     lr_dx_send: "This needs the developer: save the report and send the file from the ASB/logs folder to the ASB chat or channel.",
     lr_dx_idle_short: "The screen went off only for short pauses (the longest quiet stretch: {min}) - too short to judge idle drain. An hour or more without touching the phone gives a reliable figure.",
     lr_dx_idle_good: "Idle is healthy: {pct}%/h with {deep}% deep sleep.",
+    lr_brief_idle_split: "At long rest ({dur}): {pct}%/h. The other {tdur} with the screen off were short pauses and the first minutes after it went off, at about {rate}: the extra drain is there, not at rest.",
     lr_dx_idle_sync: "{pct}%/h with the screen off - too much (healthy is about 1%/h). The phone stayed awake {awake}% of the time because {app} kept its {what} sync running in {hpct}% of the checks: a sync that never finishes.",
     lr_dx_idle_aod: "{pct}%/h with the screen off; the phone stayed awake {awake}% of the time. The always-on display was lit in {lit} of {of} checks - it keeps SystemUI and the panel working.",
     lr_dx_idle_worker: "{pct}%/h with the screen off; the phone stayed awake {awake}% of the time. {app} ran its background task {name} in {hpct}% of the checks.",
@@ -33560,15 +33598,16 @@ function logReportDiagnose(d) {
   const vendorLine = vendorHeld ? { key: 'lr_dx_also_vendor', v: { n: String(vcap.prime_vendor), of: String(vcap.n) } } : null;
 
   if (scr && (+scr.off_min || 0) >= 30) {
-    const idleSplit = (+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined;
-    const rate = idleSplit ? +scr.idle_pctph || 0 : +scr.off_pctph || 0;
+    const fig = logReportIdleFigure(d), idleSplit = !!fig;
+    const rate = fig ? fig.v : +scr.off_pctph || 0;
     const quiet = night ? +night.dur_min || 0 : 0;
     const awake = s.offawk && !idleSplit ? +s.offawk.awake || 0 : logReportIdleAwake(s);
     const deep = Math.max(0, 100 - awake);
     if (quiet < 60) item('idle', 'normal', 'lr_dx_idle_short', { min: logReportDur(quiet) });
+    else if (rate <= 1 && fig && fig.split) item('idle', 'normal', 'lr_brief_idle_split', fig.split);
     else if (rate <= 1) item('idle', 'good', 'lr_dx_idle_good', { pct: String(rate), deep: String(deep) });
     else {
-      const st = rate > 1.5 ? 'problem' : 'normal';
+      const st = (fig ? fig.bad : rate > 1.5) ? 'problem' : 'normal';
       const base = { pct: String(rate), awake: String(awake), deep: String(deep) };
       const v = function (x) { return Object.assign({}, base, x || {}); };
       const top = d.wlive[0] || null;
@@ -33602,6 +33641,7 @@ function logReportDiagnose(d) {
       } else {
         it = item('idle', st, 'lr_dx_idle_unknown', v(), 'unknown', 'lr_dx_fix_send', {}, true);
       }
+      if (fig && fig.split) it.also.push({ key: 'lr_brief_idle_split', v: fig.split });
       d.wlive.forEach(function (w) {
         if (!w.pkg || used[w.pkg] || sysPkg(w.pkg) || logReportWliveThin(w)) return;
         if ((w.kind === 'sync' && w.pct >= 30) || (w.kind === 'worker' && w.pct >= 15) || w.pct >= 20) {
@@ -35286,7 +35326,7 @@ function* logReportRenderSteps(d, body) {
       const offShort = (+scr.off_min || 0) < 30;
       if (idleSplit)
         sDev.appendChild(logReportRow(T('lr_drain_idle', 'Screen-off drain (idle, no music)'), offShort ? '—' : String(scr.idle_pctph) + T('lr_per_hour', '%/h'),
-          (+scr.idle_pctph || 0) > 1.5 && (+scr.idle_min || 0) >= 30 && quietMin >= 60));
+          (logReportIdleFigure(d) || {}).bad && (+scr.idle_min || 0) >= 30 && quietMin >= 60));
       else if ((+scr.off_min || 0) > 0)
         sDev.appendChild(logReportRow(T('lr_drain_off', 'Screen-off drain (all idle)'), offShort ? '—' : String(scr.off_pctph) + T('lr_per_hour', '%/h'),
           (+scr.off_pctph || 0) > 1.5 && (+scr.off_min || 0) >= 30 && quietMin >= 60));
