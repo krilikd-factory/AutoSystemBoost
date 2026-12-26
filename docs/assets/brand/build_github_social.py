@@ -14,7 +14,7 @@ words on the ring around it, the chips, the accent of the chip keywords, the gol
 the footer of the two newer modules.
 
 The emblem is an SVG or PNG file. A module mark (webroot/icon.svg of KRINTEGRITY and KriSUFS,
-copied to icon_<key>.svg by build_icons.py) is placed as it is drawn, only without the dark
+written with icon_<key>.svg by build_marks.py) is placed as it is drawn, only without the dark
 square behind it, inside a ring with the module's words. Any other picture is shown as a
 rounded tile.
 

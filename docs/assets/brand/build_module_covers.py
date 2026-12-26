@@ -16,8 +16,8 @@ moves is drawn over it as vectors, so it stays sharp at any width:
                STRONG, and each one shoots a pair of bolts home.
   KriSUFS      the mark watches four traces of root; its look passes over them and each one fades
                into an empty outline.
-The mark is icon_<key>.svg (a copy of the module's webroot/icon.svg) and is never redrawn; only the
-iris of KriSUFS is put into a group, so that the eye can look around.
+The mark is icon_<key>.svg (the same file as the module's webroot/icon.svg, both written by build_marks.py)
+and is never redrawn; the iris of KriSUFS is a group of its own there, so that the eye can look around.
 KernelSU Next draws banner.png behind the whole module card and crops it to the card's shape, so there
 the name stands between the author line and the switch and the mark under the switch, above the
 description (CARD_*; the boxes are in docs/banner/card-zones.txt of the module). Check a change with
@@ -402,8 +402,8 @@ def krisufs_fx(c, inter, mono):
     look[(9, CYCLE)] = "transform: rotate(0deg); opacity: 0;"
     iris[(9, CYCLE)] = "transform: translate(0, 0);"
     css += key("look", look) + key("iris", iris)
-    mark, n = re.subn(r"((?:<circle [^>]*/>\s*){3})(</g>\s*<!-- lid sheen)", r'<g class="iris">\1</g>\2', module_mark(HERE / "icon_krisufs.svg"))
-    assert n == 1, "the eye was not found in the mark"
+    mark = module_mark(HERE / "icon_krisufs.svg")
+    assert mark.count('<g class="iris">') == 1, "the iris was not found in the mark"
     arc = f"M{R - 66} 0 A{R - 66} {R - 66} 0 0 0 {(R - 66) * math.cos(-1.1):.1f} {(R - 66) * math.sin(-1.1):.1f}"
     body = [f'''<linearGradient id="lk" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="430">
       <stop offset="0" stop-color="#fff3cf" stop-opacity=".85"/><stop offset=".45" stop-color="#a7f3d0" stop-opacity=".42"/><stop offset=".8" stop-color="#6ee7b7" stop-opacity=".22"/><stop offset="1" stop-color="#6ee7b7" stop-opacity="0"/></linearGradient>
@@ -463,7 +463,7 @@ def main():
     name, root = args[0], Path(args[1]).resolve()
     assets, c, inter = root / "docs/assets", COVERS[name], Letters("Inter Display:black")
     if (root / "webroot/icon.svg").read_bytes() != (HERE / f"icon_{name}.svg").read_bytes():
-        raise SystemExit(f"icon_{name}.svg is not the current webroot/icon.svg of {root}: copy it first")
+        raise SystemExit(f"icon_{name}.svg is not the current webroot/icon.svg of {root}: run build_marks.py first")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         (t / "readme.html").write_text(scene(c), encoding="utf-8")
@@ -474,7 +474,15 @@ def main():
         (root / "docs/banner/card-zones.txt").write_text(card_zones(name, inter), encoding="utf-8")
         still = Image.open(t / "still.png").convert("RGB")
         # Pillow dithers only towards a palette it is given, and without it the dark background breaks into steps
-        palette = still.quantize(colors=256, method=Image.Quantize.MEDIANCUT, kmeans=2)
+        # The mark is counted twice more: picked by area alone, the 256 colours would turn its gold grey
+        mx, my, ms = CARD_MARK
+        w, h = round(153 * ms), round(173 * ms)
+        mark = still.crop((mx - w // 2, my - h // 2, mx - w // 2 + w, my - h // 2 + h))
+        sheet = Image.new("RGB", (still.width, still.height + 2 * h))
+        sheet.paste(still, (0, 0))
+        for i in range(2 * (still.width // w + 1)):
+            sheet.paste(mark, (i // 2 * w, still.height + i % 2 * h))
+        palette = sheet.quantize(colors=256, method=Image.Quantize.MEDIANCUT, kmeans=2)
         still.quantize(palette=palette, dither=Image.Dither.FLOYDSTEINBERG).save(root / "banner.png", optimize=True)
         if len(args) == 4:
             d = Path(args[3]).resolve()

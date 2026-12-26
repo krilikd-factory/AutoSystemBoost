@@ -75,8 +75,8 @@ def icon_path(key):
     return os.path.join(HERE, PROJECTS[key]["icon"])
 
 
-# The mark of KRINTEGRITY and KriSUFS (icon_<key>.svg, a copy of the module's webroot/icon.svg) is
-# an emerald hexagon with a gold rim on a dark square with two faint lines. Where the mark is the
+# The mark of every project but AutoSystemBoost (icon_<key>.svg, the same drawing as the module's icon.svg)
+# is an emerald hexagon with a gold rim on a dark square with two faint lines. Where the mark is the
 # emblem of a bigger picture it is placed as drawn, only without that square.
 TILE_BG = '<rect width="256" height="256" fill="url(#bg)"/>'
 TILE_WAVES = re.compile(r'<g stroke="#1fe6ab" stroke-opacity=".14" stroke-width="2" fill="none">.*?</g>', re.S)

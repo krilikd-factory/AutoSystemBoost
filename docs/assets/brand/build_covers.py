@@ -153,6 +153,13 @@ def motion_dot(path, dur, begin=0, r=9):
             f'repeatCount="indefinite"/></circle>')
 
 
+def hexagon(cx, cy, height):
+    """The outline of a project's mark (153x173 in its own units), `height` px high."""
+    h, w = height / 2, height / 2 * 153 / 173
+    return (f"M{cx} {cy - h:.1f} L{cx + w:.1f} {cy - h / 2:.1f} V{cy + h / 2:.1f} L{cx} {cy + h:.1f} "
+            f"L{cx - w:.1f} {cy + h / 2:.1f} V{cy - h / 2:.1f} Z")
+
+
 def krizygisk_fx():
     # The cover is the Telegram release banner (docs/assets/banner-post.png: helix and icon raised,
     # six feature pills a side), so the light keeps to the title, the helix and the icon and the
@@ -162,9 +169,9 @@ def krizygisk_fx():
     out.append('<g mask="url(#hi)"><rect class="stream" x="0" y="465" width="340" height="240" fill="url(#band)"/>'
                '<rect class="stream" style="animation-delay:-2.5s" x="0" y="465" width="340" height="240" fill="url(#band)" opacity=".7"/></g>')
     # the icon breathes
-    out.append('<rect class="halo" x="718" y="463" width="244" height="244" rx="60" fill="none" stroke="#5eead4" '
-               'stroke-width="5" filter="url(#glow)"/>')
-    out.append('<rect class="ring" x="729" y="474" width="222" height="222" rx="52" fill="none" stroke="#34d399" stroke-width="3"/>')
+    out.append(f'<path class="halo" d="{hexagon(840, 585, 276)}" fill="none" stroke="#5eead4" '
+               'stroke-width="5" stroke-linejoin="round" filter="url(#glow)"/>')
+    out.append(f'<path class="ring" d="{hexagon(840, 585, 272)}" fill="none" stroke="#34d399" stroke-width="3" stroke-linejoin="round"/>')
     out.append('<circle class="ring" style="animation-delay:-1.8s" cx="840" cy="585" r="175" fill="none" stroke="#34d399" stroke-width="2"/>')
     out += particles(((560, 860), (300, 880), (840, 890), (1120, 860), (1380, 880), (640, 330)))
     return "\n".join(out)
@@ -176,13 +183,14 @@ def kernel_fx():
     out.append('<g mask="url(#hi)"><circle cx="836" cy="565" r="150" fill="none" stroke="#d1fae5" stroke-width="46" '
                'filter="url(#blur)"><animate attributeName="r" values="150;760" dur="3.2s" repeatCount="indefinite"/>'
                '<animate attributeName="stroke-opacity" values="1;0" dur="3.2s" repeatCount="indefinite"/></circle></g>')
-    # the chip glows
-    out.append('<rect class="halo" x="684" y="412" width="306" height="306" rx="44" fill="none" stroke="#6ee7b7" '
-               'stroke-width="5" filter="url(#glow)"/>')
-    # signals on the top and bottom pins, into the chip
+    # the mark glows
+    out.append(f'<path class="halo" d="{hexagon(836, 565, 352)}" fill="none" stroke="#6ee7b7" '
+               'stroke-width="5" stroke-linejoin="round" filter="url(#glow)"/>')
+    # signals on the top and bottom traces, into the slanted edges of the hexagon
     for i, x in enumerate((768, 802, 836, 870, 904)):
-        out.append(motion_dot(f"M{x} 300 L{x} 404", 1.8, i * .35, 7))
-        out.append(motion_dot(f"M{x} 830 L{x} 722", 1.8, .9 + i * .35, 7))
+        edge = 172 - abs(x - 836) * 172 / 2 / 152
+        out.append(motion_dot(f"M{x} 300 L{x} {565 - edge - 8:.0f}", 1.8, i * .35, 7))
+        out.append(motion_dot(f"M{x} 830 L{x} {565 + edge + 8:.0f}", 1.8, .9 + i * .35, 7))
     out += particles(((120, 880), (560, 860), (1130, 880), (1500, 880), (260, 560), (1420, 570)))
     return "\n".join(out)
 

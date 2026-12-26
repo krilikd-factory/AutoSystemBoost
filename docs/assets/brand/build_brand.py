@@ -8,9 +8,8 @@ the five projects in the order of projects.py (the layers of the phone, bottom t
 the linked cells of both in links/ (factory5_*.svg, hero5_*.svg; the markup is printed).
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
-icon_krizygisk.png (rendered from icon_krizygisk.svg), icon_kernel.png (the K chip of
-the KRILIKD cover), icon_krintegrity.png and icon_krisufs.png (the modules' own marks, see
-build_icons.py) and seal.svg (the KRILIKD FACTORY seal, the same drawing as the avatar; on
+icon_kernel.png, icon_krisufs.png, icon_krizygisk.png and icon_krintegrity.png (the marks, see
+build_marks.py and build_icons.py) and seal.svg (the KRILIKD FACTORY seal, the same drawing as the avatar; on
 these two pages its ring names the five layers).
 The seal and the headline use Inter Display and JetBrains Mono, embedded as small WOFF2
 subsets, so the text looks the same on every device. Needs Pillow and fontTools (+ brotli).

@@ -22,6 +22,8 @@ import tempfile
 
 from PIL import Image
 
+from projects import module_mark
+
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 OUT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "social"
@@ -67,8 +69,14 @@ TEXT = {
     },
 }
 PLACES = {"4pda": ("ru", 1600, 640), "xda": ("en", 1600, 640), "telegram": ("ru", 1600, 900)}
-GLYPH = ('<path d="M21 10c0 14 22 11 22 22s-22 8-22 22"/><path d="M43 10c0 14-22 11-22 22s22 8 22 22"/>'
-         '<path d="M26 19.5h12"/><path d="M26 44.5h12"/>')
+
+
+
+def mark(kind, cx, cy, height):
+    """The project's mark with its hexagon `height` px high, the glow of its edge around it."""
+    k = height / 173
+    return (f'<svg viewBox="0 0 256 256" style="position:absolute;left:{cx - 128 * k}px;top:{cy - 128 * k}px;width:{256 * k}px;height:{256 * k}px;'
+            f'overflow:visible;filter:drop-shadow(0 18px 30px rgba(0,0,0,.45))">{module_mark(HERE / f"icon_{kind}.svg")}</svg>')
 
 
 def emblem(kind, cx, cy, s, w, h):
@@ -100,30 +108,23 @@ def emblem(kind, cx, cy, s, w, h):
         under = (f'<g mask="url(#fade)"><g stroke="#3FDDAA" stroke-width="{4.6 * s}" stroke-linecap="round">{"".join(rungs)}</g>'
                  f'<g fill="none" filter="url(#glow)"><path d="{strand(math.pi)}" stroke="#17A57A" stroke-width="{8 * s}"/><path d="{strand(0)}" stroke="#4fe8b8" stroke-width="{9 * s}"/></g></g>'
                  f'<circle cx="{cx}" cy="{cy}" r="{g * .92}" fill="url(#hole)"/><circle cx="{cx}" cy="{cy}" r="{g * .8}" fill="none" stroke="#3EE6B0" stroke-opacity=".3" stroke-width="2"/>')
-        top = (f'<svg viewBox="0 0 120 120" style="position:absolute;left:{cx - g / 2}px;top:{cy - g / 2}px;width:{g}px;height:{g}px;overflow:visible;filter:drop-shadow(0 0 34px rgba(62,230,176,.55))">'
-               '<defs><linearGradient id="kz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3EE6B0"/><stop offset="1" stop-color="#0FBF8C"/></linearGradient>'
-               '<linearGradient id="kzh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>'
-               '<rect width="120" height="120" rx="28" fill="url(#kz)" stroke="#B9FBE3" stroke-opacity=".6"/><rect x="4" y="3" width="112" height="50" rx="24" fill="url(#kzh)" opacity=".55"/>'
-               f'<g transform="translate(60 60) scale(1.66) translate(-32 -32)" fill="none" stroke="#02130E" stroke-width="5" stroke-linecap="round">{GLYPH}</g></svg>')
+        top = mark(kind, cx, cy, 262 * s)
         return under, top
-    c = 250 * s
+    # the kernel: circuit traces that leave the edges of the hexagon
+    hh = 146 * s                            # half its height (a little inside the rim); its sides are upright
+    hw = hh * 76.5 / 86.5
     under = []
     for k in range(-3, 4):
         o, op = k * 29 * s, .8 - abs(k) * .11
         for d in (-1, 1):
-            sx, xe = cx + d * c / 2, (0 if d < 0 else w) if h > 700 or d < 0 else cx + 330 * s
-            xm, y2 = sx + d * (34 + abs(k) * 12) * s, cy + o + k * 20 * s
-            under.append(f'<polyline points="{sx},{cy + o} {xm},{cy + o} {xm + d * 34 * s},{y2} {xe},{y2}" fill="none" stroke="#00f0b4" stroke-opacity="{op * .6:.2f}" stroke-width="2.4" filter="url(#glow)"/>'
-                         f'<circle cx="{xm}" cy="{cy + o}" r="4.6" fill="#04140e" stroke="#65efc9" stroke-width="2"/>')
-            sy = cy + d * c / 2
-            under.append(f'<line x1="{cx + o}" x2="{cx + o}" y1="{sy}" y2="{sy + d * (30 + (3 - abs(k)) * 9) * s}" stroke="#00f0b4" stroke-opacity="{op:.2f}" stroke-width="2.4"/>'
-                         f'<circle cx="{cx + o}" cy="{sy + d * (30 + (3 - abs(k)) * 9) * s}" r="4.6" fill="#04140e" stroke="#65efc9" stroke-width="2"/>')
-            under.append(f'<rect x="{sx - 6}" y="{cy + o - 5 * s}" width="12" height="{10 * s}" rx="2" fill="#a9f3dc" transform="translate({d * 6} 0)"/>'
-                         f'<rect x="{cx + o - 5 * s}" y="{sy - 6}" width="{10 * s}" height="12" rx="2" fill="#a9f3dc" transform="translate(0 {d * 6})"/>')
-    top = (f'<div style="position:absolute;left:{cx - c / 2}px;top:{cy - c / 2}px;width:{c}px;height:{c}px;border-radius:{44 * s}px;background:linear-gradient(160deg,#2fcf9c,#0a8a62 55%,#0b9d70);'
-           'box-shadow:inset 0 3px 0 rgba(255,255,255,.6),inset 0 0 0 2px rgba(200,255,240,.35),0 24px 60px rgba(0,0,0,.55),0 0 80px rgba(0,240,180,.32);display:grid;place-items:center">'
-           f'<div style="position:absolute;inset:{13 * s}px;border-radius:{33 * s}px;box-shadow:inset 0 0 0 1.5px rgba(200,255,240,.5)"></div>'
-           f'<div class="g" style="--fs:{150 * s}px;font:900 {150 * s}px/1 \'Inter Display\'">K</div></div>')
+            sx, xe = cx + d * min(hw, (hh - abs(o)) * 2 * hw / hh), (0 if d < 0 else w) if h > 700 or d < 0 else cx + 330 * s
+            xm, y2 = cx + d * (hw + (34 + abs(k) * 12) * s), cy + o + k * 20 * s
+            under.append(f'<polyline points="{sx:.1f},{cy + o:.1f} {xm:.1f},{cy + o:.1f} {xm + d * 34 * s:.1f},{y2:.1f} {xe:.1f},{y2:.1f}" fill="none" stroke="#00f0b4" stroke-opacity="{op * .6:.2f}" stroke-width="2.4" filter="url(#glow)"/>'
+                         f'<circle cx="{xm:.1f}" cy="{cy + o:.1f}" r="4.6" fill="#04140e" stroke="#65efc9" stroke-width="2"/>')
+            sy, ye = cy + d * (hh - abs(o) * hh / 2 / hw), cy + d * (hh + (44 - 9 * abs(k)) * s)
+            under.append(f'<line x1="{cx + o:.1f}" x2="{cx + o:.1f}" y1="{sy:.1f}" y2="{ye:.1f}" stroke="#00f0b4" stroke-opacity="{op:.2f}" stroke-width="2.4"/>'
+                         f'<circle cx="{cx + o:.1f}" cy="{ye:.1f}" r="4.6" fill="#04140e" stroke="#65efc9" stroke-width="2"/>')
+    top = mark(kind, cx, cy, 300 * s)
     return "".join(under), top
 
 

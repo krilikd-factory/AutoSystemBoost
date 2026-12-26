@@ -9,12 +9,6 @@
     <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffefb8"/><stop offset=".5" stop-color="#e7bf6a"/><stop offset="1" stop-color="#b9862f"/>
     </linearGradient>
-    <linearGradient id="keyb" x1="0" y1="64" x2="0" y2="200" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#eafff8"/><stop offset=".4" stop-color="#1fcf99"/><stop offset="1" stop-color="#035a42"/>
-    </linearGradient>
-    <radialGradient id="holeG" cx="50%" cy="38%" r="70%">
-      <stop offset="0" stop-color="#ffefb8"/><stop offset="1" stop-color="#b9862f"/>
-    </radialGradient>
     <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
@@ -25,9 +19,9 @@
     <filter id="drop" x="-40%" y="-40%" width="180%" height="180%">
       <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#021a12" flood-opacity=".55"/>
     </filter>
-    <filter id="dropKey" x="-60%" y="-60%" width="220%" height="220%">
-      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#01160f" flood-opacity=".6"/>
-    </filter>
+    <linearGradient id="rod" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a5118"/><stop offset=".22" stop-color="#e7bf6a"/><stop offset=".38" stop-color="#fffbea"/><stop offset=".58" stop-color="#e0b45c"/><stop offset="1" stop-color="#6b4512"/></linearGradient>
+    <linearGradient id="rodV" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3cf"/><stop offset=".35" stop-color="#e7bf6a"/><stop offset="1" stop-color="#7a5118"/></linearGradient>
+    <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b4334"/><stop offset="1" stop-color="#021a13"/></linearGradient>
   </defs>
 
   <rect width="256" height="256" fill="url(#bg)"/>
@@ -43,20 +37,9 @@
   </g>
   <path d="M128 44 L202 86 L202 170 L128 212 L54 170 L54 86 Z" fill="none" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round"/>
   <path d="M128 50 L196 89 L196 118 L60 118 L60 89 Z" fill="url(#gloss)"/>
-
-  <!-- dark backing so the key separates from the badge -->
-  <ellipse cx="128" cy="132" rx="58" ry="70" fill="#032018" opacity=".34" filter="url(#soft)"/>
-  <!-- dimensional key: emerald body, gold keyhole + teeth, sheen -->
-  <g filter="url(#dropKey)">
-    <path d="M128 68 L159 86 L159 122 L128 140 L97 122 L97 86 Z" fill="url(#keyb)" stroke="url(#gold)" stroke-width="4.5" stroke-linejoin="round"/>
-    <rect x="119" y="136" width="18" height="62" rx="8" fill="url(#keyb)" stroke="url(#gold)" stroke-width="3.5"/>
-    <rect x="137" y="164" width="22" height="12" rx="5" fill="url(#gold)"/>
-    <rect x="137" y="184" width="14" height="11" rx="5" fill="url(#gold)"/>
-  </g>
-  <!-- bow sheen -->
-  <path d="M128 73 L153 88 L153 101 L103 101 L103 88 Z" fill="#ffffff" opacity=".20"/>
-  <!-- keyhole -->
-  <circle cx="128" cy="97" r="11.5" fill="url(#holeG)"/>
-  <circle cx="128" cy="95.5" r="5.5" fill="#06271c"/>
-  <path d="M128 99 L122.5 117 H133.5 Z" fill="#06271c"/>
+  <!-- dark backing for contrast -->
+  <ellipse cx="128" cy="130" rx="50" ry="66" fill="#032018" opacity="0.5" filter="url(#soft)"/>
+  <!-- the gate with its keystone, the key -->
+  <g filter="url(#drop)"><path d="M84 176 V112 A44 44 0 0 1 172 112 V176Z" fill="url(#dark)" fill-opacity=".78"/><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M84 176 V112 A44 44 0 0 1 172 112 V176" stroke="#042a1f" stroke-width="10.5" stroke-opacity=".55"/><path d="M84 176 V112 A44 44 0 0 1 172 112 V176" stroke="url(#gold)" stroke-width="6"/><path d="M84 176 V112 A44 44 0 0 1 172 112 V176" stroke="#fff3cf" stroke-width="1.4" stroke-opacity=".6"/></g><rect x="75" y="172" width="18" height="8" rx="2" fill="url(#rodV)" stroke="#02160f" stroke-opacity=".5"/><rect x="76.5" y="107" width="15" height="6" rx="2" fill="url(#rodV)" stroke="#02160f" stroke-opacity=".5"/><rect x="163" y="172" width="18" height="8" rx="2" fill="url(#rodV)" stroke="#02160f" stroke-opacity=".5"/><rect x="164.5" y="107" width="15" height="6" rx="2" fill="url(#rodV)" stroke="#02160f" stroke-opacity=".5"/><path d="M118 60 H138 L134.5 78 H121.5 Z" fill="url(#rodV)" stroke="#02160f" stroke-opacity=".6" stroke-width="1.5" stroke-linejoin="round"/><path d="M121 62.5 H135" stroke="#fffbea" stroke-width="1.6"/></g>
+  <g transform="translate(128 134) scale(1.07) translate(-128 -135)" filter="url(#drop)"><rect x="122.8" y="130" width="10.4" height="58" rx="4.5" fill="url(#rod)" stroke="#02160f" stroke-width="1.6"/><rect x="118.5" y="134" width="19" height="6" rx="3" fill="url(#rod)" stroke="#02160f" stroke-width="1.2"/><rect x="120.25" y="142.5" width="15.5" height="4" rx="2" fill="url(#rod)" stroke="#02160f" stroke-width="1.2"/><rect x="121" y="180" width="14" height="4.5" rx="2.25" fill="url(#rod)" stroke="#02160f" stroke-width="1.2"/><path d="M133 155 H153 V162 H147 V166.5 H153 V178 H146.5 V173 H141 V178 H133 Z" fill="url(#rodV)" stroke="#02160f" stroke-width="1.6" stroke-linejoin="round"/><path d="M134.5 157 H151" stroke="#fffbea" stroke-width="1.5" stroke-linecap="round"/><path d="M128.0 85.0L149.7 97.5L149.7 122.5L128.0 135.0L106.3 122.5L106.3 97.5Z" fill="none" stroke="#02160f" stroke-width="10.5" stroke-linejoin="round"/><path d="M128.0 85.0L149.7 97.5L149.7 122.5L128.0 135.0L106.3 122.5L106.3 97.5Z" fill="#16a078" stroke="url(#gold)" stroke-width="7" stroke-linejoin="round"/><path d="M128.0 88.8L146.4 99.4L139.3 103.5L128.0 97.0Z" fill="#81f2cd" stroke="#d6fff2" stroke-opacity=".3" stroke-width=".8"/><path d="M146.4 99.4L146.4 120.6L139.3 116.5L139.3 103.5Z" fill="#22b589" stroke="#d6fff2" stroke-opacity=".3" stroke-width=".8"/><path d="M146.4 120.6L128.0 131.2L128.0 123.0L139.3 116.5Z" fill="#0b8462" stroke="#d6fff2" stroke-opacity=".3" stroke-width=".8"/><path d="M128.0 131.2L109.6 120.6L116.7 116.5L128.0 123.0Z" fill="#096f52" stroke="#d6fff2" stroke-opacity=".3" stroke-width=".8"/><path d="M109.6 120.6L109.6 99.4L116.7 103.5L116.7 116.5Z" fill="#2ac394" stroke="#d6fff2" stroke-opacity=".3" stroke-width=".8"/><path d="M109.6 99.4L128.0 88.8L128.0 97.0L116.7 103.5Z" fill="#c3feea" stroke="#d6fff2" stroke-opacity=".3" stroke-width=".8"/><path d="M128.0 97.0L139.3 103.5L139.3 116.5L128.0 123.0L116.7 116.5L116.7 103.5Z" fill="#2ac394"/><path d="M104.4 123.6L104.4 96.4L128.0 82.8" fill="none" stroke="#fffbea" stroke-opacity=".75" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="128" cy="107.5" r="5.2" fill="#02130e"/><path d="M128 110 L123.6 120 H132.4 Z" fill="#02130e"/><path d="M123.8 104.8 A5.2 5.2 0 0 1 131 103.2" stroke="#ffe9a8" stroke-width="1.3" fill="none" stroke-linecap="round"/></g>
 </svg>
