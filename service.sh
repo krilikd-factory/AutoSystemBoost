@@ -3280,12 +3280,18 @@ if has resetprop; then
     done
   fi
 apply_logd_props() {
-  asb_persist_safe persist.logd.size 32K
-  asb_persist_safe persist.logd.size.radio 32K
-  asb_persist_safe persist.logd.size.system 32K
-  asb_persist_safe persist.logd.size.crash 32K
-  asb_persist_safe persist.logd.size.kernel 32K
-  asb_persist_safe persist.logd.size.security 32K
+  # The buffer size is not ASB's here: logd takes 64K and more, so the 32K older builds wrote did
+  # nothing except hide a size picked in Developer options. Give back what was there before; the
+  # size then belongs to the ROM, that menu or a module that sets it live.
+  for _lgk in persist.logd.size persist.logd.size.radio persist.logd.size.system \
+              persist.logd.size.crash persist.logd.size.kernel persist.logd.size.security; do
+    [ "$(getprop "$_lgk" 2>/dev/null)" = 32K ] || continue
+    _lgv="$(awk -F'|' -v k="$_lgk" '$1 == "prop" && $2 == k { print $3; exit }' "$ASB_BASELINE" 2>/dev/null)"
+    case "$_lgv" in
+      ''|32K) resetprop -p --delete "$_lgk" >/dev/null 2>&1 ;;
+      *) setprop "$_lgk" "$_lgv" 2>/dev/null ;;
+    esac
+  done
   asb_persist_safe persist.logd.statistics false
   asb_persist_safe persist.logd.logpersistd stop
 }

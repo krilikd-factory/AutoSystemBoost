@@ -19236,6 +19236,29 @@ fi
 printf 'PASS managed properties: absent Bluetooth deletes skipped, empty values and failed snapshot handled safely\n'
 )
 
+t_logd_buffer_size_not_owned() (
+# logd refuses a buffer under 64K: the size older builds persisted (32K) is taken back once, to what
+# the phone had before, and a size somebody else set is never touched.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL logd buffer size: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin"; printf 'prop|persist.logd.size|1M\nprop|persist.logd.size.radio|\nprop|persist.logd.size.crash|32K\n' > "$T/baseline"
+printf '#!/bin/sh\nsed -n "s/^$1=//p" "$DB"\n' > "$T/bin/getprop"
+printf '#!/bin/sh\necho "set $*" >> "$CALLS"\n' > "$T/bin/setprop"; printf '#!/bin/sh\necho "resetprop $*" >> "$CALLS"\n' > "$T/bin/resetprop"
+chmod +x "$T/bin/"*; export PATH="$T/bin:$PATH" DB="$T/db" CALLS="$T/calls" ASB_BASELINE="$T/baseline"
+{ echo 'asb_persist_safe() { echo "persist $1=$2" >> "$CALLS"; }'; sed -n '/^apply_logd_props() {/,/^}/p' "$ROOT/service.sh"; echo apply_logd_props; } > "$T/f.sh"
+printf 'persist.logd.size=32K\npersist.logd.size.radio=32K\npersist.logd.size.crash=32K\npersist.logd.size.system=256K\n' > "$DB"; : > "$CALLS"
+sh "$T/f.sh"
+[ "$(grep -v '^persist ' "$CALLS")" = 'set persist.logd.size 1M
+resetprop -p --delete persist.logd.size.radio
+resetprop -p --delete persist.logd.size.crash' ] || fail "older values: $(cat "$CALLS")"
+grep -q '^persist persist\.logd\.size' "$CALLS" && fail 'ASB still asks for a buffer size'
+printf 'persist.logd.size=4M\n' > "$DB"; : > "$CALLS"; sh "$T/f.sh"
+grep -q 'logd\.size' "$CALLS" && fail "a size ASB did not write was changed: $(cat "$CALLS")"
+echo 'PASS logd buffer size: not requested, the 32K of older builds given back to the saved value or removed, any other size left alone'
+)
+
 t_managed_props_dc_gate() (
 # test49: the DC-backlight properties and CABL follow the DC Dimming card instead of being
 # forced together on every validated build.
