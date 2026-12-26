@@ -19755,6 +19755,27 @@ printf '#!/bin/sh\necho "[1.0] foo: Unknown symbol bar"\necho "[2.0] a: disagree
 lk_stack_snapshot end
 [ "$(grep -c '^module_load_errors=' "$ST")" = 2 ] && [ "$(grep '^module_load_errors=' "$ST" | tail -n 1)" = 'module_load_errors=3' ] \
   || f "module load errors at start and end: $(grep '^module_load_errors=' "$ST")"
+# BORE switched by ASB (kernel_bore=auto) is a line of its own file; with any other setting a
+# switch is a stack change. Everything else still counts as one while auto is on.
+mkdir -p "$T/mod/config"
+( LK_MODDIR="$T/mod"
+  for mode in auto stock; do
+    LK_OUT_DIR="$T/bore_$mode"; mkdir -p "$LK_OUT_DIR"; echo "kernel_bore=$mode" > "$T/mod/config/governor.conf"
+    echo 1 > "$T/sys/kernel/sched_bore"; lk_stack_snapshot start
+    for v in 0 1; do echo "$v" > "$T/sys/kernel/sched_bore"; lk_stack_observe; lk_stack_observe; done
+  done
+  LK_OUT_DIR="$T/bore_auto"; echo "kernel_bore=auto" > "$T/mod/config/governor.conf"
+  lk_emit_stack_report > "$T/bore_rep"
+  cp "$T/sys/net/ipv4/tcp_congestion_control" "$T/tcp.keep"; echo reno > "$T/sys/net/ipv4/tcp_congestion_control"; lk_stack_observe
+  cp "$T/tcp.keep" "$T/sys/net/ipv4/tcp_congestion_control" )
+[ "$(grep -c '^===== STACK change' "$T/bore_stock/stack_timeline.txt")" = 2 ] && [ ! -e "$T/bore_stock/bore_switches.tsv" ] \
+  || f "stock: a BORE switch must stay a snapshot: $(grep -c '^===== STACK change' "$T/bore_stock/stack_timeline.txt")"
+[ "$(grep -c '^===== STACK change' "$T/bore_auto/stack_timeline.txt")" = 1 ] && grep -qx 'tcp_congestion=reno' "$T/bore_auto/stack_timeline.txt" \
+  || f "auto: only the TCP change may be a snapshot: $(grep '^===== STACK' "$T/bore_auto/stack_timeline.txt")"
+[ "$(grep -v '^#' "$T/bore_auto/bore_switches.tsv" | cut -f2,3 | tr '\t\n' ' ;')" = '1 0;0 1;' ] || f "auto rows: $(cat "$T/bore_auto/bore_switches.tsv")"
+grep -q '^BORE switched by ASB (kernel_bore=auto): 2 times' "$T/bore_rep" || f "report without the switches: $(cat "$T/bore_rep")"
+printf '4000000000\t1\t0\n' >> "$T/bore_auto/bore_switches.tsv"
+lks_digest "$T/bore_auto" | grep -q "$(printf '^stackx\t.*\tbore=0\t')" || f "digest keeps an older BORE value: $(lks_digest "$T/bore_auto")"
 dg="$(lks_digest "$T/out")"
 k="$(printf '%s\n' "$dg" | grep '^ksusp')"
 for want in 'src=krilikd' 'susp=18' 'sleep_s=1800' 'ss_ok=18' 'ss_fail=1' 'ss_fsusp=1' 'last_dev=alarmtimer' 'off_susp=18' 'nosusp_s=2460' 'psi_cpu=2.50' 'ss_ok_off=18' 'ss_fail_off=1'; do

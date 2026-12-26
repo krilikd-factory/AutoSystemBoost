@@ -14,6 +14,7 @@
 #    version, monitor mode, injection / daemon state, crash protection, Safe mode, and the
 #    KriZygisk kernel-log mirror. A full snapshot at the capture start, at every boot the
 #    capture survives and whenever the compact state changes; otherwise nothing is written.
+#    BORE switched by ASB itself (kernel_bore=auto) is one line of bore_switches.tsv instead.
 #    The snapshot also holds the scheduler (BORE), the I/O scheduler of each sd* disk, zram,
 #    TCP congestion control and KriZygisk's own diagnostics status (+/- lines and Result);
 #    at start, boot and end the count of kernel-module load errors, and from boot or end on
@@ -265,8 +266,9 @@ lks_stack_sig() {
   _ss_w="$LKS_KZ_WORK"
   _ss_caps=""
   if [ -r "$LKS_CAPS" ]; then while IFS= read -r _ss_l; do _ss_caps="$_ss_caps;$_ss_l"; done < "$LKS_CAPS"; fi
-  # Scheduler, TCP and the disks' I/O schedulers: one built-in read each, so a change is seen.
-  for _ss_f in "$LKS_SYSCTL/kernel/sched_bore" "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" "$LKS_BLOCK"/sd*/queue/scheduler "$LKS_BLOCK"/zram*/comp_algorithm; do
+  # TCP and the disks' I/O schedulers: one built-in read each, so a change is seen. BORE is
+  # compared on its own (lk_stack_observe): ASB itself may be the one switching it.
+  for _ss_f in "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" "$LKS_BLOCK"/sd*/queue/scheduler "$LKS_BLOCK"/zram*/comp_algorithm; do
     _ss_l=""; [ -r "$_ss_f" ] && read -r _ss_l < "$_ss_f" 2>/dev/null; _ss_caps="$_ss_caps;$_ss_l"
   done
   lks_kvs "$_ss_w/module.prop" monitor_status zygote_64_status zygote_32_status daemon_64_status
@@ -328,8 +330,12 @@ lk_stack_snapshot() {  # tag
   } >> "$_sn_f" 2>/dev/null
   lks_kz_events
   LKS_STACK_SIG="$(lks_stack_sig)"
+  lks_bore_read; LKS_BORE_LAST="$LKS_BORE_NOW"
   return 0
 }
+
+LKS_BORE_LAST=""; LKS_BORE_NOW=""
+lks_bore_read() { LKS_BORE_NOW=""; [ -r "$LKS_SYSCTL/kernel/sched_bore" ] && read -r LKS_BORE_NOW < "$LKS_SYSCTL/kernel/sched_bore" 2>/dev/null; return 0; }
 
 # New lines of KriZygisk's events.log ("<epoch> <text>", capped 32 KB, oldest lines dropped):
 # the last copied line is the mark; lines after it are new. When the mark has rolled out of the
@@ -467,9 +473,23 @@ lk_kstate_tick() {  # now [screen at the last tick: Awake|Asleep|Dozing] [screen
   return 0
 }
 
+# With kernel_bore=auto ASB switches BORE itself, on for use and off for rest: about fifty times a
+# day, and each switch used to take a full snapshot (dmesg, logcat, every tombstone). There a
+# switch is one line of bore_switches.tsv; with stock, on or off it is a surprise and still a
+# snapshot. The config is read only when the value moved.
 lk_stack_observe() {
   _so_sig="$(lks_stack_sig)"
-  [ "$_so_sig" = "$LKS_STACK_SIG" ] && return 0
+  lks_bore_read; _so_b=0
+  if [ "$LKS_BORE_NOW" != "$LKS_BORE_LAST" ]; then
+    _so_b=1
+    if grep -q '^kernel_bore=auto[[:space:]]*$' "${LK_MODDIR:-${MODDIR:-/data/adb/modules/AutoSystemBoost}}/config/governor.conf" 2>/dev/null; then
+      _so_b=0; _so_f="$LK_OUT_DIR/bore_switches.tsv"
+      [ -s "$_so_f" ] || printf '#epoch\told\tnew\n' > "$_so_f" 2>/dev/null
+      printf '%s\t%s\t%s\n' "$(date +%s)" "${LKS_BORE_LAST:--}" "${LKS_BORE_NOW:--}" >> "$_so_f" 2>/dev/null
+      LKS_BORE_LAST="$LKS_BORE_NOW"
+    fi
+  fi
+  [ "$_so_sig" = "$LKS_STACK_SIG" ] && [ "$_so_b" = 0 ] && return 0
   lk_stack_snapshot change
 }
 
@@ -594,6 +614,9 @@ lk_emit_stack_report() {
       printf "snapshots with Safe mode: %d, with a Zygote not injected: %d, with a crashed daemon: %d, with suspended modules: %d\n", safe + 0, noinj + 0, crash + 0, susp + 0
     }' "$_sr_f"
   echo "file: stack_timeline.txt (full snapshot at start, every boot, every change, end; with the KriZygisk dmesg mirror)"
+  if [ -s "$LK_OUT_DIR/bore_switches.tsv" ]; then
+    echo "BORE switched by ASB (kernel_bore=auto): $(grep -vc '^#' "$LK_OUT_DIR/bore_switches.tsv") times (bore_switches.tsv: epoch, old, new)"
+  fi
   lks_kz_events
   if [ -s "$LK_OUT_DIR/krizygisk_events.tsv" ]; then
     awk -F'\t' '/^#/ { next } { n++; k = $2; sub(/ .*/, "", k); if (k ~ /^(canary_|integrity_|selftest|bisect)/) c[k]++; else if ($2 ~ /did not load/) c["load_failed"]++; else if ($2 ~ /suspend/) c["suspended"]++; else c["other"]++ }
@@ -640,7 +663,9 @@ lks_digest() {  # capture dir
       }' "$_dg_d/codec_timeline.tsv" 2>/dev/null
   fi
   if [ -s "$_dg_d/stack_timeline.txt" ]; then
-    awk '/^===== STACK / { n++; for (i = 1; i <= NF; i++) if ($i ~ /^boot=/) b[substr($i, 6)] = 1; next }
+    # The last BORE value: ASB's own switches are not in the snapshots.
+    _dg_b=""; [ -s "$_dg_d/bore_switches.tsv" ] && _dg_b="$(tail -n 1 "$_dg_d/bore_switches.tsv" 2>/dev/null | tr '\t' ' ')"
+    awk -v sw="$_dg_b" '/^===== STACK / { n++; for (i = 1; i <= NF; i++) { if ($i ~ /^boot=/) b[substr($i, 6)] = 1; if ($i ~ /^epoch=/) se = substr($i, 7) + 0 } next }
       /^krilikd_marker=/ { km = substr($0, 16) } /^exec_gate_node=present/ { g++ } /^monitor_mode=/ { mm = substr($0, 14) }
       /^krizygisk_module=/ { kz = substr($0, 18); gsub(/\t/, " ", kz) } /^safe_mode=on/ { safe++ }
       /^(zygote_64_status|zygote_32_status)=not_injected/ { noinj++ } /^daemon_(64|32)_status=crashed/ { crash++ }
@@ -655,6 +680,7 @@ lks_digest() {  # capture dir
       { indg = 0 }
       /^module_load_errors=/ { v = substr($0, 20) + 0; if (m0 == "") m0 = v; m1 = v }
       END { if (!n) exit; nb = 0; for (x in b) nb++
+        if (split(sw, w, " ") == 3 && w[1] ~ /^[0-9]+$/ && w[1] + 0 > se && w[3] ~ /^[0-9]+$/) bore = w[3]
         printf "stackx\tsnaps=%d\tboots=%d\tkrilikd=%s\tgate=%d\tmode=%s\tkz=%s\tnoinj=%d\tcrash=%d\tsafe=%d\tsusp=%d\tsid=%s", n, nb, km, g + 0, (mm == "" ? "unknown" : mm), kz, noinj + 0, crash + 0, safe + 0, susp + 0, (sid == "" ? "-" : sid)
         printf "\ttokens=%s\tbore=%s\tio=%s\tzram=%s\ttcp=%s\tkzres=%s\tkzok=%d\tkzbad=%d\tmodfail0=%s\tmodfail1=%s\n", (tok == "" ? "-" : tok), (bore == "" ? "-" : bore), (io == "" ? "-" : io), (zr == "" ? "-" : zr), (tcp == "" ? "-" : tcp), (res == "" ? "-" : res), dok + 0, dbad + 0, (m0 == "" ? "-" : m0), (m1 == "" ? "-" : m1) }' "$_dg_d/stack_timeline.txt" 2>/dev/null
   fi

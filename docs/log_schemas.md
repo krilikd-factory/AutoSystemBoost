@@ -834,7 +834,10 @@ mm_stat=<orig> <compr> <mem_used>`, `tcp_congestion`, `krizygisk_diag:` with onl
 the `Result` line of `diagnostics.sh status`, and at start, boot and end `module_load_errors` (the
 kernel-log lines with `Unknown symbol`, `disagrees about version` or `module verification failed`).
 The change signature reads the caps file, `sched_bore`, the TCP algorithm, the I/O schedulers and
-the zram algorithm with built-ins, so a change of any of them is snapshotted.
+the zram algorithm with built-ins, so a change of any of them is snapshotted. With
+`kernel_bore=auto` ASB switches `sched_bore` itself; each switch is then one row of
+`bore_switches.tsv` (`epoch`, `old`, `new`) and no snapshot. `stackx bore=` is the newer of the last
+snapshot and the last row.
 
 Digest rows (appended; no existing row changes):
 
