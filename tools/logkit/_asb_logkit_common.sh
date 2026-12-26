@@ -4243,9 +4243,12 @@ LK_AUDIO_ROUTE="none"
 # same epoch clock as every other trace so the two can be lined up directly.
 lk_config_watch_init() {
   # The copy to compare with is the whole governor.conf: app lists, the private DNS server. It stays
-  # in ASB's own directory - the capture folder is what a tester sends.
+  # in ASB's own directory - the capture folder is what a tester sends. Older recorders kept it in
+  # there, and the update that brings this one files that copy with the epoch it closes.
   LK_CFG_SNAP="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/cfg_snapshot"
-  [ -d "$LK_OUT_DIR/.cfg_snapshot" ] && rm -rf "$LK_OUT_DIR/.cfg_snapshot" 2>/dev/null
+  for _cw in "$LK_OUT_DIR/.cfg_snapshot" "$LK_OUT_DIR"/epochs/*/.cfg_snapshot; do
+    [ -d "$_cw" ] && rm -rf "$_cw" 2>/dev/null
+  done
   mkdir -p "$LK_CFG_SNAP" 2>/dev/null || true
   LK_CFG_MOD="${LK_MODDIR:-$(lk_resolve_moddir)}"
   if [ "${LK_RESUME:-0}" = 1 ] && [ -s "$LK_OUT_DIR/config_changes.txt" ]; then
