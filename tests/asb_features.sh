@@ -92,6 +92,9 @@ static void audio_threads(void) {
     thread_add(202, "AudioOut_1D\n"); thread_runs(202, 10);
     asb_at_forget(); g_at_find_ts = 0; g_pcm_npaths = -1; g_cam_scr_prev = 0;
 
+    /* device directories whose status cannot be read say no more than missing ones */
+    mkdir(ASOUND_BASE "/card0/pcm0p", 0755); mkdir(ASOUND_BASE "/card0/pcm0p/sub0", 0755);
+
     check_i("no PCM state: the first look cannot tell", play_after(0), -1);
     check_i("the answer comes from the threads", strcmp(g_pcm_probe, "threads"), 0);
     check_i("threads at rest -> 0", play_after(10), 0);
@@ -160,6 +163,8 @@ static void audio_threads(void) {
 }
 
 int main(void) {
+    check_i("no look at playback yet: neither source is called missing", strcmp(g_pcm_probe, "none") != 0, 1);
+
     /* --- camera guard --- */
     g_asb_cfg.camera_hold_enable = 1;
     g_asb_cfg.camera_busy_pct = 15;
@@ -1298,6 +1303,7 @@ for w in "pcm:the kernel's PCM state" "threads:the audio service's threads" "non
   sh "$T/diag.sh" | grep -Fq "${w#*:}" || { echo "FAIL camera/pcm native: asbdiag does not say ${w%%:*}" >&2; exit 1; }
 done
 : > "$T/state"; [ -z "$(sh "$T/diag.sh")" ] || { echo "FAIL camera/pcm native: asbdiag names a source an older governor never published" >&2; exit 1; }
+echo pcm_probe=unasked > "$T/state"; [ -z "$(sh "$T/diag.sh")" ] || { echo "FAIL camera/pcm native: asbdiag gives a verdict before the first look" >&2; exit 1; }
 )
 
 t_camera_guard_limit_runtime() (
