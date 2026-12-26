@@ -3218,6 +3218,13 @@ static void setp(const char *v) {
     pthread_mutex_lock(&g_mx); strcpy(g_val, v); g_serial++; pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mx);
     usleep(30000);
 }
+/* The parent is preempted right after the thread is created: the thread runs first. */
+static int slow_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
+    int rc = pthread_create(t, a, f, arg);
+    usleep(200000);
+    return rc;
+}
+#define pthread_create slow_create
 #include "r.c"
 #include "w.c"
 static int fired(int fd) {
@@ -3251,6 +3258,10 @@ int main(void) {
     /* SIGTERM must land on the main thread: blocked on the waiter */
     sigset_t cur; pthread_sigmask(SIG_BLOCK, NULL, &cur);
     CHECK(!sigismember(&cur, SIGTERM), "the main thread was left with signals blocked");
+    /* A governor restarted later finds the property already there: the thread reports "live"
+     * before the start function returns, and that must not be taken back. */
+    g_disp_waiter_up = 0;
+    CHECK(asb_disp_waiter_start() >= 0 && g_disp_waiter_up == 2, "a live waiter was marked as still waiting for the property");
     return bad;
 }
 X
@@ -6377,6 +6388,7 @@ grep -Fq 'int ok = caps && !is_abs &&' "$G" || fail "touchscreens (EV_ABS) must 
 # fix101: a touch panel is admitted only for its off-screen gesture keys (double-tap wake).
 grep -Fq '(asb_bit_test(keyb, KEY_WAKEUP) || asb_bit_test(keyb, KEY_F4))' "$G" || fail "touch gesture keys not admitted"
 grep -Fq 'else if (wake_key_is_fd(fd)) {' "$G" || fail "key fds not handled in the event loop"
+grep -Fq 'if (wake_key_drop_gone(epfd, fd, events[i].events))' "$G" || fail "a disconnected device stays in epoll"
 grep -Fq 'wake_keys_park(epfd, 1);' "$G" || fail "keys not parked with the uevent socket while the screen is on"
 grep -Fq 'wake_keys_park(epfd, 0);' "$G" || fail "keys not unparked at screen-off"
 grep -q 'O_RDONLY | O_NONBLOCK | O_CLOEXEC' "$G" || fail "input devices must be opened read-only, non-blocking"
@@ -6387,9 +6399,9 @@ CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; b
 [ -n "$CC" ] || { echo "PASS wake key hint (source pins only)"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 {
-  printf '#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n#include <fcntl.h>\n#include <linux/input.h>\n'
+  printf '#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n#include <fcntl.h>\n#include <sys/epoll.h>\n#include <linux/input.h>\n'
   printf '#define ASB_WAKE_KEY_MAX 6\nstatic int g_wake_key_fd[ASB_WAKE_KEY_MAX], g_wake_key_touch[ASB_WAKE_KEY_MAX], g_wake_key_n = 0;\n'
-  sed -n '/^static int wake_key_drain(int fd) {/,/^}$/p' "$G"
+  sed -n '/^static int wake_key_is_fd(int fd) {/,/^}$/p; /^static int wake_key_drain(int fd) {/,/^}$/p; /^static int wake_key_drop_gone(/,/^}$/p' "$G"
   cat <<'X'
 static int feed_t(int code, int value, int type, int touch) {
     int p[2]; if (pipe(p)) return -1;
@@ -6403,6 +6415,42 @@ static int feed_t(int code, int value, int type, int touch) {
     int r = wake_key_drain(p[0]); close(p[0]); return r;
 }
 static int feed(int code, int value, int type) { return feed_t(code, value, type, 0); }
+/* Two devices in one epoll set; the first one disappears (its far side is closed). */
+static int gone(void) {
+    int a[2], b[2], ep = epoll_create1(0), wakes = 0, press = 0, dropped = 0;
+    if (ep < 0 || pipe(a) || pipe(b)) return 1;
+    fcntl(a[0], F_SETFL, O_NONBLOCK); fcntl(b[0], F_SETFL, O_NONBLOCK);
+    g_wake_key_n = 2;
+    g_wake_key_fd[0] = a[0]; g_wake_key_touch[0] = 0;
+    g_wake_key_fd[1] = b[0]; g_wake_key_touch[1] = 1;
+    for (int i = 0; i < 2; i++) {
+        struct epoll_event e; memset(&e, 0, sizeof(e));
+        e.events = EPOLLIN; e.data.fd = g_wake_key_fd[i];
+        if (epoll_ctl(ep, EPOLL_CTL_ADD, g_wake_key_fd[i], &e)) return 1;
+    }
+    close(a[1]);
+    for (int turn = 0; turn < 50; turn++) {
+        struct epoll_event ev[4];
+        int n = epoll_wait(ep, ev, 4, 10);
+        if (n == 0) break;
+        wakes++;
+        for (int i = 0; i < n; i++) {
+            if (!wake_key_is_fd(ev[i].data.fd)) { puts("an event from a forgotten device"); return 1; }
+            press += wake_key_drain(ev[i].data.fd);
+            dropped += wake_key_drop_gone(ep, ev[i].data.fd, ev[i].events);
+        }
+    }
+    if (wakes != 1 || dropped != 1 || press) { printf("gone device: %d wakes, %d dropped, %d presses\n", wakes, dropped, press); return 1; }
+    if (g_wake_key_n != 1 || g_wake_key_fd[0] != b[0] || g_wake_key_touch[0] != 1) { puts("the other device was lost"); return 1; }
+    if (fcntl(a[0], F_GETFD) != -1) { puts("the gone device was not closed"); return 1; }
+    struct input_event e; memset(&e, 0, sizeof(e));
+    e.type = EV_KEY; e.code = KEY_F4; e.value = 1;
+    if (write(b[1], &e, sizeof(e)) != (ssize_t)sizeof(e)) return 1;
+    struct epoll_event ev[4];
+    if (epoll_wait(ep, ev, 4, 100) != 1 || ev[0].data.fd != b[0] || wake_key_drain(b[0]) != 1 ||
+        wake_key_drop_gone(ep, b[0], ev[0].events) != 0 || g_wake_key_n != 1) { puts("the remaining device no longer reports"); return 1; }
+    return 0;
+}
 int main(void) {
     int bad = 0;
     if (feed(KEY_POWER, 1, EV_KEY) != 1) { puts("power press"); bad = 1; }
@@ -6412,13 +6460,14 @@ int main(void) {
     if (feed_t(KEY_F4, 1, EV_KEY, 1) != 1) { puts("touch gesture F4 must count"); bad = 1; }
     if (feed_t(KEY_F4, 1, EV_KEY, 0) != 0) { puts("F4 on a plain key device must not count"); bad = 1; }
     if (feed_t(BTN_TOUCH, 1, EV_KEY, 1) != 0) { puts("a touch press must not count"); bad = 1; }
+    bad |= gone();
     return bad;
 }
 X
 } > "$T/t.c"
 "$CC" -O2 -Wall -Werror -o "$T/t" "$T/t.c" || fail "fixture did not compile"
 "$T/t" || fail "drain classification wrong"
-echo "PASS wake keys arm the screen-on re-check"
+echo "PASS wake keys arm the screen-on re-check; a device that disappears is dropped after one wake"
 )
 
 t_writer_ceiling_below_min_contract() (
@@ -7136,6 +7185,293 @@ EOF
 out="$("$T/t")" || fail "$out"
 [ "$out" = ok ] || fail "$out"
 echo "PASS sustained repeat: quick SUSTAINED re-entries hold longer (24/48/96/180 s), re-entry and gaming-retry cooldowns armed on every exit"
+)
+
+t_hot_ceiling_steady_runtime() (
+# A phone that stays hot keeps ONE ceiling. SUSTAINED takes 6 % off the remembered rail per 4 C
+# over the trip point, 24 % at most; when the stepped value was itself remembered, the next pass
+# stepped it again and a steady hot phone fell to the hardware minimum in a few passes and to 0
+# ("not managed") after that. The REAL governor translation unit runs hundreds of passes at a
+# steady heat in Smart, Balanced and Performance: the ceiling holds, a rising die deepens the cut
+# once and no further, a cooling die does not hand it back while the phone is still throttled, a
+# drop out of SUSTAINED does not either, and the cool value returns when the throttle clears.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL hot ceiling: $*" >&2; exit 1; }
+# Both refreshes inside the loop go through the clamp before they are compared or written.
+[ "$(grep -A3 -F 'fsm_hot_refresh_clamp(&fsm, &_new_caps);' "$ROOT/src/asb_governor.c" | grep -c 'int _diff = 0;')" = 2 ] \
+  || fail "a Smart refresh in the loop is written without the hot ceiling"
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP hot ceiling: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { if (bad < 20) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); } bad++; } } while (0)
+static void prof(int p) {
+    fsm_profile_is_battery = (p == PROFILE_BATTERY);
+    fsm_profile_is_balanced = (p == PROFILE_BALANCED);
+    fsm_profile_is_smart = (p == PROFILE_SMART);
+    fsm_profile_is_performance = (p == PROFILE_PERFORMANCE);
+}
+static asb_metrics_t at(int die_c, int skin_c, int throttling) {
+    asb_metrics_t m;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1;
+    m.cpu.load1 = 24.0f;
+    m.cpu.awake_tick_pct = 100;
+    m.gpu.load_pct = 10;
+    m.gpu.load_valid = 1;
+    m.bat.current_ma = 900;
+    m.therm.cpu_max_c = die_c;
+    m.therm.temp_valid = 1;
+    m.therm.skin_temp_c = skin_c;
+    m.therm.throttling = throttling;
+    m.therm.source_confidence = 2;
+    return m;
+}
+static void start(asb_fsm_t *f, int p, asb_state_t s) {
+    fsm_init(f, p);
+    prof(p);
+    fsm_screen_is_on = 1;
+    f->state = f->pending = s;
+    f->pending_ticks = 0;
+    clock_gettime(CLOCK_MONOTONIC, &f->last_transition);
+    f->last_transition.tv_sec -= 600;
+    g_screen_on_since = time(NULL) - 600;
+}
+int main(void) {
+    static const int profs[3] = { PROFILE_SMART, PROFILE_BALANCED, PROFILE_PERFORMANCE };
+    static const char *const names[3] = { "Smart", "Balanced", "Performance" };
+    static const int dies[3] = { 60, 66, 72 };
+    asb_config_defaults(&g_asb_cfg);
+    CHECK(asb_config_load_file(ASB_T_CONF, &g_asb_cfg) == 0, "the shipped governor.conf does not load");
+    g_asb_cfg.perf_hot_guard_temp = 0;   /* Performance's own fixed ceiling, a separate mechanism */
+    g_cpu_slot_hwmax[0] = 3600000; g_cpu_slot_hwmax[1] = 4600000; g_cpu_slot_hwmax[2] = 0;
+    for (int k = 0; k < 3; k++) {
+        asb_profile_caps_t rail;
+        prof(profs[k]); fsm_screen_is_on = 1;
+        fsm_interpolate_caps(asb_profile_bounds_for(profs[k]), profs[k], ASB_STATE_SUSTAINED, 0, 24.0f, &rail);
+        for (int d = 0; d < 3; d++) {
+            asb_fsm_t f;
+            asb_metrics_t m = at(50, 40, 0);
+            start(&f, profs[k], ASB_STATE_HEAVY);
+            fsm_update(&f, &m);
+            asb_profile_caps_t cool = f.current_caps;
+            CHECK(!f.thermal_cap && cool.cpu_max[0] > 0 && cool.cpu_max[1] > 0, "%s: no cool ceiling", names[k]);
+            m = at(dies[d], 51, 1);
+            int first[2] = { 0, 0 }, prev[2] = { cool.cpu_max[0], cool.cpu_max[1] };
+            for (int i = 0; i < 400; i++) {
+                fsm_update(&f, &m);
+                CHECK(f.thermal_cap, "%s %d C: not thermally capped", names[k], dies[d]);
+                for (int s = 0; s < 2; s++) {
+                    int c = f.current_caps.cpu_max[s];
+                    int pre = rail.cpu_max[s] < cool.cpu_max[s] ? rail.cpu_max[s] : cool.cpu_max[s];
+                    /* The passes before SUSTAINED carry the flat overlay; the ladder starts here. */
+                    if (f.state == ASB_STATE_SUSTAINED && !first[s]) first[s] = prev[s] = c;
+                    CHECK(c <= prev[s], "%s %d C slot %d pass %d: rose %d -> %d", names[k], dies[d], s, i, prev[s], c);
+                    CHECK(!first[s] || c == first[s], "%s %d C slot %d pass %d: %d, first %d", names[k], dies[d], s, i, c, first[s]);
+                    CHECK((long)c >= (long)pre * 76 / 100 - 1, "%s %d C slot %d pass %d: %d under 76 %% of %d", names[k], dies[d], s, i, c, pre);
+                    prev[s] = c;
+                }
+            }
+            CHECK(f.state == ASB_STATE_SUSTAINED, "%s %d C: %s", names[k], dies[d], asb_state_names[f.state]);
+            /* Still heating: one deeper cut, to the 24 % the ladder allows, and then flat. */
+            m = at(90, 51, 1);
+            fsm_update(&f, &m);
+            int deep[2] = { f.current_caps.cpu_max[0], f.current_caps.cpu_max[1] };
+            for (int s = 0; s < 2; s++) {
+                int steps0 = (dies[d] - (profs[k] == PROFILE_PERFORMANCE ? 65 : 54)) / 4;
+                if (steps0 < 4) CHECK(deep[s] < first[s], "%s %d -> 90 C slot %d: not stepped down (%d)", names[k], dies[d], s, deep[s]);
+                else CHECK(deep[s] == first[s], "%s %d -> 90 C slot %d: %d, was %d", names[k], dies[d], s, deep[s], first[s]);
+            }
+            for (int i = 0; i < 100; i++) fsm_update(&f, &m);
+            CHECK(f.current_caps.cpu_max[0] == deep[0] && f.current_caps.cpu_max[1] == deep[1], "%s: the deep cut is not steady", names[k]);
+            /* A Smart refresh between two passes brings the raw rail: it may only lower. */
+            asb_profile_caps_t fresh = rail;
+            fsm_hot_refresh_clamp(&f, &fresh);
+            CHECK(fresh.cpu_max[0] == deep[0] && fresh.cpu_max[1] == deep[1] && fresh.gpu_max_pct <= f.current_caps.gpu_max_pct,
+                  "%s: a refresh gave %d/%d back, was %d/%d", names[k], fresh.cpu_max[0], fresh.cpu_max[1], deep[0], deep[1]);
+            fresh.cpu_max[0] = 700000; fsm_hot_refresh_clamp(&f, &fresh);
+            CHECK(fresh.cpu_max[0] == 700000, "%s: a lower refresh was raised", names[k]);
+            /* The die cools under a body that is still hot: held, not handed back. */
+            m = at(56, 51, 1);
+            for (int i = 0; i < 5; i++) fsm_update(&f, &m);
+            CHECK(f.current_caps.cpu_max[0] == deep[0] && f.current_caps.cpu_max[1] == deep[1],
+                  "%s: %d/%d after the die cooled, was %d/%d", names[k], f.current_caps.cpu_max[0], f.current_caps.cpu_max[1], deep[0], deep[1]);
+            /* Out of SUSTAINED while still throttled. */
+            f.state = f.pending = ASB_STATE_HEAVY; f.pending_ticks = 0;
+            fsm_update(&f, &m);
+            CHECK(f.current_caps.cpu_max[0] <= deep[0] && f.current_caps.cpu_max[1] <= deep[1],
+                  "%s: %d/%d in %s after SUSTAINED, was %d/%d", names[k], f.current_caps.cpu_max[0], f.current_caps.cpu_max[1],
+                  asb_state_names[f.state], deep[0], deep[1]);
+            /* The throttle clears: the cool ceiling is back. */
+            start(&f, profs[k], ASB_STATE_HEAVY);
+            m = at(50, 40, 0);
+            fsm_update(&f, &m);
+            CHECK(!f.thermal_cap && f.current_caps.cpu_max[0] == cool.cpu_max[0] && f.current_caps.cpu_max[1] == cool.cpu_max[1],
+                  "%s: %d/%d after cooling, was %d/%d", names[k], f.current_caps.cpu_max[0], f.current_caps.cpu_max[1], cool.cpu_max[0], cool.cpu_max[1]);
+        }
+    }
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -DASB_T_CONF="\"$ROOT/config/governor.conf\"" \
+  -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS hot ceiling: 400 passes at a steady 60, 66 and 72 C hold one ceiling in Smart, Balanced and Performance; more heat cuts once to 24 % at most, a cooler die or a state change does not hand it back while throttled, cooling restores it"
+)
+
+t_clock_step_back_runtime() (
+# The user moves the date a day forward and then restores it. The governor's intervals run on wall
+# time, so a stamp left in the future used to keep the 60 s state publication, the profile check and
+# the ceiling re-assert shut for the whole day, and a 15 s hold open for as long. The REAL
+# governor translation unit is driven with a fake time().
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL clock step back: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP clock step back: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+G="$ROOT/src/asb_governor.c"
+# The step is looked at on every wake, before the first interval check of the loop.
+awk '/asb_clock_step_check\(&fsm, _now\);/ { c = NR } /_now - g_last_state_touch >= 60/ { d = NR } END { exit !(c && d && d == c + 1) }' "$G" \
+  || fail "the clock step is not checked right before the 60 s publication"
+grep -q 'now_for_pl < g_last_thermal_pl_read);' "$G" && grep -q 'if (_last && now >= _last && now - _last < ASB_SMART_APP_CACHE_S) return;' "$G" \
+  && grep -q '(_cm_now < _cm_last_ts\[i\]);' "$ROOT/src/asb_writer.h" || fail "a local interval still trusts a stamp from the future"
+cat > "$T/t.c" <<'X'
+#include <time.h>
+static time_t fake_now = 1700000000;
+static time_t fake_time(time_t *t) { if (t) *t = fake_now; return fake_now; }
+#define time(x) fake_time(x)
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static asb_fsm_t f;
+static long wake(void) {          /* one wake of the loop, with a 60 s publication */
+    long step = asb_clock_step_check(&f, time(NULL));
+    if (time(NULL) - g_last_state_touch >= 60) g_last_state_touch = time(NULL);
+    if (time(NULL) - g_last_heartbeat >= 900) g_last_heartbeat = time(NULL);
+    return step;
+}
+int main(void) {
+    const time_t t0 = fake_now;
+    fsm_init(&f, PROFILE_BALANCED);
+    CHECK(wake() == 0 && g_last_state_touch == t0, "first wake");
+    fake_now += 30; CHECK(wake() == 0 && g_last_state_touch == t0, "published early");
+    fake_now += 86400; CHECK(wake() == 0 && g_last_state_touch == fake_now, "a step forward");
+    /* Everything stamped while the date is a day ahead. */
+    time_t ahead = fake_now;
+    g_last_profile_sync = g_last_caps_reassert = g_last_reassert = g_last_heartbeat = ahead;
+    g_budget_trim_changed_at = g_touch_last_ts = f.ses_start_ts = ahead;
+    g_smart_rt.app_cache_last_refresh = ahead;
+    g_vendor_override_backoff_until = ahead + 15;
+    f.sustained_reentry_until = ahead + 24;
+    f.gaming_retry_until = t0 + 5;                 /* over long ago: not revived */
+    g_write_health[ASB_WRITE_UCL_BG].retry_at = ahead + 600;
+    /* A contention burst with the vendor: ASB stands down until its five-minute window closes. */
+    g_cap_recent_window_start = g_cap_slow_window_start = ahead;
+    g_cap_slow_vendor_clamps = 1000;
+    CHECK(asb_cap_writes_should_back_off(), "fixture: not standing down");
+    g_cam_scan_ts = ahead; g_cam_hold_until = ahead + 20; g_drain_spike_until = ahead + 30;
+    fake_now -= 86400; fake_now += 2;
+    CHECK(gpu_vendor_override_backoff_active(), "fixture: no backoff");
+    CHECK(wake() == 86398, "the step back was not seen");
+    CHECK(g_last_state_touch == fake_now, "no publication on the first wake after the step");
+    CHECK(!g_last_profile_sync && !g_last_caps_reassert && !g_last_reassert, "a re-assert stayed shut");
+    CHECK(!g_smart_rt.app_cache_last_refresh, "the foreground app stayed cached");
+    CHECK(g_budget_trim_changed_at <= fake_now && g_touch_last_ts <= fake_now && f.ses_start_ts <= fake_now, "a stamp stayed in the future");
+    CHECK(g_vendor_override_backoff_until == fake_now + 15, "backoff has %ld s left", (long)(g_vendor_override_backoff_until - fake_now));
+    CHECK(f.sustained_reentry_until == fake_now + 24, "re-entry hold has %ld s left", (long)(f.sustained_reentry_until - fake_now));
+    CHECK(g_write_health[ASB_WRITE_UCL_BG].retry_at == fake_now + 600, "retry hold");
+    CHECK(f.gaming_retry_until == t0 + 5, "an expired hold was revived");
+    CHECK(g_cam_scan_ts == fake_now, "the camera search stayed shut");
+    CHECK(g_cam_hold_until == fake_now + 20 && g_drain_spike_until == fake_now + 30, "camera or drain hold");
+    time_t hb = fake_now;
+    fake_now += 16; CHECK(wake() == 0 && !gpu_vendor_override_backoff_active(), "the backoff outlived its 15 s");
+    fake_now += 60; wake(); CHECK(g_last_state_touch == fake_now, "not due again within 60 s");
+    fake_now = hb + 301; CHECK(!asb_cap_writes_should_back_off(), "still standing down after the contention window");
+    fake_now = hb + 900; wake(); CHECK(g_last_heartbeat == fake_now, "no heartbeat 15 min after the step");
+    /* The burst for work pinned at the prime ceiling keeps its budget and its rest across a step. */
+    fsm_profile_is_balanced = 0; fsm_profile_is_smart = 1; fsm_screen_is_on = 1;
+    asb_metrics_t m;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1; m.cpu.load1 = 24.0f; m.cpu.awake_tick_pct = 100; m.bat.current_ma = 600;
+    m.therm.cpu_max_c = 36; m.therm.temp_valid = 1; m.therm.skin_temp_c = 30; m.therm.source_confidence = 2;
+    m.cpu.cur_freq[1] = m.cpu.max_freq[1] = 1500;
+    g_cpu_policy_ids[0] = 0; g_cpu_policy_ids[1] = 6; g_cpu_policy_ids[2] = -1;
+    g_cpu_slot_hwmax[0] = 3600000; g_cpu_slot_hwmax[1] = 4600000;
+    asb_config_defaults(&g_asb_cfg);
+    g_asb_cfg.heavy_prime_escape = 1; g_asb_cfg.prime_escape_burst_s = 20; g_asb_cfg.prime_escape_rest_s = 40;
+    g_asb_cfg.balanced_sustained_temp_enter = 54; g_asb_cfg.balanced_sustained_temp_exit = 48;
+#define PASS_HEAVY() do { f.state = f.pending = ASB_STATE_HEAVY; f.pending_ticks = 0; fsm_update(&f, &m); } while (0)
+    fsm_init(&f, PROFILE_SMART);
+    for (int i = 0; i < 8 && !f.prime_escape; i++) { fake_now += 1; PASS_HEAVY(); }
+    CHECK(f.prime_escape, "fixture: no burst");
+    fake_now -= 86400; PASS_HEAVY();
+    fake_now += 21; PASS_HEAVY();
+    CHECK(!f.prime_escape, "a 20 s burst outlived a step back");
+    fake_now -= 86400; PASS_HEAVY();
+    fake_now += 41;
+    for (int i = 0; i < 8 && !f.prime_escape; i++) { fake_now += 1; PASS_HEAVY(); }
+    CHECK(f.prime_escape, "no burst after the 40 s rest: the step back held it shut");
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS clock step back: a day forward and back publishes, checks the profile and re-asserts on the first wake, holds keep the seconds they had left, the heartbeat returns within 15 min, a stand-down before the vendor and a prime burst end on time"
+)
+
+t_highload_preset_documented_runtime() (
+# highload_mode is applied after governor.conf and replaces four keys written right above it. The
+# file says so and names the numbers in force; this ties those numbers to the REAL preset.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL highload preset: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP highload preset: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#include "asb_config.h"
+static void show(const char *n, const asb_runtime_config_t *c) {
+    printf("%s %d / %d / %d / %d\n", n, c->gaming_gap_ticks, c->gaming_retry_cooldown_s,
+           c->gaming_retry_temp_max, c->sustained_reentry_cooldown_s);
+}
+int main(int argc, char **argv) {
+    static const char *const names[4] = { "default", "burst", "stable", "auto" };
+    asb_runtime_config_t f, c;
+    asb_config_defaults(&f);
+    if (argc < 2 || asb_config_load_file(argv[1], &f) != 0) return 1;
+    show("file", &f);
+    printf("mode %s\n", names[f.highload_mode]);
+    for (int m = 0; m < 4; m++) { c = f; c.highload_mode = m; asb_config_apply_highload_mode(&c); show(names[m], &c); }
+    return 0;
+}
+X
+"$CC" -std=gnu11 -w -I"$ROOT/src" -o "$T/t" "$T/t.c" -lm 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+for n in governor.conf governor.conf.shipped; do
+  C="$ROOT/config/$n"
+  "$T/t" "$C" > "$T/out" || fail "$n does not load"
+  v() { sed -n "s/^$1 //p" "$T/out"; }
+  [ "$(v burst)" = "$(v auto)" ] || fail "burst and auto differ, the note in $n names one set"
+  grep -Eq "^# +stable +$(v stable)\$" "$C" || fail "$n does not say what stable puts in force ($(v stable))"
+  grep -Eq "^# +burst\|auto +$(v burst)\$" "$C" || fail "$n does not say what burst and auto put in force ($(v burst))"
+  [ "$(v default)" = "$(v file)" ] || fail "with highload_mode=default the file's own numbers are not used"
+done
+echo "PASS highload preset: governor.conf names the four numbers each preset puts in force, and default leaves the file's own"
 )
 
 t_shell_cap_owner_runtime() (

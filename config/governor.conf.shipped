@@ -106,6 +106,12 @@ camera_hold_grace_s=20
 #   thermal path take over; genuine load still raises the state on its own.
 #   The hold is also released early if the CPU reaches the profile's throttle point.
 camera_hold_max_s=180
+# highload_mode (below) is a preset, applied after this file is read: it replaces
+#   gaming_gap_ticks, gaming_retry_cooldown_s, gaming_retry_temp_max and
+#   sustained_reentry_cooldown_s, whatever is written here. In force instead:
+#     stable      4 / 35 / 45 / 25
+#     burst|auto  3 / 20 / 50 / 10
+#   To tune one of the four by hand, set highload_mode=default first.
 gaming_gap_thresh=1650000
 gaming_gap_ticks=5
 auto_degrade_thermal_pct=45

@@ -222,6 +222,13 @@ while true; do
     _state_mtime="$(stat -c %Y /dev/.asb/state 2>/dev/null || echo 0)"
     _now_ts="$(date +%s 2>/dev/null || echo 0)"
     _state_age=$((_now_ts - _state_mtime))
+    # Dated in the future: the wall clock was set back after the last write. The age would stay
+    # negative for the length of the step and hide a hung governor. Date the file now, once - a
+    # live governor rewrites it within a minute, a hung one lets it age as usual.
+    if [ "$_state_age" -lt -5 ] 2>/dev/null; then
+      touch -c /dev/.asb/state 2>/dev/null
+      _state_age=0
+    fi
   fi
   if [ "$_state_age" -gt 240 ] 2>/dev/null; then
     asb_recovery_acquire_lock || {

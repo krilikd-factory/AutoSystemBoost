@@ -983,6 +983,44 @@ static inline void asb_config_apply_highload_mode(asb_runtime_config_t *c) {
     }
 }
 
+/* The policy with no readable configuration at all: the compiled defaults with the thermal
+ * points of the shipped governor.conf. The compiled ones are only the starting values a file is
+ * read over, and there "0 = use the generic 65" sent Smart and Balanced into SUSTAINED 11 C
+ * later than the shipped file does and left Performance without its hot guard. A host test
+ * holds these equal to the shipped file. */
+static inline void asb_config_fallback(asb_runtime_config_t *c) {
+    asb_config_defaults(c);
+    c->sustained_temp_exit           = 52;
+    c->balanced_sustained_temp_enter = 54;
+    c->balanced_sustained_temp_exit  = 48;
+    c->perf_sustained_temp_enter     = 65;
+    c->perf_sustained_temp_exit      = 52;
+    c->perf_hot_guard_temp           = 68;
+    c->perf_hot_guard_ticks          = 2;
+    c->perf_skin_hot_thresh          = 80;
+}
+
+/* At startup there is no last good policy to keep, so a refused governor.conf is replaced by the
+ * shipped copy next to it, and by the fallback above only when that cannot be read either.
+ * Returns what governor.conf itself was refused with (0 = in use); `used` says which one runs:
+ * 0 governor.conf, 1 the shipped copy, 2 the fallback. */
+static inline int asb_config_load_startup(const char *path, const char *shipped,
+                                          asb_runtime_config_t *c, int *used) {
+    asb_config_defaults(c);
+    int rc = asb_config_load_file(path, c);
+    *used = 0;
+    if (rc != 0) {
+        asb_config_defaults(c);
+        *used = 1;
+        if (asb_config_load_file(shipped, c) != 0) {
+            asb_config_fallback(c);
+            *used = 2;
+        }
+    }
+    asb_config_apply_highload_mode(c);
+    return rc;
+}
+
 static inline void asb_config_defaults_highload(asb_runtime_config_t *c) {
     c->highload_mode = 0;
 }

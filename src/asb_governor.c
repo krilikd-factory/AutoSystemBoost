@@ -2908,11 +2908,13 @@ static int asb_disp_waiter_start(void) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, 64 * 1024);
     pthread_t th;
+    /* Before the thread exists: from then on the flag is the thread's. Set after the create, it
+     * could overwrite the thread's own "live" and leave the uevent socket unparked for good. */
+    g_disp_waiter_up = 1;
     int rc = pthread_create(&th, &at, asb_disp_waiter, NULL);
     pthread_attr_destroy(&at);
     pthread_sigmask(SIG_SETMASK, &old, NULL);
     if (rc != 0) { close(efd); g_disp_prop_evfd = -1; g_disp_waiter_up = -1; return -1; }
-    g_disp_waiter_up = 1;
     return efd;
 #else
     g_disp_waiter_up = -1;
@@ -3044,6 +3046,25 @@ static int wake_key_drain(int fd) {
                 pressed = 1;
     }
     return pressed;
+}
+
+/* A watched device whose event says it is gone (a Bluetooth remote that disconnected, a
+ * virtual input device the vendor recreates) is closed and forgotten; 1 if it was dropped.
+ * epoll reports HUP/ERR on every wait for as long as the descriptor is in the set, and there
+ * is nothing left to read, so keeping it made the loop spin on one core with the screen off.
+ * Only the hint of that device is lost: the display events and the ticks still see a wake. */
+static int wake_key_drop_gone(int epfd, int fd, unsigned int events) {
+    if (!(events & (EPOLLHUP | EPOLLERR))) return 0;
+    for (int i = 0; i < g_wake_key_n; i++) {
+        if (g_wake_key_fd[i] != fd) continue;
+        epoll_ctl(epfd, EPOLL_CTL_DEL, fd, NULL);
+        close(fd);
+        g_wake_key_n--;
+        g_wake_key_fd[i] = g_wake_key_fd[g_wake_key_n];
+        g_wake_key_touch[i] = g_wake_key_touch[g_wake_key_n];
+        return 1;
+    }
+    return 0;
 }
 
 static void wake_keys_park(int epfd, int park) {
@@ -5189,7 +5210,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     int _cap_eff = -1;
     if (fsm->ses_gaming_entries > 0 && fsm->ses_gap_samples > 0) {
         int _avg_gap = (int)(fsm->ses_gap_p0_sum / fsm->ses_gap_samples);
-        int _target = (fsm->current_caps.cpu_max[0] > 0) ? fsm->current_caps.cpu_max[0] / 10 : 1;
+        int _target = (fsm->current_caps.cpu_max[0] >= 10) ? fsm->current_caps.cpu_max[0] / 10 : 1;
         _cap_eff = (int)((_target - _avg_gap) * 100 / _target);
         if (_cap_eff < 0) _cap_eff = 0;
         if (_cap_eff > 100) _cap_eff = 100;
@@ -6511,7 +6532,7 @@ static void build_status_json(const asb_fsm_t *fsm, const asb_metrics_t *m,
         int _ce = -1;
         if (fsm->ses_gaming_entries > 0 && fsm->ses_gap_samples > 0) {
             int _ag = (int)(fsm->ses_gap_p0_sum / fsm->ses_gap_samples);
-            int _tg = fsm->current_caps.cpu_max[0] > 0 ? fsm->current_caps.cpu_max[0] / 10 : 1;
+            int _tg = fsm->current_caps.cpu_max[0] >= 10 ? fsm->current_caps.cpu_max[0] / 10 : 1;
             _ce = (int)((_tg - _ag) * 100 / _tg);
             if (_ce < 0) _ce = 0;
             if (_ce > 100) _ce = 100;
@@ -8369,7 +8390,7 @@ static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
      * and says "idle" - re-read at once instead of waiting out the cache. */
     if (m->misc.screen_on && _prev_on == 0) _last = 0;
     _prev_on = m->misc.screen_on ? 1 : 0;
-    if (_last && now - _last < ASB_SMART_APP_CACHE_S) return;
+    if (_last && now >= _last && now - _last < ASB_SMART_APP_CACHE_S) return;
 
     /* Reset with the class, never with the cache tick: provenance belongs to the
      * currently published hint and survives until that hint is recomputed. */
@@ -9622,6 +9643,68 @@ static int asb_q_step(int screen_on, long long now_ms, int rec_busy_off, int bc)
     return lab_turn;
 }
 
+static time_t g_last_state_touch = 0;
+static time_t g_last_heartbeat   = 0;
+static time_t g_last_profile_sync = 0;
+
+/* The wall clock was set back (the user restores a date moved forward, a network time fix).
+ *
+ * The loop's intervals are "now - last >= N" on wall time, so a `last` left in the future keeps
+ * them shut for the whole length of the step: the state file, the profile check and the ceiling
+ * re-assert stood still for a day after a one-day step. A step is seen as time running backwards
+ * between two wakes; no stamp can be in the future without one. What is due restarts now, a hold
+ * keeps the time it had left. Learning and measurement stamps are not touched, and a step
+ * forward needs nothing: an interval is due early once. Returns the step in seconds. */
+static void asb_stamp_not_after(time_t *t, time_t now) {
+    if (*t > now) *t = now;
+}
+static void asb_hold_shift(time_t *until, time_t was, time_t now) {
+    if (*until > now) *until = (*until > was) ? now + (*until - was) : now;
+}
+static long asb_clock_step_check(asb_fsm_t *fsm, time_t now) {
+    static time_t _prev = 0;
+    time_t was = _prev;
+    _prev = now;
+    if (was == 0 || now >= was) return 0;
+
+    g_last_state_touch = 0;
+    g_last_profile_sync = 0;
+    g_last_caps_reassert = 0;
+    g_last_reassert = 0;
+    g_smart_rt.app_cache_last_refresh = 0;
+
+    time_t *const past[] = {
+        &g_last_heartbeat, &g_governor_start_ts, &g_gov_start_ts, &g_last_leak_reassert,
+        &g_clamp_hold_since, &g_cap_owner_since, &g_cap_detente_since, &g_shield_calm_since,
+        &g_budget_trim_changed_at, &g_smart_last_save_ts, &g_smart_last_backup_ts,
+        &g_smart_last_periodic_ts, &g_disp_evt_ts, &g_disp_single_ts, &g_scr_off_since,
+        &g_touch_last_ts, &g_screen_on_since, &g_gpu_trim_busy_ts, &g_cam_guard_since,
+        &g_cam_guard_other_since, &g_fg_max_since, &g_fg_fix_window,
+        /* The contention windows: one that never closes keeps the vendor clamp count, and with
+         * it the stand-down that stops every ceiling write. */
+        &g_cap_recent_window_start, &g_cap_slow_window_start,
+        /* The camera search: with its last scan in the future no camera is found again. */
+        &g_cam_scan_ts, &g_cam_scr_on_since,
+        &g_smart_media_guard_since, &g_smart_budget_since, &g_smart_last_tune_ts,
+        &g_smart_screen_off_since, &g_anom_window_start,
+        &fsm->ses_start_ts, &fsm->sus_last_exit, &fsm->auto_battery_last_action,
+        &fsm->auto_battery_since,
+    };
+    for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) asb_stamp_not_after(past[i], now);
+
+    time_t *const holds[] = {
+        &g_vendor_override_backoff_until, &g_ac_backoff_until, &g_shield_rearm_until,
+        &g_user_quarantine_until, &g_cap_vendor_hold_until, &g_fg_backoff_until, &g_ravg_check_at,
+        &g_cam_hold_until, &g_drain_spike_until,
+        &fsm->gaming_retry_until, &fsm->sustained_reentry_until, &fsm->recovery_cautious_until,
+    };
+    for (size_t i = 0; i < sizeof(holds) / sizeof(holds[0]); i++) asb_hold_shift(holds[i], was, now);
+    for (int i = 0; i < ASB_WRITE_NODE_COUNT; i++) asb_hold_shift(&g_write_health[i].retry_at, was, now);
+
+    asb_log("clock_step: the wall clock went back %lds, interval timers restarted", (long)(was - now));
+    return (long)(was - now);
+}
+
 int main(int argc, char **argv) {
     /* fix187: LSPosed's verbose-log switch, for runtime/asb_lsposed.sh - no daemon involved. */
     if (argc >= 3 && strcmp(argv[1], "--lspd") == 0) return asb_lspd_cli(argc - 2, argv + 2);
@@ -9677,15 +9760,13 @@ int main(int argc, char **argv) {
     signal(SIGINT,  sig_handler);
     signal(SIGPIPE, SIG_IGN);
 
-    asb_config_defaults(&g_asb_cfg);
-    int initial_cfg_rc = asb_config_load_file(CONFIG_FILE, &g_asb_cfg);
+    int cfg_used = 0;
+    int initial_cfg_rc = asb_config_load_startup(CONFIG_FILE, CONFIG_FILE ".shipped", &g_asb_cfg, &cfg_used);
     g_cfg_load_rc = initial_cfg_rc;
     g_cfg_load_ts = time(NULL);
     if (initial_cfg_rc != 0) {
-        asb_log("config_reject: startup load failed rc=%d; using built-in safe defaults", initial_cfg_rc);
-        asb_config_defaults(&g_asb_cfg);
-    } else {
-        asb_config_apply_highload_mode(&g_asb_cfg);
+        asb_log("config_reject: startup load failed rc=%d; using %s", initial_cfg_rc,
+                cfg_used == 1 ? "governor.conf.shipped" : "built-in safe defaults");
     }
     /*
      * Per-device bounds override (Phase 2, opt-in via device_bounds_override=1).
@@ -10360,11 +10441,9 @@ int main(int argc, char **argv) {
         int _nontimer_fd = 0;
         int _touch_sampled = 0;
 
-        static time_t g_last_state_touch = 0;
-        static time_t g_last_heartbeat   = 0;
-        static time_t g_last_profile_sync = 0;
         {
             time_t _now = time(NULL);
+            asb_clock_step_check(&fsm, _now);
             if (_now - g_last_state_touch >= 60) {
                 /*
                  * profile drift safety net.
@@ -10431,6 +10510,7 @@ int main(int argc, char **argv) {
                             for (int i = 0; i < 3; i++)
                                 _new_caps.cpu_max[i] = (int)(_new_caps.cpu_max[i] * keep);
                         }
+                        fsm_hot_refresh_clamp(&fsm, &_new_caps);
                         int _diff = 0;
                         for (int i = 0; i < 3; i++) {
                             if (_new_caps.cpu_max[i] != fsm.current_caps.cpu_max[i]) { _diff = 1; break; }
@@ -10693,6 +10773,8 @@ int main(int argc, char **argv) {
                 /* A wake key while the screen reads off: look now, then the usual short
                  * re-check chain. sysfs decides; the key only says "look". */
                 int _wkp = wake_key_drain(fd);
+                if (wake_key_drop_gone(epfd, fd, events[i].events))
+                    asb_log("wake keys: an input device is gone, %d still watched", g_wake_key_n);
                 if (_wkp && !metrics.misc.screen_on &&
                     timerfd_state(tfd_active) != 1) {
                     g_wake_key_hints++;
@@ -11791,7 +11873,8 @@ int main(int argc, char **argv) {
                 int monitor_skipped = 1;
                 static time_t g_last_thermal_pl_read = 0;
                 time_t now_for_pl = time(NULL);
-                int min_interval_ok = (now_for_pl - g_last_thermal_pl_read >= 2);
+                int min_interval_ok = (now_for_pl - g_last_thermal_pl_read >= 2 ||
+                                       now_for_pl < g_last_thermal_pl_read);
 
                 if (g_asb_cfg.thermal_pwrlevel_div_idle > 0 &&
                     metrics.misc.screen_on &&
@@ -11973,7 +12056,7 @@ int main(int argc, char **argv) {
          * a phone that spent the night with its screen off, which is the shape of the
          * second failure. strcmp costs nothing here and cannot depend on the toolchain. */
         if ((g_lpm_last == NULL || strcmp(lpm_mode, g_lpm_last) != 0) &&
-            (lpm_now - g_lpm_last_ts) >= 15) {
+            ((lpm_now - g_lpm_last_ts) >= 15 || lpm_now < g_lpm_last_ts)) {
                     /* Resolved module dir + logged failure: the old hardcoded spawn
                      * discarded its return value, so a missing asb_lpm.sh was invisible. */
                     asb_run_modscript("runtime/asb_lpm.sh", lpm_mode);
@@ -12034,7 +12117,7 @@ int main(int argc, char **argv) {
                  * side of the boundary changed. */
                 {
                     static time_t _doze_last = 0;
-                    if (_doze_last == 0) _doze_last = _mnow;
+                    if (_doze_last == 0 || _mnow < _doze_last) _doze_last = _mnow;
                     /* Only while the screen is off - this one runs the other way round.
                      *
                      * asb_doze_apply arms the night window: it pauses AOD, gates the modem wakeup
@@ -12826,6 +12909,7 @@ int main(int argc, char **argv) {
                     for (int i = 0; i < 3; i++)
                         _new_caps.cpu_max[i] = (int)(_new_caps.cpu_max[i] * keep);
                 }
+                fsm_hot_refresh_clamp(&fsm, &_new_caps);
                 /* Detect if caps actually changed to avoid spurious writes */
                 int _diff = 0;
                 int _thr = fsm.thermal_cap ? 1 : 38400;

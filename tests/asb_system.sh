@@ -7573,6 +7573,32 @@ want 'other=1' 'buckets memcg=safe '
 echo 'PASS bg trim level: the boot pass follows the setting (off hands the buckets back, aggressive adds the 6 h pass), anything else is safe'
 )
 
+t_watchdog_state_from_future_runtime() (
+# A state file dated a day ahead (the wall clock was set back) has a negative age, which never
+# passes the 240 s limit: a governor that hangs then is not noticed for a day. The watchdog dates
+# the file once, so a hung governor goes stale as usual and a live one is left alone.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL watchdog state from the future: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{
+  awk '/^  _state_age=0$/ { f = 1 } /^  if \[ "\$_state_age" -gt 240 \]/ { exit } f { print }' "$ROOT/runtime/asb_watchdog.sh" | sed "s#/dev/.asb/#$T/#g"
+  echo 'echo "$_state_age"'
+} > "$T/age.sh"
+grep -q '_state_mtime=' "$T/age.sh" || fail "the age block was not found"
+for SH in sh dash mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  rm -f "$T/state"
+  [ "$("$SH" "$T/age.sh")" = 0 ] && [ ! -e "$T/state" ] || fail "$SH: a missing state file was created or aged"
+  echo x > "$T/state"; touch -d "@$(($(date +%s) - 100))" "$T/state"
+  a="$("$SH" "$T/age.sh")"; [ "$a" -ge 100 ] && [ "$a" -le 110 ] || fail "$SH: an ordinary age reads $a"
+  touch -d "@$(($(date +%s) + 86400))" "$T/state"
+  [ "$("$SH" "$T/age.sh")" = 0 ] || fail "$SH: a file from the future has no age"
+  d=$(($(date +%s) - $(stat -c %Y "$T/state"))); [ "$d" -ge 0 ] && [ "$d" -le 10 ] || fail "$SH: still dated ${d}s off, a hung governor stays hidden"
+done
+echo "PASS watchdog state from the future: dated once, ages as usual after that"
+)
+
 t_stock_profile_contract() (
 # Contract: Stock is an explicit, persistent no-intervention profile. It must never silently
 # become Balanced, restart the native governor, or move the three-button debug support rail.
@@ -7883,7 +7909,42 @@ n="$(grep -v '^[[:space:]]*#' "$ROOT/config/governor.conf" | grep -c '=')"
 lim="$(sed -n 's/^#define ASB_CFG_MAX_KEYS \([0-9]*\)$/\1/p' "$ROOT/src/asb_config.h")"
 [ "$n" -lt $((lim / 2)) ] || { echo "FAIL config shipped load: governor.conf has $n keys, the reader stops at $lim - raise it before it bites again" >&2; exit 1; }
 grep -q 'fprintf(f, "cfg_load_rc=%d' "$ROOT/src/asb_governor.c" || { echo "FAIL config shipped load: the governor does not publish whether it accepted governor.conf" >&2; exit 1; }
-echo "PASS config shipped load: the governor reads its own governor.conf ($n keys, bound $lim), 300 keys load, overflow and duplicates are refused with their own codes"
+# A refused governor.conf at startup: the shipped copy runs, with its preset applied; without a
+# readable copy the built-in fallback has the shipped file's thermal points, never hotter ones.
+cat > "$T/s.c" <<'X'
+#include "asb_config.h"
+static int bad = 0;
+#define EQ(f) do { if (c.f != want.f) { printf("%s: " #f " %d, shipped %d\n", what, (int)c.f, (int)want.f); bad = 1; } } while (0)
+static void thermal(const char *what, asb_runtime_config_t c, const asb_runtime_config_t want) {
+    EQ(sustained_temp_enter); EQ(sustained_temp_exit);
+    EQ(balanced_sustained_temp_enter); EQ(balanced_sustained_temp_exit);
+    EQ(perf_sustained_temp_enter); EQ(perf_sustained_temp_exit);
+    EQ(perf_hot_guard_temp); EQ(perf_hot_guard_ticks); EQ(perf_skin_hot_thresh);
+    EQ(thermal_skin_gate); EQ(thermal_skin_c); EQ(thermal_junction_hard_c); EQ(thermal_throttle_temp);
+    EQ(thermal_budget_enable); EQ(thermal_budget_light_trim_pct); EQ(thermal_budget_moderate_trim_pct); EQ(thermal_budget_severe_trim_pct);
+    for (int p = 0; p < 4; p++)
+        if (asb_config_profile_sustained_temp_enter(&c, p) > asb_config_profile_sustained_temp_enter(&want, p)) { printf("%s: profile %d hotter\n", what, p); bad = 1; }
+}
+int main(int argc, char **argv) {
+    asb_runtime_config_t want, c;
+    int used = -1;
+    if (argc < 4) return 1;
+    if (asb_config_load_startup(argv[1], "/nonexistent/x.conf", &want, &used) != 0 || used != 0) { puts("a good file was not used"); return 1; }
+    if (asb_config_load_startup(argv[2], argv[1], &c, &used) != -3 || used != 1) { printf("a bad file: used %d, not the shipped copy\n", used); return 1; }
+    thermal("shipped copy", c, want);
+    if (c.highload_mode != want.highload_mode || c.gaming_retry_temp_max != want.gaming_retry_temp_max || c.gaming_gpu_enter != want.gaming_gpu_enter) { puts("the shipped copy runs without its preset or keys"); bad = 1; }
+    if (asb_config_load_startup(argv[2], argv[3], &c, &used) != -3 || used != 2) { printf("no copy: used %d, not the fallback\n", used); return 1; }
+    thermal("fallback", c, want);
+    if (asb_config_validate(&c) != 0) { puts("the fallback does not validate"); bad = 1; }
+    if (asb_config_load_startup("/nonexistent/x.conf", "/nonexistent/x.conf", &c, &used) != -1 || used != 2) { puts("missing files"); bad = 1; }
+    return bad;
+}
+X
+{ echo 'sustained_temp_enter=69'; echo 'gaming_gpu_enter=70'; echo 'gaming_gpu_enter=71'; } > "$T/bad.conf"
+"$CCX" -O1 -w -I "$ROOT/src" "$T/s.c" -lm -o "$T/s" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; echo "FAIL config shipped load: startup fixture did not build" >&2; exit 1; }
+out="$("$T/s" "$ROOT/config/governor.conf.shipped" "$T/bad.conf" "$T/bad.conf")" || { printf '%s\n' "$out" >&2; echo "FAIL config shipped load: a refused governor.conf does not leave the shipped policy" >&2; exit 1; }
+grep -Fq 'asb_config_load_startup(CONFIG_FILE, CONFIG_FILE ".shipped", &g_asb_cfg, &cfg_used);' "$ROOT/src/asb_governor.c" || { echo "FAIL config shipped load: startup does not fall back to the shipped copy" >&2; exit 1; }
+echo "PASS config shipped load: the governor reads its own governor.conf ($n keys, bound $lim), 300 keys load, overflow and duplicates are refused with their own codes; a refused file leaves the shipped policy, or a fallback with its thermal points"
 )
 
 t_suite_runner_runtime() (
