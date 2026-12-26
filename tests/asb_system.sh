@@ -14065,7 +14065,7 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/
 mkdir -p "$T/ss"
 run() { _o=""; for sh in bash mksh dash "busybox sh"; do
     command -v ${sh%% *} >/dev/null 2>&1 || continue
-    _r="$(T="$T" _ss="$T/ss" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; . "$T/f2.sh"' 2>&1)"
+    _r="$(T="$T" _ss="$T/ss" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; . "$T/$1"' x "${1:-f2.sh}" 2>&1)"
     [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
 wk() { mkdir -p "$T/wk/w$1"; echo "$2" > "$T/wk/w$1/name"; echo "$3" > "$T/wk/w$1/wakeup_count"; }
 # 1. The 15R night: Android backs off after failed suspends, no per-source abort counters.
@@ -14157,6 +14157,24 @@ printf '%s\n' "$o" | grep -q '(i) suspend attempts fail, but the night slept (aw
 printf '%s\n' "$o" | grep -q 'WARN\|before this boot' && fail "a night of this boot was called an earlier one: $o"
 o="$(_awk_pct=31 _awk_win=492 _aw_end=1; export _awk_pct _awk_win _aw_end; run)"
 printf '%s\n' "$o" | grep -q 'last measured night' && fail "a restless earlier night was offered as context: $o"
+# The end of the stretch comes from the block that picks the kept stretch, and without it the
+# verdict takes the stretch for one of this boot. Both blocks run together on a mock state, ten
+# hours after boot, with the kept stretch ending before the boot and inside it.
+awk '/^_awk_pct="\$\(grep -m1/ { f = 1 } f { print } /^# end F2$/ { exit }' "$ROOT/tools/asb_diag.sh" \
+  | sed -e "s#/dev/.asb/state#\$T/state#g" -e "s#/data/adb/asb/doze_level_since#\$T/doze_level_since#g" \
+        -e 's#^_ss=/sys/power/suspend_stats#_ss="$T/ss"#' -e "s#/proc/uptime#\$T/uptime#g" -e "s#/proc/timer_list#\$T/timer_list#g" \
+        -e "s#_swk=/sys/class/wakeup#_swk=\$T/wk#" -e "s#_swt=/data/adb/asb/wakelock_top#_swt=\$T/wlt#" > "$T/all.sh"
+grep -q '^# end F2$' "$T/all.sh" && grep -q '^_ss="\$T/ss"$' "$T/all.sh" && grep -q 'awake_last_end=. \$T/state' "$T/all.sh" || fail "extraction of the two blocks"
+echo '36000.00 1.00' > "$T/uptime"; now="$(date +%s)"
+printf 'awake_pct_screenoff=-1\nawake_last_pct=6\nawake_last_min=492\nawake_last_end=%s\n' "$((now - 40000))" > "$T/state"
+o="$(run all.sh)"
+printf '%s\n' "$o" | grep -q '(i) longest screen-off stretch of the last night' || fail "the kept stretch did not stand in: $o"
+printf '%s\n' "$o" | grep -q 'night slept' && fail "the kept stretch of an earlier boot cleared the warning in the full section: $o"
+printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320 .*; last measured night, before this boot: awake 6% of 492 min' || fail "the end of the kept stretch does not reach the verdict: $o"
+printf 'awake_pct_screenoff=-1\nawake_last_pct=6\nawake_last_min=492\nawake_last_end=%s\n' "$((now - 600))" > "$T/state"
+o="$(run all.sh)"
+printf '%s\n' "$o" | grep -q '(i) suspend attempts fail, but the night slept (awake 6% of 492 min): 120 of 320' || fail "the kept stretch of this boot no longer clears the warning in the full section: $o"
+printf '%s\n' "$o" | grep -q 'WARN\|before this boot' && fail "the kept stretch of this boot was called an earlier one: $o"
 grep -q '_sf_okn=1' "$ROOT/tools/asb_diag.sh" && grep -q '^_awk_pct=' "$ROOT/tools/asb_diag.sh" || fail "the night outcome does not reach the verdict"
 # 4. Nothing failing and no back-off: silent.
 echo 0 > "$T/ss/fail"; : > "$T/wlt"
@@ -14225,8 +14243,9 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from 
 awk '/^# Stack plan F2:/ { f = 1 } f { print } /^# end F2$/ { exit }' "$D" \
   | sed -e "s#_swk=/sys/class/wakeup#_swk=\$T/wk#" -e "s#_swt=/data/adb/asb/wakelock_top#_swt=\$T/wlt#" > "$T/f2.sh"
 awk '/^# A second, independent source/ { f = 1 } /^# Stack plan F2:/ { exit } f { print }' "$D" \
-  | sed -e 's#^_ss=/sys/power/suspend_stats#_ss="$T/ss"#' -e "s#/proc/uptime#\$T/uptime#" -e "s#/proc/timer_list#\$T/timer_list#" > "$T/ss.sh"
+  | sed -e 's#^_ss=/sys/power/suspend_stats#_ss="$T/ss"#' -e "s#/proc/uptime#\$T/uptime#" -e "s#/proc/timer_list#\$T/timer_list#" -e 's#"/sys/bus/#"$T/bus/#g' > "$T/ss.sh"
 grep -q '^# end F2$' "$T/f2.sh" && grep -q 'second source' "$T/ss.sh" || fail "extraction"
+grep -q '"\$T/bus/platform/devices/\$_ss_dev"' "$T/ss.sh" && ! grep -q '/sys/bus/' "$T/ss.sh" || fail "the driver lookup would read this machine's devices"
 mkdir -p "$T/ss"
 run() { _o=""; for sh in bash mksh dash "busybox sh"; do
     command -v ${sh%% *} >/dev/null 2>&1 || continue
@@ -14266,6 +14285,18 @@ printf '%s\n' "$o" | grep -q 'the device was busy' && fail "a freeze failure is 
 printf '%s\n' "$o" | grep -q '(i) last failed step: freeze (-16, usually a wake-up source pending while tasks were being frozen) - no device refused at this step$' || fail "freeze step line: $o"
 printf '%s\n' "$o" | grep -q '(i) last device that refused to suspend (an earlier attempt): alarmtimer.0.auto$' || fail "earlier device line: $o"
 printf '%s\n' "$o" | grep -q 'alarmtimer -16: an alarm was due within 2 s, so the kernel did not suspend - not a driver fault' || fail "alarm timer note: $o"
+# The driver goes with the device it belongs to, on the earlier-attempt line.
+mkdir -p "$T/bus/platform/devices/alarmtimer.0.auto" "$T/bus/platform/drivers/alarmtimer"
+ln -s ../../drivers/alarmtimer "$T/bus/platform/devices/alarmtimer.0.auto/driver"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep -q '(i) last device that refused to suspend (an earlier attempt): alarmtimer.0.auto (driver alarmtimer)$' || fail "driver of the earlier device: $o"
+printf '%s\n' "$o" | grep -q 'last failed step: freeze.*driver' && fail "a driver on the freeze line: $o"
+# The alarm timer's own refusal, at the device step: one event as before, and not a driver fault.
+echo suspend > "$T/ss/last_failed_step"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep -q '(i) last failed suspend: alarmtimer.0.auto (driver alarmtimer) at suspend (-16, the device was busy)$' || fail "alarm timer device step line changed: $o"
+printf '%s\n' "$o" | grep -q '(i)   (alarmtimer -16: an alarm was due within 2 s, so the kernel did not suspend - not a driver fault)$' || fail "the alarm timer's refusal reads as a busy driver: $o"
+echo freeze > "$T/ss/last_failed_step"
 # No device on record: the freeze line stands alone.
 : > "$T/ss/last_failed_dev"
 o="$(run ss.sh)"
@@ -14280,8 +14311,8 @@ printf '%s\n' "$o" | grep -q 'alarm was due' && fail "the alarm note on another 
 echo suspend > "$T/ss/last_failed_step"
 o="$(run ss.sh)"
 printf '%s\n' "$o" | grep -q '(i) last failed suspend: 1c00000.example at suspend (-16, the device was busy)$' || fail "device step line changed: $o"
-printf '%s\n' "$o" | grep -q 'last failed step\|an earlier attempt' && fail "a device step was split: $o"
-echo "PASS asbdiag sleep attempts honest: few attempts get no verdict, 'mostly succeed' only under 1 in 10 failed, a higher share is said as it is, an empty back-off counter is not printed, a short uptime is given in minutes, and a failure at the freeze step is not pinned on the device left from an earlier attempt"
+printf '%s\n' "$o" | grep -q 'last failed step\|an earlier attempt\|alarm was due' && fail "a device step was split or given the alarm note: $o"
+echo "PASS asbdiag sleep attempts honest: few attempts get no verdict, 'mostly succeed' only under 1 in 10 failed, a higher share is said as it is, an empty back-off counter is not printed, a short uptime is given in minutes, a failure at the freeze step is not pinned on the device left from an earlier attempt, and the alarm timer's refusal is not read as a driver fault at either step"
 )
 
 t_asbdiag_zygisk_ack_lsposed_honest_runtime() (

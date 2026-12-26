@@ -5286,14 +5286,15 @@ if [ -r "$_ss/success" ]; then
         NOTE "last failed step: freeze${_ss_err:+ ($_ss_err)} - no device refused at this step"
         if [ -n "$_ss_dev" ]; then
           NOTE "last device that refused to suspend (an earlier attempt): ${_ss_dev}${_ss_drv:+ (driver $_ss_drv)}"
-          # The alarm timer refuses with -16 when the next alarm is about to fire: going down
-          # only to be woken at once costs more than staying up.
-          case "$_ss_dev" in alarmtimer*) NOTE "  (alarmtimer -16: an alarm was due within 2 s, so the kernel did not suspend - not a driver fault)" ;; esac
         fi ;;
       *)
         case "$_ss_err" in -16) _ss_err="-16, the device was busy" ;; esac
         NOTE "last failed suspend: ${_ss_dev:-no device named}${_ss_drv:+ (driver $_ss_drv)}${_ss_step:+ at $_ss_step}${_ss_err:+ ($_ss_err)}" ;;
     esac
+    # The alarm timer refuses with -16 when the next alarm is about to fire: going down only to
+    # be woken at once costs more than staying up. Said at whichever step it is on record, so
+    # the kernel's own choice does not read as a busy driver.
+    case "$_ss_dev" in alarmtimer*) NOTE "  (alarmtimer -16: an alarm was due within 2 s, so the kernel did not suspend - not a driver fault)" ;; esac
   fi
 else
   NOTE "kernel suspend counters: not exposed (/sys/power/suspend_stats)"
