@@ -19374,6 +19374,33 @@ printf 'id=asb\nversion=V66-test1\n' > "$T/mod/module.prop"
 [ -z "$(run_identity)" ] || fail "an empty module.prop gave an identity"
 printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
 [ "$(run_identity)" = "$a" ] || fail "identity changed after module.prop came back"
+# An update that is flashed but not restarted into: the root manager has put the new module.prop
+# over the old payload. The manifests of the payload still name the old version, in the shapes the
+# installer and the release build write them.
+mkdir -p "$T/mod/runtime"
+bm() { printf '{\n  "asb_version": "%s",\n  "version_code": "1",\n  "schema_version": 20\n}\n' "$1" > "$T/mod/runtime/build_manifest.json"; }
+rm_() { printf '{\n  "schema": 2,\n  "distribution": "flashable-module",\n  "version": "%s",\n  "versionCode": 1\n}\n' "$1" > "$T/mod/release-manifest.json"; }
+bm V66-test1; rm_ V66-test1; whole="$(run_identity)"
+[ "${#whole}" = 64 ] || fail "a complete module has no identity: '$whole'"
+printf 'version=V66-test2\nversionCode=1\n' > "$T/mod/module.prop"
+[ -z "$(run_identity)" ] || fail "a new module.prop over the old payload gave an identity"
+bm V66-test2
+[ -z "$(run_identity)" ] || fail "an old release manifest beside a new build manifest gave an identity"
+rm_ V66-test2; next="$(run_identity)"
+[ "${#next}" = 64 ] && [ "$next" != "$whole" ] || fail "the finished update has no identity of its own: '$next'"
+rm -f "$T/mod/runtime/build_manifest.json"; rm_ V66-test1
+[ -z "$(run_identity)" ] || fail "the release manifest alone is not compared"
+printf '{"payload_sha256":"ab"}\n' > "$T/mod/release-manifest.json"
+[ -n "$(run_identity)" ] || fail "a manifest without a version blocked the identity"
+rm -f "$T/mod/release-manifest.json"
+# The comparison holds only while the writers take the version from module.prop word for word.
+grep -Fq "_asb_ver=\"\$(grep '^version=' \"\$MODPATH/module.prop\" 2>/dev/null | cut -d= -f2)\"" "$ROOT/common/install.sh" || fail "the installer's manifest version is not module.prop's"
+grep -Fq '"asb_version": "$_asb_ver",' "$ROOT/common/install.sh" || fail "the installer's manifest names no asb_version"
+for wf in build-release build-test; do
+ grep -Fq '"version": "${ASB_VER}",' "$ROOT/.github/workflows/$wf.yml" || fail "$wf: the release manifest version is not module.prop's"
+done
+printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
+[ "$(run_identity)" = "$a" ] || fail "identity changed after the update cases"
 printf 'Linux version test-b\n' > "$T/kernel_version"
 c="$(run_identity)"; [ "$c" != "$a" ] || fail "kernel replacement kept the old identity"
 printf 'binary-b\n' > "$T/mod/bin/asb"

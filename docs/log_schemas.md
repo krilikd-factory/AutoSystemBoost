@@ -668,6 +668,8 @@ not unsupported and not zero effect. No collection worker or device read was add
 
 Files the recorder writes once per epoch (a new module build closes an epoch, see `epoch_history.tsv`):
 
+An update that is flashed but not yet restarted into does not close an epoch: the running epoch goes on while `version=` in `module.prop` differs from the version in `runtime/build_manifest.json` or `release-manifest.json`.
+
 | File | Columns / keys | Notes |
 |---|---|---|
 | `settings_snapshot.tsv` | `file  key  value  stock`; `# schema=<config_schema>` header | Only values that differ from stock, plus `profile current_profile <name> -`. Package lists are written as `list:<n>`, values over 40 characters as `long:<n>`: the snapshot never holds app names. |

@@ -2831,7 +2831,18 @@ lk_epoch_identity() {
   # A module.prop without its versionCode= line is not a build: half written by a hot install
   # or caught mid-rewrite (06.12 log 5927: two epochs with one identity). No identity then -
   # every caller keeps the current epoch.
-  grep -q '^versionCode=' "$_ei_mod/module.prop" 2>/dev/null || return 0
+  # Nor is a new module.prop over the old payload: the root manager copies that one file into the
+  # live folder when an update is flashed, and everything else follows at the restart. That
+  # state is stable for minutes, so reading it twice does not catch it; the version the
+  # installer and the build wrote into the manifests does. A manifest that names no version,
+  # or none at all, says nothing.
+  set -- "$_ei_mod/module.prop"
+  for _ei_rel in runtime/build_manifest.json build_manifest.json release-manifest.json; do
+    [ -f "$_ei_mod/$_ei_rel" ] && set -- "$@" "$_ei_mod/$_ei_rel"
+  done
+  awk 'NR == FNR { if (/^versionCode=/) c = 1; if (/^version=/ && v == "") { v = substr($0, 9); sub(/[ \t\r]+$/, "", v) } next }
+    match($0, /"(asb_)?version"[ \t]*:[ \t]*"[^"]+"/) { m = substr($0, RSTART, RLENGTH - 1); sub(/.*"/, "", m); if (m != v) bad = 1 }
+    END { exit !(c && !bad) }' "$@" 2>/dev/null || return 0
   {
     printf 'kernel_release=%s\n' "${ASB_LK_KERNEL_RELEASE:-$(uname -r 2>/dev/null)}"
     [ -r "$_ei_kfile" ] && { printf 'kernel_version='; tr '\n' ' ' < "$_ei_kfile"; printf '\n'; }
