@@ -186,6 +186,11 @@ This is **not** JSON despite logkit's `lk_status_json()` parsing it. Each line i
   `route= eff= play= audioserver=<pid> fails=<n>`. From `fails=2` on the same pair is not
   restarted for any more (`result=stranded_policy` in `/dev/.asb/dsp_follow` and in the latency
   journal); removed once the effect is seen on `play=`, void after an audioserver restart.
+- `/dev/.asb/housekeeping_cpu` - CPU of the service's five-minute pass by helper, rewritten by
+  `service.sh` once a pass: `passes=<n> since=<uptime s> at=<uptime s>`, then `cpu|<helper>|<ms>`
+  (user + system time of its processes since boot, 10 ms steps; `periodic` is the half-hourly and
+  hourly work, `boot_and_governor` the first two passes' re-applies and the governor check).
+  asbdiag prints it as ms per hour, the largest first.
 - `/dev/.asb/shell_cpu_caps` (fix182) — written by service.sh `apply_cpufreq_caps` with mv:
   `profile=`, `screen_on=` (the rung used), `ts=`, then `policyN=kHz` per policy written (the
   request, or the read-back when the kernel rounded it up). The governor trusts it only for

@@ -2356,6 +2356,23 @@ if [ -n "$_asb_mem" ]; then
     NF == 2 && $2 ~ /^[0-9]+$/ { if ($1 ~ /^asb_log_/) r += $2; else o += $2; n++ }
     END { if (n) printf "all_ms_h=%d recorder_ms_h=%d rest_ms_h=%d%s", r + o, r, o, (b ? " boot_inflated=1" : "") }')"
   [ -n "$_asb_all" ] && NOTE "ASB CPU, all resident processes (ms/h incl. children, the recorder apart): $_asb_all"
+  # The same figure in the unit of the governor's own overhead line above, which reads as if it
+  # were all of ASB.
+  _asb_gs="$(printf '%s\n' "$_asb_cpu $_asb_all" | tr ' ' '\n' | awk -F= '$1 == "rest_ms_h" { r = $2 } $1 == "governor" { g = $2 } $1 == "boot_inflated" { b = 1 }
+    END { if (r > 0 && !b) printf "%.1f s of CPU per hour, the governor %.1f s of it", r / 1000, g / 1000 }')"
+  [ -n "$_asb_gs" ] && NOTE "ASB CPU, everything but the recorder: $_asb_gs"
+  # Which helper of the service's five-minute pass the service.sh figure belongs to.
+  _hkf="${ASB_HK_FILE:-/dev/.asb/housekeeping_cpu}"
+  if [ -s "$_hkf" ]; then
+    _hkl="$(awk -F'|' '
+      NR == 1 { n = split($0, f, " "); for (i = 1; i <= n; i++) { split(f[i], q, "="); v[q[1]] = q[2] + 0 }; next }
+      $1 == "cpu" && $3 ~ /^[0-9]+$/ { m++; k[m] = $2; c[m] = $3 + 0; t += $3 }
+      END { h = (v["at"] - v["since"]) / 3600; if (h <= 0 || !m) exit
+        for (i = 2; i <= m; i++) { x = c[i]; y = k[i]; for (j = i - 1; j >= 1 && c[j] < x; j--) { c[j + 1] = c[j]; k[j + 1] = k[j] }; c[j + 1] = x; k[j + 1] = y }
+        printf "total=%d", t / h + 0.5; for (i = 1; i <= m; i++) printf " %s=%d", k[i], c[i] / h + 0.5
+        printf " (%d passes in %.1f h, %d ms each)", v["passes"], h, v["passes"] ? t / v["passes"] : 0 }' "$_hkf" 2>/dev/null)"
+    [ -n "$_hkl" ] && NOTE "ASB CPU, five-minute pass by helper (ms/h incl. children): $_hkl"
+  fi
 else
   NOTE "ASB resident memory: no resident ASB process found"
 fi

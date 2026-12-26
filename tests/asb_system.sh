@@ -15121,7 +15121,62 @@ mkdir -p "$T/proc/4400"; echo '4400 (sh) S 1 4400 4400 0 -1 4194560 10 0 0 0 600
 o="$(each rmc.sh)"
 printf '%s\n' "$o" | grep -q 'boot_inflated' && fail "CPU per script: boot_inflated after 2 h: $o"
 printf '%s\n' "$o" | grep -q 'ASB CPU, all resident processes (ms/h incl. children, the recorder apart): all_ms_h=41750 recorder_ms_h=40000 rest_ms_h=1750$' || fail "CPU of all processes: $o"
+printf '%s\n' "$o" | grep -q 'ASB CPU, everything but the recorder: 1.8 s of CPU per hour, the governor 1.5 s of it$' || fail "CPU of all processes in seconds: $o"
+printf '%s\n' "$o" | grep -q 'five-minute pass by helper' && fail "a pass split without its file: $o"
+printf 'passes=10 since=100 at=7300\ncpu|first|2000\ncpu|second|8000\ncpu|none|0\n' > "$T/hk"
+o="$(ASB_HK_FILE="$T/hk" each rmc.sh)"
+printf '%s\n' "$o" | grep -q 'ASB CPU, five-minute pass by helper (ms/h incl. children): total=5000 second=4000 first=1000 none=0 (10 passes in 2.0 h, 1000 ms each)$' || fail "five-minute pass by helper: $o"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
+)
+
+t_housekeeping_cpu_runtime() (
+# The five-minute pass counts its helpers' CPU itself: the children's time the kernel keeps for the
+# loop's shell, read with builtins before and after each helper, written once a pass. Checked with
+# a helper that burns CPU between two marks and one that does not, in every shell at hand, without
+# one process started by the counting, and that service.sh marks every helper of the pass.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL housekeeping cpu: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+S="$ROOT/service.sh"
+awk '/^# asb_hk_cpu_begin/ { f = 1 } f { print } /^# asb_hk_cpu_end/ { exit }' "$S" > "$T/hk.sh"
+grep -q '^asb_hk_write() {' "$T/hk.sh" || fail "block not found"
+cat > "$T/run.sh" <<'X'
+. "$T/hk.sh"
+asb_hk_start
+sh -c 'i=0; while [ $i -lt 400000 ]; do i=$((i + 1)); done'; asb_hk_add busy
+asb_hk_add quiet
+asb_hk_write
+sh -c 'i=0; while [ $i -lt 400000 ]; do i=$((i + 1)); done'; asb_hk_add busy
+asb_hk_add quiet
+asb_hk_write
+X
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do
+  rm -f "$T/out"
+  T="$T" ASB_HK_FILE="$T/out" $sh "$T/run.sh" || fail "$sh: exit"
+  head -n 1 "$T/out" | grep -qE '^passes=2 since=[0-9]+ at=[0-9]+$' || fail "$sh: head line: $(cat "$T/out")"
+  _b="$(sed -n 's/^cpu|busy|//p' "$T/out")"; _q="$(sed -n 's/^cpu|quiet|//p' "$T/out")"
+  [ "${_b:-0}" -ge 20 ] && [ "${_q:-x}" -le 10 ] || fail "$sh: the time went to the wrong helper: $(cat "$T/out")"
+  [ "$(wc -l < "$T/out" | tr -d ' ')" = 3 ] || fail "$sh: lines: $(cat "$T/out")"
+  # A name with spaces and a bracket must not shift the fields; a missing file counts nothing.
+  echo '10 (a) b) S 1 10 10 0 -1 4194560 10 0 0 0 100 50 7 5 20 0 1 0 0 1000 50' > "$T/stat"
+  [ "$(T="$T" ASB_HK_STAT="$T/stat" $sh -c '. "$T/hk.sh"; asb_hk_read; echo "$_hk_j"')" = 12 ] || fail "$sh: fields of the stat line"
+  [ -z "$(T="$T" ASB_HK_STAT="$T/none" $sh -c '. "$T/hk.sh"; asb_hk_start; asb_hk_add x; echo "$_hk_names"' 2>&1)" ] || fail "$sh: a missing stat file counted something"
+done
+if command -v strace >/dev/null 2>&1; then
+  sed '/^sh -c/s/^sh -c [^;]*;.*; asb_hk_add/asb_hk_add/' "$T/run.sh" > "$T/run0.sh"; grep -q '^sh -c' "$T/run0.sh" && fail "test: a helper is left in the bare run"
+  if T="$T" ASB_HK_FILE="$T/out" strace -f -qq -e trace=process -o "$T/tr" bash "$T/run0.sh"; then
+    _n="$(grep -cE '(clone3?|v?fork)\(' "$T/tr")"; [ "$_n" = 0 ] || fail "the counting starts $_n processes"
+  fi
+fi
+# Every helper the pass starts has a mark of its own.
+awk '/^    sleep 300$/ { f = 1 } f { print } f && /asb_hk_write/ { exit }' "$S" > "$T/pass"
+grep -q asb_hk_write "$T/pass" || fail "the pass never writes the totals"
+for h in vendor_cap bt_codec wakeup_blocker readouts zygisk_guard zygisk_aot lsposed_lite smart7 smart_authority; do
+  awk -v h="$h" '/runtime\/asb_[a-z0-9_]*\.sh" [a-z-]+/ { l = $0 } $0 ~ "asb_hk_add " h "$" { exit !(index(l, "asb_" h ".sh")) } END { }' "$T/pass" && grep -q "asb_hk_add $h\$" "$T/pass" || fail "$h has no mark after it"
+done
+echo "PASS housekeeping cpu: the five-minute pass counts each helper's CPU with builtins alone and writes the totals once a pass"
 )
 
 t_asbdiag_evolution_plan_runtime() (

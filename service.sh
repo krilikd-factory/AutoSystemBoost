@@ -4195,6 +4195,46 @@ asb_gov_liveness() {
 }
 # asb_gov_liveness_end
 
+# Whose CPU the five-minute pass is. asbdiag shows this script as one figure for all its loops, and
+# the pass starts a dozen helpers, so a slow one could not be told from the rest. The children's
+# time the kernel keeps for this shell (cutime + cstime, /proc/self/stat) is read with the shell's
+# own read before and after each helper; the totals go to /dev/.asb/housekeeping_cpu once a pass.
+# No process is started for it.
+# asb_hk_cpu_begin
+_hk_nl='
+'
+asb_hk_read() {
+  _hk_j=""; _hk_l=""
+  { IFS= read -r _hk_l < "${ASB_HK_STAT:-/proc/self/stat}"; } 2>/dev/null
+  # Fields after the last ")" (a process name can hold spaces): cutime is the 14th, cstime the 15th.
+  set -- ${_hk_l##*")"}
+  [ $# -ge 15 ] || return 0
+  _hk_j=$(( ${14} + ${15} ))
+}
+asb_hk_uptime() {
+  _hk_u=""
+  { read -r _hk_u _hk_x < "${ASB_HK_UPTIME:-/proc/uptime}"; } 2>/dev/null
+  _hk_u="${_hk_u%%.*}"; case "$_hk_u" in ''|*[!0-9]*) _hk_u=0 ;; esac
+}
+asb_hk_start() { _hk_names=""; _hk_n=0; asb_hk_uptime; _hk_since="$_hk_u"; asb_hk_read; _hk_last="$_hk_j"; }
+# asb_hk_add NAME - what the children cost since the last mark belongs to NAME.
+asb_hk_add() {
+  asb_hk_read
+  [ -n "$_hk_j" ] || return 0
+  [ -n "$_hk_last" ] || _hk_last="$_hk_j"
+  case " $_hk_names " in *" $1 "*) ;; *) _hk_names="$_hk_names $1"; eval "_hkc_$1=0" ;; esac
+  eval "_hkc_$1=\$(( _hkc_$1 + _hk_j - _hk_last ))"
+  _hk_last="$_hk_j"
+}
+asb_hk_write() {
+  [ -n "$_hk_names" ] || return 0
+  _hk_n=$((_hk_n + 1)); asb_hk_uptime
+  _hk_o="passes=$_hk_n since=$_hk_since at=$_hk_u"
+  for _hk_k in $_hk_names; do eval "_hk_v=\$_hkc_$_hk_k"; _hk_o="$_hk_o${_hk_nl}cpu|$_hk_k|$((_hk_v * 10))"; done
+  echo "$_hk_o" 2>/dev/null > "${ASB_HK_FILE:-/dev/.asb/housekeeping_cpu}"
+}
+# asb_hk_cpu_end
+
 # Watch what holds the phone awake. This is a night-scale problem, so it must never turn
 # into a periodic screen-on job or be the source of the wakeups it measures.
 (
@@ -4209,11 +4249,15 @@ asb_gov_liveness() {
   # awake anyway) and lets the hourly pass happen at the first wake after the hour.
   _ho_last="$(date +%s 2>/dev/null || echo 0)"
   _wd_last="$_ho_last"
+  asb_hk_start
   while true; do
     sleep 300
+    # The half-hourly and hourly work below ends in "continue" at many points: it is counted here.
+    asb_hk_add periodic
     if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_vendor_cap.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_vendor_cap.sh" sync >/dev/null 2>&1
     fi
+    asb_hk_add vendor_cap
     if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_bt_codec.sh" ]; then
       _bt_p=""
       [ -s "${ASB_CONFIG_STATE:-/data/adb/asb}/bt_ldac.pid" ] && IFS='|' read -r _bt_p _bt_x < "${ASB_CONFIG_STATE:-/data/adb/asb}/bt_ldac.pid" 2>/dev/null
@@ -4223,11 +4267,13 @@ asb_gov_liveness() {
         MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_bt_codec.sh" apply >/dev/null 2>&1
       fi
     fi
+    asb_hk_add bt_codec
     # Reconcile the two exact-name wakeup policies on this existing bounded pass. The helper
     # writes only when screen state, policy or kernel readback changed; it starts no worker.
     if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_wakeup_blocker.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakeup_blocker.sh" apply auto >/dev/null 2>&1 || true
     fi
+    asb_hk_add wakeup_blocker
     # The fitness limit right after boot (fix143): OPlus' boot-time sweep resets the
     # WAKE_LOCK app-op and the hourly screen-off pass below was the first to set it again.
     # The first two ticks (about 5 and 10 minutes of awake time) put it back, screen on or
@@ -4262,28 +4308,35 @@ asb_gov_liveness() {
       fi
     fi
     asb_gov_liveness
+    asb_hk_add boot_and_governor
     # Plan B3: the battery passport's two counters (time hot, time at 90 % or more) and its
     # weekly capacity record ride this pass; the helper only reads the battery nodes.
     if [ -f "$MODDIR/runtime/asb_readouts.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_readouts.sh" batt-tick >/dev/null 2>&1
     fi
+    asb_hk_add readouts
     if [ -f /data/adb/asb/zygisk_guard ] && [ -f "$MODDIR/runtime/asb_zygisk_guard.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_guard.sh" tick >/dev/null 2>&1
     fi
+    asb_hk_add zygisk_guard
     if [ -f /data/adb/asb/zygisk_aot ] && [ -f "$MODDIR/runtime/asb_zygisk_aot.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_aot.sh" tick >/dev/null 2>&1
     fi
+    asb_hk_add zygisk_aot
     if [ -d /data/adb/asb/lsp_lite ] && [ -f "$MODDIR/runtime/asb_lsposed_lite.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsposed_lite.sh" tick >/dev/null 2>&1
     fi
+    asb_hk_add lsposed_lite
     if [ -f "$MODDIR/runtime/asb_smart7.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart7.sh" tick >/dev/null 2>&1
     fi
+    asb_hk_add smart7
     # Smart V8 stage 4: the authority desk (proposals, grants, the daily limit, the journal) on
     # this existing pass; it starts no worker and reads the next alarm only on screen-off or plug.
     if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_smart_authority.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1
     fi
+    asb_hk_add smart_authority
     if [ -f /data/adb/asb/logkit/full_day_resume ] && [ -f "$MODDIR/runtime/asb_debug_support.sh" ]; then
       ASB_DEBUG_SUPPORT_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_debug_support.sh" full-day-revive >/dev/null 2>&1
     fi
@@ -4312,6 +4365,8 @@ asb_gov_liveness() {
         asb_bg_trim_periodic_tick "$_ho_now"
       fi
     fi
+    asb_hk_add other
+    asb_hk_write
     [ $(( _ho_now - _wd_last )) -ge 1800 ] 2>/dev/null || continue
     _wd_last="$_ho_now"
     # RAM-backed logs: one size check each per half hour, a cut only past 256 KB.
