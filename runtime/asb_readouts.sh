@@ -98,12 +98,26 @@ _rr_status() {
 # --- N1: one short line check, started by the user. Idle latency (ping), latency while a
 # download runs, and the download rate. The record keeps the link type and the ASB transport
 # settings of that link at that moment; the network's name is never written.
+# Android's own ip(8): the root manager's BusyBox applet names no route tables.
+_ip() { if [ -x /system/bin/ip ]; then /system/bin/ip "$@"; else ip "$@"; fi; }
+# With a VPN on, the route names the tunnel and not the network it runs over (the same text in
+# asb_private_dns.sh and asb_readouts.sh). netd's rule for unmarked local traffic with no uid
+# range names the system default network; without such a rule the default routes decide, and
+# when both links have one the answer is "none": nothing is filed or set for a guessed link.
+_under_vpn() {
+  case "$(_ip rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff iif lo .*lookup / && !/uidrange/ { sub(/.* lookup /, ""); print $1; exit }')" in
+    wlan*|swlan*) echo wifi; return ;;
+    rmnet*|ccmni*|v4-rmnet*|v4-ccmni*) echo mobile; return ;;
+  esac
+  _ip route show table all 2>/dev/null | awk '/^default/ && / dev s?wlan/ { w = 1 } /^default/ && / dev (v4-)?(rmnet|ccmni)/ { m = 1 }
+    END { print (w && !m) ? "wifi" : (m && !w) ? "mobile" : "none" }'
+}
 _transport() {
   if [ -n "${ASB_RO_TRANSPORT:-}" ]; then echo "$ASB_RO_TRANSPORT"; return; fi
-  _dev="$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"
+  _dev="$(_ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"
   [ -n "$_dev" ] || { echo none; return; }
   if [ -d "$NET/$_dev/wireless" ] || [ -d "$NET/$_dev/phy80211" ]; then echo wifi; return; fi
-  case "$_dev" in wlan*|swlan*) echo wifi ;; lo|dummy*) echo none ;; *) echo mobile ;; esac
+  case "$_dev" in wlan*|swlan*) echo wifi ;; lo|dummy*) echo none ;; tun*|tap*|wg*|ppp*|ipsec*|vgate*) _under_vpn ;; *) echo mobile ;; esac
 }
 _lc_client() {
   if [ -n "${ASB_RO_CLIENT:-}" ]; then echo "$ASB_RO_CLIENT"; return 0; fi
