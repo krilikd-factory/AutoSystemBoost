@@ -5,10 +5,10 @@ usage: python3 build_brand.py            (run from this directory)
 
 Writes factory_banner.svg (organization page) and profile_hero.svg (personal page), both with
 the five projects in the order of projects.py (the layers of the phone, bottom to top), and
-the linked cells of both in links/ (factory6_*.svg, hero6_*.svg; the markup is printed).
+the linked cells of both in links/ (factory7_*.svg, hero7_*.svg; the markup is printed).
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
-icon_kernel.png, icon_krisufs.png, icon_krizygisk.png and icon_krintegrity.png (the marks, see
+icon_kernel.png, icon_krisusfs.png, icon_krizygisk.png and icon_krintegrity.png (the marks, see
 build_marks.py and build_icons.py) and seal.svg (the KRILIKD FACTORY seal, see
 build_seal.py, the same drawing as the avatar).
 The headline uses Inter Display and JetBrains Mono, embedded as small WOFF2
@@ -271,7 +271,7 @@ def factory_banner():
 # --------------------------------------------------------------------------- personal
 HERO_LINES = (       # the line that types itself under the focus list, one project every four seconds
     ("kernel", "GKI + KernelSU-Next + SUSFS"),
-    ("krisufs", "lean SUSFS root hiding for KernelSU"),
+    ("krisusfs", "lean SUSFS root hiding for KernelSU"),
     ("krizygisk", "one Zygisk for every root manager"),
     ("krintegrity", "Play Integrity + keystore attestation"),
     ("asb", "a phone that learns your day"),
@@ -431,7 +431,7 @@ def hero_links(svg):
                   (r0, 1280, *link("b4", right))]),
         (y2, 640, [(0, mid - 236, "c1", ORG, fac), (mid - 236, mid, *link("c2", low_l)),
                    (mid, mid + 236, *link("c3", low_r)), (mid + 236, 1280, "c4", ORG, fac)]),
-    ], LINKS_DIR, "hero6", LINKS_RAW)
+    ], LINKS_DIR, "hero7", LINKS_RAW)
 
 
 def factory_links(svg):
@@ -445,7 +445,7 @@ def factory_links(svg):
         (y0, y1, [(0, xs[0], "l", ORG, "KRILIKD FACTORY")]
                  + [(xs[i], xs[i + 1], name.get(k, k), PROJECTS[k]["repo"], PROJECTS[k]["name"]) for i, k in enumerate(ORDER)]),
         (y1, y2, [(0, 1280, "foot", ORG, "KRILIKD FACTORY")]),
-    ], LINKS_DIR, "factory6", LINKS_RAW)
+    ], LINKS_DIR, "factory7", LINKS_RAW)
 
 
 if __name__ == "__main__":

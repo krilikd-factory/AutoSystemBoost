@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Animated README covers of KRINTEGRITY and KriSUFS, in the look of the ASB, KriZygisk and kernel covers.
+"""Animated README covers of KRINTEGRITY and KriSUSFS, in the look of the ASB, KriZygisk and kernel covers.
 
-usage: python3 build_module_covers.py KEY REPO_ROOT [--frames DIR]      (KEY: krintegrity or krisufs)
+usage: python3 build_module_covers.py KEY REPO_ROOT [--frames DIR]      (KEY: krintegrity or krisusfs)
 
 Writes into the repository of the module:
   docs/assets/readme-cover.svg      1672x941, animated, shown on top of the README
@@ -14,10 +14,10 @@ One still picture (background, traces, pills, title) is rendered by Chromium and
 moves is drawn over it as vectors, so it stays sharp at any width:
   KRINTEGRITY  the mark in a vault lock: three verdicts are sealed one after another, BASIC, DEVICE,
                STRONG, and each one shoots a pair of bolts home.
-  KriSUFS      the mark watches four traces of root; its look passes over them and each one fades
+  KriSUSFS      the mark watches four traces of root; its look passes over them and each one fades
                into an empty outline.
 The mark is icon_<key>.svg (the same file as the module's webroot/icon.svg, both written by build_marks.py)
-and is never redrawn; the iris of KriSUFS is a group of its own there, so that the eye can look around.
+and is never redrawn; the iris of KriSUSFS is a group of its own there, so that the eye can look around.
 KernelSU Next draws banner.png behind the whole module card and crops it to the card's shape, so there
 the name stands between the author line and the switch and the mark under the switch, above the
 description (CARD_*; the boxes are in docs/banner/card-zones.txt of the module). Check a change with
@@ -51,7 +51,7 @@ MARK = 1.48                       # the mark is 256 units wide, its hexagon 84 u
 CARD_NAME = (676, 105, 545, 240)  # x, y, width, height of the name on the card cover
 CARD_MARK = (1365, 387, 1.11)     # centre and scale of the mark there
 CARD_ART = 785                    # centre line of the drawing under the description
-LANE = 852                        # centre line of the seals (KRINTEGRITY) and of the traces (KriSUFS)
+LANE = 852                        # centre line of the seals (KRINTEGRITY) and of the traces (KriSUSFS)
 FLOOR = 884
 PILL_Y = (266, 360, 454, 548, 642, 736)
 CYCLE = 10                        # seconds, one round of the story
@@ -66,11 +66,11 @@ COVERS = {
         "left": ("🏅 <b>BASIC</b> · DEVICE · STRONG", "🔐 <b>Software TEE</b> built in", "🗝️ <b>Keybox</b> · catalog + checks",
                  "📱 <b>Pixel profile</b> · your pick", "🎬 <b>Widevine L1</b> · Qualcomm", "🧷 <b>Known conflicts</b> handled"),
         "right": ("🧩 <b>Four backends</b> · bundled", "🔁 <b>Two engines</b> · one active", "🎯 <b>Target list</b> · automatic",
-                  "🔎 <b>Readiness</b> in WebUI", "📲 <b>KSU</b> · APatch · Magisk", "🤝 <b>KriSUFS</b> yields props to it"),
+                  "🔎 <b>Readiness</b> in WebUI", "📲 <b>KSU</b> · APatch · Magisk", "🤝 <b>KriSUSFS</b> yields props"),
     },
-    "krisufs": {
-        "title": "KriSUFS", "spacing": 4, "sub": "SUSFS · root hiding for KernelSU",
-        "label": "KriSUFS, lean SUSFS root hiding for KernelSU: ",
+    "krisusfs": {
+        "title": "KriSUSFS", "spacing": 4, "sub": "SUSFS · root hiding for KernelSU",
+        "label": "KriSUSFS, lean SUSFS root hiding for KernelSU: ",
         "ring": "MOUNTS · PATHS · MAPS · UNAME · SELINUX · AVC LOG · ",
         "left": ("🗂️ <b>Mounts</b> · kernel umount", "📁 <b>/data/adb</b> · per app", "🗺️ <b>Maps</b> · on-disk .so files",
                  "🧬 <b>uname</b> · matches the KMI", "🛡️ <b>SELinux</b> · AVC log", "🔌 <b>adb socket</b> · per app"),
@@ -372,7 +372,7 @@ def krintegrity_fx(c, inter, mono):
     return css, "\n    ".join(body)
 
 
-def krisufs_fx(c, inter, mono):
+def krisusfs_fx(c, inter, mono):
     words, size, gap = ("/data/adb", "mounts", "/proc/self/maps", "uname"), 23, 24
     widths = [mono.run(w, size)[1] + 52 for w in words]
     x = CX - (sum(widths) + gap * (len(words) - 1)) / 2
@@ -402,7 +402,7 @@ def krisufs_fx(c, inter, mono):
     look[(9, CYCLE)] = "transform: rotate(0deg); opacity: 0;"
     iris[(9, CYCLE)] = "transform: translate(0, 0);"
     css += key("look", look) + key("iris", iris)
-    mark = module_mark(HERE / "icon_krisufs.svg")
+    mark = module_mark(HERE / "icon_krisusfs.svg")
     assert mark.count('<g class="iris">') == 1, "the iris was not found in the mark"
     arc = f"M{R - 66} 0 A{R - 66} {R - 66} 0 0 0 {(R - 66) * math.cos(-1.1):.1f} {(R - 66) * math.sin(-1.1):.1f}"
     body = [f'''<linearGradient id="lk" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="430">
@@ -419,8 +419,8 @@ def krisufs_fx(c, inter, mono):
 def cover(key_, picture):
     c = COVERS[key_]
     inter, mono = Letters("Inter Display:black"), Letters("DejaVu Sans Mono:bold")
-    css, fx = {"krintegrity": krintegrity_fx, "krisufs": krisufs_fx}[key_](c, inter, mono)
-    half = {"krintegrity": 500, "krisufs": 330}[key_]
+    css, fx = {"krintegrity": krintegrity_fx, "krisusfs": krisusfs_fx}[key_](c, inter, mono)
+    half = {"krintegrity": 500, "krisusfs": 330}[key_]
     light = [title_sweep(CX - half, 45, half * 2, 145), title_sweep(CX - 420, 185, 840, 55, 1.2)]
     dust = particles(((548, 830), (600, 760), (1124, 830), (1076, 770), (640, 330), (1040, 330)))
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{c["label"] + SYSTEM}">

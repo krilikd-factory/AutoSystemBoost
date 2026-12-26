@@ -28,7 +28,7 @@ fixed first, then described in the release notes, with credit if you want it.
 
 The other KRILIKD projects have their own Security tabs:
 [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
-[KriSUFS](https://github.com/krilikd-factory/KriSUFS/security) ·
+[KriSUSFS](https://github.com/krilikd-factory/KriSUSFS/security) ·
 [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) ·
 [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security).
 
@@ -58,6 +58,6 @@ AutoSystemBoost работает на телефоне с правами root. �
 
 У остальных проектов KRILIKD свои вкладки Security:
 [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
-[KriSUFS](https://github.com/krilikd-factory/KriSUFS/security) ·
+[KriSUSFS](https://github.com/krilikd-factory/KriSUSFS/security) ·
 [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) ·
 [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security).

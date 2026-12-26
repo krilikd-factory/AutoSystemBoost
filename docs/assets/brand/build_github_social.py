@@ -9,11 +9,11 @@ scales the picture in link cards). The composition is the one of the previews of
 KriZygisk and AutoSystemBoost: the glowing name on top, a small-caps subtitle under it, the
 emblem in the middle, feature chips on both sides, on the same dark emerald scene (rays, dots).
 What differs per project is data: the name and how it is filled (the white-to-mint of the three
-older projects, or mint-to-gold for KRINTEGRITY and KriSUFS), the subtitle, the emblem, the
+older projects, or mint-to-gold for KRINTEGRITY and KriSUSFS), the subtitle, the emblem, the
 words on the ring around it, the chips, the accent of the chip keywords, the gold hairline and
 the footer of the two newer modules.
 
-The emblem is an SVG or PNG file. A module mark (webroot/icon.svg of KRINTEGRITY and KriSUFS,
+The emblem is an SVG or PNG file. A module mark (webroot/icon.svg of KRINTEGRITY and KriSUSFS,
 written with icon_<key>.svg by build_marks.py) is placed as it is drawn, only without the dark
 square behind it, inside a ring with the module's words. Any other picture is shown as a
 rounded tile.
@@ -38,7 +38,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 W, H, SAFE = 1280, 640, 40
 
 MINT = "linear-gradient(180deg,#fff 0%,#ecfff8 40%,#a8ffe0 74%,#5fe6bd 100%)"       # the three older projects
-LODGE = "linear-gradient(90deg,#3EE6B0 0%,#C9FBE8 52%,#ffe9a8 100%)"                # KRINTEGRITY, KriSUFS
+LODGE = "linear-gradient(90deg,#3EE6B0 0%,#C9FBE8 52%,#ffe9a8 100%)"                # KRINTEGRITY, KriSUSFS
 
 PROJECTS = {
     "krintegrity": {
@@ -51,10 +51,10 @@ PROJECTS = {
         "right": [["One module", "· four backends"], ["Target", "manager"], ["Widevine L1", "restore"],
                   ["Conflict", "resolution"], ["WebUI", "· RU / EN"]],
     },
-    "krisufs": {
-        "name": "KRISUFS", "name_size": 116, "name_fill": LODGE,
+    "krisusfs": {
+        "name": "KRISUSFS", "name_size": 116, "name_fill": LODGE,
         "subtitle": "SUSFS · ROOT-HIDE · THE WARD",
-        "emblem": "icon_krisufs.svg", "ring": "SUSFS · HIDE · WARD · UNSEEN · ",
+        "emblem": "icon_krisusfs.svg", "ring": "SUSFS · HIDE · WARD · UNSEEN · ",
         "accent": "#2ff5c0", "hairline": "#ffe9a8", "foot": "packaged by krilikd · the lodge",
         "left": [["sus-path", "· sus-path-loop"], ["sus-mount", "· module mounts"], ["sus-map", "· Zygisk libraries"],
                  ["uname", "spoof · KMI-consistent"], ["AVC-log", "spoof"]],

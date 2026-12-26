@@ -8,7 +8,7 @@ between the author line and the switch, and the saucer under the switch, right o
 the description; the boxes are in the "zones" line below. KriZygisk's docs/banner/preview.js draws that
 card in every shape and lists overlaps:
     node <KriZygisk>/docs/banner/preview.js banner2.png <dir> card.svg <module.json>
-The background and the lettering are those of the KRINTEGRITY and KriSUFS cards
+The background and the lettering are those of the KRINTEGRITY and KriSUSFS cards
 (docs/assets/brand/build_module_covers.py). The saucer is the WebUI's own symbol #asbUfoArt, read from
 webroot/index.html, not a drawing of its own. Under the description runs what ASB does: a load curve that
 starts as spikes and calms down into an even wave, with the saucer's five lights on it.

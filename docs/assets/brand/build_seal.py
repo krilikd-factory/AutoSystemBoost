@@ -4,7 +4,7 @@
 usage: python3 build_seal.py          (run from anywhere)
 
 A stepped emerald pyramid on the chequered floor of the lodge; its capstone is a cut emerald in gold with
-the point within a circle, the sign of the older seal. No eye: that is the mark of KriSUFS. The ring names
+the point within a circle, the sign of the older seal. No eye: that is the mark of KriSUSFS. The ring names
 the five layers clockwise from the kernel up, with ASB, the top layer, at the very top. All words are
 outlines, so the picture needs no fonts where it is shown.
 build_brand.py takes seal.svg into the factory banner and the profile header; ASB-logs bot/banners/emblem.svg

@@ -25,7 +25,7 @@ from projects import module_mark
 
 HERE = pathlib.Path(__file__).resolve().parent
 SIZE, LIMIT = 64, 2700
-BADGES = {"KRILIKD_Kernel": "kernel", "KriSUFS": "krisufs", "KriZygisk": "krizygisk", "KRINTEGRITY": "krintegrity"}
+BADGES = {"KRILIKD_Kernel": "kernel", "KriSUSFS": "krisusfs", "KriZygisk": "krizygisk", "KRINTEGRITY": "krintegrity"}
 HALO = re.compile(r'<circle [^>]*fill="url\(#mk-halo\)"[^>]*/>')      # its soft light would eat the colours of a small picture
 SHOT = """const { chromium } = require('playwright'); (async () => { const [jobs, n] = JSON.parse(process.argv[1]);
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: n, height: n } });

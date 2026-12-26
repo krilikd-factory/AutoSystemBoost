@@ -664,16 +664,16 @@ _root_mgr="unknown"
 [ -f /data/adb/magisk/magisk ] && _root_mgr="Magisk"
 P " root    : $_root_mgr"
 # The other modules of the stack by their own module.prop, so a change that came with an update of
-# one of them is not blamed on ASB.
+# one of them is not blamed on ASB. krisufs is the id KriSUSFS had up to v0.1.3.
 _stk_mods="${ASB_DIAG_MODULES:-/data/adb/modules}"; _stk_l=''
-for _stk_i in krisufs:KriSUFS krintegrity:KRINTEGRITY teesim:TEESimulator tricky_store:"Tricky Store" playintegrityfork:"Play Integrity Fork"; do
+for _stk_i in krisusfs:KriSUSFS krisufs:KriSUSFS krintegrity:KRINTEGRITY teesim:TEESimulator tricky_store:"Tricky Store" playintegrityfork:"Play Integrity Fork"; do
   _stk_p="$_stk_mods/${_stk_i%%:*}"; [ -r "$_stk_p/module.prop" ] || continue
   _stk_v="$(sed -n 's/^version=//p' "$_stk_p/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._()+-' | cut -c1-48)"
   _stk_c="$(sed -n 's/^versionCode=//p' "$_stk_p/module.prop" | head -n 1 | tr -cd '0-9' | cut -c1-12)"
   _stk_s=''; if [ -e "$_stk_p/remove" ]; then _stk_s=', removal pending'; elif [ -e "$_stk_p/disable" ]; then _stk_s=', disabled'; fi
   _stk_l="${_stk_l:+$_stk_l | }${_stk_i#*:} ${_stk_v:-?} [${_stk_c:-?}]$_stk_s"
 done
-P " stack   : ${_stk_l:-KriSUFS, KRINTEGRITY and keystore modules not installed}"
+P " stack   : ${_stk_l:-KriSUSFS, KRINTEGRITY and keystore modules not installed}"
 P " module  : ${MODDIR:-NOT FOUND}"
 [ -n "$MODDIR" ] && P " version : $(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)  ($(grep '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2))"
 if [ -r "$MODDIR/release-manifest.json" ]; then

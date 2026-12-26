@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="174" viewBox="0 437 960 174" preserveAspectRatio="none" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUFS drives and hands Zygote to KriZygisk through the exec gate. KriSUFS hides mounts, paths and traces, hides module libraries on disk and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order, from the bottom up: KRILIKD Kernel, KriSUFS, KriZygisk, KRINTEGRITY, AutoSystemBoost.">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="174" viewBox="0 437 960 174" preserveAspectRatio="none" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUSFS drives and hands Zygote to KriZygisk through the exec gate. KriSUSFS hides mounts, paths and traces, hides module libraries on disk and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order, from the bottom up: KRILIKD Kernel, KriSUSFS, KriZygisk, KRINTEGRITY, AutoSystemBoost.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#03100c"/><stop offset=".55" stop-color="#07131a"/><stop offset="1" stop-color="#0d0a0a"/>
     </linearGradient>
     <linearGradient id="card_kernel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e1413"/><stop offset="1" stop-color="#130808"/></linearGradient>
-<linearGradient id="card_krisufs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f2438"/><stop offset="1" stop-color="#060f19"/></linearGradient>
+<linearGradient id="card_krisusfs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f2438"/><stop offset="1" stop-color="#060f19"/></linearGradient>
 <linearGradient id="card_krizygisk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2110"/><stop offset="1" stop-color="#120d06"/></linearGradient>
 <linearGradient id="card_krintegrity" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#29281a"/><stop offset="1" stop-color="#11110a"/></linearGradient>
 <linearGradient id="card_asb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e2c24"/><stop offset="1" stop-color="#071712"/></linearGradient>
@@ -122,12 +122,12 @@
   </g>
 
   <g>
-    <rect class="lit" x="62" y="654" width="836" height="130" rx="18" fill="url(#card_krisufs)" stroke="#60b6fb" stroke-width="1.3" style="animation-delay:.6s"/>
+    <rect class="lit" x="62" y="654" width="836" height="130" rx="18" fill="url(#card_krisusfs)" stroke="#60b6fb" stroke-width="1.3" style="animation-delay:.6s"/>
     
     <circle class="dot" cx="179" cy="684" r="12" fill="#60b6fb" filter="url(#glow)" style="animation-delay:.6s"/>
     <circle cx="179" cy="684" r="12" fill="#60b6fb"/>
     <text class="t" x="179" y="689" text-anchor="middle" style="font-size:14px;font-weight:800;fill:#07131a">2</text>
-    <text class="t h" x="201" y="692">KriSUFS<tspan class="m r" dx="14" style="fill:#60b6fb">ROOT HIDING</tspan></text>
+    <text class="t h" x="201" y="692">KriSUSFS<tspan class="m r" dx="14" style="fill:#60b6fb">ROOT HIDING</tspan></text>
     <rect x="166.0" y="708" width="173.0" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
     <text class="t c" x="252.5" y="724.5" text-anchor="middle" style="fill:#deeffe">sus-path · sus-path-loop</text>
     <rect x="349.0" y="708" width="131.4" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
@@ -179,7 +179,7 @@
 <text class="t" x="480.0" y="992" text-anchor="middle" style="font-size:13px;font-weight:700;fill:#aab6c3">install from the bottom up · ставьте снизу вверх</text>
 <rect x="62.0" y="1008" width="151.2" height="36" rx="18" fill="url(#card_kernel)" stroke="#f2706a" stroke-opacity=".7" stroke-width="1.3"/><circle cx="80.0" cy="1026" r="11" fill="#f2706a"/><text class="t" x="80.0" y="1030.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:#07131a">1</text><text class="t" x="97.0" y="1030.3" style="font-size:12.5px;font-weight:700">KRILIKD Kernel</text>
 <path d="M217.2 1026 H228.2 m-5 -4.5 l5 4.5 l-5 4.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="233.2" y="1008" width="151.2" height="36" rx="18" fill="url(#card_krisufs)" stroke="#60b6fb" stroke-opacity=".7" stroke-width="1.3"/><circle cx="251.2" cy="1026" r="11" fill="#60b6fb"/><text class="t" x="251.2" y="1030.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:#07131a">2</text><text class="t" x="268.2" y="1030.3" style="font-size:12.5px;font-weight:700">KriSUFS</text>
+<rect x="233.2" y="1008" width="151.2" height="36" rx="18" fill="url(#card_krisusfs)" stroke="#60b6fb" stroke-opacity=".7" stroke-width="1.3"/><circle cx="251.2" cy="1026" r="11" fill="#60b6fb"/><text class="t" x="251.2" y="1030.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:#07131a">2</text><text class="t" x="268.2" y="1030.3" style="font-size:12.5px;font-weight:700">KriSUSFS</text>
 <path d="M388.4 1026 H399.4 m-5 -4.5 l5 4.5 l-5 4.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="404.4" y="1008" width="151.2" height="36" rx="18" fill="url(#card_krizygisk)" stroke="#f5b544" stroke-opacity=".7" stroke-width="1.3"/><circle cx="422.4" cy="1026" r="11" fill="#f5b544"/><text class="t" x="422.4" y="1030.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:#07131a">3</text><text class="t" x="439.4" y="1030.3" style="font-size:12.5px;font-weight:700">KriZygisk</text>
 <path d="M559.6 1026 H570.6 m-5 -4.5 l5 4.5 l-5 4.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -187,7 +187,7 @@
 <path d="M730.8 1026 H741.8 m-5 -4.5 l5 4.5 l-5 4.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="746.8" y="1008" width="151.2" height="36" rx="18" fill="url(#card_asb)" stroke="#34d399" stroke-opacity=".7" stroke-width="1.3"/><circle cx="764.8" cy="1026" r="11" fill="#34d399"/><text class="t" x="764.8" y="1030.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:#07131a">5</text><text class="t" x="781.8" y="1030.3" style="font-size:12.5px;font-weight:700">AutoSystemBoost</text>
 <path class="dash" d="M116 825 V789" stroke="#f2706a" stroke-width="2.4" fill="none"/><path d="M110 795 L116 787 L122 795" fill="none" stroke="#f2706a" stroke-width="2.4" stroke-linecap="round"/>
-<text class="t l" x="134" y="810.0" style="fill:#fca29c">KriSUFS drives the SUSFS built into the kernel</text>
+<text class="t l" x="134" y="810.0" style="fill:#fca29c">KriSUSFS drives the SUSFS built into the kernel</text>
 <path class="dash" d="M62 893.0 H48 Q40 893.0 40 885.0 V640.0 Q40 632.0 48 632.0 H108 Q116 632.0 116 624.0 V615" stroke="#f2706a" stroke-width="2.2" fill="none"/><path d="M110 621 L116 613 L122 621" fill="none" stroke="#f2706a" stroke-width="2.2" stroke-linecap="round"/><circle cx="62" cy="893.0" r="3.2" fill="#f2706a"/>
 <text class="t l" x="134" y="636.0" style="fill:#fca29c">exec gate hands Zygote to KriZygisk</text>
 <path class="dash" d="M844 651 V615" stroke="#60b6fb" stroke-width="2.4" fill="none"/><path d="M838 621 L844 613 L850 621" fill="none" stroke="#60b6fb" stroke-width="2.4" stroke-linecap="round"/>
@@ -195,7 +195,7 @@
 <path class="dash" d="M116 477 V441" stroke="#f5b544" stroke-width="2.4" fill="none"/><path d="M110 447 L116 439 L122 447" fill="none" stroke="#f5b544" stroke-width="2.4" stroke-linecap="round"/>
 <text class="t l" x="134" y="462.0" style="fill:#fcd27b">Zygisk loads KRINTEGRITY's Play Integrity part</text>
 <path class="dash" d="M898 719.0 H904 Q912 719.0 912 711.0 V466.0 Q912 458.0 904 458.0 H852 Q844 458.0 844 450.0 V441" stroke="#60b6fb" stroke-width="2.2" fill="none"/><path d="M838 447 L844 439 L850 447" fill="none" stroke="#60b6fb" stroke-width="2.2" stroke-linecap="round"/><circle cx="898" cy="719.0" r="3.2" fill="#60b6fb"/>
-<text class="t l" x="826" y="462.0" text-anchor="end" style="fill:#9dd0fc">KriSUFS yields attestation properties to KRINTEGRITY</text>
+<text class="t l" x="826" y="462.0" text-anchor="end" style="fill:#9dd0fc">KriSUSFS yields attestation properties to KRINTEGRITY</text>
 <path class="dash" d="M62 510 H48 Q40 510 40 502 V292.0 Q40 284.0 48 284.0 H108 Q116 284.0 116 276.0 V267" stroke="#f5b544" stroke-width="2.2" fill="none"/><path d="M110 273 L116 265 L122 273" fill="none" stroke="#f5b544" stroke-width="2.2" stroke-linecap="round"/><circle cx="62" cy="510" r="3.2" fill="#f5b544"/>
 <text class="t l" x="134" y="288.0" style="fill:#fcd27b">Zygisk API carries ASB's in-app features</text>
 <rect x="513.7" y="272.0" width="372.3" height="24" rx="12" fill="#0b1210" stroke="#94a3b8" stroke-opacity=".3"/><text class="t l" x="699.8" y="288.0" text-anchor="middle" style="fill:#aab6c3;font-weight:600">one owner per surface · один владелец на поверхность</text>

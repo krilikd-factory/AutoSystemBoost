@@ -19520,7 +19520,7 @@ grep -Fx -- '-n persist.example.changed 1' "$CALLS" >/dev/null
 : > "$CALLS"; SNAP_FAIL=1; export SNAP_FAIL
 sh "$ROOT/runtime/asb_apply_managed_props.sh"
 grep -Fx -- '--delete persist.bt.absent' "$CALLS" >/dev/null
-# The attestation properties belong to KRINTEGRITY, KriSUFS and KriZygisk; the shipped list writes
+# The attestation properties belong to KRINTEGRITY, KriSUSFS and KriZygisk; the shipped list writes
 # without asking whether the phone has the key, so it would even invent one.
 if grep -nE '^(ro\.secure|ro\.adb\.secure|ro\.debuggable|ro\.force\.debuggable|ro\.build\.(type|tags|fingerprint)|ro\.boot\.(verifiedbootstate|veritymode|flash\.locked|vbmeta\.device_state))=' "$ROOT/runtime/asb_managed.props"; then
   echo 'FAIL managed properties: an attestation property is in the shipped list' >&2; exit 1
@@ -19877,7 +19877,7 @@ export DS_COUNT="$T/ds.count" PATH="$T/bin:$PATH"
 export ASB_LKS_BT_STATE="$T/bt.state" ASB_LKS_BT_PID="$T/bt.pid" ASB_LKS_KZ_WORK="$T/kzw" ASB_LKS_KZ_DIAG="$T/kzd" \
   ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_GATE="$T/gate" ASB_LKS_PROC="$T/proc" ASB_LKS_STACK_MIN_S=0 ASB_LKS_CONFIG="$T/config.prop" \
   ASB_LKS_CAPS="$T/caps" ASB_LKS_MODS="$T/mods"
-mkdir -p "$T/mods/krisufs" "$T/mods/teesim"; printf 'version=v1.0.0\nversionCode=100\n' > "$T/mods/krisufs/module.prop"
+mkdir -p "$T/mods/krisusfs" "$T/mods/teesim"; printf 'version=v1.0.0\nversionCode=100\n' > "$T/mods/krisusfs/module.prop"
 printf 'version=v3.0\nversionCode=1\n' > "$T/mods/teesim/module.prop"; : > "$T/mods/teesim/disable"
 # KRILIKD caps (contract C1) with hostile bytes: only digits, A-Z tokens and the id survive.
 printf 'contract=1x\ntokens=BORE SUSFS $(id);\nstack_id=k-0123456789ab/..\nfuture=ignored\n' > "$T/caps"
@@ -19968,7 +19968,7 @@ grep -q '^krilikd_marker=yes' "$T/out/stack_timeline.txt" && grep -q '^exec_gate
   && grep -q '^krizygisk_module=-KriZygisk v2.7 code=456' "$T/out/stack_timeline.txt" && grep -q 'krizygisk: monitor started' "$T/out/stack_timeline.txt" \
   || f "stack snapshot fields: $(cat "$T/out/stack_timeline.txt")"
 grep -q 'unrelated' "$T/out/stack_timeline.txt" && f "unrelated kernel lines copied"
-[ "$(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt" | tr '\n' ';')" = 'uname_spoof=yes;stack_module.krisufs=v1.0.0 code=100 enabled;stack_module.krintegrity=absent;stack_module.teesim=v3.0 code=1 disabled;' ] \
+[ "$(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt" | tr '\n' ';')" = 'uname_spoof=yes;stack_module.krisusfs=v1.0.0 code=100 enabled;stack_module.krintegrity=absent;stack_module.teesim=v3.0 code=1 disabled;' ] \
   || f "the rest of the stack: $(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt")"
 grep -qx 'krilikd_caps_contract=1' "$T/out/stack_timeline.txt" && grep -qx 'krilikd_tokens=BORE SUSFS' "$T/out/stack_timeline.txt" \
   && grep -qx 'krilikd_stack_id=k-0123456789ab' "$T/out/stack_timeline.txt" && ! grep -q 'future\|(id)' "$T/out/stack_timeline.txt" \

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The marks of KRILIKD Kernel, KriSUFS and KRINTEGRITY, drawn to the level of the KriZygisk mark.
+"""The marks of KRILIKD Kernel, KriSUSFS and KRINTEGRITY, drawn to the level of the KriZygisk mark.
 
-usage: python3 build_marks.py [KRISUFS_ROOT KRINTEGRITY_ROOT]
+usage: python3 build_marks.py [KRISUSFS_ROOT KRINTEGRITY_ROOT]
 
-Writes icon_kernel.svg, icon_krisufs.svg and icon_krintegrity.svg here. With the two repositories it also
+Writes icon_kernel.svg, icon_krisusfs.svg and icon_krintegrity.svg here. With the two repositories it also
 writes the marks where the modules keep them: webroot/icon.svg, and docs/store/icon.svg of KRINTEGRITY.
 Everything that shows a mark is built from these files. After a change, in this order: build_icons.py;
 KRILIKD-KERNEL docs/banner/icon_kernel.svg (a copy) and render.sh, KRINTEGRITY docs/store/*.png;
@@ -13,7 +13,7 @@ build_social.py and build_github_social.py, whose pictures are copied to the rep
 One family: the frame (dark square, halo, emerald hexagon with a gold rim) is taken from icon_krizygisk.svg,
 which KriZygisk docs/banner/build_icon.py draws. Inside it stands one lodge symbol per project:
   kernel       a chip with gold legs around a cut emerald, the raised K on it
-  krisufs      the all-seeing eye in front of the radiant triangle; the iris is the group class="iris",
+  krisusfs      the all-seeing eye in front of the radiant triangle; the iris is the group class="iris",
                behind the lids, so the animated cover can make it look around
   krintegrity  a key with an emerald bow in the gate of the Royal Arch, its keystone above
   krizygisk    square and compasses with the double helix (its own repository)
@@ -109,7 +109,7 @@ def kernel():
                 rods(drop(traces)), drop(legs), drop(body + letter))
 
 
-def krisufs():
+def krisusfs():
     ex, ey = 128, 141                    # the eye
     glory = ""
     for i in range(-5, 6):               # rays from behind the triangle, long and short by turns
@@ -173,9 +173,9 @@ def main():
     if len(sys.argv) not in (1, 3):
         raise SystemExit(__doc__)
     roots = [pathlib.Path(p).resolve() for p in sys.argv[1:]]
-    out = {HERE / "icon_kernel.svg": kernel(), HERE / "icon_krisufs.svg": krisufs(), HERE / "icon_krintegrity.svg": krintegrity()}
+    out = {HERE / "icon_kernel.svg": kernel(), HERE / "icon_krisusfs.svg": krisusfs(), HERE / "icon_krintegrity.svg": krintegrity()}
     if roots:
-        out |= {roots[0] / "webroot/icon.svg": krisufs(), roots[1] / "webroot/icon.svg": krintegrity(), roots[1] / "docs/store/icon.svg": krintegrity()}
+        out |= {roots[0] / "webroot/icon.svg": krisusfs(), roots[1] / "webroot/icon.svg": krintegrity(), roots[1] / "docs/store/icon.svg": krintegrity()}
     for path, svg in out.items():
         if not path.parent.is_dir():
             raise SystemExit(f"no such directory: {path.parent}")

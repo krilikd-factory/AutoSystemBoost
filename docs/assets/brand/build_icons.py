@@ -3,7 +3,7 @@
 
 usage: python3 build_icons.py [KRIZYGISK_ROOT]     (run from this directory)
 
-Renders icon_kernel.svg, icon_krisufs.svg, icon_krizygisk.svg and icon_krintegrity.svg to 256 px PNGs with
+Renders icon_kernel.svg, icon_krisusfs.svg, icon_krizygisk.svg and icon_krintegrity.svg to 256 px PNGs with
 the rounded corners of icon_asb.png (its alpha channel), so the five icons are tiles of one size and one
 corner radius. With KRIZYGISK_ROOT its module/src/webroot/icon.svg is copied here first; the other three
 marks are drawn by build_marks.py.
@@ -39,7 +39,7 @@ def main():
     corners = Image.open(HERE / "icon_asb.png").convert("RGBA").split()[3]
     assert corners.size == (SIZE, SIZE)
     with tempfile.TemporaryDirectory() as tmp:
-        for key in ("kernel", "krisufs", "krizygisk", "krintegrity"):
+        for key in ("kernel", "krisusfs", "krizygisk", "krintegrity"):
             shot = pathlib.Path(tmp) / f"{key}.png"
             subprocess.run(["node", "-e", SHOT, str(HERE / f"icon_{key}.svg"), str(shot), str(SIZE)], check=True)
             im = Image.open(shot).convert("RGBA")

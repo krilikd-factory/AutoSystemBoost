@@ -311,12 +311,13 @@ lk_stack_snapshot() {  # tag
       echo "krizygisk_module=absent"
     fi
     # The rest of the stack by what is installed; the two of our own are named when absent too.
-    for _sn_k in krisufs krintegrity teesim tricky_store playintegrityfork; do
+    # krisufs is the id KriSUSFS had up to v0.1.3.
+    for _sn_k in krisusfs krisufs krintegrity teesim tricky_store playintegrityfork; do
       if [ -r "$LKS_MODS/$_sn_k/module.prop" ]; then
         if [ -e "$LKS_MODS/$_sn_k/disable" ]; then _sn_v=disabled; else _sn_v=enabled; fi
         echo "stack_module.$_sn_k=$(lks_kv "$LKS_MODS/$_sn_k/module.prop" version) code=$(lks_kv "$LKS_MODS/$_sn_k/module.prop" versionCode) $_sn_v"
       else
-        case "$_sn_k" in krisufs|krintegrity) echo "stack_module.$_sn_k=absent" ;; esac
+        case "$_sn_k" in krisusfs|krintegrity) echo "stack_module.$_sn_k=absent" ;; esac
       fi
     done
     echo "monitor_mode=$(cat "$_sn_w/monitor_mode" 2>/dev/null)"

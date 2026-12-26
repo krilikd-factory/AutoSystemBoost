@@ -5,13 +5,13 @@ and the links, so the organization banner, the profile header, the stack diagram
 link rows and the Social previews all repeat the same words.
 
 The order is the order of the layers on the phone, bottom to top, and the install order too, 1 to 5:
-KRILIKD Kernel -> KriSUFS -> KriZygisk -> KRINTEGRITY -> AutoSystemBoost.
-Only the kernel has to be first (it ships the SUSFS KriSUFS needs, and is booted once). The four modules
+KRILIKD Kernel -> KriSUSFS -> KriZygisk -> KRINTEGRITY -> AutoSystemBoost.
+Only the kernel has to be first (it ships the SUSFS KriSUSFS needs, and is booted once). The four modules
 look for each other at boot, not at install, so between them any order works: one order everywhere is the
 one people can remember.
 
 Accents: AutoSystemBoost keeps the brand emerald, KriZygisk amber, the kernel coral red.
-KRINTEGRITY takes the pale gold of its own rim and hairlines (--gold in its WebUI); KriSUFS
+KRINTEGRITY takes the pale gold of its own rim and hairlines (--gold in its WebUI); KriSUSFS
 takes the cool end of its mint HUD pushed to sky blue, far enough from the emerald to tell the two apart.
 """
 import os
@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ORG = "https://github.com/krilikd-factory"
 RAW = "https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand"
 
-ORDER = ("kernel", "krisufs", "krizygisk", "krintegrity", "asb")
+ORDER = ("kernel", "krisusfs", "krizygisk", "krintegrity", "asb")
 
 PROJECTS = {
     "kernel": {
@@ -32,8 +32,8 @@ PROJECTS = {
         "sub": "GKI · KernelSU-Next · SUSFS", "pill": "GKI · KernelSU-Next",
         "tone": "#f2706a", "chip": "#fde1de", "label": "#fca29c", "card0": "#2e1413", "card1": "#130808",
     },
-    "krisufs": {
-        "name": "KriSUFS", "short": "KriSUFS", "repo": ORG + "/KriSUFS", "icon": "icon_krisufs.png",
+    "krisusfs": {
+        "name": "KriSUSFS", "short": "KriSUSFS", "repo": ORG + "/KriSUSFS", "icon": "icon_krisusfs.png",
         "role": "ROOT HIDING", "word": "SUSFS",
         "en": "Lean SUSFS root hiding for KernelSU: mounts, paths, maps, uname",
         "ru": "Лёгкое скрытие root на SUSFS для KernelSU: монтирования, пути, maps, uname",

@@ -8,7 +8,7 @@ Each cover is the project's own banner (docs/assets/banner.png; KriZygisk: docs/
 the Telegram release banner with the feature pills, written to readme-cover.svg; not the module
 card cover banner.png) with light that moves over it. Under it goes one shared strip, "one system":
 the five projects as cards in the order of the layers on the phone (projects.py) - KRILIKD Kernel,
-KriSUFS, KriZygisk, KRINTEGRITY, AutoSystemBoost - joined by running arrows, and AutoSystemBoost's
+KriSUSFS, KriZygisk, KRINTEGRITY, AutoSystemBoost - joined by running arrows, and AutoSystemBoost's
 path back to the kernel (wakeup blocker, Re-Kernel, SDP 900), with the project of that README lit.
 Writes docs/assets/readme-banner.svg (the banner) and docs/assets/readme-stack-1..5.svg (the strip,
 cut into five equal tiles, one per project) in each repository. Links inside an SVG shown through
@@ -19,10 +19,10 @@ The README gives every piece align="top" (vertical-align: top): without it each 
 room for text descenders and a gap opens between the banner and the strip. The banner has only its
 top corners rounded and the strip only its bottom ones, so the six images read as one cover.
 
---row writes only the five tiles for project KEY (kernel, krisufs, krizygisk, krintegrity, asb)
+--row writes only the five tiles for project KEY (kernel, krisusfs, krizygisk, krintegrity, asb)
 into OUT_DIR: for a repository that keeps its own banner. The strip then stands alone, all four
 corners rounded; with --attached it has square top corners and joins a banner of this generator
-above it. The covers of KRINTEGRITY and KriSUFS are built with their strips by build_module_covers.py.
+above it. The covers of KRINTEGRITY and KriSUSFS are built with their strips by build_module_covers.py.
 Rename the files when the design changes: GitHub's image proxy may keep serving an old file
 (the three-card strip was readme-link-1..3.svg).
 
@@ -63,7 +63,7 @@ def jpeg_uri(path, size, quality=80, bg=(4, 20, 15)):
 
 ICONS = {k: jpeg_uri(HERE / PROJECTS[k]["icon"], (160, 160), 86) for k in ORDER}
 
-SUBS = {"kernel": "GKI · KernelSU-Next · SUSFS", "krisufs": "SUSFS root hiding", "krizygisk": "Zygisk + ZN API · hiding",
+SUBS = {"kernel": "GKI · KernelSU-Next · SUSFS", "krisusfs": "SUSFS root hiding", "krizygisk": "Zygisk + ZN API · hiding",
         "krintegrity": "Play Integrity · TEE", "asb": "Smart mode · DSP · thermal"}
 NODES = tuple((k, TILE_W / 2 + i * TILE_W, PROJECTS[k]["name"], SUBS[k]) for i, k in enumerate(ORDER))  # key, centre x, name, line
 

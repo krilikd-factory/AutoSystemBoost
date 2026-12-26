@@ -8,7 +8,7 @@ One SVG, shown on GitHub through <img>: no scripts, no external files or fonts. 
 SMIL inside the SVG (a gold shine sweeping each disc, slowly turning rays, the eye's pulse),
 staggered so the medals never flash at once. Each medal names a real project: the founder's
 medal, one for each of the five projects in the order of the layers (projects.py), and the
-reference device. Two rows, four and three. The medals of KRINTEGRITY and KriSUFS carry the
+reference device. Two rows, four and three. The medals of KRINTEGRITY and KriSUSFS carry the
 modules' own marks (icon_<key>.svg), placed as drawn.
 """
 import math
@@ -26,7 +26,7 @@ MEDALS = [
     # (key, emblem, motto on the ring, title, subtitle)
     ("arch", "compass", "ORDO AB CHAO", "GRAND ARCHITECT", "Founder · KRILIKD Factory"),
     ("eye", "eye", "LUX E TENEBRIS", "ALL-SEEING KERNEL", "KRILIKD Kernel · OnePlus 15"),
-    ("ward", "krisufs", "VIDET · NON VIDETUR", "THE WARDED EYE", "KriSUFS · SUSFS root hiding"),
+    ("ward", "krisusfs", "VIDET · NON VIDETUR", "THE WARDED EYE", "KriSUSFS · SUSFS root hiding"),
     ("pill", "pillars", "AUDI · VIDE · TACE", "KEEPER OF THE PILLARS", "KriZygisk · every root manager"),
     ("key", "krintegrity", "CLAVIS AUREA", "KEEPER OF THE KEY", "KRINTEGRITY · Play Integrity"),
     ("star", "star", "FIAT LUX", "MASTER OF LIGHT", "AutoSystemBoost · Smart"),
@@ -65,7 +65,7 @@ def dentils(cx, cy, r, n):
 def emblem(kind, cx, cy, i):
     gs = 'stroke="url(#gold)" stroke-linecap="round" stroke-linejoin="round"'
     g = 'fill="none" ' + gs
-    if kind in ("krisufs", "krintegrity"):
+    if kind in ("krisusfs", "krintegrity"):
         # the module's own mark, as drawn: the emerald hexagon with the gold rim on the medal's field
         size = 148
         return (f'<svg x="{f(cx - size / 2)}" y="{f(cy - size / 2)}" width="{size}" height="{size}" viewBox="0 0 256 256">'

@@ -2,16 +2,16 @@
 """Builds stack.svg - the "One system" banner of the profile README.
 
 The five projects are drawn as the layers they occupy on the phone, bottom to top:
-KRILIKD Kernel in kernel space, KriSUFS driving the kernel's SUSFS, KriZygisk in Zygote,
+KRILIKD Kernel in kernel space, KriSUSFS driving the kernel's SUSFS, KriZygisk in Zygote,
 KRINTEGRITY as the owner of attestation, AutoSystemBoost as the system service under the
 apps - with what passes between them and what each layer brings. Every hand-off is taken
 from the repositories:
-  kernel -> KriSUFS       the kernel ships the SUSFS that KriSUFS drives from user space
-                          (KriSUFS README, "One stack, one ecosystem"; kernel README, SUSFS row)
+  kernel -> KriSUSFS       the kernel ships the SUSFS that KriSUSFS drives from user space
+                          (KriSUSFS README, "One stack, one ecosystem"; kernel README, SUSFS row)
   kernel -> KriZygisk     the exec gate hands Zygote to KriZygisk (kernel docs/krilikd-exec-gate.md)
-  KriSUFS -> KriZygisk    sus_map of the stack's Zygisk libraries (KriSUFS config.sh
+  KriSUSFS -> KriZygisk    sus_map of the stack's Zygisk libraries (KriSUSFS config.sh
                           cfg_hide_zygisk_maps, utils.sh hide_zygisk_maps)
-  KriSUFS -> KRINTEGRITY  attestation properties are left to KRINTEGRITY (KriSUFS utils.sh
+  KriSUSFS -> KRINTEGRITY  attestation properties are left to KRINTEGRITY (KriSUSFS utils.sh
                           stack_props_owned)
   KriZygisk -> KRINTEGRITY  its Play Integrity part is a Zygisk module
                           (KRINTEGRITY krintegrity_backends/pif/zygisk)
@@ -82,7 +82,7 @@ def chips(items, x, y, maxx, th):
 
 
 # One hue per layer (projects.py): ASB keeps the brand emerald, KRINTEGRITY its pale gold,
-# KriZygisk amber, KriSUFS sky blue, the kernel a soft red. Each theme tints its card, chips,
+# KriZygisk amber, KriSUSFS sky blue, the kernel a soft red. Each theme tints its card, chips,
 # dot, role line and the arrows that leave that layer.
 THEMES = {k: PROJECTS[k] for k in ORDER}
 
@@ -99,7 +99,7 @@ LAYERS = [
         'Zygisk API v5 + ZN API v4', 'PLT: YukiPLT · LSPlt · ByteHook',
         'hiding: mounts · maps · sockets', 'crash + boot guard', 'modules by app',
         'root settings at once', 'KernelSU · APatch · Magisk', '≈770 KB']),
-    ('krisufs', '.6s', [
+    ('krisusfs', '.6s', [
         'sus-path · sus-path-loop', 'sus mounts hidden', 'sus-map: libraries on disk', 'uname spoof',
         'AVC-log spoof', 'su_compat · selinux_hide', '/sdcard hygiene', 'inotify, no idle polling', 'WebUI: RU / EN']),
     ('kernel', '0s', [
@@ -159,7 +159,7 @@ def build():
     gap_under = lambda k: bot_of(k) + GAP / 2       # the middle of the gap under card k
 
     p = []
-    p.append(f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUFS drives and hands Zygote to KriZygisk through the exec gate. KriSUFS hides mounts, paths and traces, hides module libraries on disk and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order, from the bottom up: KRILIKD Kernel, KriSUFS, KriZygisk, KRINTEGRITY, AutoSystemBoost.">
+    p.append(f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUSFS drives and hands Zygote to KriZygisk through the exec gate. KriSUSFS hides mounts, paths and traces, hides module libraries on disk and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order, from the bottom up: KRILIKD Kernel, KriSUSFS, KriZygisk, KRINTEGRITY, AutoSystemBoost.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#03100c"/><stop offset=".55" stop-color="#07131a"/><stop offset="1" stop-color="#0d0a0a"/>
@@ -224,21 +224,21 @@ def build():
     left = lambda k, src, text: (f'<text class="t l" x="{ax + 18}" y="{gap_under(k) + 4}" style="fill:{THEMES[src]["label"]}">{esc(text)}</text>')
     right = lambda k, src, text: (f'<text class="t l" x="{bx - 18}" y="{gap_under(k) + 4}" text-anchor="end" style="fill:{THEMES[src]["label"]}">{esc(text)}</text>')
     tone = lambda k: THEMES[k]['tone']
-    # kernel -> KriSUFS, next to each other
-    p.append(up_arrow(ax, top_of('kernel'), bot_of('krisufs'), tone('kernel')))
-    p.append(left('krisufs', 'kernel', 'KriSUFS drives the SUSFS built into the kernel'))
-    # kernel -> KriZygisk, past KriSUFS on the left lane
+    # kernel -> KriSUSFS, next to each other
+    p.append(up_arrow(ax, top_of('kernel'), bot_of('krisusfs'), tone('kernel')))
+    p.append(left('krisusfs', 'kernel', 'KriSUSFS drives the SUSFS built into the kernel'))
+    # kernel -> KriZygisk, past KriSUSFS on the left lane
     p.append(lane_arrow('l', mid_of('kernel'), LANE_L, gap_under('krizygisk'), ax, bot_of('krizygisk'), tone('kernel')))
     p.append(left('krizygisk', 'kernel', 'exec gate hands Zygote to KriZygisk'))
-    # KriSUFS -> KriZygisk, next to each other, on the right
-    p.append(up_arrow(bx, top_of('krisufs'), bot_of('krizygisk'), tone('krisufs')))
-    p.append(right('krizygisk', 'krisufs', "sus-map hides module libraries on disk"))
+    # KriSUSFS -> KriZygisk, next to each other, on the right
+    p.append(up_arrow(bx, top_of('krisusfs'), bot_of('krizygisk'), tone('krisusfs')))
+    p.append(right('krizygisk', 'krisusfs', "sus-map hides module libraries on disk"))
     # KriZygisk -> KRINTEGRITY, next to each other
     p.append(up_arrow(ax, top_of('krizygisk'), bot_of('krintegrity'), tone('krizygisk')))
     p.append(left('krintegrity', 'krizygisk', "Zygisk loads KRINTEGRITY's Play Integrity part"))
-    # KriSUFS -> KRINTEGRITY, past KriZygisk on the right lane
-    p.append(lane_arrow('r', mid_of('krisufs'), LANE_R, gap_under('krintegrity'), bx, bot_of('krintegrity'), tone('krisufs')))
-    p.append(right('krintegrity', 'krisufs', 'KriSUFS yields attestation properties to KRINTEGRITY'))
+    # KriSUSFS -> KRINTEGRITY, past KriZygisk on the right lane
+    p.append(lane_arrow('r', mid_of('krisusfs'), LANE_R, gap_under('krintegrity'), bx, bot_of('krintegrity'), tone('krisusfs')))
+    p.append(right('krintegrity', 'krisusfs', 'KriSUSFS yields attestation properties to KRINTEGRITY'))
     # KriZygisk -> ASB, past KRINTEGRITY on the left lane
     p.append(lane_arrow('l', box['krizygisk'][0] + 30, LANE_L, gap_under('asb'), ax, bot_of('asb'), tone('krizygisk')))
     p.append(left('asb', 'krizygisk', "Zygisk API carries ASB's in-app features"))
@@ -248,7 +248,7 @@ def build():
              f'<text class="t l" x="{X1 - 12 - rw / 2:.1f}" y="{gap_under("asb") + 4}" text-anchor="middle" style="fill:#aab6c3;font-weight:600">{rule}</text>')
     # ASB's control path back into the kernel (emerald into red), on the outer right lane
     l0, l1 = mid_of('asb'), mid_of('kernel')
-    gy = gap_under('krisufs')
+    gy = gap_under('krisusfs')
     p.append(f"""
   <path class="dash" d="M{X1} {l0} H{LANE_LOOP - 6} Q{LANE_LOOP} {l0} {LANE_LOOP} {l0 + 6} V{l1 - 6} Q{LANE_LOOP} {l1} {LANE_LOOP - 6} {l1} H{X1 + 2}" stroke="url(#loop)" stroke-width="2" fill="none" stroke-opacity=".9"/>
   <path d="M{X1 + 9} {l1 - 6} L{X1 + 1} {l1} L{X1 + 9} {l1 + 6}" fill="none" stroke="{R["tone"]}" stroke-width="2" stroke-linecap="round"/>
@@ -272,7 +272,7 @@ def build():
         y0 = rows[-1][1]
         y1 = bot_of(k) + 1 if i < len(keys) - 1 else H
         rows.append((y0, y1, [(0, W, {'krizygisk': 'kz'}.get(k, k), PROJECTS[k]['repo'], PROJECTS[k]['name'])]))
-    print(slicer.write(svg, rows, os.path.join(HERE, 'links'), 'stack5', RAW + '/links'))
+    print(slicer.write(svg, rows, os.path.join(HERE, 'links'), 'stack6', RAW + '/links'))
 
 
 if __name__ == '__main__':
