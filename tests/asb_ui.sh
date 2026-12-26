@@ -2150,6 +2150,43 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 echo "PASS asbdiag cpu sections: the loop's sections with their shares, descriptors named as such, nothing for a governor that does not publish them"
 )
 
+t_asbdiag_touch_holdouts_runtime() (
+# asbdiag says how many ticks left the touch watch out, and only when the governor counts them.
+#
+# The watch stays out of the wake set on a tick that finds the finger still down. What that
+# saves is read against the touch entry of the wake line, so the count stands on the touch
+# watch line - and a governor that put the watch back on every tick prints the line as it
+# always did, not "0 left out". The REAL lines of tools/asb_diag.sh, run against a
+# synthetic state.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+fail() { echo "FAIL asbdiag touch holdouts: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/^  _tw="\$\(grep -m1 .\^touch_watch=. / { f = 1 } f { print } f && /^  esac$/ { exit }' "$D" > "$T/b.sh"
+grep -q 'touch watch: on' "$T/b.sh" || fail "touch watch lines not found"
+sed "s#/dev/\.asb/state#$T/st#g" "$T/b.sh" > "$T/b2.sh"
+run() { { echo 'NOTE() { echo "(i) $1"; }'; cat "$T/b2.sh"; echo ':'; } > "$T/r.sh"; sh "$T/r.sh"; }
+printf 'touch_watch=1\ntouch_starts=40\ntouch_lifts=5\ntouch_holdouts=300\n' > "$T/st"
+out="$(run)"
+[ "$out" = '(i) touch watch: on · 40 touch(es) after a calm spell · 5 lifted light idle at once · 300 tick(s) left it out with the finger down' ] \
+  || fail "with the counter: $out"
+# An older governor: the line as it was.
+printf 'touch_watch=1\ntouch_starts=40\ntouch_lifts=5\n' > "$T/st"
+out="$(run)"
+[ "$out" = '(i) touch watch: on · 40 touch(es) after a calm spell · 5 lifted light idle at once' ] || fail "older state: $out"
+# A damaged value is not a count.
+printf 'touch_watch=1\ntouch_starts=40\ntouch_lifts=5\ntouch_holdouts=x\n' > "$T/st"
+out="$(run)"
+[ "$out" = '(i) touch watch: on · 40 touch(es) after a calm spell · 5 lifted light idle at once' ] || fail "unreadable counter: $out"
+# No panel: nothing to hold out.
+printf 'touch_watch=0\ntouch_holdouts=0\n' > "$T/st"
+out="$(run)"
+[ "$out" = '(i) touch watch: no direct-touch panel found - interaction is read from load and GPU only' ] || fail "no panel: $out"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo "PASS asbdiag touch holdouts: the held-out ticks stand on the touch watch line, and only when the governor counts them"
+)
+
 t_asbdiag_settings_summary_runtime() (
 # Runtime (fix159): asbdiag ends with "your settings vs what is live" - what the user changed
 # in the WebUI (name, default -> value), what the device really has (one line per live check,

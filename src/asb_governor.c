@@ -3004,11 +3004,37 @@ static void wake_keys_park(int epfd, int park) {
  * ceilings until two ticks agreed. The touchscreen says it directly. Its evdev node is
  * opened read-only (never grabbed; Android's InputReader gets every event as before) and
  * SAMPLED: in epoll only while the screen is on, and taken out again after each touch until
- * the next active tick, so a long scroll costs one extra wakeup per tick, not one per frame. */
+ * an active tick puts it back, so a long scroll costs no wakeup per frame.
+ *
+ * It is not put back on a tick that finds the finger still on the glass. The first touch
+ * after the re-arm arrived within milliseconds and woke the loop again - one more wake on
+ * every tick of a scroll - only to move a timestamp the tick's own read of the queue sets
+ * anyway. Such a touch can never be the start of an interaction: that needs more than
+ * ASB_TOUCH_RECENT_S of quiet. The watch stays out only while the newest touch is so
+ * recent that nothing arriving before the next tick could be a start (touch_rearm), so
+ * the touch that does begin after a quiet spell always finds the node in epoll.
+ *
+ * That argument needs to know WHEN the newest touch was, not when the tick read it: a
+ * queue read up to a tick late would push the quiet spell back by as much and a real
+ * start would be taken for a continuation. The events carry their own time (wall clock -
+ * no EVIOCSCLOCKID is set on this descriptor), and that is what is remembered.
+ *
+ * It also needs the tick to come when it is due. A tick more than a second late - the loop
+ * was busy - can find a start in the queue of a watch it left out. That touch is then
+ * answered when it is read, the way the wake it did not get would have answered it
+ * (touch_sample); a watch a touch took out is not judged this way, as it never was. */
 static int           g_touch_fd = -1;
 static int           g_touch_in_epoll = 0;
-static int           g_touch_rearm = 0;      /* sampled out; put back on the next active tick */
+static int           g_touch_rearm = 0;      /* sampled out; put back by an active tick */
+static int           g_touch_held = 0;       /* out because a tick left it out, not because a touch woke the loop */
 static unsigned long g_touch_starts = 0;     /* touches that began after a quiet spell */
+static time_t        g_touch_ev_first = 0;   /* event time of the first touch the last drain saw */
+static time_t        g_touch_ev_sec = 0;     /* ...and of the newest one */
+static int           g_touch_ev_clock = 0;   /* 1 while those event times agree with time() */
+static unsigned long g_touch_holdouts = 0;   /* active ticks that left the watch out of epoll */
+/* The queue is read on every active tick while the watch is out, so a touch in it is a few
+ * seconds old at most. A stamp older than this is from another clock, not from long ago. */
+#define ASB_TOUCH_STAMP_MAX_AGE_S 15
 
 static int touch_open(void) {
     for (int i = 0; i < 32; i++) {
@@ -3046,10 +3072,35 @@ static int touch_drain(int fd) {
         int n = (int)(r / (ssize_t)sizeof(iev[0]));
         for (int k = 0; k < n; k++)
             if (iev[k].type == EV_ABS ||
-                (iev[k].type == EV_KEY && iev[k].code == BTN_TOUCH && iev[k].value == 1))
+                (iev[k].type == EV_KEY && iev[k].code == BTN_TOUCH && iev[k].value == 1)) {
+#ifdef input_event_sec
+                g_touch_ev_sec = (time_t)iev[k].input_event_sec;
+#else
+                g_touch_ev_sec = (time_t)iev[k].time.tv_sec;
+#endif
+                if (!touched) g_touch_ev_first = g_touch_ev_sec;
                 touched = 1;
+            }
     }
     return touched;
+}
+
+/* When the touch the last drain saw happened, on time()'s clock.
+ *
+ * The event's own time when it can be trusted. time() may trail the precise clock the
+ * kernel stamps events with by a tick, so a stamp one second ahead is "now". Anything
+ * else - no stamp, the future, older than the queue can hold - is a kernel that stamps
+ * with another clock: the read time is used, as it always was, and the watch is then
+ * never left out of epoll on the strength of it (g_touch_ev_clock). */
+static time_t touch_seen_at(time_t now) {
+    time_t t = g_touch_ev_sec;
+    if (t == now + 1) t = now;
+    if (t > 0 && t <= now && now - t <= ASB_TOUCH_STAMP_MAX_AGE_S) {
+        g_touch_ev_clock = 1;
+        return t;
+    }
+    g_touch_ev_clock = 0;
+    return now;
 }
 
 /* Returns 1 when turning the watch on found touches queued while it was out. */
@@ -3068,7 +3119,61 @@ static int touch_watch_set(int epfd, int on) {
         g_touch_in_epoll = 0;
     }
     if (!on) g_touch_rearm = 0;
+    if (!on || g_touch_in_epoll) g_touch_held = 0;
     return queued;
+}
+
+/* A drained touch: remember when it happened. 1 when it began after a quiet spell.
+ *
+ * The quiet spell ends at the FIRST touch that was read, the newest one is what is
+ * remembered: a queue that holds a whole swipe is one start, judged where it began. */
+static int touch_note(time_t now) {
+    time_t at = touch_seen_at(now);
+    time_t began = at;
+    if (g_touch_ev_clock && g_touch_ev_first > 0 && g_touch_ev_first < at &&
+        at - g_touch_ev_first <= ASB_TOUCH_STAMP_MAX_AGE_S)
+        began = g_touch_ev_first;
+    int fresh = (g_touch_last_ts == 0 || began - g_touch_last_ts > ASB_TOUCH_RECENT_S);
+    g_touch_last_ts = at;
+    return fresh;
+}
+
+/* The watch is out of epoll: read what queued meanwhile. Touches that came while it was
+ * out still count as "touching now".
+ *
+ * Out because a touch woke the loop, they are not a start: that touch was the one judged,
+ * as before. Out because a tick left it out, a start among them was never judged - it can
+ * only be there when the next tick came more than a second late - and is answered here:
+ * the caller is on its way into the pass that reads the kick. */
+static void touch_sample(time_t now) {
+    if (g_touch_fd < 0 || g_touch_in_epoll || !touch_drain(g_touch_fd)) return;
+    if (touch_note(now) && g_touch_held) {
+        g_touch_starts++;
+        g_touch_kick = 1;
+    }
+}
+
+/* The active tick decides whether the sampled watch goes back into epoll. `tick_s` is the
+ * cadence the tick has just settled on. Returns 1 when it went back, 0 when it stays out.
+ *
+ * It stays out only when a touch arriving any time before the next tick would still be
+ * inside ASB_TOUCH_RECENT_S of the newest one - strictly, with whole seconds on both
+ * sides: at the 2 s cadence that is a newest touch in the current second, at the 6 s calm
+ * cadence never. Then the next tick reads the queue instead of the loop being woken for
+ * it. Without trustworthy event times, or with a clock that went backwards, it goes back
+ * as it always did. A watch a screen-on already put back is simply no longer pending. */
+static int touch_rearm(int epfd, time_t now, int tick_s) {
+    if (!g_touch_in_epoll && g_touch_fd >= 0 &&
+        g_touch_ev_clock && g_touch_last_ts > 0 && now >= g_touch_last_ts &&
+        (now - g_touch_last_ts) + tick_s < ASB_TOUCH_RECENT_S) {
+        g_touch_holdouts++;
+        g_touch_held = 1;
+        return 0;
+    }
+    if (touch_watch_set(epfd, 1)) (void)touch_note(now);
+    g_touch_rearm = 0;
+    g_touch_held = 0;
+    return 1;
 }
 
 static void uev_park(int epfd, int uefd) {
@@ -5455,6 +5560,9 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
          * spell, and how many of them lifted light idle on the spot. */
         fprintf(f, "touch_watch=%d\ntouch_starts=%lu\ntouch_lifts=%lu\n",
                 g_touch_fd >= 0 ? 1 : 0, g_touch_starts, g_touch_lifts);
+        /* Active ticks that found the finger still on the glass and left the watch out of
+         * epoll: each is a loop wake that did not happen (compare wake_by_src touch). */
+        fprintf(f, "touch_holdouts=%lu\n", g_touch_holdouts);
         fprintf(f, "screen_on_single_rechecks=%lu\nscreen_on_resume_chains=%lu\nscreen_on_tick_late_max_s=%ld\n",
                 g_scr_recheck_single, g_scr_resume_chains, g_scr_tick_late_max_s);
         fprintf(f, "screen_on_key_devices=%d\nscreen_on_key_hints=%lu\n", g_wake_key_n, g_wake_key_hints);
@@ -10198,6 +10306,7 @@ int main(int argc, char **argv) {
         int force_write  = 0;
         int profile_changed = 0;
         int _nontimer_fd = 0;
+        int _touch_sampled = 0;
 
         static time_t g_last_state_touch = 0;
         static time_t g_last_heartbeat   = 0;
@@ -10407,12 +10516,11 @@ int main(int argc, char **argv) {
                  *
                  * Anything above that, and GAMING, HEAVY, SUSTAINED and the camera, keep
                  * the 2-second tick: those are the states where a late decision is felt. */
-                /* Sampled touch watch back in epoll for the next touch (fix117). */
-                if (g_touch_rearm && metrics.misc.screen_on) {
-                    /* Touches that came while it was out still count as "touching now". */
-                    if (touch_watch_set(epfd, 1)) g_touch_last_ts = time(NULL);
-                    g_touch_rearm = 0;
-                }
+                /* Sampled touch watch (fix117): read what queued while it was out, before
+                 * the cadence below asks whether anyone is touching. Whether it goes back
+                 * into epoll is decided once that cadence is known. */
+                int _touch_out = g_touch_rearm && metrics.misc.screen_on;
+                if (_touch_out) { touch_sample(time(NULL)); _touch_sampled = 1; }
                 /* Not calm while the unlock lift runs (fix150): the tick that ends it must come
                  * on the 2 s cadence, not 6 s later. */
                 int calm = !metrics.misc.camera_active && !g_unlock_lift_now &&
@@ -10443,6 +10551,7 @@ int main(int argc, char **argv) {
                                 want_active, calm ? "calm" : "busy");
                     g_active_by_touch = 0;
                 }
+                if (_touch_out) (void)touch_rearm(epfd, time(NULL), g_active_interval);
             }
             else if (fd == tfd_idle) {
                 timerfd_drain(fd);
@@ -10484,15 +10593,14 @@ int main(int argc, char **argv) {
             }
             else if (g_touch_fd >= 0 && fd == g_touch_fd) {
                 g_wake_by_src[ASB_WAKE_TOUCH]++;
-                /* A touch with the screen on (fix117). Sampled: out of epoll until the
-                 * next active tick puts it back. */
+                /* A touch with the screen on (fix117). Sampled: out of epoll until an
+                 * active tick puts it back. */
                 int _touched = touch_drain(fd);
                 (void)touch_watch_set(epfd, 0);
                 g_touch_rearm = 1;
+                _touch_sampled = 1;
                 if (_touched && metrics.misc.screen_on) {
-                    time_t _tn = time(NULL);
-                    int _fresh = (g_touch_last_ts == 0 || _tn - g_touch_last_ts > ASB_TOUCH_RECENT_S);
-                    g_touch_last_ts = _tn;
+                    int _fresh = touch_note(time(NULL));
                     if (_fresh) {
                         g_touch_starts++;
                         g_touch_kick = 1;
@@ -10972,6 +11080,10 @@ int main(int argc, char **argv) {
         if (_nontimer_fd) g_governor_nontimer_wakeups++;
 
         if (need_metrics) {
+            /* While the touch watch is out of epoll the panel is read by the active tick.
+             * A pass started by anything else - a command, the display, a key - reads it
+             * too, so "touching now" is as current for it as a live watch would make it. */
+            if (g_touch_rearm && !_touch_sampled && metrics.misc.screen_on) touch_sample(time(NULL));
             /* sensor scheduler reads from session plan.
              * sensor_budget limits expensive full-mode reads per plan epoch. */
             static int g_sensor_skip = 0;

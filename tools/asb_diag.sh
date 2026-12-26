@@ -1699,8 +1699,13 @@ if [ -r "$_state" ]; then
   _tw="$(grep -m1 '^touch_watch=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
   _ts="$(grep -m1 '^touch_starts=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
   _tl="$(grep -m1 '^touch_lifts=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+  # Ticks that found the finger still down and left the watch out of the wake set: each is
+  # a wake that did not happen. Read it against the touch entry of "wakeups by source" -
+  # that is what a scroll still costs. Absent on a governor that re-armed on every tick.
+  _th="$(grep -m1 '^touch_holdouts=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+  case "$_th" in ''|*[!0-9]*) _th="" ;; esac
   case "${_tw:-}" in
-    1) NOTE "touch watch: on · ${_ts:-0} touch(es) after a calm spell · ${_tl:-0} lifted light idle at once" ;;
+    1) NOTE "touch watch: on · ${_ts:-0} touch(es) after a calm spell · ${_tl:-0} lifted light idle at once${_th:+ · $_th tick(s) left it out with the finger down}" ;;
     0) NOTE "touch watch: no direct-touch panel found - interaction is read from load and GPU only" ;;
   esac
   # How each wake was noticed. "tick" is the slow path: until then the governor is still on

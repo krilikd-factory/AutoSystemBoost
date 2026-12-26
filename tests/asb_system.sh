@@ -2409,6 +2409,10 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
   printf '#include <stdio.h>\n#include <string.h>\n#include <errno.h>\n#include <unistd.h>\n#include <fcntl.h>\n#include <sys/ioctl.h>\n#include <linux/input.h>\n#include <sys/epoll.h>\n#include <sys/socket.h>\n'
   # The display-state waiter flag (fix118) lives above the cut; 0 = not running, old behaviour.
   printf 'static volatile int g_disp_waiter_up = 0;\n'
+  # The touch watch inside the cut keeps the time of the last touch and raises the kick;
+  # both live in the FSM header, with the window they are judged on.
+  printf '#include <time.h>\n'
+  grep -E '^(#define ASB_TOUCH_RECENT_S |static time_t +g_touch_last_ts = 0;|static int +g_touch_kick = 0;)' "$ROOT/src/asb_fsm.h"
   sed -n '/^static int           g_uev_parked = 0;$/,/^static void uev_unpark(int epfd, int uefd) {$/p' "$SRC" | sed '$d'
   sed -n '/^static void uev_unpark(int epfd, int uefd) {$/,/^}$/p' "$SRC"
   cat <<'EOF'
@@ -6016,6 +6020,233 @@ mkdir "$T/d"
 out="$("$T/t" "$T/d")" || fail "$out"
 [ "$out" = OK ] || fail "$out"
 echo "PASS state publish cost: one read per live ceiling, unchanged JSON touches no file, changed/forced/over-long text is written through a temp file"
+)
+
+t_touch_watch_holdout_runtime() (
+# A finger that stays on the glass does not wake the governor once per tick.
+#
+# The sampled touch watch went back into epoll on every active tick. During a scroll the
+# next touch arrived within milliseconds and woke the loop again, only to move a timestamp
+# the tick's own read of the queue sets anyway - such a touch can never be the START of an
+# interaction, which needs more than ASB_TOUCH_RECENT_S of quiet. The watch now stays out
+# while the newest touch is in the tick's own second, and the time remembered is the
+# event's own: a queue read up to a tick late must not push the quiet spell back, or the
+# first touch after a pause would be taken for a continuation and get no lift. A tick that
+# comes late can find such a start in the queue of a watch it left out: it is answered when
+# it is read, as the wake it did not get would have answered it.
+# Executable fixture: the REAL touch_drain/touch_seen_at/touch_watch_set/touch_note/
+# touch_sample/touch_rearm cut out of asb_governor.c, driven through a pipe carrying
+# input events with chosen times and a real epoll set.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"; F="$ROOT/src/asb_fsm.h"
+fail() { echo "FAIL touch watch holdout: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+
+# --- the loop uses them -------------------------------------------------------------------
+sed -n '/^    while (g_running) {$/,/^    }$/p' "$G" > "$T/loop.c"
+sed -n '/^            if (fd == tfd_active) {$/,/^            else if (fd == tfd_idle) {$/p' "$T/loop.c" > "$T/tick.c"
+[ -s "$T/tick.c" ] || fail "active tick branch not found"
+awk '
+  /touch_sample\(time\(NULL\)\); _touch_sampled = 1;/ { s = NR }
+  /^                int calm = / { c = NR }
+  /g_active_interval = want_active;/ { a = NR }
+  /if \(_touch_out\) \(void\)touch_rearm\(epfd, time\(NULL\), g_active_interval\);/ { r = NR }
+  END { exit !(s && c && a && r && s < c && c < a && a < r) }
+' "$T/tick.c" || fail "the tick must read the queue before judging calm and decide the re-arm on the settled cadence"
+grep -q 'touch_watch_set(epfd, 1)' "$T/tick.c" && fail "the tick still puts the watch back unconditionally"
+grep -q 'int _fresh = touch_note(time(NULL));' "$T/loop.c" || fail "a touch wake does not use the event time"
+grep -q 'if (g_touch_rearm && !_touch_sampled && metrics.misc.screen_on) touch_sample(time(NULL));' "$T/loop.c" \
+  || fail "a pass not started by the tick does not read the held-out watch"
+grep -q 'touch_holdouts=%lu' "$G" || fail "held-out ticks are not published"
+
+# --- the watch itself ---------------------------------------------------------------------
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP touch watch holdout runtime: no C compiler (wiring checked)"; exit 0; }
+_a="$(grep -n '^static int           g_touch_fd = -1;' "$G" | cut -d: -f1)"
+_b="$(awk '/^static int touch_rearm\(/{f=1} f&&/^}/{print NR; exit}' "$G")"
+[ -n "$_a" ] && [ -n "$_b" ] || fail "touch watch code not found"
+sed -n "${_a},${_b}p" "$G" | sed '/^static int touch_open(void) {$/,/^}$/d' > "$T/w.c"
+grep '^#define ASB_TOUCH_RECENT_S ' "$F" > "$T/recent.h" || fail "ASB_TOUCH_RECENT_S not found"
+cat > "$T/t.c" <<'X'
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/epoll.h>
+#include <linux/input.h>
+#include "recent.h"
+static time_t g_touch_last_ts = 0;
+static int    g_touch_kick = 0;
+#include "w.c"
+#define B 1000000   /* a synthetic wall-clock second */
+static int W;
+static void touch_at(long sec) {
+    struct input_event e[2]; memset(e, 0, sizeof(e));
+    e[0].type = EV_ABS; e[0].code = ABS_MT_POSITION_X; e[0].value = 300; e[0].input_event_sec = sec;
+    e[1].type = EV_SYN; e[1].code = SYN_REPORT; e[1].input_event_sec = sec;
+    if (write(W, e, sizeof(e)) != (ssize_t)sizeof(e)) perror("write");
+}
+static int ready(int ep, int fd) {
+    struct epoll_event e[4];
+    int n = epoll_wait(ep, e, 4, 30);
+    for (int i = 0; i < n; i++) if (e[i].data.fd == fd) return 1;
+    return 0;
+}
+/* The loop's touch branch: drain, take the watch out, note the touch. */
+static int wake(int ep, time_t now) {
+    int touched = touch_drain(g_touch_fd);
+    (void)touch_watch_set(ep, 0);
+    g_touch_rearm = 1;
+    return touched ? touch_note(now) : -1;
+}
+#define CHECK(c, ...) do { if (!(c)) { printf(__VA_ARGS__); printf("\n"); bad = 1; } } while (0)
+int main(void) {
+    int bad = 0, p[2];
+    if (pipe2(p, O_NONBLOCK)) return 2;
+    W = p[1];
+    int ep = epoll_create1(0);
+    g_touch_fd = p[0];
+    touch_watch_set(ep, 1);
+
+    /* A touch after a quiet spell wakes the loop and is a start. */
+    touch_at(B);
+    CHECK(ready(ep, p[0]), "the first touch did not wake the loop");
+    CHECK(wake(ep, B) == 1, "the first touch was not a start");
+    CHECK(g_touch_last_ts == B && g_touch_ev_clock == 1, "the touch time is not the event's (%ld)", (long)g_touch_last_ts - B);
+
+    /* The scroll goes on. The tick lands in the same second as the newest touch: the
+     * queue is read, the watch stays out, and the next touches wake nothing. */
+    touch_at(B); touch_at(B + 1);
+    touch_sample(B + 1);
+    CHECK(g_touch_last_ts == B + 1, "the tick did not read the newest touch (%ld)", (long)g_touch_last_ts - B);
+    CHECK(touch_rearm(ep, B + 1, 2) == 0 && g_touch_in_epoll == 0 && g_touch_rearm == 1,
+          "the watch went back into epoll with the finger still down");
+    CHECK(g_touch_holdouts == 1, "the held-out tick was not counted");
+    touch_at(B + 1); touch_at(B + 2);
+    CHECK(!ready(ep, p[0]), "a held-out watch still woke the loop");
+
+    /* The finger lifted at B+2. The tick two seconds later reads the queue: the time kept
+     * is the last EVENT's, not the tick's, and the watch goes back - a touch from now on
+     * could be a start. */
+    touch_sample(B + 4);
+    CHECK(g_touch_last_ts == B + 2, "the queue read at the tick stamped the touch with the tick's time (%ld)", (long)g_touch_last_ts - B);
+    CHECK(touch_rearm(ep, B + 4, 2) == 1 && g_touch_in_epoll == 1 && g_touch_rearm == 0, "the watch was not put back after the finger lifted");
+    CHECK(!ready(ep, p[0]), "the re-arm left the queue unread");
+
+    /* Four seconds after the last touch: a start. Stamped with the tick (B+4) it would
+     * have been two seconds after "the last touch" and no start at all. */
+    touch_at(B + 6);
+    CHECK(ready(ep, p[0]), "a touch after the re-arm did not wake the loop");
+    CHECK(wake(ep, B + 6) == 1, "a touch four seconds after the last one was not a start");
+    /* ...and three seconds after is not. */
+    touch_at(B + 7);
+    touch_sample(B + 9);
+    CHECK(touch_rearm(ep, B + 9, 2) == 1, "an old touch kept the watch out");
+    touch_at(B + 10);
+    CHECK(ready(ep, p[0]) && wake(ep, B + 10) == 0, "a touch three seconds after the last one was taken for a start");
+
+    /* The boundary, in whole seconds: a touch one second old does not hold the watch out
+     * at the 2 s cadence, and nothing does at the 6 s calm cadence. */
+    touch_at(B + 12);
+    touch_sample(B + 13);
+    CHECK(g_touch_last_ts == B + 12 && touch_rearm(ep, B + 13, 2) == 1, "a touch one second old held the watch out");
+    (void)wake(ep, B + 13);                 /* out again (nothing queued: not a touch) */
+    touch_at(B + 20);
+    touch_sample(B + 20);
+    CHECK(g_touch_last_ts == B + 20 && touch_rearm(ep, B + 20, 6) == 1, "the calm cadence left the watch out for six seconds");
+
+    /* A kernel that stamps with another clock: the read time is used, as before, and the
+     * watch is never left out on the strength of it. */
+    unsigned long h0 = g_touch_holdouts;
+    (void)wake(ep, B + 20);
+    touch_at(0);
+    touch_sample(B + 30);
+    CHECK(g_touch_last_ts == B + 30 && g_touch_ev_clock == 0, "an unstamped touch was not taken at the read time");
+    CHECK(touch_rearm(ep, B + 30, 2) == 1, "the watch stayed out on a time that is not the event's");
+    (void)wake(ep, B + 30);
+    touch_at(4000);                          /* seconds since boot, not since the epoch */
+    touch_sample(B + 40);
+    CHECK(g_touch_last_ts == B + 40 && g_touch_ev_clock == 0 && touch_rearm(ep, B + 40, 2) == 1, "an uptime stamp was trusted");
+    (void)wake(ep, B + 40);
+    touch_at(B + 55);                        /* far in the future */
+    touch_sample(B + 50);
+    CHECK(g_touch_last_ts == B + 50 && g_touch_ev_clock == 0 && touch_rearm(ep, B + 50, 2) == 1, "a future stamp was trusted");
+    /* time() may trail the event clock by a tick: one second ahead is "now", and trusted. */
+    (void)wake(ep, B + 50);
+    touch_at(B + 61);
+    touch_sample(B + 60);
+    CHECK(g_touch_last_ts == B + 60 && g_touch_ev_clock == 1, "a stamp one second ahead was not taken as now");
+    CHECK(touch_rearm(ep, B + 60, 2) == 0, "a touch in the current second did not hold the watch out");
+    /* The wall clock went backwards: no hold on a touch that reads as the future. */
+    CHECK(touch_rearm(ep, B + 58, 2) == 1, "a backwards clock kept the watch out");
+    CHECK(g_touch_holdouts == h0 + 1, "holdouts %lu, want %lu", g_touch_holdouts, h0 + 1);
+
+    /* None of the queue reads so far was a start: no kick, one start counted per wake. */
+    CHECK(g_touch_kick == 0 && g_touch_starts == 0, "a queue read on time raised a kick (%d, %lu)", g_touch_kick, g_touch_starts);
+
+    /* A late tick. The watch was left out at B+100 with the finger down; the loop was then
+     * busy, and the next tick comes at B+105 instead of B+102. The touch at B+104 began
+     * after a quiet spell and found no watch to wake: it is answered when it is read. */
+    (void)wake(ep, B + 90);
+    touch_at(B + 100);
+    touch_sample(B + 100);
+    CHECK(touch_rearm(ep, B + 100, 2) == 0 && g_touch_held == 1, "the watch was not left out for the late-tick case");
+    touch_at(B + 104); touch_at(B + 105);
+    touch_sample(B + 105);
+    CHECK(g_touch_kick == 1 && g_touch_starts == 1, "a start read from a held-out watch was not answered (kick %d, starts %lu)", g_touch_kick, g_touch_starts);
+    CHECK(g_touch_last_ts == B + 105, "the late read did not keep the newest touch (%ld)", (long)g_touch_last_ts - B);
+    g_touch_kick = 0;
+    /* A swipe that was already going on when the watch was left out is one interaction,
+     * however late it is read: it began inside the window, so it is not a start. */
+    CHECK(touch_rearm(ep, B + 105, 2) == 0, "the watch was not left out again");
+    touch_at(B + 106); touch_at(B + 108); touch_at(B + 110);
+    touch_sample(B + 110);
+    CHECK(g_touch_kick == 0 && g_touch_starts == 1 && g_touch_last_ts == B + 110, "a continuing swipe read late was taken for a start");
+    CHECK(touch_rearm(ep, B + 110, 2) == 0 && g_touch_held == 1, "the watch was not left out a third time");
+    /* The same late read on a watch a touch took out is not judged - it never was. */
+    touch_sample(B + 112);
+    CHECK(touch_rearm(ep, B + 112, 2) == 1 && g_touch_held == 0, "the re-arm did not end the hold");
+    touch_at(B + 112);
+    CHECK(ready(ep, p[0]) && wake(ep, B + 112) == 0 && g_touch_held == 0, "a wake left the hold flag set");
+    touch_at(B + 117);
+    touch_sample(B + 117);
+    CHECK(g_touch_kick == 0 && g_touch_starts == 1 && g_touch_last_ts == B + 117, "a touch queued behind a wake was answered as a start");
+
+    /* A screen-on puts the watch back while a re-arm is pending: the tick has nothing to
+     * leave out and nothing to count, even with a touch in its own second. */
+    touch_sample(B + 117);
+    CHECK(touch_rearm(ep, B + 117, 2) == 0 && g_touch_held == 1, "the watch was not left out before the screen-on");
+    h0 = g_touch_holdouts;
+    (void)touch_watch_set(ep, 1);
+    CHECK(g_touch_in_epoll == 1 && g_touch_held == 0 && g_touch_rearm == 1, "the screen-on did not put the watch back");
+    CHECK(touch_rearm(ep, B + 117, 2) == 1 && g_touch_rearm == 0 && g_touch_holdouts == h0, "a watch already in epoll was counted as left out");
+    /* Screen off ends a hold as well. */
+    (void)wake(ep, B + 117);
+    touch_at(B + 118);
+    touch_sample(B + 118);
+    CHECK(touch_rearm(ep, B + 118, 2) == 0 && g_touch_held == 1, "the watch was not left out before the screen-off");
+    (void)touch_watch_set(ep, 0);
+    CHECK(g_touch_held == 0 && g_touch_rearm == 0, "screen-off left a hold or a re-arm pending");
+    (void)touch_watch_set(ep, 1);
+
+    /* In epoll the queue belongs to the wake path: a sample must not swallow the touch. */
+    touch_at(B + 130);
+    touch_sample(B + 130);
+    CHECK(ready(ep, p[0]), "a sample drained the queue of a live watch");
+    /* No device: harmless. */
+    g_touch_fd = -1; g_touch_in_epoll = 0;
+    touch_sample(B + 140);
+    if (!bad) printf("OK\n");
+    return bad;
+}
+X
+"$CC" -std=gnu99 -Wall -Wextra -Wno-unused-function -o "$T/t" "$T/t.c" -I"$T" 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = OK ] || fail "$out"
+echo "PASS touch watch holdout: out of epoll while the finger is down, back when it lifts, starts judged on the event's own time, a start read late is answered"
 )
 
 t_intent_backup() (

@@ -9217,18 +9217,24 @@ _a="$(grep -n '^static int           g_uev_parked = 0;' "$G" | cut -d: -f1)"
 _b="$(awk '/^static void uev_unpark\(/{f=1} f&&/^}/{print NR; exit}' "$G")"
 [ -n "$_a" ] && [ -n "$_b" ] || fail "park code not found"
 sed -n "${_a},${_b}p" "$G" | sed -e '/^static void wake_keys_open(int epfd) {$/,/^}$/d' -e '/^static int touch_open(void) {$/,/^}$/d' > "$T/p.c"
+# The touch watch inside the cut keeps the time of the last touch and raises the kick; both
+# live in the FSM header, with the window they are judged on.
+grep -E '^(#define ASB_TOUCH_RECENT_S |static time_t +g_touch_last_ts = 0;|static int +g_touch_kick = 0;)' "$ROOT/src/asb_fsm.h" > "$T/touch.h"
+[ "$(wc -l < "$T/touch.h")" -eq 3 ] || fail "touch state not found in asb_fsm.h"
 
 cat > "$T/t.c" <<'X'
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <linux/input.h>
 static volatile int g_disp_waiter_up = 0;
+#include "touch.h"
 #include "p.c"
 static int in_epoll(int ep, int fd) {
     struct epoll_event e; memset(&e, 0, sizeof(e)); e.events = EPOLLIN; e.data.fd = fd;
