@@ -91,14 +91,35 @@ _cfg() {
 # key near the end of governor.conf cost 125 ms of CPU a look, dozens of looks a pass - a field
 # phone (13R) spent 250 s more in an hour on it than with awk.
 _snap_vars() {
-  awk -v p="$1" -v q="'" '{ sub(/^[ \t]+/, "") } /^[A-Za-z0-9_]+=/ {
-    i = index($0, "="); k = substr($0, 1, i - 1); if (k in seen) next; seen[k] = 1
-    v = substr($0, i + 1); gsub(/[ \r]/, "", v); gsub(q, "", v); print p k "=" q v q }' "$2" 2>/dev/null
+  awk -v q="'" -v p1="$1" -v f1="$2" -v p2="$3" -v f2="$4" -v r1="$5" -v r2="$6" -v r3="$7" '
+    function vars(p, f,   l, i, k, v) {
+      while ((getline l < f) > 0) {
+        sub(/^[ \t]+/, "", l); if (l !~ /^[A-Za-z0-9_]+=/) continue
+        i = index(l, "="); k = substr(l, 1, i - 1); if ((p k) in seen) continue; seen[p k] = 1
+        v = substr(l, i + 1); gsub(/[ \r]/, "", v); gsub(q, "", v); print p k "=" q v q
+      }
+    }
+    function tag(t) { if (!(t in tg)) { tg[t] = 1; o = o t " " } }
+    function tags(f,   l, a, n) {
+      if (f == "") return
+      while ((getline l < f) > 0) {
+        n = split(l, a, "|"); if (n < 2 || a[1] !~ /^[a-z0-9_]+$/) continue
+        tag(a[1]); if (a[2] ~ /^[a-z0-9_]+$/) tag(a[1] "|" a[2])
+      }
+    }
+    BEGIN { o = " "; vars(p1, f1); vars(p2, f2); tags(r1); tags(r2); tags(r3); print "_au_tags=" q o q }' 2>/dev/null
 }
+# One awk for the pass: the settings and the state as variables, and which kinds of lines the
+# governor's three reports hold ("want|refresh", "opened", ...), so that a class none of them
+# mentions starts nothing.
 _snap() {
-  eval "$(_snap_vars _ac_ "$CONF")"
-  eval "$(_snap_vars _as_ "$RSTATE")"
-  _au_s6_snap="$NL$(cat "$S6" 2>/dev/null)"; _AU_SNAP=1
+  eval "$(_snap_vars _ac_ "$CONF" _as_ "$RSTATE" "$S6" "$SUM" "$S5")"
+  _AU_SNAP=1
+}
+_has() {
+  [ "${_AU_SNAP:-0}" = 1 ] || return 0
+  case "$_au_tags" in *" $1 "*) return 0 ;; esac
+  return 1
 }
 _st() {
   if [ "${_AU_SNAP:-0}" = 1 ]; then
@@ -107,27 +128,44 @@ _st() {
   fi
   sed -n "s/^$1=//p" "$RSTATE" 2>/dev/null | head -n 1 | tr -d ' \r'
 }
-_CR="$(printf '\r')"
-_rd() {
-  _rv=""; [ -r "$1" ] && read -r _rv < "$1" 2>/dev/null
-  case "$_rv" in *" "*|*"$_CR"*) printf '%s\n' "$_rv" | tr -d ' \r' ;; *) printf '%s\n' "$_rv" ;; esac
+# In Android's shell every $(function) is a fork, and a pass did about three hundred of them for
+# answers it already holds in variables. The _V* readers leave the answer in _V instead of printing
+# it; the caller uses it at once, the next reader overwrites it.
+_Vrd() {
+  _V=""; [ -r "$1" ] && { read -r _V < "$1"; } 2>/dev/null
+  case "$_V" in *[!A-Za-z0-9_./:,+-]*) _V="$(printf '%s\n' "$_V" | tr -d ' \r')" ;; esac
 }
-_key() {
+_rd() { _Vrd "$1"; printf '%s\n' "$_V"; }
+_Vcfg() {
+  if [ "${_AU_SNAP:-0}" = 1 ]; then eval "_V=\"\${_ac_$1-}\""; [ -n "$_V" ] || _V="$2"; else _V="$(_cfg "$1" "$2")"; fi
+}
+_Vst() { if [ "${_AU_SNAP:-0}" = 1 ]; then eval "_V=\"\${_as_$1-}\""; else _V="$(_st "$1")"; fi; }
+_Vnow() { _V="${_au_now:-}"; [ -n "$_V" ] || _V="$(_now)"; }
+_Vmod() { _V="${_au_mod:-}"; [ -n "$_V" ] || _V="$(_mod)"; }
+_Vlast() { _V=""; if _line "$D/last" "$1"; then _f2 "$_ln"; _V="$_fv"; fi; }
+# Field $1 of the "|" line $2.
+_Vfld() {
+  _V="$2"; _vi="$1"
+  while [ "$_vi" -gt 1 ]; do case "$_V" in *"|"*) _V="${_V#*"|"}" ;; *) _V=""; return 0 ;; esac; _vi=$((_vi - 1)); done
+  _V="${_V%%"|"*}"
+}
+_Vkey() {
+  _V_def=2
   case "$1" in
-    refresh) echo smart_refresh ;; background) echo smart_bg_apps ;; doze) echo smart_doze ;;
-    radio) echo smart_radio ;; charging) echo smart_charge_wake ;; quiet_night) echo smart_quiet_night ;;
-    unusual) echo smart_unusual ;; morning) echo smart_morning ;;
-    thermal) echo smart_thermal_point ;; zram) echo smart_zram_recomp ;; cached) echo smart_cached_procs ;; warm) echo smart_warm_start ;;
-    quiet_charge_night) echo smart_quiet_charge ;;
+    refresh) _V_key=smart_refresh; _V_def=3 ;; background) _V_key=smart_bg_apps ;; doze) _V_key=smart_doze ;;
+    radio) _V_key=smart_radio; _V_def=1 ;; charging) _V_key=smart_charge_wake ;; quiet_night) _V_key=smart_quiet_night ;;
+    unusual) _V_key=smart_unusual ;; morning) _V_key=smart_morning ;;
+    thermal) _V_key=smart_thermal_point; _V_def=3 ;; zram) _V_key=smart_zram_recomp ;; cached) _V_key=smart_cached_procs ;;
+    warm) _V_key=smart_warm_start; _V_def=3 ;; quiet_charge_night) _V_key=smart_quiet_charge ;;
   esac
 }
-_def() { case "$1" in refresh|thermal|warm) echo 3 ;; radio) echo 1 ;; *) echo 2 ;; esac; }
-_level() {
-  _lv="$(_cfg "$(_key "$1")" "$(_def "$1")")"
-  _num "$_lv" || _lv="$(_def "$1")"
-  [ "$_lv" -gt 3 ] && _lv=3
-  echo "$_lv"
+_Vlvl() {
+  _Vkey "$1"; _vd="$_V_def"
+  _Vcfg "$_V_key" "$_vd"
+  _num "$_V" || _V="$_vd"
+  [ "$_V" -le 3 ] || _V=3
 }
+_level() { _Vlvl "$1"; echo "$_V"; }
 # The line of a small "key|..." ledger whose first field is $2 (and the second $3, when given), into _ln.
 _line() {
   _ln=""; [ -s "$1" ] || return 1
@@ -137,15 +175,16 @@ _line() {
   return 1
 }
 _f2() { _fv="${1#*"|"}"; _fv="${_fv%%"|"*}"; }
-_days() { if _line "$D/ladder" "$1"; then _f2 "$_ln"; case "$_fv" in ''|*[!0-9]*) echo 0 ;; *) echo "$_fv" ;; esac; else echo 0; fi; }
-_trust() { [ "$(_cfg smart_trust 0)" = 1 ]; }
-_eff() {
-  _el="$(_level "$1")"
-  [ "$_el" -le 1 ] && { echo "$_el"; return 0; }
-  _trust && { echo "$_el"; return 0; }
-  _ed="$(_days "$1")"; _num "$_ed" || _ed=0
-  [ "$_ed" -ge "$REPORT_DAYS" ] && echo "$_el" || echo 1
+_Vdays() { _V=0; if _line "$D/ladder" "$1"; then _f2 "$_ln"; case "$_fv" in ''|*[!0-9]*) ;; *) _V="$_fv" ;; esac; fi; }
+_days() { _Vdays "$1"; echo "$_V"; }
+_trust() { _Vcfg smart_trust 0; [ "$_V" = 1 ]; }
+_Veff() {
+  _Vlvl "$1"; _el="$_V"
+  [ "$_el" -gt 1 ] || return 0
+  if ! _trust; then _Vdays "$1"; [ "$_V" -ge "$REPORT_DAYS" ] || _el=1; fi
+  _V="$_el"
 }
+_eff() { _Veff "$1"; echo "$_V"; }
 _limit() { _trust && { echo 10; return 0; }; _dl="$(_cfg smart_daily_changes 2)"; _num "$_dl" || _dl=2; [ "$_dl" -gt 10 ] && _dl=10; echo "$_dl"; }
 
 _journal() {
@@ -183,28 +222,32 @@ _set_line() {
   _sf="$1"; _sk="$2"; _sl="$3"
   # test65: an unchanged line is not rewritten (a tick re-stored "screen|1" every pass).
   if [ -n "$_sl" ] && _line "$_sf" "$_sk" && [ "$_ln" = "$_sl" ]; then return 0; fi
-  { [ -f "$_sf" ] && awk -F'|' -v k="$_sk" '$1 != k' "$_sf"; [ -z "$_sl" ] || printf '%s\n' "$_sl"; } > "$_sf.t" 2>/dev/null && mv -f "$_sf.t" "$_sf"
+  { [ ! -f "$_sf" ] || while IFS= read -r _lx || [ -n "$_lx" ]; do
+      case "$_lx" in "$_sk"|"$_sk|"*) ;; *) printf '%s\n' "$_lx" ;; esac
+    done < "$_sf"
+    [ -z "$_sl" ] || printf '%s\n' "$_sl"; } > "$_sf.t" 2>/dev/null && mv -f "$_sf.t" "$_sf"
 }
 _get_line() { _line "$D/last" "$1" || return 0; _f2 "$_ln"; echo "$_fv"; }
 _put_last() { _set_line "$D/last" "$1" "$1|$2"; }
 
 _night() {
   NREADY=0; NSLEEP=-1; NWAKE=-1
-  _nr="$(_st night_auto_ready)"; _ns="$(_st night_sleep_min)"; _nw="$(_st night_wake_min)"
-  if [ "$_nr" = 1 ] && _num "$_ns" && _num "$_nw"; then NREADY=1; NSLEEP="$_ns"; NWAKE="$_nw"; fi
+  _Vst night_auto_ready; [ "$_V" = 1 ] || return 0
+  _Vst night_sleep_min; _ns="$_V"; _Vst night_wake_min
+  if _num "$_ns" && _num "$_V"; then NREADY=1; NSLEEP="$_ns"; NWAKE="$_V"; fi
 }
 _in_win() {
   [ "$NREADY" = 1 ] || return 1
-  _iw="$(_mod)"; _ia=$(( ($1 + 1440) % 1440 )); _ib=$(( ($2 + 1440) % 1440 ))
+  _Vmod; _iw="$_V"; _ia=$(( ($1 + 1440) % 1440 )); _ib=$(( ($2 + 1440) % 1440 ))
   if [ "$_ia" -gt "$_ib" ]; then [ "$_iw" -ge "$_ia" ] || [ "$_iw" -lt "$_ib" ]; else [ "$_iw" -ge "$_ia" ] && [ "$_iw" -lt "$_ib" ]; fi
 }
 _hm() { printf '%02d:%02d' $(( ($1 + 1440) % 1440 / 60 )) $(( ($1 + 1440) % 60 )); }
 _plugged() {
-  for _pn in usb ac wireless dc; do [ "$(_rd "$PSYROOT/$_pn/online")" = 1 ] && return 0; done
-  case "$(_rd "$PSY/status")" in Charging|Full) return 0 ;; esac
+  for _pl in usb ac wireless dc; do _Vrd "$PSYROOT/$_pl/online"; [ "$_V" = 1 ] && return 0; done
+  _Vrd "$PSY/status"; case "$_V" in Charging|Full) return 0 ;; esac
   return 1
 }
-_screen_on() { [ "$(_st screen)" = 1 ]; }
+_screen_on() { _Vst screen; [ "$_V" = 1 ]; }
 _energy() {
   if [ -r "$KE" ]; then
     _ke="$(awk -F= '$1 == "contract" { c = $2 } $1 == "source" { s = $2 } $1 == "sleep_uah" { a = $2; n++ } $1 == "awake_uah" { b = $2; n++ }
@@ -226,7 +269,7 @@ _aod() {
 _alarm_read() {
   _ar="$(_get_line alarm_read)"; _num "$_ar" || _ar=0
   [ $(( $(_now) - _ar )) -ge 1800 ] || [ $(( $(_now) - _ar )) -lt 0 ] || return 0
-  _put_last alarm_read "$(_now)"
+  _Vnow; _put_last alarm_read "$_V"
   _t=""; command -v timeout >/dev/null 2>&1 && _t="timeout 5"
   _al="$($_t dumpsys alarm 2>/dev/null | awk '
     /[Nn]ext alarm clock|nextAlarmClock|NextAlarmClock/ { f = 1; c = 0 }
@@ -236,10 +279,11 @@ _alarm_read() {
   _num "$_al" || _al=0
   _put_last alarm "$_al"
 }
-_alarm_min() {
-  _aa="$(_get_line alarm)"; _num "$_aa" || { echo -1; return 0; }
-  [ "$_aa" -gt "$(_now)" ] && [ $(( _aa - $(_now) )) -lt 86400 ] || { echo -1; return 0; }
-  echo $(( ( $(_mod) + (_aa - $(_now)) / 60 ) % 1440 ))
+_Valarm() {
+  _Vnow; _an="$_V"; _Vlast alarm; _aa="$_V"; _V=-1
+  _num "$_aa" || return 0
+  [ "$_aa" -gt "$_an" ] && [ $(( _aa - _an )) -lt 86400 ] || return 0
+  _Vmod; _V=$(( ( _V + (_aa - _an) / 60 ) % 1440 ))
 }
 
 _proposal() {
@@ -250,10 +294,16 @@ _proposal() {
   _journal proposal "id=$_pn;class=$_pc;target=$_pt;value=$_pv;why=$_pw"
 }
 _would() {
-  _wd="$(awk -F'|' -v c="$1" -v t="$2" '$1 == c && $2 == t { print int($5 / 86400); exit }' "$D/would" 2>/dev/null)"
-  [ "$_wd" = "$(( $(_now) / 86400 ))" ] && return 0
-  _wn="$(awk -F'|' -v c="$1" -v t="$2" '$1 == c && $2 == t { print $3 + 0; exit }' "$D/would" 2>/dev/null)"; _num "$_wn" || _wn=0
-  { [ -f "$D/would" ] && awk -F'|' -v c="$1" -v t="$2" '!($1 == c && $2 == t)' "$D/would" | tail -n 40; printf '%s|%s|%s|%s|%s\n' "$1" "$2" $((_wn + 1)) "$3" "$(_now)"; } > "$D/would.t" && mv -f "$D/would.t" "$D/would"
+  _Vnow; _wt="$_V"
+  if _line "$D/would" "$1" "$2"; then
+    _wl="$_ln"; _Vfld 5 "$_wl"
+    _num "$_V" && [ $((_V / 86400)) = $((_wt / 86400)) ] && return 0
+    _Vfld 3 "$_wl"; _wn="$_V"
+  else
+    _wn=0
+  fi
+  _num "$_wn" || _wn=0
+  { [ -f "$D/would" ] && awk -F'|' -v c="$1" -v t="$2" '!($1 == c && $2 == t)' "$D/would" | tail -n 40; printf '%s|%s|%s|%s|%s\n' "$1" "$2" $((_wn + 1)) "$3" "$_wt"; } > "$D/would.t" && mv -f "$D/would.t" "$D/would"
 }
 _measuring() {
   [ "$1" = refresh ] && grep -q '^r1|[^|]*|[^|]*|testing|' "$SUM" 2>/dev/null && return 0
@@ -266,6 +316,7 @@ _auto_ok() {
   return 0
 }
 _held() {
+  [ -s "$D/held" ] || return 1
   awk -F'|' -v c="$1" -v t="$2" -v now="$(_now)" '$1 == c && $2 == t && now >= $3 && now - $3 < $4 { f = 1 } END { exit !f }' "$D/held" 2>/dev/null
 }
 _hold() {
@@ -275,7 +326,8 @@ _offer() {
   _oc="$1"; _ot="$2"; _ov="$3"; _ow="$4"
   _is_granted "$_oc" "$_ot" && return 0
   _held "$_oc" "$_ot" && return 0
-  case "$(_eff "$_oc")" in
+  _Veff "$_oc"
+  case "$_V" in
     3) if _auto_ok "$_oc"; then _grant "$_oc" "$_ot" "$_ov" smart "$_ow" auto && AUTO_DONE=1; fi ;;
     2) _proposal "$_oc" "$_ot" "$_ov" "$_ow" ;;
     1) _would "$_oc" "$_ot" "$_ow" ;;
@@ -334,12 +386,12 @@ _revoke() {
 }
 
 _doze_want() {
-  [ "$(_cfg doze_level stock)" = stock ] || return 1
+  _Vcfg doze_level stock; [ "$_V" = stock ] || return 1
   { _is_granted doze night; } || { _is_granted quiet_night night; } || return 1
   _in_win $((NSLEEP + 15)) $((NWAKE - 20)) || return 1
-  _am="$(_alarm_min)"
+  _Valarm; _am="$_V"
   if [ "$_am" -ge 0 ] 2>/dev/null; then
-    _left=$(( (_am - $(_mod) + 1440) % 1440 ))
+    _Vmod; _left=$(( (_am - _V + 1440) % 1440 ))
     [ "$_left" -gt 30 ] || return 1
   fi
   return 0
@@ -355,10 +407,11 @@ _doze_sync() {
 }
 _charge_sync() {
   _night
-  if [ "$(_cfg night_charge_enable 0)" != 1 ] && _is_granted charging wake && [ "$NREADY" = 1 ]; then
+  _Vcfg night_charge_enable 0
+  if [ "$_V" != 1 ] && _is_granted charging wake && [ "$NREADY" = 1 ]; then
     _lead="$(_get_line lead)"; _num "$_lead" || _lead=60
     _end=$(( (NWAKE - _lead + 1440) % 1440 ))
-    _am="$(_alarm_min)"
+    _Valarm; _am="$_V"
     if [ "$_am" -ge 0 ] 2>/dev/null; then
       _ae=$(( (_am - _lead - 15 + 1440) % 1440 ))
       _dE=$(( (_end - NSLEEP + 1440) % 1440 )); _dA=$(( (_ae - NSLEEP + 1440) % 1440 ))
@@ -380,7 +433,8 @@ _cx() { MODDIR="$MODDIR" ASB_CX_CONF="$CONF" ASB_CX_PSY="$PSY" ASB_CX_STATE="${D
 _hhmm() { printf '%02d%02d' $(( ($1 + 1440) % 1440 / 60 )) $(( ($1 + 1440) % 60 )); }
 _qc_sync() {
   _night
-  if [ "$(_cfg night_quiet_charge 0)" != 1 ] && _is_granted quiet_charge_night night && [ "$NREADY" = 1 ]; then
+  _Vcfg night_quiet_charge 0
+  if [ "$_V" != 1 ] && _is_granted quiet_charge_night night && [ "$NREADY" = 1 ]; then
     _qce="$(sed -n 's/^end=//p' "$D/charge_wake" 2>/dev/null | head -n 1)"
     if ! _num "$_qce"; then _lead="$(_get_line lead)"; _num "$_lead" || _lead=60; _qce=$((NWAKE - _lead - 60)); fi
     _qcl=$(( (_qce - NSLEEP + 2880) % 1440 ))
@@ -426,7 +480,8 @@ _r5_cands() {
     printf '%s|%s\n' "$_cp" "$_cw"
   done | head -n 8
 }
-_budget() { _bn="$(_get_line budget)"; _num "$_bn" || _bn=4; echo "$_bn"; }
+_Vbudget() { _Vlast budget; _num "$_V" || _V=4; }
+_budget() { _Vbudget; echo "$_V"; }
 _qn_release() {
   # V67-test14: a night that found nobody to hold leaves this file empty; "nothing to release"
   # then kept it, and a file that is there means "this night is already set up" - the quiet night
@@ -442,9 +497,10 @@ _qn_release() {
 }
 
 _tick_r1() {
-  _lr="$(_eff refresh)"
-  [ "$(_level refresh)" -ge 1 ] || return 0
+  _Vlvl refresh; [ "$_V" -ge 1 ] || return 0
   [ -s "$SUM" ] || return 0
+  _has 'want|refresh' || _has 'verdict|refresh' || return 0
+  _Veff refresh; _lr="$_V"
   grep '^want|refresh|' "$SUM" > "$D/.want" 2>/dev/null
   while IFS='|' read -r _w _c _p _k _cap; do
     _pkgok "$_p" || continue
@@ -467,8 +523,14 @@ _tick_r1() {
   rm -f "$D/.want"
 }
 _tick_r5() {
-  [ "$(_level background)" -ge 1 ] || return 0
-  _now5="$(_now)"
+  _Vlvl background; [ "$_V" -ge 1 ] || return 0
+  _Vnow; _now5="$_V"
+  # Only an app this class holds can have been opened too early.
+  _act=0
+  if [ -s "$D/granted" ]; then
+    while IFS='|' read -r _gc5 _gr5; do [ "$_gc5" = background ] && _act=$((_act + 1)); done < "$D/granted"
+  fi
+  if [ "$_act" -gt 0 ] && _has opened; then
   grep '^opened|' "$SUM" > "$D/.opened" 2>/dev/null
   while IFS='|' read -r _o _p _ts; do
     _gl="$(_granted background "$_p")"; [ -n "$_gl" ] || continue
@@ -479,9 +541,10 @@ _tick_r5() {
     _put_last budget "$_bb"; _put_last budget_rollback "$_now5"
   done < "$D/.opened"
   rm -f "$D/.opened"
-  _bb="$(_budget)"; _br="$(_get_line budget_rollback)"; _num "$_br" || _br=0
-  _bg="$(_get_line budget_grow)"; _num "$_bg" || { _bg="$_now5"; _put_last budget_grow "$_bg"; }
-  _act="$(awk -F'|' '$1 == "background"' "$D/granted" 2>/dev/null | wc -l | tr -d ' ')"
+  _act="$(awk -F'|' '$1 == "background" { n++ } END { print n + 0 }' "$D/granted" 2>/dev/null)"; _num "$_act" || _act=0
+  fi
+  _Vbudget; _bb="$_V"; _Vlast budget_rollback; _br="$_V"; _num "$_br" || _br=0
+  _Vlast budget_grow; _bg="$_V"; _num "$_bg" || { _bg="$_now5"; _put_last budget_grow "$_bg"; }
   if [ "$_act" -ge "$_bb" ] && [ $((_now5 - _br)) -ge 604800 ] && [ $((_now5 - _bg)) -ge 604800 ] && [ "$_bb" -lt 8 ]; then
     _bb=$((_bb + 1)); _put_last budget "$_bb"; _put_last budget_grow "$_now5"
     _journal verdict "class=background;budget=$_bb;why=no_rollback_7d" || true
@@ -502,10 +565,12 @@ _tick_night() {
   # (the governor is still learning after a restart, or it lost the window) lets go of what
   # the last one holds - the night Doze, the charge window and the quiet-night apps stayed held
   # into the day until the window was learned again.
-  if [ "$(_cfg doze_level stock)" != stock ]; then
+  _Vcfg doze_level stock
+  if [ "$_V" != stock ]; then
     _is_granted doze night && _revoke doze night restore user_setting user
   fi
-  if [ "$(_cfg night_charge_enable 0)" = 1 ]; then
+  _Vcfg night_charge_enable 0
+  if [ "$_V" = 1 ]; then
     _is_granted charging wake && _revoke charging wake restore user_setting user
   fi
   if [ "$NREADY" != 1 ]; then
@@ -514,14 +579,17 @@ _tick_night() {
     _qn_release
     return 0
   fi
-  if [ "$(_level doze)" -ge 1 ] && [ "$(_cfg doze_level stock)" = stock ]; then
+  _Vlvl doze; _dl="$_V"; _Vcfg doze_level stock
+  if [ "$_dl" -ge 1 ] && [ "$_V" = stock ]; then
     _offer doze night fast learned_sleep_window
   fi
-  if [ "$(_level charging)" -ge 1 ] && [ "$(_cfg night_charge_enable 0)" != 1 ] && ! _is_granted charging wake; then
+  _Vlvl charging; _cl="$_V"; _Vcfg night_charge_enable 0
+  if [ "$_cl" -ge 1 ] && [ "$_V" != 1 ] && ! _is_granted charging wake; then
     _ncif="$(MODDIR="$MODDIR" sh "$NCH" status 2>/dev/null | sed -n 's/^interface=//p' | head -n 1)"
     case "$_ncif" in limit|switch|mmi|mmi_psy) _offer charging wake 80 learned_wake ;; esac
   fi
-  if [ "$(_level quiet_night)" -ge 1 ]; then
+  _Vlvl quiet_night
+  if [ "$_V" -ge 1 ]; then
     _offer quiet_night night on learned_sleep_window
   fi
   _doze_sync
@@ -558,13 +626,14 @@ _tick_aa() {
 }
 
 _tick_unusual() {
-  [ "$(_level unusual)" -ge 1 ] || return 0
-  _uw="$(grep '^want|unusual|' "$S5" 2>/dev/null | head -n 1)"
-  _ud="$(printf '%s' "$_uw" | cut -d'|' -f3)"; _uy="$(printf '%s' "$_uw" | cut -d'|' -f4)"
+  _Vlvl unusual; [ "$_V" -ge 1 ] || return 0
+  _uw=""; _gu=""
+  _has 'want|unusual' && _uw="$(grep '^want|unusual|' "$S5" 2>/dev/null | head -n 1)"
+  _Vfld 3 "$_uw"; _ud="$_V"; _Vfld 4 "$_uw"; _uy="$_V"
   _num "$_ud" || _ud=""
-  _gu="$(grep '^guard|unusual|' "$S5" 2>/dev/null | head -n 1 | cut -d'|' -f3)"
+  _has 'guard|unusual' && _gu="$(grep '^guard|unusual|' "$S5" 2>/dev/null | head -n 1 | cut -d'|' -f3)"
   if _num "$_gu" && _is_granted unusual "$_gu"; then _revoke unusual "$_gu" rollback guard smart; fi
-  if [ -s "$D/granted" ]; then
+  if _line "$D/granted" unusual; then
     awk -F'|' '$1 == "unusual" { print $2 }' "$D/granted" > "$D/.un" 2>/dev/null
     while read -r _gd; do
       [ -n "$_gd" ] && [ "$_gd" != "$_ud" ] && _revoke unusual "$_gd" restore day_over smart
@@ -575,11 +644,11 @@ _tick_unusual() {
   _offer unusual "$_ud" hold "${_uy:-unusual}"
 }
 _tick_morning() {
-  [ "$(_level morning)" -ge 1 ] || return 0
+  _Vlvl morning; [ "$_V" -ge 1 ] || return 0
   _night
   [ "$NREADY" = 1 ] || return 0
   _mw="$NWAKE"
-  _am="$(_alarm_min)"
+  _Valarm; _am="$_V"
   if [ "$_am" -ge 0 ] 2>/dev/null; then
     _dA=$(( (_am - NSLEEP + 1440) % 1440 )); _dW=$(( (NWAKE - NSLEEP + 1440) % 1440 ))
     [ "$_dA" -lt "$_dW" ] && [ "$_dA" -gt 0 ] && _mw="$_am"
@@ -601,17 +670,19 @@ _tick_morning() {
 # ---- Smart V8 stage 6 ----
 _s6() {
   # The heat report is written once per pass of its own; a class it does not mention costs nothing.
-  if [ "${_AU_SNAP:-0}" = 1 ]; then case "$_au_s6_snap" in *"$NL$1|"*) ;; *) return 1 ;; esac; fi
+  _s6_has "$1" || return 1
   grep "^$1|" "$S6" 2>/dev/null
 }
+_s6_has() { case "$1" in *"|"*"|"*) _has "${1%"|"*}" ;; *) _has "$1" ;; esac; }
 _seen() {
   grep -qxF "$1" "$D/seen6" 2>/dev/null && return 0
   { [ -f "$D/seen6" ] && tail -n 199 "$D/seen6"; printf '%s\n' "$1"; } > "$D/seen6.t" 2>/dev/null && mv -f "$D/seen6.t" "$D/seen6"
   return 1
 }
 _tick_thermal() {
-  [ "$(_level thermal)" -ge 1 ] || return 0
+  _Vlvl thermal; [ "$_V" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
+  _has 'guard|thermal' || _has 'point|thermal' || _has 'want|thermal' || return 0
   _s6 'guard|thermal' > "$D/.t6"
   while IFS='|' read -r _x _c _p _gw; do
     _pkgok "$_p" || continue
@@ -635,12 +706,13 @@ _tick_thermal() {
   rm -f "$D/.t6"
 }
 _tick_qcn() {
-  [ "$(_level quiet_charge_night)" -ge 1 ] || return 0
+  _Vlvl quiet_charge_night; [ "$_V" -ge 1 ] || return 0
   if ! _qc_sup; then
     _is_granted quiet_charge_night night && _revoke quiet_charge_night night restore unsupported smart
     return 0
   fi
-  if [ "$(_cfg night_quiet_charge 0)" = 1 ]; then
+  _Vcfg night_quiet_charge 0
+  if [ "$_V" = 1 ]; then
     _is_granted quiet_charge_night night && _revoke quiet_charge_night night restore user_setting user
     return 0
   fi
@@ -659,11 +731,12 @@ _tick_qcn() {
 }
 _zram_night() { echo $(( ( $(_now) - 43200 ) / 86400 )); }
 _tick_zram() {
-  [ "$(_level zram)" -ge 1 ] || return 0
+  _Vlvl zram; [ "$_V" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
-  _zg="$(_s6 'guard|zram|night' | head -n 1 | cut -d'|' -f4)"
+  _zg=""; _zw=""
+  _s6_has 'guard|zram|night' && _zg="$(_s6 'guard|zram|night' | head -n 1 | cut -d'|' -f4)"
   if [ -n "$_zg" ] && _is_granted zram night; then _revoke zram night rollback "guard;$_zg" smart; return 0; fi
-  _zw="$(_s6 'want|zram|night' | head -n 1)"
+  _s6_has 'want|zram|night' && _zw="$(_s6 'want|zram|night' | head -n 1)"
   if [ -z "$_zw" ]; then
     _is_granted zram night && _revoke zram night restore hidden smart
     return 0
@@ -689,7 +762,7 @@ _tick_zram() {
   fi
 }
 _tick_cached() {
-  [ "$(_level cached)" -ge 1 ] || return 0
+  _Vlvl cached; [ "$_V" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
   if [ -f "$D/cached_hidden" ]; then
     _is_granted cached procs && _revoke cached procs restore does_not_hold smart
@@ -704,7 +777,8 @@ _tick_cached() {
       *) return 0 ;;
     esac
   fi
-  _cg="$(_s6 'guard|cached|procs' | head -n 1 | cut -d'|' -f4)"
+  _cg=""; _cw=""
+  _s6_has 'guard|cached|procs' && _cg="$(_s6 'guard|cached|procs' | head -n 1 | cut -d'|' -f4)"
   if [ -n "$_cg" ] && _is_granted cached procs; then _revoke cached procs rollback "guard;$_cg" smart; return 0; fi
   if _is_granted cached procs; then
     _cv="$(ASB_CP_DIR="$D" sh "$CPS" verify 2>/dev/null | tail -n 1)"
@@ -716,20 +790,21 @@ _tick_cached() {
     esac
     return 0
   fi
-  _cw="$(_s6 'want|cached|procs' | head -n 1)"
+  _s6_has 'want|cached|procs' && _cw="$(_s6 'want|cached|procs' | head -n 1)"
   [ -n "$_cw" ] || return 0
   _cn="$(printf '%s' "$_cw" | cut -d'|' -f4)"; _num "$_cn" || return 0
   _offer cached procs "$_cn" "$(printf '%s' "$_cw" | cut -d'|' -f5)"
 }
 _tick_warm() {
-  [ "$(_level warm)" -ge 1 ] || return 0
+  _Vlvl warm; [ "$_V" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
-  _wg="$(_s6 'guard|warm|apps' | head -n 1 | cut -d'|' -f4)"
+  _wg=""
+  _s6_has 'guard|warm|apps' && _wg="$(_s6 'guard|warm|apps' | head -n 1 | cut -d'|' -f4)"
   if [ -n "$_wg" ] && _is_granted warm apps; then _revoke warm apps rollback "guard;$_wg" smart; return 0; fi
-  _s6 'want|warm|apps' | grep -q . && _offer warm apps prefetch trusted_next_app
+  _s6_has 'want|warm|apps' && _s6 'want|warm|apps' | grep -q . && _offer warm apps prefetch trusted_next_app
   _wl="${ASB_PF_WARM_LOG:-$D/warm_log}"
   [ -s "$_wl" ] || return 0
-  _we="$(_get_line warm_effect)"; _num "$_we" || _we=0
+  _Vlast warm_effect; _we="$_V"; _num "$_we" || _we=0
   [ $(( $(_now) - _we )) -ge 1800 ] || [ $(( $(_now) - _we )) -lt 0 ] || return 0
   _put_last warm_effect "$(_now)"
   MODDIR="$MODDIR" ASB_PF_WARM_LOG="$_wl" sh "$PREFETCH" effect >/dev/null 2>&1
@@ -746,7 +821,7 @@ _tick_warm() {
 _meter() {
   _night
   _mi=0; _in_win "$NSLEEP" "$NWAKE" && _mi=1
-  _mo="$(cat "$D/meter" 2>/dev/null)"
+  _mo=""; [ -s "$D/meter" ] && _mo="$(cat "$D/meter" 2>/dev/null)"
   if [ "$_mi" = 1 ] && [ -z "$_mo" ] && ! _plugged && ! _screen_on; then
     set -- $(_energy)
     [ "$1" = none ] && return 0
@@ -796,27 +871,32 @@ _meter() {
   fi
 }
 _a8() {
-  _n8="$(_now)"; _l8="$(_get_line a8_ts)"; _num "$_l8" || _l8=0
-  _cap8="$(_rd "$PSY/capacity")"; _full=0
+  _Vnow; _n8="$_V"; _Vlast a8_ts; _l8="$_V"; _num "$_l8" || _l8=0
+  _Vrd "$PSY/capacity"; _cap8="$_V"; _full=0
   _plugged && [ "$_cap8" = 100 ] && _full=1
-  _f8="$(_get_line a8_full)"
+  _Vlast a8_full; _f8="$_V"
   _put_last a8_ts "$_n8"; _put_last a8_full "$_full"
   _dt=$((_n8 - _l8)); [ "$_dt" -gt 900 ] && _dt=900; [ "$_dt" -lt 0 ] && _dt=0
   _day=$((_n8 / 86400)); _r9=0; _is_granted charging wake && _r9=1
   _add=0; [ "$_full" = 1 ] && [ "$_f8" = 1 ] && _add="$_dt"
-  _night; _t8=""; _plugged && _in_win "$NSLEEP" "$NWAKE" && _t8="$(_rd "$PSY/temp")"
+  _night; _t8=""; _plugged && _in_win "$NSLEEP" "$NWAKE" && { _Vrd "$PSY/temp"; _t8="$_V"; }
   _num "$_t8" || _t8=""
+  # Most passes add nothing to a day that already has its row.
+  if [ "$_add" = 0 ] && [ -z "$_t8" ] && _line "$D/a8" "$_day"; then
+    [ "$_r9" = 0 ] && return 0
+    _Vfld 5 "$_ln"; [ "$_V" = 1 ] && return 0
+  fi
   { [ -f "$D/a8" ] && cat "$D/a8"; } | awk -F'|' -v OFS='|' -v d="$_day" -v a="$_add" -v t="$_t8" -v r="$_r9" '
     $1 == d { $2 += a; if (t != "") { $3 += t; $4 += 1; }; if (r) $5 = 1; f = 1; }
     { print }
     END { if (!f) print d, a + 0, (t != "" ? t : 0), (t != "" ? 1 : 0), r }' | tail -n 28 > "$D/a8.t" && mv -f "$D/a8.t" "$D/a8"
 }
 _r9_guard() {
-  _pn="$(_plugged && echo 1 || echo 0)"; _pp="$(_get_line plug)"
+  _pn=0; _plugged && _pn=1; _Vlast plug; _pp="$_V"
   _put_last plug "$_pn"
   if [ "$_pp" = 0 ] && [ "$_pn" = 1 ]; then _put_last plug_soc "$(_rd "$PSY/capacity")"; _put_last plug_ts "$(_now)"; _alarm_read; fi
   if [ "$_pp" = 1 ] && [ "$_pn" = 1 ]; then
-    _c9="$(_rd "$PSY/capacity")"; _c0="$(_get_line rate_soc)"; _t0="$(_get_line rate_ts)"
+    _Vrd "$PSY/capacity"; _c9="$_V"; _Vlast rate_soc; _c0="$_V"; _Vlast rate_ts; _t0="$_V"
     if _num "$_c9" && _num "$_c0" && _num "$_t0" && [ "$_c9" -gt "$_c0" ] && [ "$_c9" -lt 100 ]; then
       _mn=$(( ($(_now) - _t0) / 60 ))
       if [ "$_mn" -ge 10 ]; then
@@ -845,24 +925,26 @@ _r9_guard() {
 # and the user's own wifi_powersave choice revokes it.
 _radio_sync() {
   _rq=0
-  if _is_granted radio screen_off && [ "$(_cfg wifi_powersave off)" = off ]; then
-    case "$(_st no_experiment)" in call|tethering) ;; *) _rq=1 ;; esac
+  if _is_granted radio screen_off && { _Vcfg wifi_powersave off; [ "$_V" = off ]; }; then
+    _Vst no_experiment
+    case "$_V" in call|tethering) ;; *) _rq=1 ;; esac
   fi
-  if [ "$_rq" = 1 ]; then [ -f "$D/radio_wifi" ] || echo "since=$(_now)" > "$D/radio_wifi"; else rm -f "$D/radio_wifi"; fi
+  if [ "$_rq" = 1 ]; then [ -f "$D/radio_wifi" ] || echo "since=$(_now)" > "$D/radio_wifi"; elif [ -f "$D/radio_wifi" ]; then rm -f "$D/radio_wifi"; fi
   return 0
 }
 _r8() {
-  if [ "$(_cfg wifi_powersave off)" != off ] && _is_granted radio screen_off; then _revoke radio screen_off restore user_setting user; fi
+  _Vcfg wifi_powersave off
+  if [ "$_V" != off ] && _is_granted radio screen_off; then _revoke radio screen_off restore user_setting user; fi
   _radio_sync
-  [ "$(_level radio)" -ge 1 ] || return 0
+  _Vlvl radio; [ "$_V" -ge 1 ] || return 0
   _screen_on && return 0
   _wf=0
-  for _ni in "$NETD"/wlan*; do [ "$(_rd "$_ni/operstate")" = up ] && _wf=1; done
+  for _ni in "$NETD"/wlan*; do _Vrd "$_ni/operstate"; [ "$_V" = up ] && _wf=1; done
   [ "$_wf" = 1 ] || return 0
-  _ne="$(_st no_experiment)"
-  _day=$(( $(_now) / 86400 ))
-  _ps=0; [ "$(_cfg wifi_powersave off)" = off ] && _ps=1
-  _lt=0; [ "$(_cfg net_screen_off_lte 0)" = 0 ] && _lt=1
+  _Vst no_experiment; _ne="$_V"
+  _Vnow; _day=$((_V / 86400))
+  _ps=0; _Vcfg wifi_powersave off; [ "$_V" = off ] && _ps=1
+  _lt=0; _Vcfg net_screen_off_lte 0; [ "$_V" = 0 ] && _lt=1
   _bc=0; [ "$_ne" = call ] && _bc=1
   _bt=0; [ "$_ne" = tethering ] && _bt=1
   [ "$_bc$_bt" != 00 ] && { _ps=0; _lt=0; }
@@ -873,9 +955,9 @@ _r8() {
   return 0
 }
 _ladder() {
-  _today=$(( $(_now) / 86400 ))
+  _Vnow; _today=$((_V / 86400))
   for _c in $CLASSES; do
-    [ "$(_level "$_c")" -ge 1 ] || continue
+    _Vlvl "$_c"; [ "$_V" -ge 1 ] || continue
     _ld=""; _lday=""
     if _line "$D/ladder" "$_c"; then _f2 "$_ln"; _ld="$_fv"; _lday="${_ln#*"|"}"; _lday="${_lday#*"|"}"; _lday="${_lday%%"|"*}"; fi
     _num "$_ld" || _ld=0
@@ -885,15 +967,24 @@ _ladder() {
 }
 _tick_levels() {
   [ -s "$D/granted" ] || return 0
+  _tl=0
+  while IFS='|' read -r _vc _vt _vx; do _Vlvl "$_vc"; [ "$_V" -ge 2 ] || _tl=1; done < "$D/granted"
+  [ "$_tl" = 1 ] || return 0
+  # A copy, since _revoke rewrites the list.
   cut -d'|' -f1,2 "$D/granted" > "$D/.lv" 2>/dev/null
   while IFS='|' read -r _vc _vt; do
-    [ "$(_level "$_vc")" -ge 2 ] || _revoke "$_vc" "$_vt" restore user_setting user
+    _Vlvl "$_vc"; [ "$_V" -ge 2 ] || _revoke "$_vc" "$_vt" restore user_setting user
   done < "$D/.lv"
   rm -f "$D/.lv"
 }
 _expire() {
   [ -s "$D/proposals" ] || return 0
-  awk -F'|' -v OFS='|' -v now="$(_now)" '$7 == "pending" && now - $6 > 7 * 86400 { $7 = "expired" } { print }' "$D/proposals" | tail -n 60 > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
+  _Vnow; _xo=0
+  while IFS='|' read -r _xi _xc _xt _xv _xw _xs _xr; do
+    [ "$_xr" = pending ] && _num "$_xs" && [ $((_V - _xs)) -gt 604800 ] && _xo=1
+  done < "$D/proposals"
+  [ "$_xo" = 1 ] || return 0
+  awk -F'|' -v OFS='|' -v now="$_V" '$7 == "pending" && now - $6 > 7 * 86400 { $7 = "expired" } { print }' "$D/proposals" | tail -n 60 > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
 }
 # V67-test14: the warm-return guard of the builds before could not tell a drop from the scatter of
 # a few returns (src/asb_guard.h) and stopped both memory levers on the phones that granted them.
@@ -911,7 +1002,7 @@ _rel14() {
 }
 _tick() {
   [ -f "$SAFE" ] && return 0
-  mkdir -p "$D" 2>/dev/null || return 0
+  [ -d "$D" ] || mkdir -p "$D" 2>/dev/null || return 0
   if ! mkdir "$D/.tick" 2>/dev/null; then
     [ -n "$(find "$D/.tick" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 0
   fi
@@ -923,7 +1014,7 @@ _tick() {
   _expire
   _tick_levels
   _night
-  _sn="$(_screen_on && echo 1 || echo 0)"; _sp="$(_get_line screen)"; _put_last screen "$_sn"
+  _sn=0; _screen_on && _sn=1; _Vlast screen; _sp="$_V"; _put_last screen "$_sn"
   [ "$_sp" = 1 ] && [ "$_sn" = 0 ] && _alarm_read
   _r9_guard
   _a8
@@ -940,7 +1031,7 @@ _tick() {
   _tick_warm
   _tick_aa
   _meter
-  _AU_SNAP=0; _au_s6_snap=""; _au_now=""; _au_mod=""
+  _AU_SNAP=0; _au_tags=""; _au_now=""; _au_mod=""
   rmdir "$D/.tick" 2>/dev/null
   return 0
 }
