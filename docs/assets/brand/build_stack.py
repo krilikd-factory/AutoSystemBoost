@@ -17,7 +17,7 @@ from the repositories:
                           (KRINTEGRITY krintegrity_backends/pif/zygisk)
   KriZygisk -> ASB        the Zygisk API carries ASB's in-app features
   ASB -> kernel           ASB steers the kernel's power features (kernel docs/asb-integration.md)
-The install order the READMEs of KRINTEGRITY and KriSUFS give is not the order of the layers,
+The install order the README of KRINTEGRITY gives is not the order of the layers,
 so the cards carry no numbers (top to bottom they read 3, 5, 2, 4, 1): it has a line of its own
 under the cards, from 1 to 5. Icons are the brand PNGs, downscaled and embedded so the SVG works from a raw URL.
 

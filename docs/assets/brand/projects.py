@@ -6,7 +6,7 @@ link rows and the Social previews all repeat the same words.
 
 The order is the order of the layers on the phone, bottom to top:
 KRILIKD Kernel -> KriSUFS -> KriZygisk -> KRINTEGRITY -> AutoSystemBoost.
-The install order is another thing and comes from the READMEs of KRINTEGRITY and KriSUFS:
+The install order is another thing and comes from the README of KRINTEGRITY:
 kernel, KriZygisk, AutoSystemBoost, KriSUFS, KRINTEGRITY last (the owner of the attestation
 properties settles over a finished base).
 

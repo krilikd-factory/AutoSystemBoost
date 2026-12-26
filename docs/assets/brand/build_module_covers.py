@@ -64,18 +64,18 @@ COVERS = {
         "label": "KRINTEGRITY, Play Integrity and keystore attestation in one module: ",
         "ring": "PLAY INTEGRITY · ATTESTATION · KEYSTORE · KEYBOX · TEE · ",
         "left": ("🏅 <b>BASIC</b> · DEVICE · STRONG", "🔐 <b>Software TEE</b> built in", "🗝️ <b>Keybox</b> · catalog + checks",
-                 "📱 <b>Pixel profile</b> · auto refresh", "🎬 <b>Widevine L1</b> · optional", "🧷 <b>Conflicts</b> resolved"),
-        "right": ("🧩 <b>Four backends</b> · one module", "🔁 <b>Two engines</b> · one active", "🎯 <b>Target list</b> manager",
-                  "🔎 <b>Live verdict</b> in WebUI", "📲 <b>KernelSU</b> · APatch · Magisk", "🤝 <b>One owner</b> of properties"),
+                 "📱 <b>Pixel profile</b> · your pick", "🎬 <b>Widevine L1</b> · Qualcomm", "🧷 <b>Known conflicts</b> handled"),
+        "right": ("🧩 <b>Four backends</b> · bundled", "🔁 <b>Two engines</b> · one active", "🎯 <b>Target list</b> · automatic",
+                  "🔎 <b>Readiness</b> in WebUI", "📲 <b>KSU</b> · APatch · Magisk", "🤝 <b>KriSUFS</b> yields props to it"),
     },
     "krisufs": {
         "title": "KriSUFS", "spacing": 4, "sub": "SUSFS · root hiding for KernelSU",
         "label": "KriSUFS, lean SUSFS root hiding for KernelSU: ",
         "ring": "MOUNTS · PATHS · MAPS · UNAME · SELINUX · AVC LOG · ",
-        "left": ("🗂️ <b>Mounts</b> · kernel umount", "📁 <b>Paths</b> · /data/adb", "🗺️ <b>Maps</b> · Zygisk libraries",
-                 "🧬 <b>uname</b> · matches the KMI", "🛡️ <b>SELinux</b> · AVC log", "🔌 <b>adb socket</b> hidden"),
-        "right": ("🪶 <b>No polling</b> · inotify", "🧼 <b>/sdcard</b> kept clean", "📝 <b>Your own</b> path lists",
-                  "🎛️ <b>WebUI</b> · three themes", "🧹 <b>Clean</b> uninstall", "🤝 <b>KRINTEGRITY</b> owns props"),
+        "left": ("🗂️ <b>Mounts</b> · kernel umount", "📁 <b>/data/adb</b> · per app", "🗺️ <b>Maps</b> · on-disk .so files",
+                 "🧬 <b>uname</b> · matches the KMI", "🛡️ <b>SELinux</b> · AVC log", "🔌 <b>adb socket</b> · per app"),
+        "right": ("🪶 <b>No idle polling</b> · inotify", "🧼 <b>/sdcard</b> cleaned at boot", "📝 <b>Your own</b> path lists",
+                  "🎛️ <b>WebUI</b> · three themes", "🧹 <b>Uninstall</b> removes its data", "🤝 <b>Yields</b> to KRINTEGRITY"),
     },
 }
 
@@ -221,17 +221,23 @@ def card(name, inter):
                       f'<g transform="translate({mx} {my}) scale({ms}) translate(-128 -128)">{mark}</g>')
 
 
-def card_title(text, inter, box=CARD_NAME, stretch=2.2, spacing=-3):
-    """The name in its box, in the glass lettering of the covers."""
-    nx, ny, nw, nh = box
-    # the title as outlines, fitted into its box: the letters are stretched up, as on KriZygisk's card; its gradient
-    # runs from y 1 to y 0, because the outlines are drawn upside down
-    size = 100
+def card_fit(text, inter, box, stretch, spacing, size=100):
+    """(kx, ky, width, height) of the name in its box: the letters are stretched up, as on KriZygisk's card."""
+    nw, nh = box[2:]
     width = inter.run(text, size, spacing)[1]
     cap = inter.font["OS/2"].sCapHeight / inter.em * size
     kx = min(nw / width, nh / cap / stretch)
     ky = min(nh / cap, kx * stretch)
-    x, base = nx + (nw - width * kx) / 2, ny + (nh + cap * ky) / 2
+    return kx, ky, width * kx, cap * ky
+
+
+def card_title(text, inter, box=CARD_NAME, stretch=2.2, spacing=-3):
+    """The name in its box, in the glass lettering of the covers."""
+    nx, ny, nw, nh = box
+    # drawn as outlines; the gradient runs from y 1 to y 0, because the outlines are upside down
+    size = 100
+    kx, ky, w, h = card_fit(text, inter, box, stretch, spacing, size)
+    x, base = nx + (nw - w) / 2, ny + (nh + h) / 2
     def title(attrs):
         return f'<g transform="translate({x:.1f} {base:.1f}) scale({kx:.4f} {ky:.4f})">{inter.line(text, size, 0, 0, attrs, spacing, 0)}</g>'
     return (f'<g opacity=".5" filter="url(#lit)">{title('fill="#19e6a8"')}</g>'
@@ -262,11 +268,14 @@ def card_scene(title, art, centre, mark):
 </svg>'''
 
 
-def card_zones():
+def card_zones(name, inter):
+    """The boxes as drawn: a long name fills the width of its slot, not the height."""
+    nx, ny, nw, nh = CARD_NAME
+    _, _, tw, th = card_fit(COVERS[name]["title"], inter, CARD_NAME, 2.2, -3)
     x, y, k = CARD_MARK
     w, h = 153 * k, 173 * k                        # the hexagon with its gold rim
     return ("Where the name and the mark stand on /banner.png (px of the 1672x941 cover), for KriZygisk docs/banner/preview.js.\n"
-            f"name={','.join(map(str, CARD_NAME))} icon={x - w / 2:.0f},{y - h / 2:.0f},{w:.0f},{h:.0f}\n")
+            f"name={nx + (nw - tw) / 2:.0f},{ny + (nh - th) / 2:.0f},{tw:.0f},{th:.0f} icon={x - w / 2:.0f},{y - h / 2:.0f},{w:.0f},{h:.0f}\n")
 
 
 # ---- motion
@@ -452,17 +461,17 @@ def main():
     if len(args) not in (2, 4) or args[0] not in COVERS or (len(args) == 4 and args[2] != "--frames"):
         raise SystemExit(__doc__)
     name, root = args[0], Path(args[1]).resolve()
-    assets, c = root / "docs/assets", COVERS[name]
+    assets, c, inter = root / "docs/assets", COVERS[name], Letters("Inter Display:black")
     if (root / "webroot/icon.svg").read_bytes() != (HERE / f"icon_{name}.svg").read_bytes():
         raise SystemExit(f"icon_{name}.svg is not the current webroot/icon.svg of {root}: copy it first")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         (t / "readme.html").write_text(scene(c), encoding="utf-8")
-        (t / "card.svg").write_text(card(name, Letters("Inter Display:black")), encoding="utf-8")
+        (t / "card.svg").write_text(card(name, inter), encoding="utf-8")
         shoot([(t / "readme.html", t / "readme.png", None), (t / "card.svg", t / "still.png", None)])
         out = assets / "readme-cover.svg"
         out.write_text(cover(name, jpeg_uri(t / "readme.png", (W, H), 84)), encoding="utf-8")
-        (root / "docs/banner/card-zones.txt").write_text(card_zones(), encoding="utf-8")
+        (root / "docs/banner/card-zones.txt").write_text(card_zones(name, inter), encoding="utf-8")
         still = Image.open(t / "still.png").convert("RGB")
         # Pillow dithers only towards a palette it is given, and without it the dark background breaks into steps
         palette = still.quantize(colors=256, method=Image.Quantize.MEDIANCUT, kmeans=2)
