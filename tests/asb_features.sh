@@ -19561,7 +19561,9 @@ st() { printf 'codec=LHDC/19\ncaps_rates_list=192000,96000,48000\nquality=32777\
 export DS_COUNT="$T/ds.count" PATH="$T/bin:$PATH"
 export ASB_LKS_BT_STATE="$T/bt.state" ASB_LKS_BT_PID="$T/bt.pid" ASB_LKS_KZ_WORK="$T/kzw" ASB_LKS_KZ_DIAG="$T/kzd" \
   ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_GATE="$T/gate" ASB_LKS_PROC="$T/proc" ASB_LKS_STACK_MIN_S=0 ASB_LKS_CONFIG="$T/config.prop" \
-  ASB_LKS_CAPS="$T/caps"
+  ASB_LKS_CAPS="$T/caps" ASB_LKS_MODS="$T/mods"
+mkdir -p "$T/mods/krisufs" "$T/mods/teesim"; printf 'version=v1.0.0\nversionCode=100\n' > "$T/mods/krisufs/module.prop"
+printf 'version=v3.0\nversionCode=1\n' > "$T/mods/teesim/module.prop"; : > "$T/mods/teesim/disable"
 # KRILIKD caps (contract C1) with hostile bytes: only digits, A-Z tokens and the id survive.
 printf 'contract=1x\ntokens=BORE SUSFS $(id);\nstack_id=k-0123456789ab/..\nfuture=ignored\n' > "$T/caps"
 LK_OUT_DIR="$T/out"
@@ -19651,6 +19653,8 @@ grep -q '^krilikd_marker=yes' "$T/out/stack_timeline.txt" && grep -q '^exec_gate
   && grep -q '^krizygisk_module=-KriZygisk v2.7 code=456' "$T/out/stack_timeline.txt" && grep -q 'krizygisk: monitor started' "$T/out/stack_timeline.txt" \
   || f "stack snapshot fields: $(cat "$T/out/stack_timeline.txt")"
 grep -q 'unrelated' "$T/out/stack_timeline.txt" && f "unrelated kernel lines copied"
+[ "$(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt" | tr '\n' ';')" = 'uname_spoof=yes;stack_module.krisufs=v1.0.0 code=100 enabled;stack_module.krintegrity=absent;stack_module.teesim=v3.0 code=1 disabled;' ] \
+  || f "the rest of the stack: $(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt")"
 grep -qx 'krilikd_caps_contract=1' "$T/out/stack_timeline.txt" && grep -qx 'krilikd_tokens=BORE SUSFS' "$T/out/stack_timeline.txt" \
   && grep -qx 'krilikd_stack_id=k-0123456789ab' "$T/out/stack_timeline.txt" && ! grep -q 'future\|(id)' "$T/out/stack_timeline.txt" \
   || f "C1 caps fields: $(grep '^krilikd_' "$T/out/stack_timeline.txt")"

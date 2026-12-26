@@ -2020,6 +2020,30 @@ out="$(awk -F= "$awk_prog" "$T/asb" "$T/other")"
 printf '%s\n' "$out" | grep -x 'k.diff|true|false' >/dev/null || f "differing key not reported: $out"
 printf '%s\n' "$out" | grep -x '#|2|1' >/dev/null || f "summary wrong: $out"
 printf '%s\n' "$out" | grep 'k.same|' >/dev/null && f "equal key reported as different"
+# The two passages of the report against a fake module directory: the all-clear claims only what was
+# compared, and the header names the other modules of the stack with their state.
+mkdir -p "$T/mod/runtime" "$T/m/krisufs" "$T/m/krintegrity/lib" "$T/m/teesim" "$T/m/plain" "$T/m/off" "$T/bin"
+cp "$T/asb" "$T/mod/runtime/asb_managed.props"
+printf 'id=krisufs\nversion=v1.0.0\nversionCode=100\n' > "$T/m/krisufs/module.prop"; printf 'resetprop -n "$1" "$2"\n' > "$T/m/krisufs/utils.sh"
+printf 'id=krintegrity\nversion=v2.0.0\nversionCode=200\n' > "$T/m/krintegrity/module.prop"; printf 'resetprop -n a b\n' > "$T/m/krintegrity/lib/props.sh"
+printf 'id=teesim\nversion=v3.0\nversionCode=1\n' > "$T/m/teesim/module.prop"; : > "$T/m/teesim/disable"
+printf 'resetprop -n a b\n' > "$T/m/off/service.sh"; : > "$T/m/off/disable"; printf 'resetprop --delete a\n' > "$T/m/plain/uninstall.sh"
+{ echo 'P() { echo "$1"; }; NOTE() { echo "NOTE $1"; }; SEC() { :; }'
+  sed -n '/^SEC "0a0. MODULE OVERLAP/,/^SEC "0a. EXTERNAL KERNEL/p' "$D" | sed '$d'; } > "$T/ov.sh"
+{ echo 'P() { echo "$1"; }'; sed -n '/^# The other modules of the stack by their own/,/^P " stack   :/p' "$D"; } > "$T/st.sh"
+{ echo 'P() { echo "$1"; }'; sed -n '/^P " kernel  : \$(uname/,/^\[ -z "\$_kreal" \]/p' "$D"; } > "$T/kr.sh"
+printf '#!/bin/sh\necho 6.12.1-spoof\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
+ov() { MODDIR="$T/mod" ASB_DIAG_MODULES="$T/m" sh "$T/ov.sh"; }
+[ "$(ov)" = 'NOTE no other enabled module sets a property ASB manages in its system.prop
+NOTE these also write properties from their scripts, not compared here: krintegrity krisufs' ] || f "all-clear over modules that use resetprop: $(ov)"
+cp "$T/other" "$T/m/plain/system.prop"; ov | grep -q '^NOTE plain: sets 2 .*1 to a different value' && ! ov | grep -q 'no other enabled' || f "a real overlap: $(ov)"
+[ "$(ASB_DIAG_MODULES="$T/m" sh "$T/st.sh")" = ' stack   : KriSUFS v1.0.0 [100] | KRINTEGRITY v2.0.0 [200] | TEESimulator v3.0 [1], disabled' ] || f "stack line: $(ASB_DIAG_MODULES="$T/m" sh "$T/st.sh")"
+[ "$(ASB_DIAG_MODULES="$T/none" sh "$T/st.sh")" = ' stack   : KriSUFS, KRINTEGRITY and keystore modules not installed' ] || f 'stack line without modules'
+echo 'Linux version 6.12.1-real (b@h) (clang) #1 SMP' > "$T/version"
+kr() { PATH="$T/bin:$PATH" ASB_DIAG_PROC_VERSION="$T/version" sh "$T/kr.sh"; }
+[ "$(kr)" = ' kernel  : 6.12.1-spoof
+ kernel  : uname is spoofed, the running kernel is 6.12.1-real' ] || f "spoofed uname: $(kr)"
+sed -i 's/-real/-spoof/' "$T/version"; [ "$(kr)" = ' kernel  : 6.12.1-spoof' ] || f "uname called spoofed on a plain kernel: $(kr)"
 [ "$fail" = 0 ] && echo "PASS module overlap contract"
 exit "$fail"
 
@@ -10942,6 +10966,8 @@ mkdir -p "$T/adb/ksu" "$T/adb/modules/zygisksu" "$T/ps" "$T/mod/config"
 # test64 (owner log): the real card name is Unicode bold and used to print as "Zygisk: -".
 printf 'id=zygisksu\nname=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸\nversion=v3.1-kri\n' > "$T/adb/modules/zygisksu/module.prop"
 mkdir -p "$T/mod/runtime"; cp "$ROOT/runtime/asb_zygisk_providers.sh" "$T/mod/runtime/"
+mkdir -p "$T/adb/modules/krisufs" "$T/adb/modules/krintegrity"; : > "$T/adb/modules/krintegrity/disable"
+printf 'id=krisufs\nversion=v1.0.0\n' > "$T/adb/modules/krisufs/module.prop"; printf 'id=krintegrity\nversion=v2.0.0\n' > "$T/adb/modules/krintegrity/module.prop"
 printf 'contract=1\ntokens=BORE EXEC_GATE ENERGY SUSFS_SKIP NIGHT CAPS2 EXTRA\n' > "$T/caps"
 printf '4200000\n' > "$T/ps/charge_full"; printf '5000000\n' > "$T/ps/charge_full_design"; printf '212\n' > "$T/ps/cycle_count"
 printf 'a=1\nb=2\nc=x\nc=y\n' > "$T/mod/config/governor.conf.shipped"
@@ -10957,11 +10983,12 @@ for sh in bash dash "busybox sh"; do
   command -v ${sh%% *} >/dev/null 2>&1 || continue
   out="$(MODDIR="$T/mod" ASB_ST_ADB="$T/adb" ASB_ST_CAPS="$T/caps" ASB_ST_PS="$T/ps" $sh "$T/st.sh" 2>&1)"
   for want in 'ASB STACK & MODS' 'KRILIKD, 7 components: BORE EXEC_GATE ENERGY SUSFS_SKIP NIGHT CAPS2 …' \
-              'root: KernelSU' 'Zygisk: KriZygisk v3.1-kri' 'your changes: 1 of 3 settings' \
+              'root: KernelSU' 'KriSUFS v1.0.0' 'Zygisk: KriZygisk v3.1-kri' 'your changes: 1 of 3 settings' \
               'experiments on: touch rate save' 'deep sleep extreme' 'battery: 84% of design capacity (charge controller estimate) · 212 cycles'; do
     printf '%s\n' "$out" | grep -qF -- "$want" || fail "$sh stack: no '$want' in: $out"
   done
   printf '%s\n' "$out" | grep -q 'not found\|syntax' && fail "$sh stack: $out"
+  printf '%s\n' "$out" | grep -q KRINTEGRITY && fail "$sh stack: a disabled module is shown as part of the stack: $out"
   touch "$T/adb/modules/zygisksu/disable"; rm -f "$T/caps" "$T/ps/cycle_count"
   printf '9\n' > "$T/ps/charge_full"
   out="$(MODDIR="$T/mod" ASB_ST_ADB="$T/adb" ASB_ST_CAPS="$T/caps" ASB_ST_PS="$T/ps" $sh "$T/st.sh" 2>&1)"

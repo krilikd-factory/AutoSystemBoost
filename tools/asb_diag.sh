@@ -639,6 +639,9 @@ fi
 P " android : $(gp ro.build.version.release) (sdk $(gp ro.build.version.sdk))  | build $(gp ro.build.id)"
 P " platform: $(gp ro.board.platform)  | soc $(gp ro.soc.model)$(gp ro.hardware.chipname)"
 P " kernel  : $(uname -r 2>/dev/null)"
+# SUSFS can answer uname with a fixed text; /proc/version keeps the release of the running kernel.
+_kreal="$(awk 'NR == 1 && $1 == "Linux" { print $3 }' "${ASB_DIAG_PROC_VERSION:-/proc/version}" 2>/dev/null | tr -cd 'A-Za-z0-9._+-' | cut -c1-80)"
+[ -z "$_kreal" ] || [ "$_kreal" = "$(uname -r 2>/dev/null)" ] || P " kernel  : uname is spoofed, the running kernel is $_kreal"
 # KRILIKD capability file (contract C1): read-only, fixed tokens only; absent on other kernels.
 _kcaps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
 if [ -r "$_kcaps" ]; then
@@ -660,6 +663,17 @@ _root_mgr="unknown"
 [ -d /data/adb/ksu ] && _root_mgr="KernelSU"
 [ -f /data/adb/magisk/magisk ] && _root_mgr="Magisk"
 P " root    : $_root_mgr"
+# The other modules of the stack by their own module.prop, so a change that came with an update of
+# one of them is not blamed on ASB.
+_stk_mods="${ASB_DIAG_MODULES:-/data/adb/modules}"; _stk_l=''
+for _stk_i in krisufs:KriSUFS krintegrity:KRINTEGRITY teesim:TEESimulator tricky_store:"Tricky Store" playintegrityfork:"Play Integrity Fork"; do
+  _stk_p="$_stk_mods/${_stk_i%%:*}"; [ -r "$_stk_p/module.prop" ] || continue
+  _stk_v="$(sed -n 's/^version=//p' "$_stk_p/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._()+-' | cut -c1-48)"
+  _stk_c="$(sed -n 's/^versionCode=//p' "$_stk_p/module.prop" | head -n 1 | tr -cd '0-9' | cut -c1-12)"
+  _stk_s=''; if [ -e "$_stk_p/remove" ]; then _stk_s=', removal pending'; elif [ -e "$_stk_p/disable" ]; then _stk_s=', disabled'; fi
+  _stk_l="${_stk_l:+$_stk_l | }${_stk_i#*:} ${_stk_v:-?} [${_stk_c:-?}]$_stk_s"
+done
+P " stack   : ${_stk_l:-KriSUFS, KRINTEGRITY and keystore modules not installed}"
 P " module  : ${MODDIR:-NOT FOUND}"
 [ -n "$MODDIR" ] && P " version : $(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)  ($(grep '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2))"
 if [ -r "$MODDIR/release-manifest.json" ]; then
@@ -984,12 +998,17 @@ _asb_tombstones
 # key ASB manages to a different value, and what the phone holds now.
 SEC "0a0. MODULE OVERLAP  (other modules setting properties ASB manages)"
 _ov_asb="$MODDIR/runtime/asb_managed.props"
-_ov_any=0
+_ov_any=0; _ov_run=''
 if [ -r "$_ov_asb" ]; then
-  for _ov_m in /data/adb/modules/*; do
+  for _ov_m in "${ASB_DIAG_MODULES:-/data/adb/modules}"/*; do
     [ -d "$_ov_m" ] || continue
     [ "$_ov_m" = "$MODDIR" ] && continue
     [ -f "$_ov_m/disable" ] || [ -f "$_ov_m/remove" ] && continue
+    # A module can also set properties from a script; which ones is not visible in a file.
+    for _ov_s in "$_ov_m"/*.sh "$_ov_m"/lib/*.sh; do
+      case "$_ov_s" in */uninstall.sh|*/customize.sh) continue ;; esac
+      grep -q resetprop "$_ov_s" 2>/dev/null && { _ov_run="$_ov_run $(basename "$_ov_m")"; break; }
+    done
     [ -r "$_ov_m/system.prop" ] || continue
     _ov_rows="$(awk -F= '
       FNR == NR { if ($0 !~ /^[[:space:]]*#/ && NF >= 2) { k = $1; sub(/^[[:space:]]+/, "", k); sub(/[[:space:]]+$/, "", k); v = substr($0, index($0, "=") + 1); a[k] = v }; next }
@@ -1012,7 +1031,8 @@ if [ -r "$_ov_asb" ]; then
     esac
   done
 fi
-[ "$_ov_any" = 1 ] || NOTE "no other enabled module sets a property ASB manages"
+[ "$_ov_any" = 1 ] || NOTE "no other enabled module sets a property ASB manages in its system.prop"
+[ -z "$_ov_run" ] || NOTE "these also write properties from their scripts, not compared here:$_ov_run"
 
 # =====================================================================
 SEC "0a. EXTERNAL KERNEL / UV COEXISTENCE  (read-only evidence; ASB owns no voltage policy)"

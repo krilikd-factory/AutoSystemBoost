@@ -43,6 +43,7 @@ LKS_KZ_DIAG="${ASB_LKS_KZ_DIAG:-/data/adb/krizygisk}"
 LKS_KZ_MOD="${ASB_LKS_KZ_MOD:-/data/adb/modules/krizygisk}"
 # KriZygisk up to v4.8 is installed as zygisksu.
 [ -n "${ASB_LKS_KZ_MOD:-}" ] || [ -d "$LKS_KZ_MOD" ] || LKS_KZ_MOD=/data/adb/modules/zygisksu
+LKS_MODS="${ASB_LKS_MODS:-/data/adb/modules}"
 LKS_GATE="${ASB_LKS_GATE:-/dev/krilikd_exec_gate}"
 LKS_CAPS="${ASB_LKS_CAPS:-/sys/kernel/krilikd/caps}"
 LKS_PROC="${ASB_LKS_PROC:-/proc}"
@@ -288,6 +289,9 @@ lk_stack_snapshot() {  # tag
     echo "kernel_release=$(uname -r 2>/dev/null)"
     # The whole first line (bounded): a cut at 300 bytes lost the build date (field log 16729).
     echo "kernel_version=$(head -n 1 "$LKS_PROC/version" 2>/dev/null | head -c 1024 | tr -d '\n')"
+    # uname can be a fixed SUSFS text; the release in /proc/version is the running kernel's.
+    _sn_v="$(awk 'NR == 1 { print $3 }' "$LKS_PROC/version" 2>/dev/null)"
+    [ -z "$_sn_v" ] || echo "uname_spoof=$([ "$_sn_v" = "$(uname -r 2>/dev/null)" ] && echo no || echo yes)"
     # The caps file is the marker (SUSFS can spoof uname); the name is only a fallback for old builds.
     if [ -r "$LKS_CAPS" ] || { uname -r 2>/dev/null; cat "$LKS_PROC/version" 2>/dev/null; } | grep -qi krilikd; then echo "krilikd_marker=yes"; else echo "krilikd_marker=no"; fi
     echo "exec_gate_node=$([ -e "$LKS_GATE" ] && echo present || echo absent)"
@@ -304,6 +308,15 @@ lk_stack_snapshot() {  # tag
     else
       echo "krizygisk_module=absent"
     fi
+    # The rest of the stack by what is installed; the two of our own are named when absent too.
+    for _sn_k in krisufs krintegrity teesim tricky_store playintegrityfork; do
+      if [ -r "$LKS_MODS/$_sn_k/module.prop" ]; then
+        if [ -e "$LKS_MODS/$_sn_k/disable" ]; then _sn_v=disabled; else _sn_v=enabled; fi
+        echo "stack_module.$_sn_k=$(lks_kv "$LKS_MODS/$_sn_k/module.prop" version) code=$(lks_kv "$LKS_MODS/$_sn_k/module.prop" versionCode) $_sn_v"
+      else
+        case "$_sn_k" in krisufs|krintegrity) echo "stack_module.$_sn_k=absent" ;; esac
+      fi
+    done
     echo "monitor_mode=$(cat "$_sn_w/monitor_mode" 2>/dev/null)"
     for _sn_k in monitor_status monitor_stop_reason zygote_64_status zygote_32_status daemon_64_status daemon_32_status daemon_64_error daemon_32_error; do
       _sn_v="$(lks_kv "$_sn_w/module.prop" "$_sn_k")"; [ -n "$_sn_v" ] && echo "$_sn_k=$_sn_v"

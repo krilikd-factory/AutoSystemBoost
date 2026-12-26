@@ -3130,6 +3130,11 @@ _st_r=""
 [ -f "$_st_adb/magisk/magisk" ] && _st_r=Magisk
 _st_l="$(_s "$T_ST_ROOT" "${_st_r:-?}")"
 { [ -e /sys/kernel/susfs ] || [ -x "$_st_adb/ksu/bin/ksu_susfs" ]; } && _st_l="$(_join "$_st_l" SUSFS)"
+for _st_m in krisufs:KriSUFS krintegrity:KRINTEGRITY; do
+  _st_p="$_st_adb/modules/${_st_m%%:*}"
+  [ -r "$_st_p/module.prop" ] && [ ! -e "$_st_p/disable" ] || continue
+  _st_l="$(_join "$_st_l" "${_st_m#*:} $(sed -n 's/^version=//p' "$_st_p/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9._-' | cut -c1-16)")"
+done
 for _st_m in krizygisk zygisksu rezygisk onyxzygisk yukizygisk; do
   _st_p="$_st_adb/modules/$_st_m/module.prop"
   [ -r "$_st_p" ] && [ ! -e "$_st_adb/modules/$_st_m/disable" ] || continue
