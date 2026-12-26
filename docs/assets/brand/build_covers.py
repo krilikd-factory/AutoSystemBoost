@@ -133,6 +133,8 @@ STYLE = f"""
     @keyframes rise {{ from {{ transform: translateY(0); opacity: 0; }} 15% {{ opacity: .9; }} to {{ transform: translateY(-420px); opacity: 0; }} }}
     .ring {{ animation: ring 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }}
     @keyframes ring {{ from {{ transform: scale(.55); opacity: .9; }} to {{ transform: scale(1.35); opacity: 0; }} }}
+    .wave {{ animation: wave 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }}   /* a ring that never crosses the mark */
+    @keyframes wave {{ from {{ transform: scale(1.02); opacity: .9; }} to {{ transform: scale(1.5); opacity: 0; }} }}
     .halo {{ animation: halo 2.4s ease-in-out infinite; }}
     @keyframes halo {{ 0%, 100% {{ opacity: .35; }} 50% {{ opacity: 1; }} }}
     @media (prefers-reduced-motion: reduce) {{ * {{ animation: none !important; }} }}
@@ -166,13 +168,13 @@ def krizygisk_fx():
     # particles to the free space between the pills.
     out = [title_sweep(440, 75, 800, 190), title_sweep(540, 250, 600, 60, 1.2)]
     # signal travelling along the double helix (lights the strands and the rungs it passes)
-    out.append('<g mask="url(#hi)"><rect class="stream" x="0" y="465" width="340" height="240" fill="url(#band)"/>'
-               '<rect class="stream" style="animation-delay:-2.5s" x="0" y="465" width="340" height="240" fill="url(#band)" opacity=".7"/></g>')
+    out.append('<g mask="url(#hi)"><rect class="stream" x="0" y="435" width="340" height="300" fill="url(#band)"/>'
+               '<rect class="stream" style="animation-delay:-2.5s" x="0" y="435" width="340" height="300" fill="url(#band)" opacity=".7"/></g>')
     # the icon breathes
     out.append(f'<path class="halo" d="{hexagon(840, 585, 276)}" fill="none" stroke="#5eead4" '
                'stroke-width="5" stroke-linejoin="round" filter="url(#glow)"/>')
-    out.append(f'<path class="ring" d="{hexagon(840, 585, 272)}" fill="none" stroke="#34d399" stroke-width="3" stroke-linejoin="round"/>')
-    out.append('<circle class="ring" style="animation-delay:-1.8s" cx="840" cy="585" r="175" fill="none" stroke="#34d399" stroke-width="2"/>')
+    out.append(f'<path class="wave" d="{hexagon(840, 585, 272)}" fill="none" stroke="#34d399" stroke-width="3" stroke-linejoin="round"/>')
+    out.append('<circle class="wave" style="animation-delay:-1.8s" cx="840" cy="585" r="175" fill="none" stroke="#34d399" stroke-width="2"/>')
     out += particles(((560, 860), (300, 880), (840, 890), (1120, 860), (1380, 880), (640, 330)))
     return "\n".join(out)
 

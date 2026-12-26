@@ -60,6 +60,8 @@
     @keyframes rise { from { transform: translateY(0); opacity: 0; } 15% { opacity: .9; } to { transform: translateY(-420px); opacity: 0; } }
     .ring { animation: ring 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
     @keyframes ring { from { transform: scale(.55); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+    .wave { animation: wave 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }   /* a ring that never crosses the mark */
+    @keyframes wave { from { transform: scale(1.02); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
     .halo { animation: halo 2.4s ease-in-out infinite; }
     @keyframes halo { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

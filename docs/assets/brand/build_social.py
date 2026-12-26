@@ -177,7 +177,7 @@ body>*{{position:absolute}}
 <linearGradient id="fg" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="{1 if tall else .9 * (cx + 330 * s) / w - .1:.3f}" stop-color="#fff"/><stop offset="{1 if tall else (cx + 320 * s) / w:.3f}" stop-color="{"#fff" if tall else "#000"}"/></linearGradient>
 <mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{h}" fill="url(#fg)"/></mask>
 <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.3" fill="#00f0b4" fill-opacity=".13"/></pattern>
-<filter id="glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="3.500" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1672" height="941"><feGaussianBlur stdDeviation="3.500" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs>
 <rect width="{w}" height="{h}" fill="url(#bg)"/>{rays}<rect width="{w}" height="{h}" fill="url(#dots)"/><g{"" if kind == "krizygisk" or tall else ' mask="url(#fade)"'}>{under}</g>
 <rect x="1.5" y="1.5" width="{w - 3}" height="{h - 3}" fill="none" stroke="#34d399" stroke-opacity=".3" stroke-width="3"/></svg>
