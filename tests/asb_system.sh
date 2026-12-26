@@ -5004,7 +5004,7 @@ grep -qF 'unsupported "key absent on this ROM"' "$L" || fail "absent key not fil
 grep -qF '# Silently ignored write to a key this ROM does not have: remember it too' "$L" || fail "rc=0 absent-key write not remembered"
 [ "$(grep -c '>> "$ASB_SETTINGS_REJECTED"' "$L")" -ge 2 ] || fail "the absent key is not remembered in the rejected list on both paths"
 sh -n "$D" || fail "asb_diag.sh does not parse"
-grep -qF 'else if (last[k] == "unsupported" && k ~ /^settings\//) { u++; printf "U|%s|%s\n", k, req[k] }' "$D" || fail "diag does not split absent settings keys out of the refusal list"
+grep -qF 'else if (last[k] == "unsupported" && k ~ /^settings\//) { u++; printf "U|%s|%s\n", k, dnsk(k, req[k]) }' "$D" || fail "diag does not split absent settings keys out of the refusal list"
 grep -qF '· not on this ROM ' "$D" || fail "diag summary does not name the absent-key count"
 grep -qF 'not on this ROM: $_uk (wanted ${_ur:-?}) - this ROM has no such setting; nothing is wrong' "$D" || fail "diag absent-key line gone"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is stale"
