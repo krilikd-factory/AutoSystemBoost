@@ -28040,6 +28040,24 @@ Y
 }
 js gen; [ "$(k list)" = "entry|$A|gen|1" ] || f 'json list'
 k set "$A" off >/dev/null; js off; k remove "$A" >/dev/null; [ "$(k _mode "$A")" = edit ] || f 'json remove'
+# The other owner of the file wrote its older list back: the app is in two profiles, which is no mode.
+dup() { printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"patch","apps":["com.x","%s"]},"asb_gen":{"keybox":"k.xml","mode":"generation","apps":["%s"]}}}' "$A" "$A" > "$J"; }
+where() { python3 -I -c 'import json,sys
+print(" ".join(p+"="+",".join(v["apps"]) for p,v in json.load(open(sys.argv[1]))["profiles"].items()))' "$J"; }
+printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"patch","apps":["com.x","%s"]}}}' "$A" > "$J"; cp "$J" "$P/j2"
+k set "$A" gen >/dev/null; dup; [ "$(k list)" = "entry|$A|gen|0" ] || f 'an app in two profiles is reported live'
+k apply | grep -q changed=1 && [ "$(where)" = "default=com.x asb_gen=$A" ] || f "json duplicate stays: $(where)"
+k apply | grep -q changed=0 || f 'json healed file is written again'
+dup; k remove "$A" >/dev/null; [ "$(where)" = "default=com.x,$A" ] || f "json remove from two profiles: $(where)"
+# One profile per user of the phone is the owner's own arrangement, not a duplicate.
+printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"patch","apps":["%s"]},"work":{"keybox":"k.xml","mode":"generation","apps":["%s@10"]}}}' "$A" "$A" > "$J"
+[ "$(k _mode "$A")" = gen ] || f "json two users: $(k _mode "$A")"
+# A foreign write between reading the file and writing it survives.
+cp "$P/j2" "$J"; sed 's/"com.x"/"com.x","com.new.app"/' "$P/j2" > "$P/foreign"
+mkdir -p "$P/slow"; printf '#!/bin/sh\nPATH="${PATH#*:}"; awk "$@"; r=$?\ncase "$*" in *W=gen*) [ -f "$P/foreign" ] && mv "$P/foreign" "%s";; esac\nexit $r\n' "$J" > "$P/slow/awk"; chmod +x "$P/slow/awk"
+( PATH="$P/slow:$PATH"; k set "$A" gen ) | grep -q status=saved || f 'set over a foreign write'
+[ ! -e "$P/foreign" ] && [ "$(where)" = "default=com.x,com.new.app asb_gen=$A" ] || f "json foreign write lost: $(where)"
+k remove "$A" >/dev/null
 printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","autoIncludeNewApps":true,"apps":[]}}}' > "$J"
 k set "$A" off | grep -q write_failed || f 'json off under auto-include'; k set "$A" gen >/dev/null; [ "$(k _mode "$A")" = gen ] || f 'json auto'
 k remove "$A" >/dev/null; grep -q bank "$J" && f 'json auto remove'
