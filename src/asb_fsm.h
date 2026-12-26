@@ -1121,6 +1121,7 @@ typedef struct {
      * Separate from throttle_cap_ticks, which counts the vendor's signal - the two answer
      * different questions and sharing a counter would let one reset the other. */
     int             own_temp_ticks;
+    int             sus_by_trend;           /* this tick's SUSTAINED came from the trend path; for the log line */
     int             gpu_video_ticks;        /* consecutive ticks of sustained-high GPU at low CPU load = likely video; gates GPU-ceiling trim */
     time_t          recovery_cautious_until; /* after clamp lift, stay cautious */
     int             perf_hot_guard_ticks;
@@ -2215,6 +2216,37 @@ static int fsm_perf_skin_deferred(int profile_idx, const asb_metrics_t *m) {
     return m->therm.skin_temp_c < asb_config_profile_skin_line_c(&g_asb_cfg, profile_idx);
 }
 
+/* A fast trend on a cool body is a burst, not heat (fix160).
+ *
+ * The trend sums the last rises of the hottest CPU sensor, and that hotspot follows load, not
+ * the phone: an app launch, a camera start or a feed full of video lifts it past the warm mark
+ * in a couple of ticks and lets it fall just as fast. Trims taken on it cut the CPU and GPU
+ * ceilings by a third exactly while the burst wanted them. The trend exists to get ahead of
+ * heat the user will feel, so it also needs the skin in the same pre-lean band the light
+ * headroom stage uses: within 8 C of thermal_skin_c. A die that really runs away is still
+ * caught by the own-temperature entry, the hot guard, the junction guard and the headroom
+ * stages, none of which read this. No usable skin keeps the trend-only behaviour.
+ *
+ * A winter phone is a usable skin too: 0 is what an unread zone gives, anything from 5 C up
+ * is a real, cold body.
+ *
+ * Asked by the thermal budget (asb_governor.c) and by the trend entry into SUSTAINED below. */
+static int asb_trend_body_cool(int temp_valid, int skin_c, int skin_limit_c) {
+    if (!temp_valid || skin_c < 5 || skin_c >= 70 || skin_limit_c <= 0) return 0;
+    return skin_c < skin_limit_c - 8;
+}
+static unsigned long g_sus_trend_held_cool = 0;   /* SUSTAINED entries it held back, in ticks */
+
+/* Where the trend may enter SUSTAINED: up to five degrees early, never within three of the
+ * mark that releases it (ASB_GAME_SUS_HYST_C, the same band a game leaves by). With the known-hot
+ * lead, or on a model whose whole band is shifted, enter - 5 lands on the exit mark or under
+ * it, and the state was entered and left again every half minute at the same temperature. */
+static int asb_trend_enter_c(int enter_c, int exit_c) {
+    int t = enter_c - 5;
+    if (t < exit_c + ASB_GAME_SUS_HYST_C) t = exit_c + ASB_GAME_SUS_HYST_C;
+    return t > enter_c ? enter_c : t;
+}
+
 /* A slow climb is still a climb - and it ends when the die stops climbing.
  *
  * The trend sums three consecutive deltas, so it only sees heat that arrives fast: 1 C per
@@ -2676,16 +2708,27 @@ static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
                                   m->misc.app_hint >= ASB_APP_GAMING &&
                                   sustained_temp_enter > 0 &&
                                   m->therm.cpu_max_c < sustained_temp_enter);
+        fsm->sus_by_trend = 0;
         if (!thermal_to_sustained && !sustained_reentry_blocked &&
             !_trend_game_exempt &&
             fsm->thermal_trend >= 6 &&
-            m->therm.cpu_max_c >= (sustained_temp_enter - 5) &&
+            m->therm.cpu_max_c >= asb_trend_enter_c(sustained_temp_enter, sustained_temp_exit) &&
             fsm->state >= ASB_STATE_HEAVY &&
             desired >= ASB_STATE_HEAVY)
         {
-            desired = ASB_STATE_SUSTAINED;
-            thermal_to_sustained = 1;
-            fsm->sustained_reason = 0;
+            /* Early means before the threshold, and on a cool body there is nothing to be early
+             * for: a phone whose die runs 45-60 C on every app start was sent to SUSTAINED by
+             * ordinary bursts. At the threshold itself the skin has no say. */
+            if (m->therm.cpu_max_c < sustained_temp_enter &&
+                asb_trend_body_cool(m->therm.temp_valid, m->therm.skin_temp_c,
+                                    g_asb_cfg.thermal_skin_c)) {
+                if (fsm->state != ASB_STATE_SUSTAINED) g_sus_trend_held_cool++;
+            } else {
+                desired = ASB_STATE_SUSTAINED;
+                thermal_to_sustained = 1;
+                fsm->sus_by_trend = 1;
+                fsm->sustained_reason = 0;
+            }
         }
         /* removed legacy headroom<50 shortcut.
          * All SUSTAINED entries go through unified path:

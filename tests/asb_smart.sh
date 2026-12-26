@@ -4752,6 +4752,114 @@ rm -f "$BIN" "$SRC"
 exit "$RC"
 )
 
+t_sustained_trend_entry_runtime() (
+# Runtime: the early, trend-based entry into SUSTAINED is for heat, not for bursts.
+#
+# A model whose normal die peak is high has its SUSTAINED band raised, but the trend path beside
+# it entered five degrees under that band on any fast rise - an app start - and, with the
+# known-hot lead, under the mark that releases the state again. The REAL governor translation
+# unit is compiled with the shipped config and fsm_update is driven over synthetic series: a
+# burst on a cool body stays in HEAVY and is counted, a climb that reaches the threshold enters,
+# a warm body still enters early, the entry keeps its distance from the exit mark, and the
+# throttling flag is answered at once on any body.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL sustained trend entry: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP sustained trend entry: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static asb_fsm_t f;
+static asb_metrics_t m;
+static void start(int shift) {
+    fsm_init(&f, PROFILE_SMART);
+    fsm_profile_is_battery = fsm_profile_is_balanced = fsm_profile_is_performance = 0;
+    fsm_profile_is_smart = 1;
+    fsm_screen_is_on = 1;
+    f.state = f.pending = ASB_STATE_HEAVY;
+    clock_gettime(CLOCK_MONOTONIC, &f.last_transition);
+    f.last_transition.tv_sec -= 600;
+    g_screen_on_since = time(NULL) - 600;
+    g_asb_heat_shift = shift;
+    g_asb_appheat_hot = 0;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1;
+    m.cpu.load1 = 24.0f;
+    m.cpu.awake_tick_pct = 100;
+    m.gpu.load_pct = 10;
+    m.gpu.load_valid = 1;
+    m.bat.current_ma = 900;
+    m.therm.temp_valid = 1;
+    m.therm.headroom_pct = 100;
+    m.therm.source_confidence = 2;
+}
+/* The die reading at which SUSTAINED was entered, 0 when it never was. */
+static int run(const int *die, int n, int skin) {
+    m.therm.skin_temp_c = skin;
+    for (int i = 0; i < n; i++) {
+        m.therm.cpu_max_c = die[i];
+        fsm_update(&f, &m);
+        if (f.state == ASB_STATE_SUSTAINED) return die[i];
+    }
+    return 0;
+}
+#define RUN(skin, ...) run((const int[]){ __VA_ARGS__ }, (int)(sizeof((const int[]){ __VA_ARGS__ }) / sizeof(int)), skin)
+int main(void) {
+    asb_config_defaults(&g_asb_cfg);
+    CHECK(asb_config_load_file(ASB_TREND_CONF, &g_asb_cfg) == 0, "the shipped governor.conf does not load");
+    CHECK(g_asb_cfg.thermal_skin_c == 47, "skin limit %d", g_asb_cfg.thermal_skin_c);
+    int t;
+
+    start(7);   /* the band of a warm-running model: enter 61, exit 55 */
+    t = RUN(36, 44, 44, 50, 56, 59, 58, 52, 47);
+    CHECK(t == 0, "a burst to 59 C on a cool body entered SUSTAINED at %d", t);
+    CHECK(g_sus_trend_held_cool > 0, "the held entry was not counted");
+    start(7);
+    t = RUN(36, 44, 44, 50, 55, 59, 61, 62, 63);
+    CHECK(t == 61 || t == 62, "a climb to the threshold on a cool body entered at %d", t);
+    start(7);
+    t = RUN(36, 60, 60, 60, 61, 62, 62);
+    CHECK(t == 62 && !f.sus_by_trend, "a slow arrival at the threshold entered at %d (trend path %d)", t, f.sus_by_trend);
+
+    unsigned long held = g_sus_trend_held_cool;
+    start(7);
+    t = RUN(42, 48, 48, 52, 56, 57, 59, 60);
+    CHECK(t == 59 && f.sus_by_trend, "a climb on a warm body entered at %d, not early at 59", t);
+    CHECK(g_sus_trend_held_cool == held, "a warm body was counted as held");
+    start(7);
+    g_asb_appheat_hot = 1;   /* enter 57: five under it is below the 55 C exit */
+    t = RUN(42, 45, 45, 49, 53, 54, 54);
+    CHECK(t == 0, "the known-hot lead entered at %d, under the exit mark", t);
+    start(0);   /* the unshifted band, 54/48 */
+    t = RUN(45, 42, 42, 46, 50, 52);
+    CHECK(t == 52 && f.sus_by_trend, "an unshifted model with a warm body entered at %d, not 52", t);
+    start(0);
+    t = RUN(0, 42, 42, 46, 50, 52);
+    CHECK(t == 52, "without a skin reading the trend alone no longer enters (%d)", t);
+
+    start(7);
+    m.therm.throttling = 1;
+    t = RUN(36, 58, 58);
+    CHECK(t == 58, "throttling on a cool body did not enter at once (%d)", t);
+
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -DASB_TREND_CONF="\"$ROOT/config/governor.conf\"" \
+  -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS sustained trend entry: a burst on a cool body stays in HEAVY, the threshold and throttling still enter, a warm body enters early but never within 3 C of the exit mark"
+)
+
 t_smart_trend_cool_runtime() (
 # Runtime (fix160): Smart no longer cuts the ceilings by a third on a fast thermal trend while the
 # body is cool, and a ceiling ASB asked for itself is no longer counted as a vendor raise.
@@ -4772,7 +4880,7 @@ fail() { echo "FAIL smart trend cool: $*" >&2; exit 1; }
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 [ -n "$CC" ] || { echo "SKIP smart trend cool: no C compiler"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-sed -n '/^static int asb_trend_body_cool(/,/^}/p' "$G" > "$T/h.c"
+sed -n '/^static int asb_trend_body_cool(/,/^}/p' "$ROOT/src/asb_fsm.h" > "$T/h.c"
 sed -n '/^enum { ASB_CEIL_OVER_NONE/,/^}/p' "$G" >> "$T/h.c"
 grep -q 'asb_trend_body_cool' "$T/h.c" && grep -q 'asb_ceiling_over_kind' "$T/h.c" || fail "helpers not found"
 _gate="$(grep -n 'asb_trend_body_cool(m->therm.temp_valid, m->therm.skin_temp_c, g_asb_cfg.thermal_skin_c)' "$G" | cut -d: -f1)"
@@ -4784,7 +4892,9 @@ grep -q 'int leak0 = (k0 == ASB_CEIL_OVER_VENDOR);' "$G" || fail "vendor leak st
 grep -q 'int req_p1 = g_write_health\[ASB_WRITE_CPU_MAX0 + 1\].requested;' "$G" && grep -q 'asb_ceiling_over_kind(actual_p1, want_p1, req_p1)' "$G" || fail "prime classification does not read the writer's request"
 grep -q 'own_ceiling_ticks=%lu' "$G" || fail "own lifts not published"
 grep -q 'trend_trim_held_cool=%lu' "$G" || fail "held trend trims not published"
-grep -q 'own_ceiling_ticks' "$ROOT/tools/asb_diag.sh" && grep -q 'trend_trim_held_cool' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show them"
+grep -q 'sustained_trend_held_cool=%lu' "$G" || fail "held SUSTAINED entries not published"
+grep -q 'own_ceiling_ticks' "$ROOT/tools/asb_diag.sh" && grep -q 'trend_trim_held_cool' "$ROOT/tools/asb_diag.sh" &&
+  grep -q 'sustained_trend_held_cool' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show them"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 cat > "$T/t.c" <<'X'
 #include <stdio.h>

@@ -1987,6 +1987,8 @@ if [ -r "$_state" ]; then
     fi
   fi
   [ -n "$_thc" ] && NOTE "  thermal-trend trims held on a cool body: $_thc ticks (skin more than 8 C under thermal_skin_c=$(cfg thermal_skin_c) - a burst, not heat)"
+  _sthc="$(_rget sustained_trend_held_cool /dev/.asb/state 2>/dev/null)"
+  [ -n "$_sthc" ] && NOTE "  early SUSTAINED entries held on a cool body: $_sthc ticks (the die rose fast but stayed under the entry temperature - at that temperature it still enters)"
   _cbs="$(_rget comfort_trim_burst_skips /dev/.asb/state 2>/dev/null)"
   [ -n "$_cbs" ] && NOTE "  screen-on comfort trims held back on a die burst: $_cbs (the die read warm for less than 10 s - the heat of a lift, not of the use)"
   # Say what the two numbers count, because they do not count the same thing.
