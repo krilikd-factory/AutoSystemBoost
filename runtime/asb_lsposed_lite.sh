@@ -180,7 +180,8 @@ _assess() {
         if (a == "system" || a == "android") { fw[m] = 1; continue }
         if (a == "com.android.systemui") { su[m] = 1; continue }
         if (a == m || en[m] != 1) continue
-        rate = (led && up >= minup) ? int((bg[a] + 0) / upd + 0.5) : -1
+        raw = led ? int((bg[a] + 0) / upd + 0.5) : -1
+        rate = (up >= minup) ? raw : -1
         if (rate > 0) bgt[m] += rate
         c = cr[m "|" a] + 0
         if (c > 0) crt[m] += c
@@ -190,7 +191,7 @@ _assess() {
         if (us) { idle = (a in lu) ? int((now - lu[a]) / 86400) : 9999; unused = (idle >= ud) }
         why = ""
         if (c >= 2) why = "crash"
-        else if (unused && (rate < 0 || rate >= bgmin)) why = "unused"
+        else if (unused && (raw < 0 || raw >= bgmin)) why = "unused"
         if (why == "") continue
         au = (why == "crash" && c >= cmin) || (why == "unused" && rate >= bgmin && !prot(a))
         if (why == "unused") uc[m]++

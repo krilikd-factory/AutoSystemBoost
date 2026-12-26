@@ -13042,7 +13042,7 @@ CREATE TABLE modules (mid integer PRIMARY KEY AUTOINCREMENT, module_pkg_name tex
 CREATE TABLE scope (mid integer, app_pkg_name text NOT NULL, user_id integer NOT NULL, PRIMARY KEY (mid, app_pkg_name, user_id));
 INSERT INTO modules (module_pkg_name, apk_path, enabled) VALUES ('lspd', '/x', 1), ('com.mod.alpha', '/a', 1), ('com.mod.beta', '/b', 1), ('com.mod.off', '/c', 0);
 INSERT INTO scope VALUES (2, 'system', 0), (2, 'com.android.systemui', 0), (2, 'com.mod.alpha', 0), (2, 'com.app.one', 0), (2, 'com.app.idle', 0),
-  (2, 'com.app.two', 0), (2, 'com.app.gone', 0), (3, 'com.app.one', 0), (3, 'com.app.crash', 0), (4, 'com.app.idle', 0);
+  (2, 'com.app.two', 0), (2, 'com.app.gone', 0), (2, 'com.app.quiet', 0), (3, 'com.app.one', 0), (3, 'com.app.crash', 0), (4, 'com.app.idle', 0);
 """)
 db.commit()
 P
@@ -13055,7 +13055,7 @@ now=$(date +%s)
 ts() { date -d "@$1" '+%Y-%m-%d %H:%M:%S'; }
 cat > "$T/bin/pm" <<X
 #!/bin/sh
-printf 'package:com.app.one uid:10101\npackage:com.app.idle uid:10102\npackage:com.app.two uid:10103\npackage:com.app.crash uid:10104\npackage:com.android.systemui uid:10050\npackage:com.mod.alpha uid:10200\n'
+printf 'package:com.app.one uid:10101\npackage:com.app.idle uid:10102\npackage:com.app.two uid:10103\npackage:com.app.crash uid:10104\npackage:com.app.quiet uid:10105\npackage:com.android.systemui uid:10050\npackage:com.mod.alpha uid:10200\n'
 X
 cat > "$T/bin/dumpsys" <<X
 #!/bin/sh
@@ -13065,6 +13065,7 @@ if [ "\$1" = usagestats ]; then
   echo "    package=com.app.idle totalTimeUsed=\"00:00\" lastTimeUsed=\"$(ts $((now - 40 * 86400)))\""
   echo "    package=com.app.two totalTimeUsed=\"00:01\" lastTimeUsed=\"$(ts $((now - 30 * 86400)))\""
   echo "    package=com.app.crash totalTimeUsed=\"00:03\" lastTimeUsed=\"$(ts $((now - 7200)))\""
+  echo "    package=com.app.quiet totalTimeUsed=\"00:00\" lastTimeUsed=\"$(ts $((now - 50 * 86400)))\""
   exit 0
 fi
 if [ "\$1" = dropbox ] && [ "\$3" = data_app_crash ]; then
@@ -13093,7 +13094,7 @@ grep -q '^us=ok$' "$T/ll/evidence" && grep -q '^c|com.mod.beta|com.app.crash|6$'
   || fail "evidence: $(cat "$T/ll/evidence")"
 grep -q 'com.app.one|' "$T/ll/evidence" | grep '^c|' >/dev/null && fail "a crash without a module frame was attributed"
 st="$(run status)"
-printf '%s\n' "$st" | grep '^mod|com.mod.alpha|1|7|framework|watch|framework,systemui,unused|' >/dev/null || fail "alpha row: $(printf '%s\n' "$st" | grep '^mod|com.mod.alpha')"
+printf '%s\n' "$st" | grep '^mod|com.mod.alpha|1|8|framework|watch|framework,systemui,unused|' >/dev/null || fail "alpha row: $(printf '%s\n' "$st" | grep '^mod|com.mod.alpha')"
 printf '%s\n' "$st" | grep '^mod|com.mod.beta|1|2|apps|heavy|crash|' >/dev/null || fail "beta row: $(printf '%s\n' "$st" | grep '^mod|com.mod.beta')"
 # test64 (owner log 15.12): starts since boot over a few hours read as a day rate; no "starts often" before a day of uptime.
 grep -Fq 'if (bgt[m] >= bgh && up >= 86400) rs = rs ",bgheavy"' "$S" || fail "bgheavy is judged before a day of uptime"
@@ -13107,6 +13108,7 @@ printf '%s\n' "$st" | grep '^cand|com.mod.alpha|com.app.two|0|unused|10|30|0|0$'
 printf '%s\n' "$st" | grep '^cand|com.mod.beta|com.app.crash|0|crash|' >/dev/null || fail "crash candidate: $(printf '%s\n' "$st" | grep '^cand')"
 printf '%s\n' "$st" | grep -E '^cand\|[^|]*\|(system|android|com.android.systemui|com.mod.alpha|com.app.one|com.app.gone)\|' >/dev/null && fail "a protected, used or missing scope became a candidate"
 printf '%s\n' "$st" | grep '^cand|com.mod.off|' >/dev/null && fail "a disabled module got a candidate for the automatic pass"
+printf '%s\n' "$st" | grep '^cand|[^|]*|com.app.quiet|' >/dev/null && fail "an unused app that never starts in the background became a candidate"
 out="$(run trim com.mod.alpha)"; printf '%s\n' "$out" | grep -x 'trimmed=2' >/dev/null || fail "trim: $out"
 rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle\|com.mod.alpha:com.app.two' >/dev/null && fail "trim left the unused scopes: $(rows)"
 rows | sed -n 1p | grep 'com.mod.alpha:system' >/dev/null && rows | sed -n 1p | grep 'com.mod.alpha:com.android.systemui' >/dev/null && rows | sed -n 1p | grep 'com.mod.alpha:com.app.one' >/dev/null \
@@ -13125,9 +13127,12 @@ out="$(run drop com.mod.alpha com.android.systemui 0)"; [ "$out" = result=failed
 echo '3600.00 1000.00' > "$T/up"
 se="$(run status)"
 printf '%s\n' "$se" | grep -x 'ledger=1' >/dev/null || fail "status an hour after a restart: $se"
-printf '%s\n' "$se" | grep '^mod|com.mod.alpha|1|7|framework|watch|framework,systemui,unused|-1|' >/dev/null || fail "starts of the first hour after a restart were shown as a day rate: $(printf '%s\n' "$se" | grep '^mod|com.mod.alpha')"
+printf '%s\n' "$se" | grep '^mod|com.mod.alpha|1|8|framework|watch|framework,systemui,unused|-1|' >/dev/null || fail "starts of the first hour after a restart were shown as a day rate: $(printf '%s\n' "$se" | grep '^mod|com.mod.alpha')"
 printf '%s\n' "$se" | grep -x 'cand|com.mod.alpha|com.app.idle|0|unused|-1|40|0|0' >/dev/null || fail "an unused app an hour after a restart (rate not known, by tap only): $(printf '%s\n' "$se" | grep '^cand')"
 printf '%s\n' "$se" | grep -E '^cand\|[^|]*\|[^|]*\|[0-9]+\|unused\|.*\|1$' >/dev/null && fail "an unused app went to the automatic pass on the starts of the first hour: $(printf '%s\n' "$se" | grep '^cand')"
+# Not knowing the day rate does not widen the list: an unused app with no background start since
+# the restart is not offered, so a "lighten" tap takes no more scopes than it does later in the day.
+printf '%s\n' "$se" | grep '^cand|[^|]*|com.app.quiet|' >/dev/null && fail "an unused app with no background start was offered in the first hour after a restart: $(printf '%s\n' "$se" | grep '^cand')"
 run auto on >/dev/null; run tick
 [ "$(rows)" = "$orig" ] || fail "the automatic pass acted in the first hour after a restart: $(rows)"
 [ -e "$T/ll/auto_at" ] && fail "the daily pass was spent before there was a day rate to judge"
@@ -13176,7 +13181,7 @@ grep -q '^phase=b$' "$T/ll/ab" || fail "phase B did not start after the reboot: 
 echo 'smart 8000 2000 60000 3000 6' > "$T/dm"; printf '1000: 1000000 0\n10101: 0 0\n' > "$T/cpu"; run tick
 grep -q '^phase=done$' "$T/ll/ab" && grep -q '^result=worse$' "$T/ll/ab" && grep -q '^b_off=120$' "$T/ll/ab" || fail "A/B result: $(cat "$T/ll/ab")"
 rows | tail -1 | grep 'com.mod.alpha=1' >/dev/null || fail "the module was not given back after the A/B test: $(rows)"
-run status | grep '^mod|com.mod.alpha|1|7|framework|heavy|.*ab_worse' >/dev/null || fail "the A/B result does not reach the verdict: $(run status | grep '^mod|com.mod.alpha')"
+run status | grep '^mod|com.mod.alpha|1|8|framework|heavy|.*ab_worse' >/dev/null || fail "the A/B result does not reach the verdict: $(run status | grep '^mod|com.mod.alpha')"
 H="$ROOT/webroot/index.html"
 if command -v node >/dev/null 2>&1; then
   run status > "$T/st.txt"
@@ -13185,7 +13190,7 @@ const g = lspLiteParse(require('fs').readFileSync(process.argv[2], 'utf8') + '\n
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
 chk(g.ok && g.lspd && g.db === 'ok' && g.usage === 'ok', 'header: ' + JSON.stringify(g));
 const a = g.mods.filter(m => m.pkg === 'com.mod.alpha')[0];
-chk(a && a.verdict === 'heavy' && a.reach === 'framework' && a.reasons.indexOf('ab_worse') >= 0 && a.apps === 7, 'alpha: ' + JSON.stringify(a));
+chk(a && a.verdict === 'heavy' && a.reach === 'framework' && a.reasons.indexOf('ab_worse') >= 0 && a.apps === 8, 'alpha: ' + JSON.stringify(a));
 chk(g.mods[0].verdict === 'heavy' && g.mods[g.mods.length - 1].verdict === 'off', 'order: ' + g.mods.map(m => m.verdict));
 chk(g.cands.some(c => c.mod === 'com.mod.alpha' && c.app === 'com.app.idle' && c.why === 'unused' && c.auto && c.idle === 40), 'cands: ' + JSON.stringify(g.cands));
 chk(g.ab.phase === 'done' && g.ab.result === 'worse' && g.ab.a_off === '240', 'ab: ' + JSON.stringify(g.ab));
