@@ -4,7 +4,9 @@
 usage: python3 build_marks.py [KRISUSFS_ROOT KRINTEGRITY_ROOT]
 
 Writes icon_kernel.svg, icon_krisusfs.svg and icon_krintegrity.svg here. With the two repositories it also
-writes the marks where the modules keep them: webroot/icon.svg, and docs/store/icon.svg of KRINTEGRITY.
+writes the marks where the modules keep them: webroot/icon.svg, webroot/icon.png and docs/store/icon.svg of
+KRINTEGRITY. icon.png (192 px) is the picture webroot/config.json names: KsuWebUI, WebUI X and the like show
+it in their module list and in shortcuts, and they cannot decode an SVG. Needs Pillow and node with playwright.
 Everything that shows a mark is built from these files. After a change, in this order: build_icons.py;
 KRILIKD-KERNEL docs/banner/icon_kernel.svg (a copy) and render.sh, KRINTEGRITY docs/store/*.png;
 build_module_covers.py for both modules; build_covers.py; build_stack.py, build_brand.py, build_medals.py;
@@ -18,9 +20,11 @@ which KriZygisk docs/banner/build_icon.py draws. Inside it stands one lodge symb
   krintegrity  a key with an emerald bow in the gate of the Royal Arch, its keystone above
   krizygisk    square and compasses with the double helix (its own repository)
 """
+import io
 import math
 import pathlib
 import random
+import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -169,6 +173,24 @@ def krintegrity():
                 drop(key, "translate(128 134) scale(1.07) translate(-128 -135)"))
 
 
+PNG_SIZE, PNG_ZOOM = 192, 1.2
+SHOT = """const { chromium } = require('playwright'); const fs = require('fs'); (async () => {
+  const [svg, size, zoom] = process.argv.slice(1); const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: +size, height: +size } });
+  await p.setContent(`<body style="margin:0;background:#03130e;overflow:hidden"><img src="data:image/svg+xml;base64,${fs.readFileSync(svg).toString('base64')}" style="display:block;width:${size}px;height:${size}px;transform:scale(${zoom})"></body>`);
+  await p.waitForTimeout(200); process.stdout.write(await p.screenshot()); await b.close(); })();"""
+
+
+def write_png(svg):
+    """webroot/icon.png next to webroot/icon.svg: full-bleed, the apps cut a circle or a tile out of it. The mark is
+    drawn PNG_ZOOM larger than in the SVG: in a list the picture is only 40-50 dp wide."""
+    from PIL import Image
+    shot = subprocess.run(["node", "-e", SHOT, str(svg), str(PNG_SIZE), str(PNG_ZOOM)], check=True, capture_output=True).stdout
+    png = svg.with_suffix(".png")
+    Image.open(io.BytesIO(shot)).convert("RGB").quantize(256, dither=Image.Dither.FLOYDSTEINBERG).save(png, optimize=True)
+    print(png, png.stat().st_size, "bytes")
+
+
 def main():
     if len(sys.argv) not in (1, 3):
         raise SystemExit(__doc__)
@@ -182,6 +204,8 @@ def main():
     for path, svg in out.items():
         path.write_text(svg, encoding="utf-8")
         print(path, len(svg.encode()), "bytes")
+    for root in roots:
+        write_png(root / "webroot/icon.svg")
 
 
 if __name__ == "__main__":
