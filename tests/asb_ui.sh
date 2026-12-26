@@ -2208,6 +2208,8 @@ awk '/^SEC "11. YOUR SETTINGS/ { on = 1 } /^P "  PASS=\$PASS/ { exit } on' "$D" 
 grep -q 'WHAT YOU CHOSE' "$T/sec.sh" || { echo "FAIL asbdiag settings summary: section 11 not found" >&2; exit 1; }
 awk '/^V\(\) \{/ { on = 1 } on { print } on && /^\}/ { exit }' "$D" > "$T/v.sh"
 grep -q 'CHK_LIST=' "$T/v.sh" || f "V() does not record its checks"
+awk "/^_dns_awk='/ { on = 1 } on { print } on && /^'/ { exit }" "$D" >> "$T/v.sh"
+grep -q 'function dnsk' "$T/v.sh" || f "no rule hides a private DNS name"
 
 mkdir -p "$T/mod/config" "$T/mod/webroot" "$T/state"
 cp "$ROOT/config/governor.conf.shipped" "$ROOT/config/key_ownership.tsv" "$T/mod/config/"
@@ -2270,6 +2272,18 @@ printf '%s\n' "$o" | grep 'some_node' >/dev/null && f "an unsupported sysfs node
 printf '%s\n' "$o" | grep '^     FAIL=1 - these did not take effect' >/dev/null || f "verdict does not name the failure count"
 printf '%s\n' "$o" | grep '^       camera grade live: want 10, live 3$' >/dev/null || f "failing check not listed in the verdict"
 printf '%s\n' "$o" | grep 'Read FAIL, not PASS' >/dev/null || f "PASS-count explanation missing"
+
+# A private DNS name can identify the user's own profile at the provider, so no section prints it:
+# not the change list, not a refused write. A public resolver is still named.
+sed -e 's/^pdns_wifi_host=.*/pdns_wifi_host=abc123.dns.example.net/' -e 's/^pdns_mobile_host=.*/pdns_mobile_host=dns.google/' "$T/conf" > "$T/conf_dns"
+cp "$T/state/apply_ledger" "$T/ledger.keep"
+echo '7|settings|private_dns_specifier|abc123.dns.example.net|old|old456.dns.example.net|not_writable|write rejected|' >> "$T/state/apply_ledger"
+o="$(run "$T/conf_dns" "$T/boot_old" 10)"
+printf '%s\n' "$o" | grep -E 'abc123|old456' >/dev/null && f "a private DNS name is printed: $o"
+printf '%s\n' "$o" | grep 'Wi-Fi DNS Server .*none -> custom .*\[pdns_wifi_host\]' >/dev/null || f "the changed DNS server is not listed as custom: $o"
+printf '%s\n' "$o" | grep 'Mobile DNS Server .*none -> dns.google .*\[pdns_mobile_host\]' >/dev/null || f "a public resolver is not named: $o"
+printf '%s\n' "$o" | grep 'refused, not in effect: settings/private_dns_specifier (wanted custom, device keeps custom)' >/dev/null || f "the refused DNS server is not listed as custom: $o"
+cp "$T/ledger.keep" "$T/state/apply_ledger"
 
 o="$(run "$T/conf" "$T/boot_same" 10)"
 printf '%s\n' "$o" | grep '^     waiting for a reboot: nothing' >/dev/null || f "nothing pending not said when the boot copy matches"

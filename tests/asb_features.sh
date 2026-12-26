@@ -23510,6 +23510,27 @@ for v in 'https://x.org' 'x' '-x.org.' 'a..b'; do
 done
 grep -q 'pdns.watch' "$ROOT/runtime/asb_net_routes.sh" || fail 'route watcher does not re-apply on network change'
 grep -q 'asb_private_dns.sh" stock' "$ROOT/uninstall.sh" || fail 'uninstall does not restore private DNS'
+# asbdiag is made to be shared: its private DNS line and its copy of the settings name only the
+# well-known public resolvers, while the WebUI still gets the real name from the same command.
+D="$ROOT/tools/asb_diag.sh"
+{ printf 'P() { printf "%%s\\n" "$1"; }\nNOTE() { P "  (i) $1"; }\nSEC() { P "== $1"; }\nCONF="$MODDIR/config/governor.conf"\n'
+  awk "/^_dns_awk='/ { on = 1 } on { print } on && /^'/ { exit }" "$D"
+  grep '^_s3h() {' "$D"
+  awk '/^NOTE "private DNS \(N3\)/ { on = 1 } /^NOTE "Wi-Fi leave level/ { exit } on' "$D"
+  awk '/^SEC "9\. WEBUI CONFIG/ { on = 1 } /^SEC "10\./ { exit } on' "$D"
+} > "$T/diag_dns.sh"
+cfg host abc123.dns.example.net host DNS.Google; printf '# note\nnet_congestion=auto\n' >> "$M/config/governor.conf"
+N apply >/dev/null
+N status | grep -qx 'specifier=abc123.dns.example.net' || fail 'the WebUI lost the real name'
+o="$(sh "$T/diag_dns.sh")"
+printf '%s\n' "$o" | grep -q abc123 && fail "asbdiag prints a private DNS name: $o"
+printf '%s\n' "$o" | grep -q '(i) private DNS (N3): wifi=host mobile=host transport=wifi mode=hostname specifier=custom applied=wifi|hostname|custom ' || fail "asbdiag DNS line: $o"
+printf '%s\n' "$o" | grep -qx '    pdns_wifi_host=custom' || fail "settings copy: $o"
+printf '%s\n' "$o" | grep -qx '    pdns_mobile_host=DNS.Google' || fail "a public resolver is not named: $o"
+printf '%s\n' "$o" | grep -qx '    net_congestion=auto' || fail "settings copy lost a key: $o"
+printf '%s\n' "$o" | grep -q '# note' && fail 'settings copy prints comments'
+ASB_PDNS_TRANSPORT=mobile N apply >/dev/null
+sh "$T/diag_dns.sh" | grep -q 'specifier=dns.google applied=mobile|hostname|dns.google ' || fail 'a public resolver is hidden in the DNS line'
 echo 'PASS private DNS N3: Wi-Fi and mobile modes, a hashed per-network exception, bad host falls back to automatic, both Stock and uninstall restore the mode and server from before ASB, the probe leaves nothing'
 )
 
