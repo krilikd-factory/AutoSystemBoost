@@ -11267,6 +11267,21 @@ wait_count 'wifi disable' 1 200 || fail "unusable rung did not release an unvali
 n=0; while ! grep -q 'released unvalidated Wi-Fi default route' "$TMP/state/wifi_fallback.log" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 grep -q 'released unvalidated Wi-Fi default route' "$TMP/state/wifi_fallback.log" || fail "validation release not logged"
 
+# 6a. Every wlan link down (Wi-Fi switched off): the route is not even asked. A link that is up,
+# next to one that is down, is asked as before.
+run stop
+printf 'radio_policy_enable=0\nnet_wifi_leave=weak\nnet_wifi_leave_dbm=-80\n' > "$TMP/mod/config/governor.conf"
+screen 1; dump -85 true
+mkdir -p "$TMP/net/wlan0" "$TMP/net/wlan1"; echo down > "$TMP/net/wlan0/operstate"; echo down > "$TMP/net/wlan1/operstate"
+rm -f "$TMP/svc.log" "$TMP/state/wifi_fallback.log" "$TMP/ip.log"
+ASB_NET_SYS="$TMP/net" run reconcile
+n=0; while ! grep -q 'watcher started' "$TMP/state/wifi_fallback.log" 2>/dev/null && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+grep -q 'watcher started' "$TMP/state/wifi_fallback.log" || fail "no watcher to look at the links"
+sleep 3
+[ ! -s "$TMP/ip.log" ] || fail "the route was asked with every Wi-Fi link down: $(cat "$TMP/ip.log")"
+echo up > "$TMP/net/wlan0/operstate"
+wait_count 'wifi disable' 1 || fail "a Wi-Fi link that came up was not watched"
+
 # 6b. Screen on, no Wi-Fi route (mobile data, test59 diag): nothing can arm or act, so the
 # watcher waits at the idle cadence instead of polling every interval.
 run stop
@@ -24437,6 +24452,12 @@ printf 'wifi_powersave=live\n' > "$T/conf"
 printf 'smart_app_hint=4\n' > "$T/state"
 [ "$(W tick)" = 'wps|set|off|game' ] && [ "$(cat "$T/ps")" = off ] && [ -f "$T/d/wifipm_live" ] || fail 'a game did not switch power save off'
 [ "$(ASB_WPS_HINT=1 W want)" = 'on|idle' ] || fail 'the tuner hint must win over the state file'
+# Without a Wi-Fi link nothing is decided and the call state is not asked for; a link that is up is.
+mkdir -p "$T/net/wlan0"; echo down > "$T/net/wlan0/operstate"; printf 'smart_app_hint=1\n' > "$T/state"
+[ "$(ASB_NET_SYS="$T/net" W tick)" = 'wps|idle|no_link' ] && [ "$(cat "$T/ps")" = off ] || fail 'a tick with the Wi-Fi link down still decided'
+echo up > "$T/net/wlan0/operstate"
+[ "$(ASB_NET_SYS="$T/net" W tick)" = 'wps|set|on|idle' ] || fail 'a tick with the link up did not decide'
+echo off > "$T/ps"
 printf 'smart_app_hint=1\n' > "$T/state"; printf 'mCallState=2\n' > "$T/tel"
 [ "$(W tick)" = 'wps|kept|off|call' ] || fail 'a phone call must keep power save off'
 printf 'mCallState=0\n' > "$T/tel"; printf 'Audio mode:\n  mMode = MODE_IN_COMMUNICATION\n' > "$T/audio"
@@ -26916,7 +26937,8 @@ grep -q '^OFF_INTERVAL_S=60$' "$W" || f "no OFF_INTERVAL_S=60"
 grep -q '^IDLE_INTERVAL_S=30$' "$W" || f "IDLE_INTERVAL_S changed"
 grep -q '^_valid_seconds "$_raw_idle" 1 300 && OFF_INTERVAL_S="$_raw_idle"$' "$W" || f "idle override does not cover the screen-off interval"
 awk '/if \[ ! -f "\$ACTION" \] && ! _screen_on; then/ { f = 1; next } f { print; exit }' "$W" | grep -q 'sleep "$OFF_INTERVAL_S"' || f "screen-off branch does not sleep OFF_INTERVAL_S"
-[ "$(grep -c 'OFF_INTERVAL_S' "$W")" = 3 ] || f "OFF_INTERVAL_S used outside the screen-off branch"
+awk '/if \[ ! -f "\$ACTION" \] && _wlan_down; then/ { f = 1; next } f && /continue/ { exit } f { print }' "$W" | grep -q 'sleep "$OFF_INTERVAL_S"' || f "no-link branch does not sleep OFF_INTERVAL_S"
+[ "$(grep -c 'OFF_INTERVAL_S' "$W")" = 4 ] || f "OFF_INTERVAL_S used outside the screen-off and no-link branches"
 [ "$fail" = 0 ] && echo "PASS watchers screen off: ltpo_video and wifi_fallback look once a minute with the screen off"
 exit "$fail"
 )
