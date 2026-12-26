@@ -4854,6 +4854,10 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
 
     FILE *f = fopen(STATE_FILE ".tmp", "w");
     if (!f) return;
+    /* The live ceilings, read once for the whole file: the gap, cpu_max_live and the real
+     * headroom below all describe the same instant. Read here and not taken from the
+     * tick's cache - this runs right after the writer, and that cache still holds what the
+     * nodes read before the write. */
     int rmax0 = sysfs_read_int(cpu_policy_path(0, "scaling_max_freq"), 0);
     int rmax1 = sysfs_read_int(cpu_policy_path(1, "scaling_max_freq"), 0);
     fprintf(f,
@@ -4896,8 +4900,8 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
         fsm->current_caps.cpu_max[2],
         /* What the CPU actually holds, for diagnostics only - kept in its own field so
            nothing that enforces caps can start following it by mistake. */
-        sysfs_read_int(cpu_policy_path(0, "scaling_max_freq"), 0),
-        sysfs_read_int(cpu_policy_path(1, "scaling_max_freq"), 0),
+        rmax0,
+        rmax1,
         fsm->thermal_cap,
         m->therm.cpu_max_c,
         m->therm.headroom_pct,
@@ -5112,8 +5116,8 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
      * screen - the most limited cluster's live ceiling against its hardware maximum. */
     {
         int _hr = -1;
-        int _l0 = sysfs_read_int(cpu_policy_path(0, "scaling_max_freq"), 0);
-        int _l1 = sysfs_read_int(cpu_policy_path(1, "scaling_max_freq"), 0);
+        int _l0 = rmax0;
+        int _l1 = rmax1;
         if (g_cpu_slot_hwmax[0] > 0 && _l0 > 0) _hr = (int)((long)_l0 * 100 / g_cpu_slot_hwmax[0]);
         if (g_cpu_slot_hwmax[1] > 0 && _l1 > 0) {
             int _h1 = (int)((long)_l1 * 100 / g_cpu_slot_hwmax[1]);
@@ -5966,10 +5970,60 @@ static const char *asb_cap_owner_name(int o) {
     }
 }
 
+/* Publish a small generated file only when its content changed.
+ *
+ * conflicts.json and learner_state.json are rebuilt on every pass that writes the state,
+ * and almost every time they come out byte for byte what is already published. They used
+ * to be written into a temp file first and compared by reading that file back: a skipped
+ * publication still created a file, wrote it, opened and read it again and removed it.
+ *
+ * The caller renders into memory instead and hands the text over together with the copy
+ * of what was last published. Unchanged text touches no file at all. Changed text - or
+ * `force`, for a file that must show it is alive - goes through the usual temp file, sync
+ * and rename, so a reader never sees a half-written file. Text too long for `prev` cannot
+ * be remembered for the next comparison, so it is always written.
+ *
+ * Returns 1 when the file was written, 0 when it was left alone, -1 when it could not be
+ * written (nothing is remembered then, so the next pass tries again). */
+static int asb_publish_if_changed(const char *path, const char *buf, size_t len,
+                                  char *prev, size_t prevsz, int force) {
+    int fits = (prevsz > 0 && len < prevsz);
+    if (!force && fits && len > 0 && strlen(prev) == len && memcmp(prev, buf, len) == 0) {
+        g_stat_json_skipped++;
+        return 0;
+    }
+    char tmp[192];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return -1;
+    FILE *f = fopen(tmp, "w");
+    if (!f) return -1;
+    int ok = (fwrite(buf, 1, len, f) == len);
+    if (fflush(f) != 0) ok = 0;
+    fsync(fileno(f));
+    if (fclose(f) != 0) ok = 0;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    if (fits) { memcpy(prev, buf, len); prev[len] = 0; }
+    else if (prevsz > 0) prev[0] = 0;
+    g_stat_json_written++;
+    return 1;
+}
+
 static void write_conflicts_json(void) {
-    FILE *f = fopen("/dev/.asb/conflicts.json.tmp", "w");
-    if (!f) return;
-    fprintf(f,
+    /* Skip the fsync and the rename when nothing in this file changed.
+     *
+     * This runs on every tick that produces a state write, and each run used to cost an
+     * fsync - a durability barrier on /dev, plus a rename. The content is derived from
+     * counters that mostly do not move: on a quiet phone the same bytes were written,
+     * synced and published over and over.
+     *
+     * Comparing against the previous content is cheap - it is a few hundred bytes already
+     * in memory. The WebUI reads this file on demand and cannot tell the difference
+     * between a file that was rewritten identically and one that was left alone. */
+    static char _cj_prev[2048];
+    char _cj_now[2048];
+    int _cj_len = snprintf(_cj_now, sizeof(_cj_now),
         "{\n"
         "  \"last_cap_source\": \"%s\",\n"
         "  \"last_cap_source_ts\": %lld,\n"
@@ -5993,52 +6047,18 @@ static void write_conflicts_json(void) {
         asb_cap_writes_should_back_off(),
         g_cap_recent_vendor_clamps,
         g_cap_detente_active, g_cap_detente_skipped);
-    /* Skip the fsync and the rename when nothing in this file changed.
-     *
-     * This runs on every tick that produces a state write, and each run costs an fsync -
-     * a durability barrier on /dev, plus a rename. The content is derived from counters
-     * that mostly do not move: on a quiet phone the same bytes are written, synced and
-     * published over and over.
-     *
-     * Comparing against the previous content is cheap - it is a few hundred bytes already
-     * in memory. The WebUI reads this file on demand and cannot tell the difference
-     * between a file that was rewritten identically and one that was left alone.
-     *
-     * The temp file is removed on the skip path so a stale .tmp cannot accumulate. */
-    {
-        static char _cj_prev[2048];
-        char _cj_now[2048];
-        long _cj_len = ftell(f);
-        fflush(f);
-        rewind(f);
-        size_t _cj_rd = 0;
-        FILE *_cj_r = fopen("/dev/.asb/conflicts.json.tmp", "r");
-        if (_cj_r) {
-            _cj_rd = fread(_cj_now, 1, sizeof(_cj_now) - 1, _cj_r);
-            fclose(_cj_r);
-        }
-        _cj_now[_cj_rd] = 0;
-        (void)_cj_len;
-        if (_cj_rd > 0 && strcmp(_cj_now, _cj_prev) == 0) {
-            fclose(f);
-            g_stat_json_skipped++;
-            unlink("/dev/.asb/conflicts.json.tmp");
-            return;
-        }
-        snprintf(_cj_prev, sizeof(_cj_prev), "%s", _cj_now);
-    }
-    fsync(fileno(f));
-    fclose(f);
-    g_stat_json_written++;
-    rename("/dev/.asb/conflicts.json.tmp", "/dev/.asb/conflicts.json");
+    /* The fields are a few bounded numbers and short names, far inside the buffer. If
+     * that ever stops being true the published file is kept: a JSON cut off in the middle
+     * is worse for its reader than one that is a pass old. */
+    if (_cj_len <= 0 || (size_t)_cj_len >= sizeof(_cj_now)) return;
+    (void)asb_publish_if_changed("/dev/.asb/conflicts.json", _cj_now, (size_t)_cj_len,
+                                 _cj_prev, sizeof(_cj_prev), 0);
 }
 
 static int g_v44_last_bat_trust = -1;          /* -1=unknown, 0=dirty, 1=partial, 2=clean */
 static char g_v44_last_bat_outcome[24] = "";   /* "clean", "partial", "dirty", "noise" */
 
 static void write_learner_state_json(const asb_fsm_t *fsm) {
-    FILE *f = fopen("/dev/.asb/learner_state.json.tmp", "w");
-    if (!f) return;
     const char *tier_name = "unknown";
     if (g_v44_last_bat_trust == 0) tier_name = "dirty";
     else if (g_v44_last_bat_trust == 1) tier_name = "partial";
@@ -6051,7 +6071,10 @@ static void write_learner_state_json(const asb_fsm_t *fsm) {
     int night_count = g_pstats_per[PROFILE_BATTERY].night_count;
     int day_count = g_pstats_per[PROFILE_BATTERY].day_count;
 
-    fprintf(f,
+    static char   _lj_prev[4096];
+    static time_t _lj_last_pub = 0;
+    char   _lj_cur[4096];
+    int _lj_len = snprintf(_lj_cur, sizeof(_lj_cur),
         "{\n"
         "  \"trust_tier\": \"%s\",\n"
         "  \"trust_tier_num\": %d,\n"
@@ -6122,36 +6145,17 @@ static void write_learner_state_json(const asb_fsm_t *fsm) {
      * audit asked for when it said the learner needs a separate gated path.
      */
     {
-        static char   _lj_prev[4096];
-        static time_t _lj_last_pub = 0;
         time_t _lj_now = time(NULL);
-        char   _lj_cur[4096];
-        size_t _lj_rd = 0;
-        fflush(f);
-        FILE *_lj_r = fopen("/dev/.asb/learner_state.json.tmp", "r");
-        if (_lj_r) {
-            _lj_rd = fread(_lj_cur, 1, sizeof(_lj_cur) - 1, _lj_r);
-            fclose(_lj_r);
-        }
-        _lj_cur[_lj_rd] = 0;
-        if (_lj_rd > 0 && strcmp(_lj_cur, _lj_prev) == 0 &&
-            (_lj_now - _lj_last_pub) < 300) {
-            fclose(f);
-            g_stat_json_skipped++;
-            unlink("/dev/.asb/learner_state.json.tmp");
-            return;
-        }
-        snprintf(_lj_prev, sizeof(_lj_prev), "%s", _lj_cur);
-        _lj_last_pub = _lj_now;
+        /* Same rule as conflicts.json for an over-long text: keep the published file. */
+        if (_lj_len <= 0 || (size_t)_lj_len >= sizeof(_lj_cur)) return;
+        /* The file is replaced through its temp file and a rename. The rename was once
+         * lost when the skip was added, and the WebUI kept reading the copy from install
+         * time - Monitor showed "no data" on a phone with 49 sessions recorded. */
+        if (asb_publish_if_changed("/dev/.asb/learner_state.json", _lj_cur, (size_t)_lj_len,
+                                   _lj_prev, sizeof(_lj_prev),
+                                   (_lj_now - _lj_last_pub) >= 300) > 0)
+            _lj_last_pub = _lj_now;
     }
-    fsync(fileno(f));
-    fclose(f);
-    /* Publish it. This rename was lost when the skip block was added: the function wrote
-       learner_state.json.tmp, fsynced it and returned, so the real file was never replaced.
-       The WebUI kept reading a stale copy from install time - which is why Monitor showed
-       "no data" on a phone with 49 sessions recorded and visible in the Smart card. */
-    rename("/dev/.asb/learner_state.json.tmp", "/dev/.asb/learner_state.json");
-    g_stat_json_written++;
 }
 
 static void build_status_json(const asb_fsm_t *fsm, const asb_metrics_t *m,
@@ -6254,12 +6258,8 @@ static void build_status_json(const asb_fsm_t *fsm, const asb_metrics_t *m,
         m->gpu.load_pct,
         m->cpu.load1,
         /* Same as the state file above: report the cap being held, not the one requested. */
-        (sysfs_read_int(cpu_policy_path(0, "scaling_max_freq"), 0) > 0)
-            ? sysfs_read_int(cpu_policy_path(0, "scaling_max_freq"), 0)
-            : fsm->current_caps.cpu_max[0],
-        (sysfs_read_int(cpu_policy_path(1, "scaling_max_freq"), 0) > 0)
-            ? sysfs_read_int(cpu_policy_path(1, "scaling_max_freq"), 0)
-            : fsm->current_caps.cpu_max[1],
+        (real_max_p0 > 0) ? real_max_p0 : fsm->current_caps.cpu_max[0],
+        (real_max_p1 > 0) ? real_max_p1 : fsm->current_caps.cpu_max[1],
         fsm->current_caps.cpu_max[2],
         fsm->thermal_cap,
         m->therm.cpu_max_c,

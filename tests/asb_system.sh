@@ -5875,6 +5875,149 @@ out="$("$T/t")" || fail "$out"
 echo "PASS governor cost sections: the loop's sections are timed and add up to the thread's CPU, every descriptor names its wake"
 )
 
+t_state_publish_cost_runtime() (
+# Publishing the state costs one read per live ceiling, and an unchanged JSON costs no file.
+#
+# write_state read each cluster's scaling_max_freq three times in one call - for the gap,
+# for cpu_max_live and for the real headroom - and the status JSON up to three times more.
+# conflicts.json and learner_state.json were compared with what was last published by
+# writing a temp file and reading it back, so a publication that was skipped still created,
+# wrote, re-read and removed a file, twice per pass. The REAL helper is cut out of
+# asb_governor.c and run in a temp directory.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"
+fail() { echo "FAIL state publish cost: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+
+# --- one read per ceiling per call --------------------------------------------------------
+for fn in 'static void write_state(' 'static void build_status_json('; do
+  awk -v h="$fn" 'index($0, h) == 1 { f = 1 } f { print } f && /^}$/ { exit }' "$G" > "$T/fn.c"
+  [ -s "$T/fn.c" ] || fail "$fn not found"
+  for slot in 0 1; do
+    n="$(grep -c "sysfs_read_int(cpu_policy_path($slot, \"scaling_max_freq\")" "$T/fn.c" || true)"
+    [ "$n" = 1 ] || fail "$fn reads the slot $slot ceiling $n times, want once"
+  done
+done
+awk 'index($0, "static void write_state(") == 1 { f = 1 } f { print } f && /^}$/ { exit }' "$G" > "$T/ws.c"
+grep -q '^        rmax0,$' "$T/ws.c" && grep -q '^        rmax1,$' "$T/ws.c" || fail "cpu_max_live is not the value read for the gap"
+grep -q 'int _l0 = rmax0;' "$T/ws.c" && grep -q 'int _l1 = rmax1;' "$T/ws.c" || fail "headroom_real_pct is not computed from the same read"
+# Not the tick's cache: it is filled before the writer runs, and this file is written after it.
+grep -q '^    int rmax0 = sysfs_read_int(cpu_policy_path(0, "scaling_max_freq"), 0);$' "$T/ws.c" \
+  || fail "the live ceiling of write_state is not a fresh read"
+
+# --- the two JSON files are rendered in memory ---------------------------------------------
+for fn in 'static void write_conflicts_json(' 'static void write_learner_state_json('; do
+  awk -v h="$fn" 'index($0, h) == 1 { f = 1 } f { print } f && /^}$/ { exit }' "$G" > "$T/fn.c"
+  [ -s "$T/fn.c" ] || fail "$fn not found"
+  grep -q 'asb_publish_if_changed("/dev/.asb/' "$T/fn.c" || fail "$fn does not publish through the shared helper"
+  grep -Eq 'fopen\(|fread\(|unlink\(|\.tmp"' "$T/fn.c" && fail "$fn still goes through a temp file to compare"
+done
+awk 'index($0, "static void write_learner_state_json(") == 1 { f = 1 } f { print } f && /^}$/ { exit }' "$G" > "$T/lj.c"
+grep -q '(_lj_now - _lj_last_pub) >= 300) > 0)' "$T/lj.c" || fail "the learner file lost its five-minute heartbeat"
+
+# --- the helper ---------------------------------------------------------------------------
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP state publish cost runtime: no C compiler (source checked)"; exit 0; }
+sed -n '/^static int asb_publish_if_changed(const char \*path, const char \*buf, size_t len,$/,/^}$/p' "$G" > "$T/pub.c"
+[ -s "$T/pub.c" ] || fail "asb_publish_if_changed not found"
+cat > "$T/t.c" <<'X'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
+static unsigned long g_stat_json_written = 0, g_stat_json_skipped = 0;
+#include "pub.c"
+#define CHECK(c, ...) do { if (!(c)) { printf(__VA_ARGS__); printf("\n"); bad = 1; } } while (0)
+static char g_path[512], g_tmp[520], g_dir[480];
+static int content_is(const char *want) {
+    char b[256] = {0};
+    FILE *f = fopen(g_path, "r");
+    if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f);
+    fclose(f);
+    return n == strlen(want) && memcmp(b, want, n) == 0;
+}
+static int put(const char *txt, char *prev, size_t prevsz, int force) {
+    return asb_publish_if_changed(g_path, txt, strlen(txt), prev, prevsz, force);
+}
+int main(int argc, char **argv) {
+    int bad = 0;
+    struct stat a, b, da, db;
+    static char prev[64];
+    if (argc < 2) return 2;
+    snprintf(g_dir, sizeof(g_dir), "%s", argv[1]);
+    snprintf(g_path, sizeof(g_path), "%s/out.json", g_dir);
+    snprintf(g_tmp, sizeof(g_tmp), "%s.tmp", g_path);
+
+    /* First publication creates the file and leaves no temp file behind. */
+    CHECK(put("{\"n\": 1}\n", prev, sizeof(prev), 0) == 1, "first publication was not written");
+    CHECK(content_is("{\"n\": 1}\n"), "first publication has the wrong content");
+    CHECK(access(g_tmp, F_OK) != 0, "a temp file was left behind");
+    CHECK(g_stat_json_written == 1 && g_stat_json_skipped == 0, "counters after the first publication: %lu/%lu", g_stat_json_written, g_stat_json_skipped);
+
+    /* The same bytes again: nothing in the directory is touched - not the file, and no
+     * temp file is created and removed beside it (the directory would show that). */
+    usleep(30000);
+    stat(g_path, &a); stat(g_dir, &da);
+    usleep(30000);
+    CHECK(put("{\"n\": 1}\n", prev, sizeof(prev), 0) == 0, "identical content was written again");
+    stat(g_path, &b); stat(g_dir, &db);
+    CHECK(a.st_ino == b.st_ino && a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec,
+          "the file was replaced or rewritten on a skip");
+    CHECK(da.st_mtim.tv_sec == db.st_mtim.tv_sec && da.st_mtim.tv_nsec == db.st_mtim.tv_nsec,
+          "a skip created or removed a file in the directory");
+    CHECK(g_stat_json_written == 1 && g_stat_json_skipped == 1, "counters after a skip: %lu/%lu", g_stat_json_written, g_stat_json_skipped);
+
+    /* Changed bytes replace the file. */
+    CHECK(put("{\"n\": 2}\n", prev, sizeof(prev), 0) == 1, "changed content was not written");
+    CHECK(content_is("{\"n\": 2}\n"), "changed content did not reach the file");
+    CHECK(access(g_tmp, F_OK) != 0, "a temp file was left behind after a change");
+    /* A shorter text that is a prefix of the last one is a change too. */
+    CHECK(put("{\"n\": 2}", prev, sizeof(prev), 0) == 1 && content_is("{\"n\": 2}"), "a shortened text was taken for unchanged");
+    CHECK(put("{\"n\": 2}\n", prev, sizeof(prev), 0) == 1, "a lengthened text was taken for unchanged");
+
+    /* force republishes identical bytes (the learner's heartbeat). */
+    usleep(30000);
+    stat(g_path, &a);
+    unsigned long w0 = g_stat_json_written;
+    CHECK(put("{\"n\": 2}\n", prev, sizeof(prev), 1) == 1, "force did not republish identical content");
+    stat(g_path, &b);
+    CHECK(a.st_ino != b.st_ino || a.st_mtim.tv_nsec != b.st_mtim.tv_nsec || a.st_mtim.tv_sec != b.st_mtim.tv_sec,
+          "force left the old file in place");
+    CHECK(g_stat_json_written == w0 + 1, "a forced publication was not counted as written");
+    CHECK(put("{\"n\": 2}\n", prev, sizeof(prev), 0) == 0, "the forced text was not remembered");
+
+    /* Text too long to remember is always written, whole. */
+    static char small[16];
+    const char *big = "{\"long\": \"0123456789012345678901234567890123456789\"}\n";
+    CHECK(put(big, small, sizeof(small), 0) == 1 && content_is(big), "an over-long text was not written whole");
+    CHECK(put(big, small, sizeof(small), 0) == 1, "an over-long text was skipped although it cannot be compared");
+    CHECK(put("{}\n", small, sizeof(small), 0) == 1 && content_is("{}\n"), "a fitting text after an over-long one was not written");
+    CHECK(put("{}\n", small, sizeof(small), 0) == 0, "a fitting text after an over-long one is not remembered");
+    /* A text of exactly the buffer's size does not fit with its terminator. */
+    CHECK(put("0123456789abcdef", small, sizeof(small), 0) == 1 && put("0123456789abcdef", small, sizeof(small), 0) == 1,
+          "a text as long as the buffer was remembered without room for it");
+
+    /* A file that cannot be written is reported, counted nowhere and tried again. */
+    snprintf(g_path, sizeof(g_path), "%s/missing/out.json", g_dir);
+    static char p2[64];
+    unsigned long w1 = g_stat_json_written, s1 = g_stat_json_skipped;
+    CHECK(put("{\"n\": 3}\n", p2, sizeof(p2), 0) == -1, "an unwritable file was reported as published");
+    CHECK(put("{\"n\": 3}\n", p2, sizeof(p2), 0) == -1, "a failed publication was remembered as done");
+    CHECK(g_stat_json_written == w1 && g_stat_json_skipped == s1, "a failed publication was counted");
+    if (!bad) printf("OK\n");
+    return bad;
+}
+X
+"$CC" -O1 -Wall -Wextra -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
+mkdir "$T/d"
+out="$("$T/t" "$T/d")" || fail "$out"
+[ "$out" = OK ] || fail "$out"
+echo "PASS state publish cost: one read per live ceiling, unchanged JSON touches no file, changed/forced/over-long text is written through a temp file"
+)
+
 t_intent_backup() (
 # intent_backup — intent transaction and backup preview regression.
 set -eu
