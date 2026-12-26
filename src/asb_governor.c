@@ -3046,6 +3046,25 @@ static int wake_key_drain(int fd) {
     return pressed;
 }
 
+/* A watched device whose event says it is gone (a Bluetooth remote that disconnected, a
+ * virtual input device the vendor recreates) is closed and forgotten; 1 if it was dropped.
+ * epoll reports HUP/ERR on every wait for as long as the descriptor is in the set, and there
+ * is nothing left to read, so keeping it made the loop spin on one core with the screen off.
+ * Only the hint of that device is lost: the display events and the ticks still see a wake. */
+static int wake_key_drop_gone(int epfd, int fd, unsigned int events) {
+    if (!(events & (EPOLLHUP | EPOLLERR))) return 0;
+    for (int i = 0; i < g_wake_key_n; i++) {
+        if (g_wake_key_fd[i] != fd) continue;
+        epoll_ctl(epfd, EPOLL_CTL_DEL, fd, NULL);
+        close(fd);
+        g_wake_key_n--;
+        g_wake_key_fd[i] = g_wake_key_fd[g_wake_key_n];
+        g_wake_key_touch[i] = g_wake_key_touch[g_wake_key_n];
+        return 1;
+    }
+    return 0;
+}
+
 static void wake_keys_park(int epfd, int park) {
     for (int i = 0; i < g_wake_key_n; i++) {
         if (park) {
@@ -10746,6 +10765,8 @@ int main(int argc, char **argv) {
                 /* A wake key while the screen reads off: look now, then the usual short
                  * re-check chain. sysfs decides; the key only says "look". */
                 int _wkp = wake_key_drain(fd);
+                if (wake_key_drop_gone(epfd, fd, events[i].events))
+                    asb_log("wake keys: an input device is gone, %d still watched", g_wake_key_n);
                 if (_wkp && !metrics.misc.screen_on &&
                     timerfd_state(tfd_active) != 1) {
                     g_wake_key_hints++;

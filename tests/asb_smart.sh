@@ -6377,6 +6377,7 @@ grep -Fq 'int ok = caps && !is_abs &&' "$G" || fail "touchscreens (EV_ABS) must 
 # fix101: a touch panel is admitted only for its off-screen gesture keys (double-tap wake).
 grep -Fq '(asb_bit_test(keyb, KEY_WAKEUP) || asb_bit_test(keyb, KEY_F4))' "$G" || fail "touch gesture keys not admitted"
 grep -Fq 'else if (wake_key_is_fd(fd)) {' "$G" || fail "key fds not handled in the event loop"
+grep -Fq 'if (wake_key_drop_gone(epfd, fd, events[i].events))' "$G" || fail "a disconnected device stays in epoll"
 grep -Fq 'wake_keys_park(epfd, 1);' "$G" || fail "keys not parked with the uevent socket while the screen is on"
 grep -Fq 'wake_keys_park(epfd, 0);' "$G" || fail "keys not unparked at screen-off"
 grep -q 'O_RDONLY | O_NONBLOCK | O_CLOEXEC' "$G" || fail "input devices must be opened read-only, non-blocking"
@@ -6387,9 +6388,9 @@ CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; b
 [ -n "$CC" ] || { echo "PASS wake key hint (source pins only)"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 {
-  printf '#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n#include <fcntl.h>\n#include <linux/input.h>\n'
+  printf '#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n#include <fcntl.h>\n#include <sys/epoll.h>\n#include <linux/input.h>\n'
   printf '#define ASB_WAKE_KEY_MAX 6\nstatic int g_wake_key_fd[ASB_WAKE_KEY_MAX], g_wake_key_touch[ASB_WAKE_KEY_MAX], g_wake_key_n = 0;\n'
-  sed -n '/^static int wake_key_drain(int fd) {/,/^}$/p' "$G"
+  sed -n '/^static int wake_key_is_fd(int fd) {/,/^}$/p; /^static int wake_key_drain(int fd) {/,/^}$/p; /^static int wake_key_drop_gone(/,/^}$/p' "$G"
   cat <<'X'
 static int feed_t(int code, int value, int type, int touch) {
     int p[2]; if (pipe(p)) return -1;
@@ -6403,6 +6404,42 @@ static int feed_t(int code, int value, int type, int touch) {
     int r = wake_key_drain(p[0]); close(p[0]); return r;
 }
 static int feed(int code, int value, int type) { return feed_t(code, value, type, 0); }
+/* Two devices in one epoll set; the first one disappears (its far side is closed). */
+static int gone(void) {
+    int a[2], b[2], ep = epoll_create1(0), wakes = 0, press = 0, dropped = 0;
+    if (ep < 0 || pipe(a) || pipe(b)) return 1;
+    fcntl(a[0], F_SETFL, O_NONBLOCK); fcntl(b[0], F_SETFL, O_NONBLOCK);
+    g_wake_key_n = 2;
+    g_wake_key_fd[0] = a[0]; g_wake_key_touch[0] = 0;
+    g_wake_key_fd[1] = b[0]; g_wake_key_touch[1] = 1;
+    for (int i = 0; i < 2; i++) {
+        struct epoll_event e; memset(&e, 0, sizeof(e));
+        e.events = EPOLLIN; e.data.fd = g_wake_key_fd[i];
+        if (epoll_ctl(ep, EPOLL_CTL_ADD, g_wake_key_fd[i], &e)) return 1;
+    }
+    close(a[1]);
+    for (int turn = 0; turn < 50; turn++) {
+        struct epoll_event ev[4];
+        int n = epoll_wait(ep, ev, 4, 10);
+        if (n == 0) break;
+        wakes++;
+        for (int i = 0; i < n; i++) {
+            if (!wake_key_is_fd(ev[i].data.fd)) { puts("an event from a forgotten device"); return 1; }
+            press += wake_key_drain(ev[i].data.fd);
+            dropped += wake_key_drop_gone(ep, ev[i].data.fd, ev[i].events);
+        }
+    }
+    if (wakes != 1 || dropped != 1 || press) { printf("gone device: %d wakes, %d dropped, %d presses\n", wakes, dropped, press); return 1; }
+    if (g_wake_key_n != 1 || g_wake_key_fd[0] != b[0] || g_wake_key_touch[0] != 1) { puts("the other device was lost"); return 1; }
+    if (fcntl(a[0], F_GETFD) != -1) { puts("the gone device was not closed"); return 1; }
+    struct input_event e; memset(&e, 0, sizeof(e));
+    e.type = EV_KEY; e.code = KEY_F4; e.value = 1;
+    if (write(b[1], &e, sizeof(e)) != (ssize_t)sizeof(e)) return 1;
+    struct epoll_event ev[4];
+    if (epoll_wait(ep, ev, 4, 100) != 1 || ev[0].data.fd != b[0] || wake_key_drain(b[0]) != 1 ||
+        wake_key_drop_gone(ep, b[0], ev[0].events) != 0 || g_wake_key_n != 1) { puts("the remaining device no longer reports"); return 1; }
+    return 0;
+}
 int main(void) {
     int bad = 0;
     if (feed(KEY_POWER, 1, EV_KEY) != 1) { puts("power press"); bad = 1; }
@@ -6412,13 +6449,14 @@ int main(void) {
     if (feed_t(KEY_F4, 1, EV_KEY, 1) != 1) { puts("touch gesture F4 must count"); bad = 1; }
     if (feed_t(KEY_F4, 1, EV_KEY, 0) != 0) { puts("F4 on a plain key device must not count"); bad = 1; }
     if (feed_t(BTN_TOUCH, 1, EV_KEY, 1) != 0) { puts("a touch press must not count"); bad = 1; }
+    bad |= gone();
     return bad;
 }
 X
 } > "$T/t.c"
 "$CC" -O2 -Wall -Werror -o "$T/t" "$T/t.c" || fail "fixture did not compile"
 "$T/t" || fail "drain classification wrong"
-echo "PASS wake keys arm the screen-on re-check"
+echo "PASS wake keys arm the screen-on re-check; a device that disappears is dropped after one wake"
 )
 
 t_writer_ceiling_below_min_contract() (
