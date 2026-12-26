@@ -4967,6 +4967,7 @@
   "evo_r_too_few_pairs": "troppe poche coppie su questa build",
   "evo_r_within_noise": "differenza entro il rumore",
   "evo_r_no_challenger": "nessuno sfidante in corso",
+  "evo_r_unmeasurable": "non misurabile su questo telefono: nessuna prova in corso",
   "evo_r_no_pairs_yet": "nessuna coppia ancora misurata",
   "evo_r_no_pair_statistics": "questa build non pubblica statistiche delle coppie",
   "evo_r_lab_off": "impostazione del laboratorio disattivata",

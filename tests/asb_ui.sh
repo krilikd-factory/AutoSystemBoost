@@ -560,6 +560,11 @@ keys = {k for k in re.findall(r"T\('((?:evo|zy_nav)_[a-z0-9_]+)'", h[a:b]) if no
 keys |= {'evo_r_' + r for r in re.findall(r'why = "([a-z_]+)"', sh) if not r.endswith('_')}
 if 'why = "user_" d' in sh: keys |= {'evo_r_user_allow', 'evo_r_user_deny'}
 keys |= {'evo_r_meter_limited', 'evo_r_meter_unknown', 'evo_r_insufficient_jank_coverage'}
+# The reasons of a knob without usable pairs are told apart on the page, so each needs its own
+# English text: a missing one would show the raw word wherever the locale has no key.
+rt = h[h.index('const EVO_REASON_TEXT = {'):]; rt = rt[:rt.index('\n')]
+for r in ('no_challenger', 'unmeasurable', 'no_pairs_yet', 'unproven_pair_identity'):
+    assert '"%s": ' % r in rt and 'evo_r_' + r in keys, 'no English text for ' + r
 keys |= {'evo_v_' + v for v in re.findall(r'verdict = "([a-z_]+)"', sh)}
 keys |= {'evo_rec_' + v for v in re.findall(r'REC=([a-z_]+)', sh) if v not in ('none', 'not_requested')}
 keys |= {'evo_q_limited', 'evo_q_unknown', 'evo_meter_limited', 'evo_meter_unknown'}

@@ -4967,6 +4967,7 @@
   "evo_r_too_few_pairs": "zu wenige Paare auf diesem Build",
   "evo_r_within_noise": "Unterschied im Rauschen",
   "evo_r_no_challenger": "kein Herausforderer aktiv",
+  "evo_r_unmeasurable": "auf diesem Telefon nicht messbar: kein Versuch läuft",
   "evo_r_no_pairs_yet": "noch keine Paare gemessen",
   "evo_r_no_pair_statistics": "dieser Build veröffentlicht keine Paarstatistik",
   "evo_r_lab_off": "Labor-Einstellung aus",

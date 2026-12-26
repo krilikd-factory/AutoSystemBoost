@@ -4967,6 +4967,7 @@
   "evo_r_too_few_pairs": "أزواج قليلة جدًا على هذا الإصدار",
   "evo_r_within_noise": "الفرق ضمن الضجيج",
   "evo_r_no_challenger": "لا منافس قيد التشغيل",
+  "evo_r_unmeasurable": "غير قابل للقياس على هذا الهاتف: لا تجربة قيد التشغيل",
   "evo_r_no_pairs_yet": "لم تُقس أزواج بعد",
   "evo_r_no_pair_statistics": "هذا الإصدار لا ينشر إحصاءات الأزواج",
   "evo_r_lab_off": "إعداد المختبر متوقف",

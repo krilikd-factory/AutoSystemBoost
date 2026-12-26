@@ -315,7 +315,12 @@ END {
     else if (trust != "trusted") { verdict = "held"; why = "evaluator_untrusted" }
     else if (journal != "ok" && journal != "empty") { verdict = "held"; why = "journal_damaged" }
     else if (!id_ok) { verdict = "held"; why = "incomplete_identity" }
-    else if (n[k] == 0) { verdict = "inconclusive"; why = (tr[k] == "-" ? "no_challenger" : "no_pairs_yet") }
+    # No trial running is no open question, whatever aggregate the last trial left behind: a
+    # settled or unmeasurable knob keeps that count, and calling its pairs unproven would send
+    # the reader after a build pairing that nothing is waiting for.
+    else if (tr[k] == "-" && st[k] == "unmeasurable") { verdict = "inconclusive"; why = "unmeasurable" }
+    else if (tr[k] == "-") { verdict = "inconclusive"; why = "no_challenger" }
+    else if (n[k] == 0) { verdict = "inconclusive"; why = "no_pairs_yet" }
     else if (nb == 0) { verdict = "inconclusive"; why = "unproven_pair_identity" }
     # Early harm first, as the lab stops a trial (src/asb_lab.h asb_lab_verdict): harm outranks
     # a too-small sample.

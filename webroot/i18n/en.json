@@ -4778,6 +4778,7 @@
   "evo_r_too_few_pairs": "too few pairs on this build",
   "evo_r_within_noise": "difference within the noise",
   "evo_r_no_challenger": "no challenger running",
+  "evo_r_unmeasurable": "not measurable on this phone: no trial runs",
   "evo_r_no_pairs_yet": "no pairs measured yet",
   "evo_r_no_pair_statistics": "this build publishes no pair statistics",
   "evo_r_lab_off": "lab setting is off",

@@ -9479,6 +9479,18 @@ rm -rf "$T/d"; gl 0; run record >/dev/null; lab membus_on testing 'bus free' 'bu
 lab membus_on best 'bus 75%' - 0 0 0 0 0 0 0 won_energy > "$T/lab"; out="$(run status)"
 [ "$(aud "$out")" = 'audit|1|1|0|0|0|0' ] || fail "audit of an agreed promotion: $(aud "$out")"
 [ "$(ev "$out" membus_on)" = inconclusive:no_challenger ] || fail "a settled knob: $out"
+# No trial running is named as that, whatever count the last trial left in the aggregate: a
+# settled knob has no challenger, one too noisy to measure is unmeasurable. Unproven stays the
+# word for a running trial whose pairs the journal cannot place.
+rm -rf "$T/d"
+{ lab membus_on best 'bus 75%' - 8 -0.06 0.0004 4 0.01 0.002 2 won_energy
+  lab app1 unmeasurable 'lean as situation' - 60 0.01 0.0004 60 0.01 0 0 -
+  lab app2 testing 'lean as situation' 'lean +0.1' 10 -0.06 0.0004 10 0.01 0 0 -; } > "$T/lab"
+out="$(run status)"
+[ "$(ev "$out" membus_on)" = inconclusive:no_challenger ] && [ "$(evf "$out" membus_on 6)" = 8 ] || fail "a settled knob with its last trial's count: $out"
+[ "$(ev "$out" app1)" = inconclusive:unmeasurable ] && [ "$(evf "$out" app1 6)" = 60 ] || fail "an unmeasurable knob: $out"
+[ "$(ev "$out" app2)" = inconclusive:unproven_pair_identity ] || fail "a trial first seen under way: $out"
+has "$out" 'advice|app2|new_generation|lean as situation|lean +0.1|6|0' || fail "the advice left the running trial: $out"
 rm -rf "$T/d"; gl 0; run record >/dev/null; lab membus_on testing 'bus free' 'bus 75%' 8 -0.06 0.0004 4 0.01 0.015 2 - > "$T/lab"; run record >/dev/null
 lab membus_on best 'bus 75%' - 0 0 0 0 0 0 0 won_energy > "$T/lab"; [ "$(aud "$(run status)")" = 'audit|1|0|1|0|0|0' ] || fail "a promotion the evaluator rejected was not disputed"
 rm -rf "$T/d"; gl 0; run record >/dev/null
