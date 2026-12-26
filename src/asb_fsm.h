@@ -1121,6 +1121,7 @@ typedef struct {
      * Separate from throttle_cap_ticks, which counts the vendor's signal - the two answer
      * different questions and sharing a counter would let one reset the other. */
     int             own_temp_ticks;
+    time_t          own_temp_read_ts;       /* g_last_thermal_read_ts of the reading counted last */
     int             sus_by_trend;           /* this tick's SUSTAINED came from the trend path; for the log line */
     int             gpu_video_ticks;        /* consecutive ticks of sustained-high GPU at low CPU load = likely video; gates GPU-ceiling trim */
     time_t          recovery_cautious_until; /* after clamp lift, stay cautious */
@@ -2474,11 +2475,21 @@ static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
          * that would otherwise be HEAVY or above - throttling an idle phone because a
          * sensor read high once helps nobody.
          */
+        /* The two ticks have to be two readings of the same heat. The count used to go back only
+         * under the exit mark, so one spike and another one minutes later, with the die well
+         * under the threshold in between, made a pair; now a reading three degrees under the
+         * threshold starts over (a die wavering right at it still counts). And a pass that did
+         * not read the zones again - some skip them, some follow another within the second -
+         * holds the first reading, not a second one: the read time tells them apart. */
         if (sustained_temp_enter > 0 && m->therm.cpu_max_c >= sustained_temp_enter
             && desired >= ASB_STATE_HEAVY) {
-            fsm->own_temp_ticks++;
+            if (fsm->own_temp_ticks == 0 || g_last_thermal_read_ts == 0 ||
+                g_last_thermal_read_ts != fsm->own_temp_read_ts)
+                fsm->own_temp_ticks++;
+            fsm->own_temp_read_ts = g_last_thermal_read_ts;
             if (fsm->own_temp_ticks >= 2) throttle_signal = 1;
-        } else if (m->therm.cpu_max_c < sustained_temp_exit) {
+        } else if (m->therm.cpu_max_c < sustained_temp_exit ||
+                   m->therm.cpu_max_c <= sustained_temp_enter - 3) {
             fsm->own_temp_ticks = 0;
         }
 

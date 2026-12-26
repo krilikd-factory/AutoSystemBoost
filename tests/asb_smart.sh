@@ -4760,8 +4760,9 @@ t_sustained_trend_entry_runtime() (
 # known-hot lead, under the mark that releases the state again. The REAL governor translation
 # unit is compiled with the shipped config and fsm_update is driven over synthetic series: a
 # burst on a cool body stays in HEAVY and is counted, a climb that reaches the threshold enters,
-# a warm body still enters early, the entry keeps its distance from the exit mark, and the
-# throttling flag is answered at once on any body.
+# a warm body still enters early, the entry keeps its distance from the exit mark, the
+# throttling flag is answered at once on any body, and the own-temperature entry counts readings
+# of the same heat rather than passes or spikes minutes apart.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL sustained trend entry: $*" >&2; exit 1; }
@@ -4846,6 +4847,24 @@ int main(void) {
     m.therm.throttling = 1;
     t = RUN(36, 58, 58);
     CHECK(t == 58, "throttling on a cool body did not enter at once (%d)", t);
+
+    /* The own-temperature entry wants two readings of the same heat. Battery takes the signal
+     * without a further tick of its own, so the count shows directly there. */
+    start(0); f.profile_idx = PROFILE_BATTERY;
+    int bt = asb_config_profile_sustained_temp_enter(&g_asb_cfg, PROFILE_BATTERY);
+    t = RUN(36, bt - 1, bt, bt - 2, bt - 3, bt - 4, bt - 4, bt - 3, bt - 2, bt - 1, bt, bt - 1);
+    CHECK(t == 0, "two spikes apart, with the die well under the threshold between them, entered (%d)", t);
+    start(0); f.profile_idx = PROFILE_BATTERY;
+    t = RUN(36, bt - 1, bt, bt - 1, bt, bt - 1);
+    CHECK(t == bt, "a die wavering at the threshold did not enter (%d)", t);
+    start(0); f.profile_idx = PROFILE_BATTERY;
+    g_last_thermal_read_ts = 5000;
+    t = RUN(36, bt - 1, bt, bt, bt, bt);
+    CHECK(t == 0, "one reading seen by four passes was taken for a confirmed one");
+    g_last_thermal_read_ts = 5002;
+    t = RUN(36, bt);
+    CHECK(t == bt, "the second reading at the threshold did not enter");
+    g_last_thermal_read_ts = 0;
 
     if (bad) return 1;
     printf("ok\n");
