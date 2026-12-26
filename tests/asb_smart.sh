@@ -7149,6 +7149,9 @@ t_hot_ceiling_steady_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL hot ceiling: $*" >&2; exit 1; }
+# Both refreshes inside the loop go through the clamp before they are compared or written.
+[ "$(grep -A3 -F 'fsm_hot_refresh_clamp(&fsm, &_new_caps);' "$ROOT/src/asb_governor.c" | grep -c 'int _diff = 0;')" = 2 ] \
+  || fail "a Smart refresh in the loop is written without the hot ceiling"
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 [ -n "$CC" ] || { echo "SKIP hot ceiling: no C compiler"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -7237,6 +7240,13 @@ int main(void) {
             }
             for (int i = 0; i < 100; i++) fsm_update(&f, &m);
             CHECK(f.current_caps.cpu_max[0] == deep[0] && f.current_caps.cpu_max[1] == deep[1], "%s: the deep cut is not steady", names[k]);
+            /* A Smart refresh between two passes brings the raw rail: it may only lower. */
+            asb_profile_caps_t fresh = rail;
+            fsm_hot_refresh_clamp(&f, &fresh);
+            CHECK(fresh.cpu_max[0] == deep[0] && fresh.cpu_max[1] == deep[1] && fresh.gpu_max_pct <= f.current_caps.gpu_max_pct,
+                  "%s: a refresh gave %d/%d back, was %d/%d", names[k], fresh.cpu_max[0], fresh.cpu_max[1], deep[0], deep[1]);
+            fresh.cpu_max[0] = 700000; fsm_hot_refresh_clamp(&f, &fresh);
+            CHECK(fresh.cpu_max[0] == 700000, "%s: a lower refresh was raised", names[k]);
             /* The die cools under a body that is still hot: held, not handed back. */
             m = at(56, 51, 1);
             for (int i = 0; i < 5; i++) fsm_update(&f, &m);

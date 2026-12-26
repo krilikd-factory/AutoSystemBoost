@@ -2299,6 +2299,20 @@ static int asb_slow_climb_trend(int die_c, long now_s, int trend,
     return trend;
 }
 
+/* A Smart refresh recomputes the caps from the raw rail between two fsm_update() passes. While
+ * the phone is throttled it may lower what fsm_update() just decided, never raise it: the hot
+ * ceiling memory and its step live there, and without this every refresh wrote the full
+ * SUSTAINED rail to a hot phone for one pass. */
+static void fsm_hot_refresh_clamp(const asb_fsm_t *fsm, asb_profile_caps_t *caps) {
+    if (!fsm->thermal_cap) return;
+    for (int i = 0; i < 3; i++) {
+        int held = fsm->current_caps.cpu_max[i];
+        if (held > 0 && caps->cpu_max[i] > held) caps->cpu_max[i] = held;
+    }
+    if (fsm->current_caps.gpu_max_pct > 0 && caps->gpu_max_pct > fsm->current_caps.gpu_max_pct)
+        caps->gpu_max_pct = fsm->current_caps.gpu_max_pct;
+}
+
 static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
     fsm->state_changed = 0;
     fsm->caps_changed  = 0;

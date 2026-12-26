@@ -10431,6 +10431,7 @@ int main(int argc, char **argv) {
                             for (int i = 0; i < 3; i++)
                                 _new_caps.cpu_max[i] = (int)(_new_caps.cpu_max[i] * keep);
                         }
+                        fsm_hot_refresh_clamp(&fsm, &_new_caps);
                         int _diff = 0;
                         for (int i = 0; i < 3; i++) {
                             if (_new_caps.cpu_max[i] != fsm.current_caps.cpu_max[i]) { _diff = 1; break; }
@@ -12826,6 +12827,7 @@ int main(int argc, char **argv) {
                     for (int i = 0; i < 3; i++)
                         _new_caps.cpu_max[i] = (int)(_new_caps.cpu_max[i] * keep);
                 }
+                fsm_hot_refresh_clamp(&fsm, &_new_caps);
                 /* Detect if caps actually changed to avoid spurious writes */
                 int _diff = 0;
                 int _thr = fsm.thermal_cap ? 1 : 38400;
