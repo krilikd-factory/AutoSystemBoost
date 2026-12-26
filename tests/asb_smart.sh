@@ -11878,6 +11878,14 @@ fresh; run start night_wifi_ps >/dev/null; KB=0; night 1000 900; KB=5
 mkdir -p "$T/mod/runtime"; echo 'echo "now=on first=- asb_on=0 effect=none"' > "$T/mod/runtime/asb_wifi_ps.sh"
 fresh; out="$(run start night_wifi_ps)" || true; [ "$out" = result=not_started ] && [ ! -f "$T/d/night_arm" ] || fail "two equal settings were compared: $out"
 [ "$(verd)" = already_on ] || fail "no already_on verdict: $(verd)"
+# With nights of another experiment on file the verdict is still one line with its time, so the
+# knob is left alone for 60 days instead of being asked again every morning.
+fresh; printf 'nres|exp=n1|idx=0|arm=A|date=20261201|mw=1000|kibps_x10=5\n' > "$T/d/night_results.tsv"
+run start night_wifi_ps >/dev/null || true
+grep -q '|verdict=already_on|nights=0|pairs=0|median_x1000=0|ts=[0-9]*$' "$T/d/night_verdicts.tsv" || fail "a verdict without nights is broken: $(cat "$T/d/night_verdicts.tsv")"
+run close >/dev/null
+[ "$(pf knob)" = night_lte ] && [ "$(grep -c already_on "$T/d/night_verdicts.tsv")" = 1 ] || fail "already_on did not hold the knob back: $(cat "$T/d/night_verdicts.tsv")"
+rm -f "$T/d/night_results.tsv"; fresh; run start night_wifi_ps >/dev/null || true
 run status | grep -q '^nknob|night_wifi_ps|.*|verdict=already_on$' || fail "status hides already_on: $(run status | grep nknob)"
 out="$(run start)"; echo "$out" | grep -qx knob=night_lte || fail "the next knob did not follow already_on: $out"
 echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"

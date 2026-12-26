@@ -173,7 +173,9 @@ _verdict() {
     "$(_plan_get exp)" "$(_plan_get knob)" "$(_plan_get champ)" "$(_plan_get chal)" "$1" \
     "$(_count_nights)" "${3:-0}" "${2:-0}" "$(_now)" >> "$VERD"
 }
-_count_nights() { grep -c "^nres|exp=$(_plan_get exp)|" "$RES" 2>/dev/null || echo 0; }
+# grep -c prints its 0 and fails as well: an "|| echo 0" behind it made two lines of a verdict
+# without nights, the second one with its time, and the knob was asked again every morning.
+_count_nights() { _cnn="$(grep -c "^nres|exp=$(_plan_get exp)|" "$RES" 2>/dev/null)"; echo "${_cnn:-0}"; }
 
 # The traffic slope (mW per KiB/s) from the champion's nights in nights.tsv: the plain least
 # squares of the night's cost on its traffic, never negative, from 6 nights on.
@@ -443,7 +445,7 @@ cmd_status() {
   if [ -f "$ON" ]; then echo "night_on=1"; else echo "night_on=0"; fi
   echo "mode=$(_mode)"
   if [ -r /sys/kernel/krilikd/energy ]; then echo "kernel_energy=1"; else echo "kernel_energy=0"; fi
-  echo "nights=$(grep -c '^n1|' "$NIGHTS" 2>/dev/null || echo 0)"
+  _cnn="$(grep -c '^n1|' "$NIGHTS" 2>/dev/null)"; echo "nights=${_cnn:-0}"
   echo "need_pairs=$(_need)"
   echo "stack=$(_stack)"
   if [ -s "$PLAN" ]; then
