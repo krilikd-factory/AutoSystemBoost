@@ -12949,7 +12949,7 @@ H="$ROOT/webroot/index.html"
 if command -v node >/dev/null 2>&1; then
   run status > "$T/st.txt"
   printf 'version=1\nenabled=1\nlearn=1\nlearned_end=06:02\nunplug_samples=9\n' > "$T/nc.txt"
-  { echo "const T = (k, d) => d;"; sed -n '/^function smart7Parse(/,/^}/p' "$H"; cat <<'JS'
+  { echo "const T = (k, d) => d;"; sed -n '/^function smart7Parse(/,/^}/p' "$H"; sed -n '/^function smart7ChargeText(/,/^}/p' "$H"; cat <<'JS'
 const fs = require('fs');
 const g = smart7Parse(fs.readFileSync(process.argv[2], 'utf8') + '\ncand|budget|x;y|1|1|1|1\nj|1|2|root|budget|com.a.b|1|10|active\nj|77|2|user|budget|com.ext.one|1|10|external\n', fs.readFileSync(process.argv[3], 'utf8'));
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
@@ -12958,11 +12958,20 @@ chk(g.journal.some(j => j.engine === 'budget' && j.pkg === 'com.game.idle' && j.
 chk(!g.cands.some(c => c.pkg === 'x;y') && !g.journal.some(j => j.kind === 'root'), 'unsafe rows were taken');
 chk(g.journal.some(j => j.id === '77' && j.external && !j.active), 'external handback not parsed: ' + JSON.stringify(g.journal));
 chk(g.learn && g.learnedEnd === '06:02' && g.samples === 9 && g.ncEnabled, 'charge learn: ' + JSON.stringify(g));
+// The learned end is shown as a hold only while the night charge limit that would hold is on.
+const row = nc => smart7ChargeText(smart7Parse('', nc));
+chk(row('enabled=1\nlearn=1\nlearned_end=07:30\nunplug_samples=9') === 'until 07:30', 'limit on: ' + row('enabled=1\nlearn=1\nlearned_end=07:30\nunplug_samples=9'));
+chk(row('enabled=0\nlearn=1\nlearned_end=07:30\nunplug_samples=9') === 'learned 07:30 · night charge limit off', 'limit off still reads as a hold: ' + row('enabled=0\nlearn=1\nlearned_end=07:30\nunplug_samples=9'));
+chk(row('learn=1\nlearned_end=07:30\nunplug_samples=9') === 'learned 07:30 · night charge limit off', 'an unknown limit state reads as a hold');
+chk(row('enabled=0\nlearn=1\nlearned_end=\nunplug_samples=3') === 'learning (3 unplugs)', 'still learning: ' + row('enabled=0\nlearn=1\nlearned_end=\nunplug_samples=3'));
+chk(row('enabled=1\nlearn=0\nlearned_end=07:30\nunplug_samples=9') === 'Off', 'learning off: ' + row('enabled=1\nlearn=0\nlearned_end=07:30\nunplug_samples=9'));
 process.exit(bad ? 1 : 0);
 JS
   } > "$T/p.js"
   node "$T/p.js" "$T/st.txt" "$T/nc.txt" || fail "WebUI parse"
 fi
+grep -Fq "T('s7_charge', 'Charge end learned from your mornings'), smart7ChargeText(g), false)" "$H" || fail "the Smart card does not take the charge row from smart7ChargeText"
+for l in "$ROOT"/webroot/i18n/*.json; do grep -q '"s7_charge_idle": ".*%s' "$l" || fail "$(basename "$l") lacks s7_charge_idle"; done
 grep -Fq "['s7', 'sh ' + shQuote(MD + '/runtime/asb_smart7.sh') + ' status']" "$H" && grep -Fq "args.map(function (v) { return ' ' + shQuote(String(v)); })" "$H" || fail "the WebUI does not read it or does not quote what it sends"
 run restore-all; [ -d "$T/s7" ] && fail "uninstall left state"
 grep -qx 'com.game.idle 10' "$T/buckets" || fail "uninstall did not give the bucket back"

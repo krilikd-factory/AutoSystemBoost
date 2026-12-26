@@ -3944,6 +3944,7 @@
   "s7_charge": "Sabahlarınızdan öğrenilen şarj sonu",
   "s7_charge_at": "%s saatine kadar",
   "s7_charge_desc": "Gece şarj sınırı açıkken tutma, telefonu genellikle şarjdan çıkardığınız saatten 90 dakika önce biter (son 4 haftanın medyanı, hafta içi ve hafta sonu ayrı), böylece aldığınızda dolu olur.",
+  "s7_charge_idle": "öğrenildi %s · gece şarj sınırı kapalı",
   "s7_charge_learning": "öğreniyor (%s çıkarma)",
   "s7_data": "Arka planda mobil veri",
   "s7_data_desc": "3+ gündür açmadığınız ama arka planda mobil veri kullanmaya devam eden bir uygulama, ölçülü ağlarda arka plan verisini kaybeder (Android'in uygulama başına kendi anahtarı). Otomatik: günde 10 MB'tan itibaren; Wi-Fi ve açık uygulama etkilenmez.",

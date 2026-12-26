@@ -3944,6 +3944,7 @@
   "s7_charge": "Fin de carga aprendido de tus mañanas",
   "s7_charge_at": "hasta las %s",
   "s7_charge_desc": "Con el límite de carga nocturno activo, la retención termina 90 minutos antes de la hora a la que sueles desconectar el teléfono (mediana de las últimas 4 semanas, laborables y fines de semana por separado), para que esté lleno al cogerlo.",
+  "s7_charge_idle": "aprendido %s · límite de carga nocturno desactivado",
   "s7_charge_learning": "aprendiendo (%s desconexiones)",
   "s7_data": "Datos móviles en segundo plano",
   "s7_data_desc": "Una app que no has abierto en 3+ días y que sigue moviendo datos móviles en segundo plano pierde los datos en segundo plano en redes medidas (el interruptor propio de Android por app). Automático desde 10 MB al día; el Wi-Fi y la app abierta no se ven afectados.",

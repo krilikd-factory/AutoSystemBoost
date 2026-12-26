@@ -32070,6 +32070,15 @@ function smart7LabRows(g, nm) {
   else out.push(logReportNote(T('s7l_lab_note', 'A setting wins only when the battery measured it at least 3 % cheaper, side by side, without the cores at their ceiling more often, more janky frames or faster warming.')));
   return out;
 }
+/* The learned time is the end of the night hold, and there is a hold only while the night charge
+ * limit is on. The learner keeps learning with the limit off, so the row then says the time is
+ * known and not in use, instead of reading like a hold the user never switched on. */
+function smart7ChargeText(g) {
+  if (!g.learn) return T('s7_off', 'Off');
+  if (!g.learnedEnd) return T('s7_charge_learning', 'learning (%s unplugs)').replace('%s', String(g.samples));
+  return g.ncEnabled ? T('s7_charge_at', 'until %s').replace('%s', g.learnedEnd)
+    : T('s7_charge_idle', 'learned %s · night charge limit off').replace('%s', g.learnedEnd);
+}
 function smart7Card() {
   const g = _zyS7 || smart7Parse('', '');
   const card = logReportSec(T('s7_title', 'Smart: background, data and charging'), 'zygisk_activity');
@@ -32082,8 +32091,7 @@ function smart7Card() {
   card.appendChild(logReportRow(T('s7_data', 'Background mobile data'), g.autoData ? T('s7_auto', 'Automatic') : T('s7_off', 'Off'), false));
   card.appendChild(smart7Seg(g.autoData, function (v) { smart7Act('auto', 'data', v ? 'on' : 'off'); }));
   card.appendChild(logReportNote(T('s7_data_desc', 'An app you have not opened for 3+ days that still moves mobile data in the background loses background data on metered networks (Android\'s own per-app switch). Automatic from 10 MB a day; Wi-Fi and the app in use are not affected.')));
-  card.appendChild(logReportRow(T('s7_charge', 'Charge end learned from your mornings'),
-    g.learn ? (g.learnedEnd ? T('s7_charge_at', 'until %s').replace('%s', g.learnedEnd) : T('s7_charge_learning', 'learning (%s unplugs)').replace('%s', String(g.samples))) : T('s7_off', 'Off'), false));
+  card.appendChild(logReportRow(T('s7_charge', 'Charge end learned from your mornings'), smart7ChargeText(g), false));
   card.appendChild(smart7Seg(g.learn, function (v) { smart7Act('learn', v ? 'on' : 'off'); }));
   card.appendChild(logReportNote(T('s7_charge_desc', 'With the night charge limit on, the hold ends 90 minutes before the time you usually unplug (median of the last 4 weeks, weekdays and weekends apart), so the phone is full when you take it.')));
   if (g.age < 0) card.appendChild(logReportNote(T('s7_no_evidence', 'No usage data read yet; candidates appear after a refresh.')));

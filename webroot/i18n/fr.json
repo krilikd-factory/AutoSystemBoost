@@ -3944,6 +3944,7 @@
   "s7_charge": "Fin de charge apprise de vos matins",
   "s7_charge_at": "jusqu'à %s",
   "s7_charge_desc": "Avec la limite de charge nocturne, le maintien s'arrête 90 minutes avant l'heure où vous débranchez d'habitude (médiane des 4 dernières semaines, semaine et week-end séparés), pour que le téléphone soit plein à ce moment-là.",
+  "s7_charge_idle": "appris %s · limite de charge nocturne désactivée",
   "s7_charge_learning": "apprentissage (%s débranchements)",
   "s7_data": "Données mobiles en arrière-plan",
   "s7_data_desc": "Une application que vous n'avez pas ouverte depuis 3+ jours et qui échange encore des données mobiles en arrière-plan perd ses données d'arrière-plan sur les réseaux limités (l'interrupteur d'Android par application). Automatique dès 10 Mo par jour ; le Wi-Fi et l'application ouverte ne sont pas concernés.",

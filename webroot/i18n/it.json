@@ -3944,6 +3944,7 @@
   "s7_charge": "Fine ricarica appresa dalle tue mattine",
   "s7_charge_at": "fino alle %s",
   "s7_charge_desc": "Con il limite di ricarica notturno attivo, il blocco termina 90 minuti prima dell'ora in cui di solito scolleghi il telefono (mediana delle ultime 4 settimane, feriali e weekend separati), così è carico quando lo prendi.",
+  "s7_charge_idle": "appreso %s · limite di ricarica notturno disattivato",
   "s7_charge_learning": "apprendimento (%s scollegamenti)",
   "s7_data": "Dati mobili in background",
   "s7_data_desc": "Un'app che non apri da 3+ giorni e che continua a usare dati mobili in background perde i dati in background sulle reti a consumo (l'interruttore di Android per app). Automatico da 10 MB al giorno; il Wi-Fi e l'app aperta non sono toccati.",

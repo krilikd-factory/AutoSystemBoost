@@ -3755,6 +3755,7 @@
   "s7_charge": "Charge end learned from your mornings",
   "s7_charge_at": "until %s",
   "s7_charge_desc": "With the night charge limit on, the hold ends 90 minutes before the time you usually unplug (median of the last 4 weeks, weekdays and weekends apart), so the phone is full when you take it.",
+  "s7_charge_idle": "learned %s · night charge limit off",
   "s7_charge_learning": "learning (%s unplugs)",
   "s7_data": "Background mobile data",
   "s7_data_desc": "An app you have not opened for 3+ days that still moves mobile data in the background loses background data on metered networks (Android's own per-app switch). Automatic from 10 MB a day; Wi-Fi and the app in use are not affected.",

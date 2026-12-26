@@ -3944,6 +3944,7 @@
   "s7_charge": "Ladeende nach deinen Morgen gelernt",
   "s7_charge_at": "bis %s",
   "s7_charge_desc": "Mit aktivem Nacht-Ladelimit endet das Halten 90 Minuten vor der Zeit, zu der du das Telefon üblicherweise absteckst (Median der letzten 4 Wochen, Werktage und Wochenende getrennt), damit es dann voll ist.",
+  "s7_charge_idle": "gelernt %s · Nacht-Ladelimit aus",
   "s7_charge_learning": "lernt (%s Abzüge)",
   "s7_data": "Mobile Hintergrunddaten",
   "s7_data_desc": "Eine App, die du seit 3+ Tagen nicht geöffnet hast und die trotzdem im Hintergrund mobile Daten bewegt, verliert Hintergrunddaten in getakteten Netzen (Androids eigener App-Schalter). Automatisch ab 10 MB am Tag; WLAN und die geöffnete App sind nicht betroffen.",
