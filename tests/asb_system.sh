@@ -10530,6 +10530,26 @@ setup_case; mkdir -p "$T/case/oplus"; printf 'x\n' > "$T/case/oplus/mmi_charging
 out="$(run_nc apply)"; [ "$(state "$out")" = not_exposed ] || fail "a non-binary mmi node was used: $out"
 grep -q '/sys/class/oplus_chg/battery/mmi_charging_enable' "$ROOT/tools/asb_diag.sh" || fail 'diag shows no evidence for the OPlus switch'
 
+# "Always" mode has no window that ends: a switch put back by the driver at unplug, or by someone
+# else during a charge, stands until that charger is gone, and the next charge is limited again.
+setup_case; mkdir -p "$T/case/oplus" "$T/case/usb"; printf '1\n' > "$T/case/oplus/mmi_charging_enable"
+printf 'charge_limit_mode=always\ncharge_limit_pct=80\n' >> "$T/case/mod/config/governor.conf"
+sess() { printf '%s\n' "$1" > "$T/case/usb/online"; printf '%s\n' "$2" > "$T/case/psy/status"; printf '%s\n' "$3" > "$T/case/psy/capacity"; }
+mmi="$T/case/oplus/mmi_charging_enable"
+for at_unplug in 1 0; do
+  sess 1 Charging 80; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] && [ "$(cat "$mmi")" = 0 ] || fail "always mode hold: $out"
+  if [ "$at_unplug" = 0 ]; then
+    # moved while the charger is connected: respected to the end of this charge
+    printf '1\n' > "$mmi"; sess 1 Charging 85
+    for i in 1 2; do out="$(run_nc tick)"; [ "$(state "$out")" = external_change ] && [ "$(cat "$mmi")" = 1 ] || fail "a change during the charge was not respected: $out"; done
+    grep -qx 'owned=0' "$T/case/state/night_charge.ledger" || fail 'a change during the charge was not yielded to'
+  fi
+  printf '1\n' > "$mmi"; sess 0 Discharging 79
+  out="$(run_nc tick)"; [ "$(state "$out")" = waiting ] && [ ! -e "$T/case/state/night_charge.ledger" ] || fail "the end of the charge did not end the yield: $out"
+  [ "$(cat "$mmi")" = 1 ] || fail 'unplugged: the switch was written'
+done
+sess 1 Charging 85; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] && [ "$(cat "$mmi")" = 0 ] || fail "the limit stays off in the next charge: $out"
+
 # Uninstall calls the same restore command and hands back an ASB-owned value.
 setup_case; make_limit; out="$(run_nc apply)"
 out="$(run_nc restore)"; [ "$(state "$out")" = off ] || fail "restore command: $out"
