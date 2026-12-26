@@ -19521,12 +19521,19 @@ all="$(set -- $RAW; echo $#)"
 mk; arch A=1; [ "$(cut_n)" = 0 ] && [ "$(raw_left 1)" = "$all" ] || fail "a folder under the default limit was pruned"
 mk; arch ASB_LK_MAX_MB=0 ASB_LK_KEEP_EPOCHS=1; [ "$(cut_n)" = 0 ] || fail "max_mb=0 does not switch it off"
 mk; arch ASB_LK_MAX_MB=1; [ "$(raw_left 1)$(raw_left 2)" = 00 ] && [ "$(raw_left 3)" = "$all" ] || fail "the newest six are not the default: $(raw_left 1) $(raw_left 2) $(raw_left 3)"
+# Limits as people type them: zero padding is no octal number, and a huge one means "keep it all".
+printf 'keep_epochs=1\nmax_mb=9999999999999999999999\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "a huge max_mb fell back to a smaller limit"
+printf 'keep_epochs=9999999999999999999999\nmax_mb=1\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "a huge keep_epochs fell back to a smaller one"
+printf 'keep_epochs=08\nmax_mb=01\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "keep_epochs=08 is not eight"
+printf 'keep_epochs=06\nmax_mb=08\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "max_mb=08 is not eight"
+printf 'keep_epochs=0\nmax_mb=01\n' > "$T/st/retention"; mk; arch A=1; [ "$(raw_left 7)" = 0 ] && [ "$(raw_left 8)" = "$all" ] || fail "keep_epochs=0 is not the newest one"
+rm -f "$T/st/retention"
 
 # keep two, 1 MB: epochs 1-6 lose the raw traces, 7 and the just closed 8 do not.
 mk; echo secret > "$T/outside/kept.txt"; rm -f "$C/epochs/epoch-002/wake_live.txt"; ln -s "$T/outside/kept.txt" "$C/epochs/epoch-002/wake_live.txt"
-mkdir "$T/outside/ep"; echo mine > "$T/outside/ep/battery_trace.txt"; echo r > "$T/outside/ep/_full_day_report.txt"; echo d > "$T/outside/ep/epoch_digest.tsv"
+mkdir "$T/outside/ep"; echo mine > "$T/outside/ep/battery_trace.txt"; echo r > "$T/outside/ep/_full_day_report.txt"; printf 'meta\telapsed_min=1\n' > "$T/outside/ep/epoch_digest.tsv"
 rm -rf "$C/epochs/epoch-003"; ln -s "$T/outside/ep" "$C/epochs/epoch-003"
-: > "$C/epochs/epoch-004/epoch_digest.tsv"
+printf 'error\tno_capture\n' > "$C/epochs/epoch-004/epoch_digest.tsv"
 hist="$(cat "$C/epoch_history.tsv")"
 printf 'keep_epochs=2\nmax_mb=1\n' > "$T/st/retention"; arch A=1
 for n in 1 5 6; do
@@ -19535,7 +19542,7 @@ for n in 1 5 6; do
  [ -s "$C/epochs/epoch-00$n/raw_traces_removed.txt" ] || fail "epoch $n does not say what was removed"
 done
 [ "$(cat "$T/outside/kept.txt")" = secret ] && [ "$(cat "$T/outside/ep/battery_trace.txt")" = mine ] && [ ! -e "$T/outside/ep/raw_traces_removed.txt" ] || fail "a link was followed out of the capture"
-[ "$(raw_left 4)" = "$all" ] || fail "an epoch without a digest lost its only evidence"
+[ "$(raw_left 4)" = "$all" ] || fail "an epoch whose digest failed lost its only evidence"
 [ "$(raw_left 7)" = "$all" ] && [ "$(raw_left 8)" = "$all" ] || fail "a kept epoch lost traces"
 [ "$(sed '$d' "$C/epoch_history.tsv")" = "$hist" ] || fail "the earlier history rows changed"
 # The WebUI recounts an opened epoch: a pruned one answers with the digest kept at its close.

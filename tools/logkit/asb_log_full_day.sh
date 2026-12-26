@@ -2926,21 +2926,22 @@ lk_epoch_seal() {
 # Limits: keep_epochs= and max_mb= in the retention file of the logkit folder (max_mb=0: keep all).
 lk_epoch_prune() {
   _er_f="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/retention"
-  _er_keep="${ASB_LK_KEEP_EPOCHS:-$(sed -n 's/^keep_epochs=\([0-9]\{1,4\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
-  _er_max="${ASB_LK_MAX_MB:-$(sed -n 's/^max_mb=\([0-9]\{1,6\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
+  _er_keep="${ASB_LK_KEEP_EPOCHS:-$(sed -n 's/^keep_epochs=\([0-9]\{1,\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
+  _er_max="${ASB_LK_MAX_MB:-$(sed -n 's/^max_mb=\([0-9]\{1,\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
   case "$_er_keep" in ''|*[!0-9]*) _er_keep=6 ;; esac
   case "$_er_max" in ''|*[!0-9]*) _er_max=64 ;; esac
-  [ "$_er_keep" -ge 1 ] || _er_keep=1
-  [ "$_er_max" -gt 0 ] || return 0
+  # Both limits are compared in awk only: the shell would read 064 as octal, stop at 08 and wrap on
+  # a value typed as "no limit", and each of those ends in traces removed that should have stayed.
+  case "$_er_max" in *[1-9]*) ;; *) return 0 ;; esac
   case "$LK_OUT_DIR" in */asb_log_full_day_*) ;; *) return 0 ;; esac
   [ ! -L "$LK_OUT_DIR" ] && [ ! -L "$LK_OUT_DIR/epochs" ] || return 0
-  for _er_id in $(awk -F'\t' -v k="$_er_keep" '$1 ~ /^[0-9]+$/ { I[++n] = $1 } END { for (i = 1; i <= n - k; i++) print I[i] }' "$LK_OUT_DIR/epoch_history.tsv" 2>/dev/null); do
-    _er_kb="$(du -sk "$LK_OUT_DIR" 2>/dev/null | awk '{ print $1; exit }')"
-    case "$_er_kb" in ''|*[!0-9]*) return 0 ;; esac
-    [ "$_er_kb" -gt $(( _er_max * 1024 )) ] || return 0
+  for _er_id in $(awk -F'\t' -v k="$_er_keep" '$1 ~ /^[0-9]+$/ { I[++n] = $1 } END { if (k < 1) k = 1; for (i = 1; i <= n - k; i++) print I[i] }' "$LK_OUT_DIR/epoch_history.tsv" 2>/dev/null); do
+    du -sk "$LK_OUT_DIR" 2>/dev/null | awk -v m="$_er_max" 'NR == 1 && $1 ~ /^[0-9]+$/ && $1 > m * 1024 { over = 1 } END { exit !over }' || return 0
     _er_d="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_er_id")"
     [ -d "$_er_d" ] && [ ! -L "$_er_d" ] || continue
-    [ -s "$_er_d/_full_day_report.txt" ] && [ -s "$_er_d/epoch_digest.tsv" ] || continue
+    # A digest that failed is a file too, with an error line: only one that measured the epoch
+    # can stand in for its traces.
+    [ -s "$_er_d/_full_day_report.txt" ] && grep -q '^meta' "$_er_d/epoch_digest.tsv" 2>/dev/null || continue
     # The note comes first: the digest reader takes it as "use the kept digest", and an epoch
     # with half its traces must never be counted again.
     [ -s "$_er_d/raw_traces_removed.txt" ] || printf 'Raw traces of this epoch were removed to keep the capture under %s MB. The report and the digest are the ones written when it closed.\n' "$_er_max" > "$_er_d/raw_traces_removed.txt" 2>/dev/null
