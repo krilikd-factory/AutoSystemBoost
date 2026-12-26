@@ -27048,6 +27048,17 @@ sh -c "$(printf '%s\n' "$L" | sed "s#/data/adb/asb#$T#g")"
 for l in junk_cleanup/run.lock soter_fix/run.lock tweak_probe.tsv.lock night_charge.lock; do [ ! -d "$T/$l" ] || f "$l left after the boot line"; done
 [ -f "$T/maintenance.lock/keep" ] || f "non-empty lock dir removed"
 [ -d "$T/junk_cleanup" ] || f "state dir removed with its lock"
+# Locks that carry their owner's pid: the metadata goes first, then the empty dir, nothing else.
+grep -q 'LOCK="$STATE/config.lock"' "$ROOT/runtime/asb_config_safe.sh" || f "config lock moved"
+grep -q 'LOCK="$D/refresh.lock"' "$ROOT/runtime/asb_smart7.sh" || f "smart7 lock moved"
+grep -q 'LOCK="$D/refresh.lock"' "$ROOT/runtime/asb_lsposed_lite.sh" || f "lsposed_lite lock moved"
+grep -q 'LOCK="$D/zygisk_aot.lock"' "$ROOT/runtime/asb_zygisk_aot.sh" || f "zygisk compile lock moved"
+P2="$(grep -E '^(rm -f|rmdir) /data/adb/asb/config\.lock' "$P")"
+for l in config.lock smart7/refresh.lock lsp_lite/refresh.lock zygisk_aot.lock; do mkdir -p "$T/$l"; echo 123 > "$T/$l/pid"; done
+echo 1 > "$T/config.lock/pid_start"; echo 1 > "$T/config.lock/started"; echo keep > "$T/smart7/evidence"
+sh -c "$(printf '%s\n' "$P2" | sed "s#/data/adb/asb#$T#g")"
+for l in config.lock smart7/refresh.lock lsp_lite/refresh.lock zygisk_aot.lock; do [ ! -d "$T/$l" ] || f "$l survives a reboot"; done
+[ -f "$T/smart7/evidence" ] || f "the smart7 evidence went with its lock"
 rm -rf "$T"
 [ "$fail" = 0 ] && echo "PASS stale locks: reboot-orphaned mkdir locks are cleared in post-fs-data"
 exit "$fail"

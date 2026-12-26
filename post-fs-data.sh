@@ -93,6 +93,11 @@ rmdir /data/adb/asb/ltpo_video.lock 2>/dev/null
 rm -rf /data/adb/asb/heytap_art_compile.lock 2>/dev/null
 rm -rf /data/adb/asb/battery_fix.lock 2>/dev/null
 rmdir /data/adb/asb/junk_cleanup/run.lock /data/adb/asb/soter_fix/run.lock /data/adb/asb/maintenance.lock /data/adb/asb/tweak_probe.tsv.lock /data/adb/asb/night_charge.lock 2>/dev/null
+# These name their owner by pid, and a pid of the boot before can belong to anyone now: the lock
+# would look held. A held config lock refuses every settings change, the others stop the app
+# evidence and the night compile. No ASB writer is alive this early.
+rm -f /data/adb/asb/config.lock/pid /data/adb/asb/config.lock/pid_start /data/adb/asb/config.lock/started /data/adb/asb/smart7/refresh.lock/pid /data/adb/asb/lsp_lite/refresh.lock/pid /data/adb/asb/zygisk_aot.lock/pid 2>/dev/null
+rmdir /data/adb/asb/config.lock /data/adb/asb/smart7/refresh.lock /data/adb/asb/lsp_lite/refresh.lock /data/adb/asb/zygisk_aot.lock 2>/dev/null
 rm -f /data/adb/asb/battery_fix.pkgs.* /data/adb/asb/battery_fix.compile.tmp.* \
       /data/adb/asb/battery_fix.stop 2>/dev/null
 [ -f /data/adb/asb/battery_fix.pending ] && [ -f "$MODDIR/runtime/asb_battery_fix.sh" ] && \

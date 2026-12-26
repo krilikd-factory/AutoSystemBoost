@@ -731,6 +731,33 @@ PY
 rm -f "$STATE/config.lock/pid" "$STATE/config.lock/started"
 rmdir "$STATE/config.lock"
 
+# The same live owner with its own start time recorded is still never robbed.
+_start() { sed 's/^.*) //' "/proc/$1/stat" | awk '{ print $20 }'; }
+for _sh in sh mksh; do
+  command -v "$_sh" >/dev/null 2>&1 || continue
+  sleep 60 & _alive=$!
+  mkdir "$STATE/config.lock"
+  printf '%s\n' "$_alive" > "$STATE/config.lock/pid"
+  _start "$_alive" > "$STATE/config.lock/pid_start"
+  touch -d '90 seconds ago' "$STATE/config.lock"
+  if MODDIR="$MOD" ASB_CONFIG_STATE="$STATE" ASB_CONFIG_LOCK_WAIT_TICKS=2 \
+    "$_sh" "$WRITER" set gnss_trim 1 >/dev/null 2>&1; then
+    echo "FAIL: writer stole a live lock with a matching start time ($_sh)" >&2; exit 1
+  fi
+  # A live process that only got the dead writer's number has another start time: no owner.
+  printf '%s\n' 1 > "$STATE/config.lock/pid_start"
+  touch -d '90 seconds ago' "$STATE/config.lock"
+  _v=1; grep -qx 'gnss_trim=1' "$MOD/config/governor.conf" && _v=0
+  MODDIR="$MOD" ASB_CONFIG_STATE="$STATE" ASB_CONFIG_LOCK_WAIT_TICKS=2 \
+    "$_sh" "$WRITER" set gnss_trim "$_v" >/dev/null 2>&1 || {
+    echo "FAIL: a reused pid keeps a dead writer's lock ($_sh)" >&2; kill "$_alive" 2>/dev/null; exit 1; }
+  kill "$_alive" 2>/dev/null || true
+  need "$MOD/config/governor.conf" "gnss_trim=$_v"
+  grep -q "^lock_recovered=stale_owner=$_alive,owner_state=pid_present,age=" "$STATE/config_last_txn" || {
+    echo "FAIL: reused pid reclaim provenance absent ($_sh)" >&2; exit 1; }
+  [ ! -d "$STATE/config.lock" ] || { echo "FAIL: the writer left its lock metadata behind ($_sh)" >&2; exit 1; }
+done
+
 echo 'PASS config lock lease contract'
 )
 
