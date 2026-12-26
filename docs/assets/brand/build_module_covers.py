@@ -48,9 +48,12 @@ H = H_BANNER
 CX, CY = 836, 545                 # the centre of the mark and of its rings
 R = 236                           # the outer ring
 MARK = 1.48                       # the mark is 256 units wide, its hexagon 84 units from centre to tip
-CARD_NAME = (676, 105, 545, 240)  # x, y, width, height of the name on the card cover
-CARD_MARK = (1365, 387, 1.11)     # centre and scale of the mark there
-CARD_ART = 785                    # centre line of the drawing under the description
+# The card covers of the four modules share one grid (KriZygisk docs/banner/build_svg.py repeats it):
+CARD_NAME = (676, 560)            # x and width of the slot of the name, between the author line and the switch
+CARD_STRETCH, CARD_CAP = 1.5, 158 # the letters are half again as tall as in the font, at most this tall
+CARD_BASE, CARD_SUB = 254, (346, 50)  # baseline of the name; baseline and font size of the line under it
+CARD_MARK = (1378, 411, 214 / 173)    # centre and scale of the mark, straight under the switch: a hexagon 214 px high
+CARD_ART = 780                    # centre line of the drawing under the description
 LANE = 852                        # centre line of the seals (KRINTEGRITY) and of the traces (KriSUSFS)
 FLOOR = 884
 PILL_Y = (266, 360, 454, 548, 642, 736)
@@ -60,7 +63,7 @@ HERE = Path(__file__).resolve().parent
 
 COVERS = {
     "krintegrity": {
-        "title": "KRINTEGRITY", "spacing": 6, "sub": "PLAY INTEGRITY · TEE · KEYSTORE",
+        "title": "KRINTEGRITY", "card": "for Play Integrity", "spacing": 6, "sub": "PLAY INTEGRITY · TEE · KEYSTORE",
         "label": "KRINTEGRITY, Play Integrity and keystore attestation in one module: ",
         "ring": "PLAY INTEGRITY · ATTESTATION · KEYSTORE · KEYBOX · TEE · ",
         "left": ("🏅 <b>BASIC</b> · DEVICE · STRONG", "🔐 <b>Software TEE</b> built in", "🗝️ <b>Keybox</b> · catalog + checks",
@@ -69,7 +72,7 @@ COVERS = {
                   "🔎 <b>Readiness</b> in WebUI", "📲 <b>KSU</b> · APatch · Magisk", "🤝 <b>KriSUSFS</b> yields props"),
     },
     "krisusfs": {
-        "title": "KriSUSFS", "spacing": 4, "sub": "SUSFS · root hiding for KernelSU",
+        "title": "KriSUSFS", "card": "for KernelSU", "spacing": 4, "sub": "SUSFS · root hiding for KernelSU",
         "label": "KriSUSFS, lean SUSFS root hiding for KernelSU: ",
         "ring": "MOUNTS · PATHS · MAPS · UNAME · SELINUX · AVC LOG · ",
         "left": ("🗂️ <b>Mounts</b> · kernel umount", "📁 <b>/data/adb</b> · per app", "🗺️ <b>Maps</b> · on-disk .so files",
@@ -193,10 +196,10 @@ def card_art(name):
     """The drawing under the description, along the whole width, no words in it."""
     y, out = CARD_ART, []
     if name == "krintegrity":                      # a certificate chain: hexagon links, every third one sealed
-        step, a = 124, 70
+        step, a = 148, 84
         def link(x, r):
             return " ".join(f"{x + math.cos(math.radians(d)) * r:.1f},{y + math.sin(math.radians(d)) * r * .86:.1f}" for d in range(0, 360, 60))
-        for i in range(-1, 15):
+        for i in range(-1, 13):
             x, gold = i * step + 30, i % 3 == 1
             out.append(f'<polygon points="{link(x, a)}" fill="#0c5a41" fill-opacity=".22" stroke="{"url(#gold)" if gold else "url(#mint)"}" '
                        f'stroke-width="{10 if gold else 8}" stroke-linejoin="round"/>')
@@ -217,31 +220,38 @@ def card_art(name):
 def card(name, inter):
     mx, my, ms = CARD_MARK
     mark = module_mark(HERE / f"icon_{name}.svg")
-    return card_scene(card_title(COVERS[name]["title"], inter), card_art(name), (mx, my),
-                      f'<g transform="translate({mx} {my}) scale({ms}) translate(-128 -128)">{mark}</g>')
+    return card_scene(card_title(COVERS[name]["title"], COVERS[name]["card"], inter), card_art(name), (mx, my),
+                      f'<g transform="translate({mx} {my}) scale({ms:.4f}) translate(-128 -128)">{mark}</g>')
 
 
-def card_fit(text, inter, box, stretch, spacing, size=100):
-    """(kx, ky, width, height) of the name in its box: the letters are stretched up, as on KriZygisk's card."""
-    nw, nh = box[2:]
+def card_fit(text, inter, stretch=CARD_STRETCH, spacing=-1, size=100):
+    """(kx, ky, width, height) of the name: as wide as its slot, the letters `stretch` times as tall as in the
+    font, never taller than CARD_CAP."""
     width = inter.run(text, size, spacing)[1]
     cap = inter.font["OS/2"].sCapHeight / inter.em * size
-    kx = min(nw / width, nh / cap / stretch)
-    ky = min(nh / cap, kx * stretch)
-    return kx, ky, width * kx, cap * ky
+    kx = min(CARD_NAME[1] / width, CARD_CAP / cap / stretch)
+    return kx, kx * stretch, width * kx, cap * kx * stretch
 
 
-def card_title(text, inter, box=CARD_NAME, stretch=2.2, spacing=-3):
-    """The name in its box, in the glass lettering of the covers."""
-    nx, ny, nw, nh = box
+def card_title(text, sub, inter, stretch=CARD_STRETCH):
+    """The name and the line under it, in the glass lettering of the covers, on the two lines all cards share."""
     # drawn as outlines; the gradient runs from y 1 to y 0, because the outlines are upside down
-    size = 100
-    kx, ky, w, h = card_fit(text, inter, box, stretch, spacing, size)
-    x, base = nx + (nw - w) / 2, ny + (nh + h) / 2
-    def title(attrs):
-        return f'<g transform="translate({x:.1f} {base:.1f}) scale({kx:.4f} {ky:.4f})">{inter.line(text, size, 0, 0, attrs, spacing, 0)}</g>'
-    return (f'<g opacity=".5" filter="url(#lit)">{title('fill="#19e6a8"')}</g>'
-            + title('fill="url(#glass)" stroke="#fff" stroke-opacity=".6" stroke-width="16"'))
+    def line(text, kx, ky, w, base, spacing):
+        def draw(attrs):
+            x = CARD_NAME[0] + (CARD_NAME[1] - w) / 2
+            return f'<g transform="translate({x:.1f} {base}) scale({kx:.4f} {ky:.4f})">{inter.line(text, 100, 0, 0, attrs, spacing, 0)}</g>'
+        return (f'<g opacity=".5" filter="url(#lit)">{draw('fill="#19e6a8"')}</g>'
+                + draw('fill="url(#glass)" stroke="#fff" stroke-opacity=".6" stroke-width="16"'))
+    kx, ky, w, _ = card_fit(text, inter, stretch)
+    k = CARD_SUB[1] / 100
+    return line(text, kx, ky, w, CARD_BASE, -1) + line(sub, k, k, inter.run(sub, 100, 6)[1] * k, CARD_SUB[0], 6)
+
+
+def card_box(text, sub, inter, stretch=CARD_STRETCH):
+    """The box of both lines, for preview.js."""
+    _, _, w, h = card_fit(text, inter, stretch)
+    w = max(w, inter.run(sub, 100, 6)[1] * CARD_SUB[1] / 100)
+    return f"{CARD_NAME[0] + (CARD_NAME[1] - w) / 2:.0f},{CARD_BASE - h:.0f},{w:.0f},{CARD_SUB[0] + 10 - CARD_BASE + h:.0f}"
 
 
 def card_scene(title, art, centre, mark):
@@ -253,8 +263,8 @@ def card_scene(title, art, centre, mark):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}"><defs>
  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#020b08"/><stop offset=".55" stop-color="#05170f"/><stop offset="1" stop-color="#03100c"/></linearGradient>
  <radialGradient id="under" cx=".5" cy=".8" r=".6"><stop offset="0" stop-color="#0c5a41" stop-opacity=".6"/><stop offset="1" stop-color="#0c5a41" stop-opacity="0"/></radialGradient>
- <radialGradient id="aura"><stop offset="0" stop-color="#19e6a8" stop-opacity=".5"/><stop offset="1" stop-color="#19e6a8" stop-opacity="0"/></radialGradient>
- <linearGradient id="glass" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".42" stop-color="#ecfff8" stop-opacity=".9"/><stop offset=".75" stop-color="#a8ffe0" stop-opacity=".75"/><stop offset="1" stop-color="#3ee6b0" stop-opacity=".7"/></linearGradient>
+ <radialGradient id="aura"><stop offset="0" stop-color="#2bffc0" stop-opacity=".7"/><stop offset=".5" stop-color="#19e6a8" stop-opacity=".32"/><stop offset="1" stop-color="#19e6a8" stop-opacity="0"/></radialGradient>
+ <linearGradient id="glass" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#eafff7"/><stop offset="1" stop-color="#35f0b4"/></linearGradient>
  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffefb8"/><stop offset="1" stop-color="#c8963f"/></linearGradient>
  <linearGradient id="mint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0c2"/><stop offset="1" stop-color="#17a57a"/></linearGradient>
  <filter id="soft" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
@@ -263,19 +273,16 @@ def card_scene(title, art, centre, mark):
 <rect width="{W}" height="{H}" fill="url(#bg)"/><rect width="{W}" height="{H}" fill="url(#under)"/>{rays}
 <g filter="url(#soft)" opacity=".5">{art}</g>{art}
 {title}
-<circle cx="{mx}" cy="{my}" r="190" fill="url(#aura)"/>
+<circle cx="{mx}" cy="{my}" r="235" fill="url(#aura)"/>
 {mark}
 </svg>'''
 
 
 def card_zones(name, inter):
-    """The boxes as drawn: a long name fills the width of its slot, not the height."""
-    nx, ny, nw, nh = CARD_NAME
-    _, _, tw, th = card_fit(COVERS[name]["title"], inter, CARD_NAME, 2.2, -3)
     x, y, k = CARD_MARK
     w, h = 153 * k, 173 * k                        # the hexagon with its gold rim
     return ("Where the name and the mark stand on /banner.png (px of the 1672x941 cover), for KriZygisk docs/banner/preview.js.\n"
-            f"name={nx + (nw - tw) / 2:.0f},{ny + (nh - th) / 2:.0f},{tw:.0f},{th:.0f} icon={x - w / 2:.0f},{y - h / 2:.0f},{w:.0f},{h:.0f}\n")
+            f"name={card_box(COVERS[name]['title'], COVERS[name]['card'], inter)} icon={x - w / 2:.0f},{y - h / 2:.0f},{w:.0f},{h:.0f}\n")
 
 
 # ---- motion
