@@ -2135,11 +2135,15 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
              * 10 s is longer than the observed reversal and far shorter than any real
              * workload phase. State changes and thermal caps bypass it, so responsiveness
              * where it matters is untouched.
+             *
+             * The state is remembered per slot, like the time: with one value for all three the
+             * first slot written took the bypass for itself, and the clusters that draw the UI
+             * kept the previous state's ceiling for the rest of their ten seconds.
              */
-            static time_t _cm_last_ts[3]  = {0,0,0};
-            static int    _cm_last_state  = -1;
+            static time_t _cm_last_ts[3]    = {0,0,0};
+            static int    _cm_last_state[3] = {-1,-1,-1};
             time_t _cm_now = time(NULL);
-            int _cm_state_moved = (_cm_last_state != (int)state);
+            int _cm_state_moved = (_cm_last_state[i] != (int)state);
             int _cm_moved = _cm_state_moved || (thermal_cap != 0) ||
                             (g_wcache.cpu_max[i] <= 0) ||
                             (_cm_now - _cm_last_ts[i] >= 10);
@@ -2148,7 +2152,7 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
                 (live_max > 0 && live_max > cmax[i])) {
                 if (cmax[i] <= 0) continue;
                 _cm_last_ts[i] = _cm_now;
-                _cm_last_state = (int)state;
+                _cm_last_state[i] = (int)state;
                 if (writer_write_int_confirmed((asb_write_node_t)(ASB_WRITE_CPU_MAX0 + i),
                                                g_cpu_max_paths[i], cmax[i]) == 0) {
                     g_wcache.cpu_max[i] = cmax[i];

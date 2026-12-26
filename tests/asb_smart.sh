@@ -4752,6 +4752,84 @@ rm -f "$BIN" "$SRC"
 exit "$RC"
 )
 
+t_state_change_ceilings_runtime() (
+# Runtime: a state change reaches every cluster on the same pass.
+#
+# Ceilings of one slot are not rewritten within ten seconds unless the FSM state has moved. The
+# state was remembered once for all slots, so the first slot written used the exception up and
+# the clusters after it - the ones that draw the UI - kept the previous state's ceiling. The REAL
+# writer runs over three plain files with a clock of its own.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL state change ceilings: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP state change ceilings: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+for i in 0 1 2; do echo 1000000 > "$T/max$i"; done
+cat > "$T/t.c" <<'X'
+#include <time.h>
+static time_t fake_now = 100000;
+static time_t fake_time(time_t *t) { if (t) *t = fake_now; return fake_now; }
+#include <stdio.h>
+#include <stdlib.h>
+#define time(x) fake_time(x)
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0, slots;
+static int rail(int i) { return sysfs_read_int(g_cpu_max_paths[i], 0); }
+static void pass(int dt, asb_state_t st, int a, int b, int c) {
+    asb_profile_caps_t caps;
+    memset(&caps, 0, sizeof(caps));
+    caps.cpu_max[0] = a; caps.cpu_max[1] = b; caps.cpu_max[2] = slots > 2 ? c : 0;
+    fake_now += dt;
+    writer_apply_caps(&caps, 0, st, 0);
+}
+static void want(const char *what, int a, int b, int c) {
+    if (rail(0) != a || rail(1) != b || (slots > 2 && rail(2) != c)) {
+        printf("FAIL %d slots, %s: %d/%d/%d, want %d/%d/%d\n", slots, what, rail(0), rail(1), rail(2), a, b, c);
+        bad++;
+    }
+}
+int main(int argc, char **argv) {
+    (void)argc;
+    asb_config_defaults(&g_asb_cfg);
+    writer_init_paths();
+    slots = atoi(argv[2]);
+    g_cpu_all_paths_n = 0;
+    for (int i = 0; i < 3; i++) {
+        g_cpu_max_paths[i][0] = g_cpu_min_paths[i][0] = '\0';   /* never the host's own cpufreq */
+        if (i < slots) snprintf(g_cpu_max_paths[i], sizeof(g_cpu_max_paths[i]), "%s/max%d", argv[1], i);
+    }
+    fsm_profile_is_smart = 1;
+    fsm_profile_is_battery = fsm_profile_is_balanced = fsm_profile_is_performance = 0;
+
+    pass(100, ASB_STATE_LIGHT_IDLE, 1100000, 1200000, 1300000);
+    pass(100, ASB_STATE_MODERATE, 1400000, 1500000, 1600000);
+    want("the first state change", 1400000, 1500000, 1600000);
+    pass(4, ASB_STATE_HEAVY, 1800000, 2100000, 2400000);
+    want("a state change 4 s later", 1800000, 2100000, 2400000);
+    pass(2, ASB_STATE_HEAVY, 1900000, 2200000, 2500000);
+    want("a raise in the same state 2 s later waits", 1800000, 2100000, 2400000);
+    pass(2, ASB_STATE_HEAVY, 1700000, 2000000, 2300000);
+    want("a lower target is taken at once", 1700000, 2000000, 2300000);
+    pass(11, ASB_STATE_HEAVY, 1900000, 2200000, 2500000);
+    want("a raise in the same state after ten seconds", 1900000, 2200000, 2500000);
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+for n in 3 2; do
+  for i in 0 1 2; do echo 1000000 > "$T/max$i"; done
+  out="$("$T/t" "$T" "$n")" || fail "$out"
+  [ "$out" = ok ] || fail "$out"
+done
+echo "PASS state change ceilings: every cluster gets the new state's ceiling on the pass of the change, a same-state raise still waits ten seconds, a lower ceiling goes in at once"
+)
+
 t_sustained_trend_entry_runtime() (
 # Runtime: the early, trend-based entry into SUSTAINED is for heat, not for bursts.
 #
