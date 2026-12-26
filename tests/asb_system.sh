@@ -7106,12 +7106,13 @@ for _connect_call in \
   '    apply_wifi_pm' \
   '    apply_wifi_dtim' \
   '    apply_mobile_qdisc' \
-  '    apply_net_steering' \
   '  asb_feature_enabled GPS && apply_gps_hygiene' \
   '    ( asb_wifi_link_reassert ) >/dev/null 2>&1 &'; do
   _connect_line="$(grep -nF "$_connect_call" "$SERVICE" | head -1 | cut -d: -f1)"
   [ -n "$_connect_line" ] && [ "$_connect_line" -gt "$_conn_line" ] || fail "connectivity call not deferred: $_connect_call"
 done
+# Receive steering belongs to asb_net_offload.sh alone: a boot-time default ran over the user's choice.
+grep -v '^[[:space:]]*#' "$SERVICE" | grep -q 'rps_cpus"\|xps_cpus' && fail 'service.sh writes a receive or transmit steering mask'
 need "$SERVICE" 'asb_wifi_link_reassert() {'
 need "$SERVICE" 'never launched during the init/service startup path'
 
@@ -15377,8 +15378,8 @@ for i in rmnet_data0 rmnet_ipa0 wlan0 lo; do mkdir -p "$T/net/$i/queues/rx-0"; e
 printf 'default via 10.0.0.1 dev rmnet_data2 table 1012 proto static mtu 1500 congctl bbr\n' > "$T/routes"
 printf 'qdisc mq 0: root\nqdisc fq_codel 0: parent :1 limit 10240p\n' > "$T/tc_rmnet_data2"
 o="$(run)"
-printf '%s\n' "$o" | grep -qx '  (i) net_rps=little - live on: wlan0' || fail "rps credits the modem: $o"
-printf '%s\n' "$o" | grep -qx '  (i)   mobile links left to the platform: rmnet_data0 rmnet_ipa0' || fail "rps mobile line: $o"
+printf '%s\n' "$o" | grep -qx '  (i) net_rps=little - live on: wlan0=0f' || fail "rps credits the modem: $o"
+printf '%s\n' "$o" | grep -qx '  (i)   mobile links left to the platform: rmnet_data0=0f rmnet_ipa0=0f' || fail "rps mobile line: $o"
 printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_congestion want=bbr live=bbr' || fail "global congestion: $o"
 printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_qdisc want=fq_codel live=fq_codel' || fail "global qdisc: $o"
 printf '%s\n' "$o" | grep -qx '  (i) net_congestion_wifi = cubic - applied on the last link; no Wi-Fi route now to read back' || fail "wifi congestion without a route: $o"
@@ -15398,6 +15399,10 @@ printf '%s\n' "$o" | grep -qx '  \[FAIL\]   wifi_country want=CR live=US' || fai
 # 3. No cellular RPS: the verdict looks at non-cellular links only.
 echo 0 > "$T/net/wlan0/queues/rx-0/rps_cpus"
 run | grep -qx '  (i) net_rps=little - requested but NO interface has a non-zero rps_cpus' || fail "rps verdict counted the modem: $(run)"
+sed 's/^net_rps=.*/net_rps=stock/' "$T/conf" > "$T/conf.s"; cp "$T/conf" "$T/conf.l"; cp "$T/conf.s" "$T/conf"
+run | grep -qx "  (i) net_rps=stock - ASB writes no receive masks; the device's own: none on Wi-Fi" || fail "rps on stock: $(run)"
+run | grep -qx '  (i)   mobile links left to the platform: rmnet_data0=0f rmnet_ipa0=0f' || fail "rps on stock, mobile: $(run)"
+cp "$T/conf.l" "$T/conf"
 # 4. No per-route congctl, Wi-Fi active: the global switch serves Wi-Fi; mobile differing is a NOTE, not a FAIL.
 printf 'default via 192.168.1.1 dev wlan0 table 1030 proto static\ndefault via 10.0.0.1 dev rmnet_data2 table 1012 proto static\n' > "$T/routes"
 echo cubic > "$T/gcc"; o="$(run)"

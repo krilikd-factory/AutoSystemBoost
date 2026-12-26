@@ -1883,17 +1883,9 @@ apply_wifi_dtim() {
   writef_retry /sys/module/wlan/parameters/enable_connected_scan_result 0 2 0.06 || true
 }
 # Deferred to post-boot with the Wi-Fi power policy.
-apply_net_steering() {
-  for q in /sys/class/net/wlan0/queues/rx-* /sys/class/net/rmnet*/queues/rx-*; do
-    [ -d "$q" ] || continue
-    [ -w "$q/rps_cpus" ] && echo fc > "$q/rps_cpus" 2>/dev/null || true
-  done
-  for q in /sys/class/net/wlan0/queues/tx-* /sys/class/net/rmnet*/queues/tx-*; do
-    [ -d "$q" ] || continue
-    [ -w "$q/xps_cpus" ] && echo fc > "$q/xps_cpus" 2>/dev/null || true
-  done
-}
-# Deferred to post-boot after network links exist.
+# Receive steering has one owner, runtime/asb_net_offload.sh (net_rps). A default mask written
+# here at every boot put wlan0 and all rmnet links on cores 2-7 - the prime cores and the modem's
+# own packet path included - while the setting said Stock, and over the user's own choice.
 
 # ASB:WIFI:END
 # This retry can wait up to two minutes for a link. It is callable from the post-boot
@@ -4629,7 +4621,6 @@ esac
     fi
     if asb_feature_enabled NET; then
       apply_mobile_qdisc
-      apply_net_steering
     fi
     asb_feature_enabled GPS && apply_gps_hygiene
     asb_timeline_mark post_boot_connectivity_complete

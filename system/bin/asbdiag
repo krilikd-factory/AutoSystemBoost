@@ -3964,21 +3964,26 @@ NOTE "tc binary: $(command -v tc 2>/dev/null || echo none) ($(tc -V 2>&1 | head 
 # looked applied while landing somewhere nothing reads.
 _rps_want="$(grep -m1 '^net_rps=' "$CONF" 2>/dev/null | cut -d= -f2)"
 _txq_want="$(grep -m1 '^net_txqueue=' "$CONF" 2>/dev/null | cut -d= -f2)"
-if [ -n "$_rps_want" ] && [ "$_rps_want" != "stock" ]; then
+if [ -n "$_rps_want" ]; then
   _rps_seen=""; _rps_mob=""
   for _rd in /sys/class/net/*/queues/rx-0/rps_cpus; do
     [ -r "$_rd" ] || continue
     _rn="$(echo "$_rd" | cut -d/ -f5)"
     case "$_rn" in lo|dummy*) continue ;; esac
-    _rv="$(cat "$_rd" 2>/dev/null | tr -d ' ,0')"
+    _rm="$(cat "$_rd" 2>/dev/null | tr -d ' \n')"
+    _rv="$(printf '%s' "$_rm" | tr -d ',0')"
     [ -n "$_rv" ] || continue
+    # With the mask: who wrote it shows in the value, not in the name.
+    _rn="$_rn=$_rm"
     # The apply skips cellular links (asb_net_offload.sh _is_cellular): their masks are the platform's.
     case "$_rn" in
       rmnet*|r_rmnet*|rev_rmnet*|ccmni*) _rps_mob="$_rps_mob $_rn" ;;
       *) _rps_seen="$_rps_seen $_rn" ;;
     esac
   done
-  if [ -n "$_rps_seen" ]; then
+  if [ "$_rps_want" = stock ]; then
+    [ -n "$_rps_seen$_rps_mob" ] && NOTE "net_rps=stock - ASB writes no receive masks; the device's own:${_rps_seen:- none on Wi-Fi}"
+  elif [ -n "$_rps_seen" ]; then
     NOTE "net_rps=$_rps_want - live on:$_rps_seen"
   else
     NOTE "net_rps=$_rps_want - requested but NO interface has a non-zero rps_cpus"

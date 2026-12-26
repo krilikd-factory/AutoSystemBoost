@@ -159,12 +159,34 @@ _mask() {
   esac
 }
 
+# Builds up to V67-test15 also wrote the mask fc to wlan0 and the rmnet links at every boot, and
+# a baseline taken after that holds it as the device's own. Once per file: such a record takes the
+# live mask (the driver has set the interface up again since), or 0, the kernel's default, where
+# the live one is a mask ASB wrote.
+_drop_boot_mask() {
+  [ -f "$STATE" ] || return 0
+  grep -qx 'V=2' "$STATE" 2>/dev/null && return 0
+  _dm_out="V=2"
+  while IFS= read -r _line; do
+    case "$_line" in
+      RPS:*=fc)
+        _q="${_line#RPS:}"; _q="${_q%=fc}"
+        _v="$(cat "$_q/rps_cpus" 2>/dev/null)"
+        case "$_v" in ''|fc|"$(_mask little)"|"$(_mask all)") _v=0 ;; esac
+        _line="RPS:$_q=$_v" ;;
+    esac
+    _dm_out="$_dm_out
+$_line"
+  done < "$STATE"
+  printf '%s\n' "$_dm_out" > "$STATE" 2>/dev/null
+}
+
 # A resource is recorded only by the setting that is about to write it. With both recorded
 # whichever setting was on, choosing RPS alone filed the queue length of the profile in use as
 # the device's own, and the next run on another profile put it back.
 _save_once() {
   mkdir -p "$(dirname "$STATE")" 2>/dev/null
-  [ -f "$STATE" ] || touch "$STATE" 2>/dev/null || return 1
+  [ -f "$STATE" ] || echo 'V=2' > "$STATE" 2>/dev/null || return 1
   grep -q '^RFS_ENTRIES=' "$STATE" 2>/dev/null || printf 'RFS_ENTRIES=%s\n' "$(cat /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null)" >> "$STATE" || return 1
   for _i in $(_ifaces); do
     [ "$_txq" = stock ] || grep -qF "TXQ:$_i=" "$STATE" 2>/dev/null || printf 'TXQ:%s=%s\n' "$_i" "$(_txq_own "$_i")" >> "$STATE" || return 1
@@ -217,6 +239,8 @@ _restore() {   # $1 = raw: the recorded values as they are (uninstall)
   done < "$STATE"
   rm -f "$STATE" 2>/dev/null
 }
+
+_drop_boot_mask
 
 # Explicit restore, used by uninstall.sh. Reading the config there would be wrong: the
 # module is being removed, so what the user last chose is no longer the question.

@@ -7415,6 +7415,27 @@ for SH in sh $(command -v mksh || true); do
   echo 900 > "$W"; net battery stock short; net smart stock stock; [ "$(cat "$W")" = 900 ] || fail "$SH: a profile value written with the Wi-Fi feature off: $(cat "$W")"
   echo WIFI=1 > "$T/mod/features.conf"
 done
+# RPS has one owner too. A baseline of an older build may hold the mask it wrote at every boot:
+# that is not the device's value, so it is neither given back nor kept.
+RW="$T/net/wlan0/queues/rx-0/rps_cpus"; RM="$T/net/rmnet_data0/queues/rx-0/rps_cpus"
+old() { printf 'RFS_ENTRIES=0\nRPS:%s=fc\nRPS:%s=fc\n' "${RW%/rps_cpus}" "${RM%/rps_cpus}" > "$T/prev"; }
+for SH in sh $(command -v mksh || true); do
+  rm -f "$T/prev"; echo 03 > "$RW"; echo 0 > "$RM"; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 03/0 ] || fail "$SH: masks touched with RPS on stock: $(cat "$RW")/$(cat "$RM")"
+  net smart all stock; m="$(cat "$RW")"; [ "$m" != 03 ] && [ "$(cat "$RM")" = 0 ] || fail "$SH: all wrote $m/$(cat "$RM")"
+  net smart stock stock; [ "$(cat "$RW")" = 03 ] || fail "$SH: stock gave back $(cat "$RW"), not the device's own"
+  # After the update's reboot the interface has the device's mask again.
+  old; echo 03 > "$RW"; echo 0 > "$RM"; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 03/0 ] || fail "$SH: the old boot mask came back: $(cat "$RW")/$(cat "$RM")"
+  old; echo 03 > "$RW"; net smart all stock; net smart all stock; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 03/0 ] || fail "$SH: the old boot mask was kept as the device's: $(cat "$RW")/$(cat "$RM")"
+  # Without a reboot the live mask is ASB's as well: no steering is what the kernel starts with.
+  old; echo fc > "$RW"; echo fc > "$RM"; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 0/0 ] || fail "$SH: the old boot mask stayed: $(cat "$RW")/$(cat "$RM")"
+  # A device whose own mask is fc keeps it: only a file from before is corrected.
+  echo fc > "$RW"; net smart little stock; net smart little stock; net smart stock stock
+  [ "$(cat "$RW")" = fc ] || fail "$SH: the device's own fc mask was dropped: $(cat "$RW")"
+done
 grep -qF '"$_tb" link set dev "$1" txqueuelen "$2"' "$SRC" || fail "no iproute2 fallback"
 grep -q '^  for _tb in /system/bin/ip /system/xbin/ip /vendor/bin/ip; do$' "$SRC" || fail "fallback takes ip from PATH"
 # test31: asbdiag resolves smart the way the script does (game phase of Smart, not safe mode)
