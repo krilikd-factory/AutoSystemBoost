@@ -9926,7 +9926,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL diag lever states: $*" >&2; exit 1; }
 D="$ROOT/tools/asb_diag.sh"
-sed -n '/^night_modem_text() {/,/^}/p;/^gms_trim_text() {/,/^}/p' "$D" > "$T/fn.sh"
+sed -n '/^night_modem_text() {/,/^}/p;/^gms_trim_text() {/,/^}/p;/^night_learn_text() {/,/^}/p' "$D" > "$T/fn.sh"
+cat > "$T/st" <<'X'
+night_samples_accepted=1
+night_drops=wake_out_of_window:0,not_begun_at_night:2,late_too_long:0,late_first_held:0,dark_under_3h:1
+night_chains=840:1080:240:not_begun_at_night,1380:60:120:dark_under_3h,90:480:390:accepted
+X
+printf 'night_samples_accepted=0\nnight_drops=wake_out_of_window:0,not_begun_at_night:0\nnight_chains=\n' > "$T/st0"
+echo 'night_samples_accepted=0' > "$T/st_old"
 grep -q '^night_modem_text() {' "$T/fn.sh" && grep -q '^gms_trim_text() {' "$T/fn.sh" || fail "helpers missing in asbdiag"
 n=0
 for SHL in bash mksh dash "busybox sh"; do
@@ -9957,6 +9964,12 @@ for SHL in bash mksh dash "busybox sh"; do
   case "$(r 'gms_trim_text strict strict_removed')" in *'gms_trim=strict): strict in force'*) ;; *) fail "$SHL: strict removed" ;; esac
   [ "$(r 'gms_trim_text lite lite')" = 'Play services trim (gms_trim=lite): lite in force' ] || fail "$SHL: lite"
   case "$(r 'gms_trim_text lite strict_removed')" in *'last recorded outcome was for another setting'*) ;; *) fail "$SHL: a stale outcome read as the state in force" ;; esac
+  [ "$(r "night_learn_text $T/st")" = 'nights since the governor started: 1 learned, 3 dark stretch(es) not learned (not begun at night x2, dark under 3h x1)
+  14:00-18:00, dark 4 h 00 min: not begun at night
+  23:00-01:00, dark 2 h 00 min: dark under 3h
+  01:30-08:00, dark 6 h 30 min: accepted' ] || fail "$SHL: night learner: $(r "night_learn_text $T/st")"
+  [ "$(r "night_learn_text $T/st0")" = 'nights since the governor started: 0 learned, 0 dark stretch(es) not learned' ] || fail "$SHL: no stretch yet: $(r "night_learn_text $T/st0")"
+  [ -z "$(r "night_learn_text $T/st_old")" ] && [ -z "$(r "night_learn_text $T/none")" ] || fail "$SHL: a governor without the counts is given some"
   # No state file, an empty or an unknown outcome: the line is not printed at all.
   for v in '""' junk 'strict'; do [ -z "$(r "gms_trim_text strict $v")" ] || fail "$SHL: outcome $v printed: $(r "gms_trim_text strict $v")"; done
 done

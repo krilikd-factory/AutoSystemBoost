@@ -274,6 +274,24 @@ bounds_floor_order() {
       if (bad == "") printf "floors ordered Battery <= Balanced <= Performance on every cluster (%s)\n", ok
       else printf "floors NOT ordered Battery <= Balanced <= Performance: %s - a lighter profile holds the higher floor there; include this report when you write about drain\n", bad }' "$1" 2>/dev/null
 }
+# Why nights are or are not learned, from the governor's state file ($1): the counts since it
+# started and the last dark stretches. Prints nothing for a governor that does not publish them.
+night_learn_text() {
+  awk -F= '
+    function hm(m) { return m < 0 ? "?" : sprintf("%02d:%02d", int(m / 60), m % 60) }
+    function say(r) { gsub(/_/, " ", r); return r }
+    $1 == "night_samples_accepted" { acc = $2 + 0 }
+    $1 == "night_drops" { d = $2; have = 1 }
+    $1 == "night_chains" { c = $2 }
+    END {
+      if (!have) exit
+      n = split(d, a, ","); m = 0; why = ""
+      for (i = 1; i <= n; i++) { split(a[i], b, ":"); if (b[2] + 0 > 0) { m += b[2]; why = why (why == "" ? "" : ", ") say(b[1]) " x" b[2] } }
+      printf "nights since the governor started: %d learned, %d dark stretch(es) not learned%s\n", acc, m, why == "" ? "" : " (" why ")"
+      n = c == "" ? 0 : split(c, a, ",")
+      for (i = 1; i <= n; i++) { split(a[i], b, ":"); printf "  %s-%s, dark %d h %02d min: %s\n", hm(b[1]), hm(b[2]), int(b[3] / 60), b[3] % 60, say(b[4]) }
+    }' "$1" 2>/dev/null
+}
 # Play services trim: what is in force, from the outcome asb_gms_trim.sh records. Owner 24.12:
 # gms_trim=strict on a ROM that keeps Play services Doze-exempt as a system entry runs as lite,
 # and the report listed "strict" only. $1 = setting, $2 = recorded outcome. Silent without a
@@ -6761,6 +6779,7 @@ if [ -r /data/adb/asb/night_window.conf ] && ! grep -qE '^samples=0*$|^sleep_min
 else
   NOTE "no learned window yet (no night learned so far) - static hours in use"
 fi
+[ "$(cfg night_quiet_auto)" = 0 ] || night_learn_text /dev/.asb/state | while IFS= read -r _nll; do NOTE "$_nll"; done
 # AOD is borrowed, not disabled: the baseline file existing means it is currently paused,
 # and its absence means either the window is closed or the user never had AOD on.
 [ -f /data/adb/asb/aod_baseline ] \

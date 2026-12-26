@@ -269,6 +269,9 @@ For spike handling, an upward candidate at least 25 °C above the hottest indepe
 - `night_window_active` — 1 while current time is inside the learned window
 - `night_sleep_min`, `night_wake_min` — learned minutes-of-day (-1 until first sample)
 - `night_samples` — number of complete nights observed
+- `night_samples_accepted`, `night_samples_rejected` — nights learned, and nights turned down because the wake was outside the plausible window (`night_reject_reason` = 1), since the governor started
+- `night_drops` — every reason a dark stretch was not learned, with its count since the governor started: `wake_out_of_window` (the rejection above), `not_begun_at_night` (three dark hours that began by day), `late_too_long`, `late_first_held` (one late night against learned hours), `dark_under_3h` (one to three dark hours that began at bedtime)
+- `night_chains` — the last four dark stretches, oldest first: `first_off:end:dark_minutes:verdict` with the first two as minutes of the day and the verdict `accepted` or a reason from `night_drops`
 
 ---
 

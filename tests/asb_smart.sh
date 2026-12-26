@@ -6593,6 +6593,7 @@ static void run(int screen, time_t until) {
 static void fresh(time_t start) {
     g_night_sleep_min = -1; g_night_wake_min = -1; g_night_samples = 0;
     g_night_samples_accepted = 0; g_night_samples_rejected = 0;
+    memset(g_night_drops, 0, sizeof(g_night_drops)); g_night_chains_n = 0;
     g_night_prev_screen = -1; g_night_off_since = 0; g_night_on_since = 0;
     g_night_dark_accum_s = 0; asb_night_chain_end();
     g_night_rest_end = 0; g_night_rest_open = 0; g_night_rest_dirty = 0; g_night_watch_since = 0;
@@ -6740,6 +6741,33 @@ int main(void) {
     /* Before the clock is set nothing is learned or noted. */
     fresh(600); run(0, 40000);
     CHK(g_night_prev_screen == -1 && g_night_watch_since == 0, "the learner runs on a 1970 clock");
+    /* Every dark stretch that is not learned says why, and a night that is learned counts none. */
+#define DROPS(a, b, c, d, e) (g_night_drops[1] == (a) && g_night_drops[2] == (b) && g_night_drops[3] == (c) && \
+                              g_night_drops[4] == (d) && g_night_drops[5] == (e))
+    fresh(at(44, 12, 0));
+    run(1, at(44, 14, 0)); run(0, at(44, 18, 0)); run(1, at(44, 18, 30));
+    CHK(g_night_samples == 0 && DROPS(0, 1, 0, 0, 0), "four dark hours from 14:00 leave no trace");
+    CHK(strstr(g_last_log, "dark 14:00-18:00 (240 min) not learned: not_begun_at_night") != NULL, "the reason is not logged");
+    run(0, at(44, 18, 50)); run(1, at(44, 19, 10)); run(0, at(44, 19, 40)); run(1, at(44, 23, 0));
+    CHK(DROPS(0, 1, 0, 0, 0), "the short dark spells of an evening are noted");
+    run(0, at(45, 1, 0)); run(1, at(45, 1, 20));
+    CHK(DROPS(0, 1, 0, 0, 1), "two dark hours from 23:00 leave no trace");
+    run(1, at(45, 1, 30)); run(0, at(45, 8, 0)); run(1, at(45, 8, 20));
+    CHK(g_night_samples == 1 && g_night_samples_accepted == 1 && DROPS(0, 1, 0, 0, 1), "the night after them is not learned");
+    { FILE *f = fopen("st", "w"); char b[400] = ""; asb_night_drops_state(f); fclose(f);
+      f = fopen("st", "r"); size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f);
+      if (strcmp(b, "night_drops=wake_out_of_window:0,not_begun_at_night:1,late_too_long:0,late_first_held:0,dark_under_3h:1\n"
+                    "night_chains=840:1080:240:not_begun_at_night,1380:60:120:dark_under_3h,90:480:390:accepted\n")) {
+          printf("state lines: %s\n", b); bad = 1; } }
+    fresh(at(46, 22, 0)); run(1, at(46, 23, 0)); run(0, at(47, 7, 0)); run(1, at(47, 7, 20));
+    CHK(g_night_samples_accepted == 1 && DROPS(0, 0, 0, 0, 0), "a normal night counts as dropped");
+    fresh(at(47, 22, 0)); run(1, at(47, 23, 0)); run(0, at(48, 15, 0)); run(1, at(48, 15, 30));
+    CHK(g_night_samples_rejected == 1 && DROPS(1, 0, 0, 0, 0), "a wake at 15:00 is not among the reasons");
+    fresh(at(36, 20, 0)); run(1, at(37, 8, 0)); run(0, at(38, 7, 0)); run(1, at(38, 7, 30));
+    CHK(DROPS(0, 0, 1, 0, 0), "a day at home without its owner leaves no trace");
+    fresh(at(40, 18, 0)); g_night_sleep_min = 23 * 60 + 55; g_night_wake_min = 8 * 60 + 6; g_night_samples = 11;
+    run(1, at(41, 5, 30)); run(0, at(41, 11, 0)); run(1, at(41, 11, 20));
+    CHK(DROPS(0, 0, 0, 1, 0), "the late night held back leaves no trace");
     /* The levers the user switched on: the learned window when it is ready, the set hours until
      * then and wherever learning is off. */
     fresh(at(50, 12, 0)); g_night_sleep_min = 60; g_night_wake_min = 8 * 60; g_night_samples = 2;

@@ -1578,6 +1578,22 @@ static int    g_night_samples_rejected = 0;
 static int    g_night_reject_reason = 0;
 #define ASB_NIGHT_REJECT_NONE 0
 #define ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW 1
+/* Every other way a dark stretch ends without being learned. They left no trace: a phone whose
+ * nights all went one of these ways published "0 accepted, 0 rejected" for weeks and nothing
+ * said which rule its nights fail. Counted and named, not changed. */
+#define ASB_NIGHT_DROP_NOT_AT_NIGHT 2   /* three dark hours, none of them begun at bedtime */
+#define ASB_NIGHT_DROP_LATE_LONG    3   /* begun after a night awake, over twelve dark hours */
+#define ASB_NIGHT_DROP_LATE_FIRST   4   /* one late night against learned hours, held back */
+#define ASB_NIGHT_DROP_SHORT        5   /* begun at bedtime, one to three dark hours */
+#define ASB_NIGHT_DROP_N            6
+static const char *const g_night_drop_names[ASB_NIGHT_DROP_N] = {
+    "accepted", "wake_out_of_window", "not_begun_at_night", "late_too_long", "late_first_held", "dark_under_3h"
+};
+static int    g_night_drops[ASB_NIGHT_DROP_N];
+/* The last dark stretches and what became of each: first screen-off, end, dark minutes. */
+#define ASB_NIGHT_CHAINS 4
+static struct { int from, to, dark, verdict; } g_night_chains[ASB_NIGHT_CHAINS];
+static int    g_night_chains_n = 0;     /* seen since the start; the ring holds the last ones */
 static long   g_night_dark_accum_s = 0;
 static int    g_night_prev_screen = -1;
 static int    g_night_pending_wake_min = -1;
@@ -1729,6 +1745,29 @@ static void asb_night_chain_end(void) {
     g_night_pending_wake_ts = 0;
 }
 
+/* Note what became of the chain, before it is cleared: 0 = learned, else why not. */
+static void asb_night_chain_note(int verdict, int wake) {
+    int i = g_night_chains_n++ % ASB_NIGHT_CHAINS;
+    g_night_chains[i].from = g_night_chain_min;
+    g_night_chains[i].to = wake;
+    g_night_chains[i].dark = (int)(g_night_dark_accum_s / 60);
+    g_night_chains[i].verdict = verdict;
+    if (!verdict) return;
+    g_night_drops[verdict]++;
+    if (g_night_chain_min >= 0 && wake >= 0)
+        asb_log("night_window: dark %02d:%02d-%02d:%02d (%d min) not learned: %s",
+                g_night_chain_min / 60, g_night_chain_min % 60, wake / 60, wake % 60,
+                g_night_chains[i].dark, g_night_drop_names[verdict]);
+}
+
+/* The chain ended with under three hours of darkness. An hour of it that began at bedtime may
+ * be the start of a night that was cut in two; the many short ones of an evening are not noted. */
+static void asb_night_chain_short(void) {
+    if (g_night_chain_night && g_night_dark_accum_s >= 3600)
+        asb_night_chain_note(ASB_NIGHT_DROP_SHORT, asb_minute_of_day(g_night_on_since));
+    asb_night_chain_end();
+}
+
 /* A screen-on that held for ten minutes ends the chain; decide what it was.
  *
  * Every verdict waits for this point. A glance shorter than that is part of the night, so a
@@ -1738,11 +1777,13 @@ static void asb_night_wake_confirm(void) {
     int wake = g_night_pending_wake_min;
     if (!g_night_chain_night) {
         /* Three hours of darkness that never began at night: a phone on a desk. */
+        asb_night_chain_note(ASB_NIGHT_DROP_NOT_AT_NIGHT, wake);
         asb_night_chain_end();
         return;
     }
     int late = g_night_chain_night == 2;
     if (late && g_night_dark_accum_s > ASB_NIGHT_LATE_SLEEP_MAX_S) {
+        asb_night_chain_note(ASB_NIGHT_DROP_LATE_LONG, wake);
         asb_night_chain_end();
         return;
     }
@@ -1752,6 +1793,7 @@ static void asb_night_wake_confirm(void) {
            irregular night (nap, travel, odd schedule). Reject the
            sample rather than dragging the learned wake time toward
            a one-off outlier. */
+        asb_night_chain_note(ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW, wake);
         asb_night_chain_end();
         g_night_samples_rejected++;
         g_night_reject_reason = ASB_NIGHT_REJECT_WAKE_OUT_OF_WINDOW;
@@ -1766,6 +1808,7 @@ static void asb_night_wake_confirm(void) {
         if (off > 720) off = 1440 - off;
         if (off > ASB_NIGHT_LATE_FAR_MIN) {
             /* One night out does not move a habit that is already learned; two in a row do. */
+            asb_night_chain_note(ASB_NIGHT_DROP_LATE_FIRST, wake);
             asb_log("night_window: one late night %02d:%02d-%02d:%02d, learned hours kept",
                     g_night_chain_min / 60, g_night_chain_min % 60, wake / 60, wake % 60);
             g_night_late_run = 1;
@@ -1778,6 +1821,7 @@ static void asb_night_wake_confirm(void) {
     asb_night_ewma(&g_night_wake_min, wake);
     if (g_night_samples < 100000) g_night_samples++;
     g_night_samples_accepted++;
+    asb_night_chain_note(0, wake);
     asb_mw_night_end();   /* fix184: this night's checks, before the chain is cleared */
     if (onset >= 0)
         asb_log("night_window: night %02d:%02d-%02d:%02d -> learned %02d:%02d-%02d:%02d (n=%d)",
@@ -1791,6 +1835,20 @@ static void asb_night_wake_confirm(void) {
                 g_night_samples);
     asb_night_chain_end();
     asb_night_window_save();
+}
+
+static void asb_night_drops_state(FILE *f) {
+    fprintf(f, "night_drops=");
+    for (int i = 1; i < ASB_NIGHT_DROP_N; i++)
+        fprintf(f, "%s%s:%d", i > 1 ? "," : "", g_night_drop_names[i], g_night_drops[i]);
+    fprintf(f, "\nnight_chains=");
+    int n = g_night_chains_n < ASB_NIGHT_CHAINS ? g_night_chains_n : ASB_NIGHT_CHAINS;
+    for (int i = 0; i < n; i++) {
+        int k = (g_night_chains_n - n + i) % ASB_NIGHT_CHAINS;
+        fprintf(f, "%s%d:%d:%d:%s", i ? "," : "", g_night_chains[k].from, g_night_chains[k].to,
+                g_night_chains[k].dark, g_night_drop_names[g_night_chains[k].verdict]);
+    }
+    fprintf(f, "\n");
 }
 
 static void asb_night_window_step(int screen_on, time_t now) {
@@ -1812,7 +1870,7 @@ static void asb_night_window_step(int screen_on, time_t now) {
                off again; the screen-on duration decides, not which tick saw it. */
             if (g_night_on_since > 0 && now - g_night_on_since >= ASB_NIGHT_AWAKE_BREAK_S) {
                 if (g_night_pending_wake_min >= 0) asb_night_wake_confirm();
-                else asb_night_chain_end();
+                else asb_night_chain_short();
             } else {
                 /* mid-night check, not a real wake — keep accumulating */
                 g_night_pending_wake_min = -1;
@@ -1847,7 +1905,7 @@ static void asb_night_window_step(int screen_on, time_t now) {
     if (!screen_on || g_night_on_since <= 0 || now - g_night_on_since < ASB_NIGHT_AWAKE_BREAK_S)
         return;
     if (g_night_pending_wake_min >= 0) asb_night_wake_confirm();
-    else if (g_night_chain_min >= 0 || g_night_dark_accum_s > 0) asb_night_chain_end();
+    else if (g_night_chain_min >= 0 || g_night_dark_accum_s > 0) asb_night_chain_short();
 }
 
 static void asb_night_window_tick(int screen_on, time_t now) {
@@ -5526,6 +5584,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
                    "night_reject_reason=%d\n",
                 g_night_samples_accepted, g_night_samples_rejected,
                 g_night_reject_reason);
+        asb_night_drops_state(f);
         fprintf(f, "charging=%d\nsmart_charge_assist=%d\nsmart_charge_cool=%d\n"
                    "smart_charge_class=%d\nsmart_charge_w_x10=%d\n",
                 m->bat.charging,
