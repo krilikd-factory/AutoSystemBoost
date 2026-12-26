@@ -6692,6 +6692,7 @@
   "lr_phys_temp_zero": "temperatura en cero",
   "lr_phys_current_zero": "corriente en cero",
   "lr_reccost": "La propia grabación mantuvo el teléfono despierto unos {s} s por hora ({off} s por hora con la pantalla apagada) y tomó {t} muestras por hora.",
+  "lr_reccost_offshort": "La propia grabación mantuvo el teléfono despierto unos {s} s por hora (con la pantalla apagada: demasiado poco tiempo para valorarlo) y tomó {t} muestras por hora.",
   "lr_next_night": "La próxima vez, deja la grabación toda la noche con la pantalla apagada: las cifras nocturnas necesitan al menos 3 horas.",
   "lr_next_screen": "La próxima vez, usa el teléfono con la pantalla encendida al menos media hora durante la grabación: las cifras de pantalla lo necesitan.",
   "lr_next_longer": "La próxima vez, graba al menos 2 horas: en grabaciones más cortas la mayoría de cifras quedan vacías.",

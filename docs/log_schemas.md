@@ -676,7 +676,7 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates. |
 | `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
 | `asbcoston` | `cpu_ms_onh on_min` | V67-test6: the governor's CPU time per screen-on hour. The clock-hour figure (`asb_cost`) also falls when the phone simply sleeps longer. |
-| `reccost` | `held_msh off_held_msh ticks_h deferred` | The recorder's own wakelock, ms per hour (all / screen off), samples per hour. |
+| `reccost` | `held_msh off_held_msh off_min ticks_h deferred` | The recorder's own wakelock in ms per hour of the capture, and with the screen off in ms per recorded screen-off hour (`off_min` is that window; `-` without one), samples per hour. |
 | `phys`, `physsum` | `rule a b`; `n rules` | Consistency checks between counters: drain_window, cover_sum, screen_counters, sleep_gt_off, phase_sum, temp_zero, current_zero. |
 | `sig`, `blind` | `name state src note`; `sig why` | The signal passport; signals the phone does not give. |
 | `set`, `setsum`, `setchg` | `file key value stock`; `n schema src`; `at key old new` | Settings that differed from stock; changes during the capture (up to 20). |

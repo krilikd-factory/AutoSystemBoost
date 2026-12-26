@@ -34774,8 +34774,14 @@ function logReportKpiSec(d) {
   }
   const rc = d.sections.reccost || null;
   if (rc && /^\d+$/.test(rc.held_msh || '')) {
-    s.appendChild(logReportNote(logReportT('lr_reccost', 'The recorder itself kept the phone awake about {s} s per hour ({off} s per hour with the screen off) and took {t} samples per hour.',
-      { s: String(Math.round(+rc.held_msh / 1000)), off: String(Math.round((+rc.off_held_msh || 0) / 1000)), t: String(rc.ticks_h || '0') })));
+    /* The screen-off rate is per recorded screen-off hour (off_min). Under half an hour of it a
+     * few ticks decide the figure, so it is not rated; a digest written before off_min existed
+     * keeps its old sentence. */
+    const offShort = rc.off_min !== undefined && !(/^\d+$/.test(rc.off_min) && +rc.off_min >= 30 && /^\d+$/.test(rc.off_held_msh || ''));
+    const rv = { s: String(Math.round(+rc.held_msh / 1000)), off: String(Math.round((+rc.off_held_msh || 0) / 1000)), t: String(rc.ticks_h || '0') };
+    s.appendChild(logReportNote(offShort
+      ? logReportT('lr_reccost_offshort', 'The recorder itself kept the phone awake about {s} s per hour (screen off: too short to rate) and took {t} samples per hour.', rv)
+      : logReportT('lr_reccost', 'The recorder itself kept the phone awake about {s} s per hour ({off} s per hour with the screen off) and took {t} samples per hour.', rv)));
   }
   const nx = d.sections.nexttime || null;
   if (nx && nx.do && nx.do !== 'none' && !_logReportEpoch) {

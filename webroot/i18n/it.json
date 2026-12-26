@@ -6692,6 +6692,7 @@
   "lr_phys_temp_zero": "temperatura a zero",
   "lr_phys_current_zero": "corrente a zero",
   "lr_reccost": "Il registratore stesso ha tenuto sveglio il telefono circa {s} s all’ora ({off} s all’ora a schermo spento) e ha preso {t} campioni all’ora.",
+  "lr_reccost_offshort": "Il registratore stesso ha tenuto sveglio il telefono circa {s} s all’ora (a schermo spento: tempo troppo breve per valutarlo) e ha preso {t} campioni all’ora.",
   "lr_next_night": "La prossima volta lascia la registrazione attiva di notte a schermo spento: i valori notturni richiedono almeno 3 ore.",
   "lr_next_screen": "La prossima volta usa il telefono a schermo acceso per almeno mezz’ora durante la registrazione: i valori dello schermo lo richiedono.",
   "lr_next_longer": "La prossima volta registra almeno 2 ore: le registrazioni più brevi lasciano vuota la maggior parte dei valori.",

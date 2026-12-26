@@ -24356,7 +24356,7 @@ const w=logReportWhy({errno:0,stdout:'',stderr:''},'',{error:'empty'}); if(w!=='
 const x=logReportWhy({errno:1,stdout:'',stderr:'bridge error'},'zzz\tq',{error:''}); if(x!=='(rc=1 · 5 B · zzz\tq)')throw Error(x);" || fail "logReportWhy"
 grep -qF "runtime/asb_debug_support.sh goal ' + g" "$H" || fail "the goal buttons do not call the goal action"
 for l in ar de en es fr hy id it pt ru tr uk zh; do
-  for k in lr_sec_kpi lr_kpin_night lr_kpin_bt lr_kpi_u_pctph lr_kpi_q_short lr_blind lr_sec_settings lr_epoch_n lr_goal lr_next_night lr_sec_tev lr_sec_timeline lr_summary_copy lr_kpi_now lr_reccost lr_phys_warn; do
+  for k in lr_sec_kpi lr_kpin_night lr_kpin_bt lr_kpi_u_pctph lr_kpi_q_short lr_blind lr_sec_settings lr_epoch_n lr_goal lr_next_night lr_sec_tev lr_sec_timeline lr_summary_copy lr_kpi_now lr_reccost lr_reccost_offshort lr_phys_warn; do
     grep -q "\"$k\":" "$ROOT/webroot/i18n/$l.json" || fail "$l.json lacks $k"
   done
 done
@@ -24673,6 +24673,48 @@ const rp = require(process.argv[2]); const WEB = process.argv[3];
 JS
 node "$T/b.js" "$T/rp.js" "$WEB" || fail "page"
 echo "PASS eternal c4 u5 p7: install number random, stable, reset in two taps, carried by env.txt/meta2/bundle; model range shown under the figure and marked above it; capture folder says how to send the full set"
+)
+
+t_report_sleep_rows_windows_runtime() (
+# Sleep rows of the report on a day spent mostly with the screen on, synthetic digests only.
+# The recorder's own screen-off cost is a rate per screen-off hour: under half an hour of
+# screen-off time the page says it is too short to rate instead of printing a figure, and a
+# digest written before the window was named keeps its old sentence. Host Chromium.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL report sleep rows: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP report sleep rows (no node/playwright)'; exit 0; }
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/b.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 360 }); const p = s.p;
+  const r = await p.evaluate(() => {
+    const kpis = [{ id: 'night', v: '1.2', unit: 'pctph', win: '300', q: 'ok', why: '-', ma: '-', mw: '-', src: '-', n: '-' }];
+    const rec = rc => logReportKpiSec({ kpis, sections: { reccost: rc }, physs: [], epochView: false }).textContent;
+    return {
+      shortWin: rec({ held_msh: '360000', off_held_msh: '18000', off_min: '20', ticks_h: '60.0', deferred: '0' }),
+      longWin: rec({ held_msh: '360000', off_held_msh: '18000', off_min: '120', ticks_h: '60.0', deferred: '0' }),
+      noOff: rec({ held_msh: '360000', off_held_msh: '-', off_min: '0', ticks_h: '60.0', deferred: '0' }),
+      noCover: rec({ held_msh: '360000', off_held_msh: '-', off_min: '-', ticks_h: '60.0', deferred: '0' }),
+      old: rec({ held_msh: '360000', off_held_msh: '1200', ticks_h: '60.0', deferred: '0' }),
+    };
+  });
+  const bad = [];
+  const short = /about 360 s per hour \(screen off: too short to rate\) and took 60\.0 samples/;
+  if (!short.test(r.shortWin)) bad.push('20 min of screen off still rated: ' + r.shortWin.slice(-160));
+  if (!/about 360 s per hour \(18 s per hour with the screen off\)/.test(r.longWin)) bad.push('2 h of screen off not rated: ' + r.longWin.slice(-160));
+  if (!short.test(r.noOff) || !short.test(r.noCover)) bad.push('no screen-off window still rated: ' + r.noOff.slice(-160) + ' | ' + r.noCover.slice(-160));
+  if (!/about 360 s per hour \(1 s per hour with the screen off\)/.test(r.old)) bad.push('an older digest lost its sentence: ' + r.old.slice(-160));
+  if (s.errs.length) bad.push('page errors: ' + s.errs.slice(0, 2).join(' | '));
+  await s.close();
+  if (bad.length) { console.log('FAIL ' + bad.join('; ')); process.exit(1); }
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/b.js" "$T/rp.js" "$WEB" || fail "page"
+echo "PASS report sleep rows: the recorder's screen-off cost is rated only over half an hour of screen-off time, older digests read as before"
 )
 
 t_gpu_cap_hw_max_test38() (

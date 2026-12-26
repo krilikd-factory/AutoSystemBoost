@@ -6692,6 +6692,7 @@
   "lr_phys_temp_zero": "température à zéro",
   "lr_phys_current_zero": "courant à zéro",
   "lr_reccost": "L’enregistreur lui-même a gardé le téléphone éveillé environ {s} s par heure ({off} s par heure écran éteint) et a pris {t} mesures par heure.",
+  "lr_reccost_offshort": "L’enregistreur lui-même a gardé le téléphone éveillé environ {s} s par heure (écran éteint : durée trop courte pour l’évaluer) et a pris {t} mesures par heure.",
   "lr_next_night": "La prochaine fois, laissez l’enregistrement toute la nuit écran éteint : les chiffres de nuit demandent au moins 3 heures.",
   "lr_next_screen": "La prochaine fois, utilisez le téléphone écran allumé au moins une demi-heure pendant l’enregistrement : les chiffres d’écran en ont besoin.",
   "lr_next_longer": "La prochaine fois, enregistrez au moins 2 heures : les enregistrements plus courts laissent la plupart des chiffres vides.",

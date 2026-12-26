@@ -6692,6 +6692,7 @@
   "lr_phys_temp_zero": "suhu nol",
   "lr_phys_current_zero": "arus nol",
   "lr_reccost": "Perekam sendiri membuat ponsel tetap terjaga sekitar {s} dtk per jam ({off} dtk per jam saat layar mati) dan mengambil {t} sampel per jam.",
+  "lr_reccost_offshort": "Perekam sendiri membuat ponsel tetap terjaga sekitar {s} dtk per jam (layar mati: terlalu singkat untuk dinilai) dan mengambil {t} sampel per jam.",
   "lr_next_night": "Lain kali, biarkan perekaman semalaman dengan layar mati: angka malam butuh minimal 3 jam.",
   "lr_next_screen": "Lain kali, gunakan ponsel dengan layar menyala minimal setengah jam saat merekam: angka layar membutuhkannya.",
   "lr_next_longer": "Lain kali, rekam minimal 2 jam: rekaman yang lebih pendek membuat sebagian besar angka kosong.",

@@ -6692,6 +6692,7 @@
   "lr_phys_temp_zero": "sıcaklık sıfırda",
   "lr_phys_current_zero": "akım sıfırda",
   "lr_reccost": "Kaydedicinin kendisi telefonu saatte yaklaşık {s} sn uyanık tuttu (ekran kapalıyken saatte {off} sn) ve saatte {t} ölçüm aldı.",
+  "lr_reccost_offshort": "Kaydedicinin kendisi telefonu saatte yaklaşık {s} sn uyanık tuttu (ekran kapalıyken: değerlendirmek için çok kısa) ve saatte {t} ölçüm aldı.",
   "lr_next_night": "Bir dahaki sefere kaydı gece boyunca ekran kapalı bırakın: gece rakamları en az 3 saat ister.",
   "lr_next_screen": "Bir dahaki sefere kayıt sırasında telefonu en az yarım saat ekran açık kullanın: ekran rakamları buna ihtiyaç duyar.",
   "lr_next_longer": "Bir dahaki sefere en az 2 saat kaydedin: daha kısa kayıtlarda çoğu rakam boş kalır.",

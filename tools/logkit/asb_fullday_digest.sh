@@ -114,7 +114,7 @@ fi
 #   kpi      id=<name> v=<x> unit=<u> win_min=<n> q=<ok|short|nosignal|none> why=<code> ma=<n> mw=<n> src=<s> n=<n>
 #            the twelve key metrics with fixed windows (docs/log_schemas.md, "Key metrics")
 #   units    cap_mah=<n> cap_src=<passport|charge_trace|none> mv=<n> sign=<...>   (C3)
-#   reccost  held_msh=<n> off_held_msh=<n> ticks_h=<x.x> deferred=<n>           (C8, the recorder itself)
+#   reccost  held_msh=<n> off_held_msh=<n|-> off_min=<n|-> ticks_h=<x.x> deferred=<n>  (C8, the recorder itself)
 #   phys     rule=<id> a=<x> b=<x>          one per broken physical rule        (R5)
 #   physsum  n=<n> rules=<n checked>
 #   sig      name=<signal> state=<ok|missing> src=<s> note=<n>                  (C2 passport)
@@ -266,7 +266,10 @@ _digest_post() {
     f = dir "/recorder_overhead.env"; rh = ""
     while ((getline l < f) > 0) { p = index(l, "="); if (p) R[substr(l, 1, p - 1)] = substr(l, p + 1) }
     close(f)
-    if (("held_cs" in R) && el + 0 > 0) printf "reccost\theld_msh=%d\toff_held_msh=%d\tticks_h=%.1f\tdeferred=%d\n", R["held_cs"] * 10 * 60 / el, R["screen_off_held_cs"] * 10 * 60 / el, R["ticks"] * 60 / el, R["deferred"]
+    # The screen-off figure is read as "per hour with the screen off", so it is divided by the
+    # recorded screen-off minutes (off_min, printed beside it), not by the whole capture: on a day
+    # spent mostly with the screen on the old ratio shrank to nothing. No screen-off time, no figure.
+    if (("held_cs" in R) && el + 0 > 0) printf "reccost\theld_msh=%d\toff_held_msh=%s\toff_min=%s\tticks_h=%.1f\tdeferred=%d\n", R["held_cs"] * 10 * 60 / el, (num(coff) && coff + 0 > 0 ? sprintf("%d", R["screen_off_held_cs"] * 10 * 60 / coff) : "-"), (num(coff) ? coff : "-"), R["ticks"] * 60 / el, R["deferred"]
     # R5: physical rules the numbers must obey. A broken rule means the data argue with each other.
     nr = 0
     if (num(dh) && num(el) && el + 0 > 0) { nr++; if (dh * 60 > el * 1.05 + 5) phys("drain_window", int(dh * 60), el) }

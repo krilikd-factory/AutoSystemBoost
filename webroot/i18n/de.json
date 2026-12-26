@@ -6692,6 +6692,7 @@
   "lr_phys_temp_zero": "Temperatur bei null",
   "lr_phys_current_zero": "Strom bei null",
   "lr_reccost": "Der Rekorder selbst hielt das Telefon etwa {s} s pro Stunde wach ({off} s pro Stunde bei ausgeschaltetem Bildschirm) und nahm {t} Messungen pro Stunde.",
+  "lr_reccost_offshort": "Der Rekorder selbst hielt das Telefon etwa {s} s pro Stunde wach (bei ausgeschaltetem Bildschirm: zu kurz für eine Bewertung) und nahm {t} Messungen pro Stunde.",
   "lr_next_night": "Lassen Sie die Aufnahme nächstes Mal über Nacht mit ausgeschaltetem Bildschirm laufen: Die Nachtwerte brauchen mindestens 3 Stunden.",
   "lr_next_screen": "Nutzen Sie das Telefon nächstes Mal während der Aufnahme mindestens eine halbe Stunde mit eingeschaltetem Bildschirm: Die Bildschirmwerte brauchen das.",
   "lr_next_longer": "Nehmen Sie nächstes Mal mindestens 2 Stunden auf: Bei kürzeren Aufnahmen bleiben die meisten Werte leer.",

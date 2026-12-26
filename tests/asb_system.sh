@@ -14708,6 +14708,39 @@ printf '%s\n' "$O" | grep -qx "wwake	uni=17	mc=302	bc=50	fw=2	cmd=1	gap_min=390	
 echo "PASS digest: wsub subsystems, lpmg gate pass, recj journal with bad line dropped"
 )
 
+t_digest_recorder_cost_screen_off_window() (
+# The recorder's screen-off wakelock time is shown as "per hour with the screen off". It was
+# divided by the whole capture, so a day spent mostly with the screen on shrank it to nothing.
+# The rate is taken over the recorded screen-off minutes, which the row now names (off_min);
+# a capture with no screen-off time gets no figure.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL digest recorder cost: $*" >&2; exit 1; }
+C="$T/cap"; mkdir -p "$C" "$T/st"
+dg() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/st" ASB_CFG_FILE="$T/none" ASB_TOMBSTONE_DIR="$T/tomb" ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent "$1" "$ROOT/tools/logkit/asb_fullday_digest.sh" "$C" 2>/dev/null; }
+echo ' capture: 0h target (until stopped), 300 min elapsed' > "$C/_full_day_report.txt"
+printf 'ticks=300\nheld_cs=180000\nscreen_off_held_cs=600\nscreen_off_ticks=4\ndeferred=2\n' > "$C/recorder_overhead.env"
+# trace <rows with the screen on> <rows with it off>, one row every 5 minutes
+trace() { awk -v on="$1" -v off="$2" 'BEGIN { for (i = 0; i <= on + off; i++) printf "%d|d|IDLE|smart|%d|80|-40|4100000|0|35\n", 1000000 + i * 300, (i < on ? 1 : 0) }' > "$C/battery_trace.txt"; }
+for shl in sh mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  trace 56 4
+  o="$(dg "$shl")"
+  printf '%s\n' "$o" | grep -qx 'cover	on_min=280	off_min=20	on_pct=93' || fail "$shl: fixture cover: $(printf '%s\n' "$o" | grep '^cover')"
+  # 6 s held over 20 screen-off minutes is 18 s per screen-off hour (1.2 s over the whole capture).
+  printf '%s\n' "$o" | grep -qx 'reccost	held_msh=360000	off_held_msh=18000	off_min=20	ticks_h=60.0	deferred=2' || fail "$shl: screen-off rate: $(printf '%s\n' "$o" | grep '^reccost')"
+  trace 60 0
+  o="$(dg "$shl")"
+  printf '%s\n' "$o" | grep -qx 'reccost	held_msh=360000	off_held_msh=-	off_min=0	ticks_h=60.0	deferred=2' || fail "$shl: no screen-off time: $(printf '%s\n' "$o" | grep '^reccost')"
+  # Too short a trace for a cover row: the capture rate stays, the screen-off one has no window.
+  trace 1 0
+  o="$(dg "$shl")"
+  printf '%s\n' "$o" | grep -qx 'reccost	held_msh=360000	off_held_msh=-	off_min=-	ticks_h=60.0	deferred=2' || fail "$shl: no cover row: $(printf '%s\n' "$o" | grep '^reccost')"
+done
+echo "PASS digest recorder cost: the screen-off rate is per recorded screen-off hour and names its window; no screen-off time gives no figure"
+)
+
 t_probe_boot_rechecks_transient_audio() (
 # 14.12 (group log L-ab6602): ring_eq probed before the DSP library was mounted stayed
 # "absent|no_dsp_library" while the library was installed. Boot re-checks only those reasons.

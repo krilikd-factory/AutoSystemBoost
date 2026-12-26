@@ -6503,6 +6503,7 @@
   "lr_phys_temp_zero": "temperature at zero",
   "lr_phys_current_zero": "current at zero",
   "lr_reccost": "The recorder itself kept the phone awake about {s} s per hour ({off} s per hour with the screen off) and took {t} samples per hour.",
+  "lr_reccost_offshort": "The recorder itself kept the phone awake about {s} s per hour (screen off: too short to rate) and took {t} samples per hour.",
   "lr_next_night": "Next time, leave the recording on overnight with the screen off: the night figures need at least 3 hours.",
   "lr_next_screen": "Next time, use the phone with the screen on for at least half an hour while recording: the screen figures need it.",
   "lr_next_longer": "Next time, record for at least 2 hours: shorter recordings leave most figures empty.",
