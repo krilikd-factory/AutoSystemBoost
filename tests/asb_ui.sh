@@ -8431,14 +8431,14 @@ chk(cdx.some(x => x.cause === 'lr_dx_idle_good' && x.state === 'good'), 'a good 
 {
   const idleDay = function (rows) { return parseLogReport(['meta\telapsed_min=700\ttarget_h=24\trunning=0\tprofile=smart',
     'scr\ton_pctph=8.0\toff_pctph=1.8\ton_min=200\toff_min=360\tidle_pctph=1.8\tidle_min=360\tmusic_min=0',
-    'night\tdur_min=280\tdrop=4\tpctph=0.8\tawake=15'].concat(rows).join('\n')); };
+    'night\tdur_min=280\tdrop=4\tpctph=0.8\tawake=12'].concat(rows).join('\n')); };
   const lead = function (d) { return logReportBrief(d, logReportAnalyze(d), true).map(l => l.text).join('\n'); };
   const badText = I18N[ASB_LANG].lr_brief_idle_bad.split('{pct}')[1].replace(/%\//g, '%/\u2060');
   const idle = function (d) { return logReportDiagnose(d).find(x => x.area === 'idle'); };
   const quiet = ['idleq\tmin=240\tdrop=2.40\tpieces=1\tlongest_min=240\tcc_s=14400\tcc_mah=160.0',
     'ccsum\tall_s=30000\tall_mah=2000.0\tall_pts=40\tuse_s=9000\tuse_mah=1500.0\tmedia_s=0\tmedia_mah=0.0\tidle_s=21600\tidle_mah=460.0',
     'kpi\tid=idle\tv=0.6\tunit=pctph\twin_min=240\tq=ok\twhy=-\tma=40\tmw=160\tsrc=counter\tn=1\tpct_v=0.6',
-    'kpinorm\tid=idle\tn=10\tlo=1.2\tmed=1.5\thi=2.4'];
+    'kpinorm\tid=idle\tn=10\tlo=1.0\tmed=1.4\thi=2.2'];
   const dq = idleDay(quiet), iq = idle(dq);
   chk(lead(dq).indexOf(badText) < 0 && lead(dq).indexOf(logReportT('lr_brief_idle_split', '', iq.cv).replace(/%\//g, '%/\u2060')) >= 0, 'a phone that rests at 0.6 %/h is not told its idle is a lot: ' + lead(dq));
   chk(iq.state === 'normal' && iq.cause === 'lr_brief_idle_split' && iq.cv.pct === '0.6' && iq.cv.dur === logReportDur(240) && iq.cv.tdur === logReportDur(120) && iq.cv.rate === '150 ' + T('lr_unit_ma', 'mA'),
@@ -8453,7 +8453,7 @@ chk(cdx.some(x => x.cause === 'lr_dx_idle_good' && x.state === 'good'), 'a good 
   /* A long rest that is bad itself stays flagged, over the model's range or over a low one. */
   const dbad = idleDay(quiet.map(r => r.replace('v=0.6', 'v=2.8')));
   chk(idle(dbad).state === 'problem' && idle(dbad).cv.pct === '2.8' && lead(dbad).indexOf(badText) >= 0, 'a bad long rest is still a problem: ' + lead(dbad));
-  const dlow = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.2').replace(/lo=.*/, 'lo=0.4\tmed=0.5\thi=0.6')));
+  const dlow = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.2').replace(/lo=.*/, 'lo=0.3\tmed=0.5\thi=0.7')));
   chk(idle(dlow).state === 'problem' && lead(dlow).indexOf(badText) >= 0, 'twice the usual idle of the model is still a problem');
   const dmid = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.7')));
   chk(idle(dmid).state === 'normal' && lead(dmid).indexOf(badText) < 0, 'an idle rate usual for the model is no problem: ' + JSON.stringify(idle(dmid)));
