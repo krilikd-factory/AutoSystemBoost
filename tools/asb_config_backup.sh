@@ -205,7 +205,8 @@ write_profile() {
       [ -n "$_val" ] && printf '%s=%s\n' "$_key" "$_val"
     done
   } > "$_tmp"
-  _count="$(grep -c '^[A-Za-z0-9_]*=' "$_tmp" 2>/dev/null || echo 0)"
+  # "|| true": grep -c prints its own 0 when it fails, so an "|| echo 0" printed two lines.
+  _count="$(grep -c '^[A-Za-z0-9_]*=' "$_tmp" 2>/dev/null || true)"
   [ "$_count" -gt 0 ] 2>/dev/null || { rm -f "$_tmp"; echo 'profile contains no current user settings' >&2; exit 1; }
   mv -f "$_tmp" "$_out"
   hash_file "$_out" > "$_sum.tmp.$$" && mv -f "$_sum.tmp.$$" "$_sum"
@@ -263,7 +264,7 @@ list_profiles() {
     [ -f "$_f" ] || continue
     _name="${_f##*/}"; _name="${_name%.conf}"
     _created="$(grep '^# created_at=' "$_f" 2>/dev/null | head -1 | cut -d= -f2)"
-    _count="$(grep -c '^[A-Za-z0-9_]*=' "$_f" 2>/dev/null || echo 0)"
+    _count="$(grep -c '^[A-Za-z0-9_]*=' "$_f" 2>/dev/null || true)"
     _expected="$(cat "$(_profile_sha "$_name")" 2>/dev/null | tr -d ' \r\n')"; _actual="$(hash_file "$_f")"
     _status=ok; [ -n "$_expected" ] && [ "$_expected" = "$_actual" ] || _status=checksum_bad
     _smart="$(smart_status "$_name")"
@@ -284,7 +285,7 @@ restore_profile() {
   cp "$CONF" "$_rb_before" 2>/dev/null || _rb_before=""
   sh "$WRITER" import "$_in" "$SNAPSHOT" "$@" || { [ -n "$_rb_before" ] && rm -f "$_rb_before"; echo 'profile_restore_failed' >&2; return 1; }
   echo "restored=$_name"
-  echo "keys=$(grep -c '^[A-Za-z0-9_]*=' "$_in" 2>/dev/null || echo 0)"
+  echo "keys=$(grep -c '^[A-Za-z0-9_]*=' "$_in" 2>/dev/null || true)"
   if [ -n "$_rb_before" ]; then
     echo "changed=$(awk '
       function kv(line,  p, k) { p = index(line, "="); if (!p) return ""; k = substr(line, 1, p - 1); gsub(/[[:space:]]/, "", k); return k }
@@ -651,7 +652,7 @@ _legacy_import() {
   fi
   echo "imported=$_lname"
   echo "format=older_checked_line_by_line"
-  echo "keys=$(grep -c '^[A-Za-z0-9_]*=' "$(_profile_file "$_lname")" 2>/dev/null || echo 0)"
+  echo "keys=$(grep -c '^[A-Za-z0-9_]*=' "$(_profile_file "$_lname")" 2>/dev/null || true)"
   [ -n "$_ldropped" ] && echo "skipped_keys=$_ldropped"
   echo "smart_learning=$_lsmart"
 }
@@ -682,7 +683,7 @@ list_external_profiles() {
     _name="${_f##*/}"; _name="${_name%.conf}"; _profile_ok "$_name" || continue
     _expected="$(cat "$_f.sha256" 2>/dev/null | tr -d ' \r\n')"; _actual="$(hash_file "$_f")"
     _status=ok; [ -n "$_expected" ] && [ "$_expected" = "$_actual" ] || _status=checksum_bad
-    _count="$(grep -c '^[A-Za-z0-9_]*=' "$_f" 2>/dev/null || echo 0)"
+    _count="$(grep -c '^[A-Za-z0-9_]*=' "$_f" 2>/dev/null || true)"
     _smart="$(smart_status_dir "$_dir/$_name.smart")"
     printf '%s|%s|%s|%s\n' "$_name" "$_count" "$_status" "$_smart"
   done

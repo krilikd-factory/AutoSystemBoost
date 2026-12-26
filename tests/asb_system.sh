@@ -731,6 +731,33 @@ PY
 rm -f "$STATE/config.lock/pid" "$STATE/config.lock/started"
 rmdir "$STATE/config.lock"
 
+# The same live owner with its own start time recorded is still never robbed.
+_start() { sed 's/^.*) //' "/proc/$1/stat" | awk '{ print $20 }'; }
+for _sh in sh mksh; do
+  command -v "$_sh" >/dev/null 2>&1 || continue
+  sleep 60 & _alive=$!
+  mkdir "$STATE/config.lock"
+  printf '%s\n' "$_alive" > "$STATE/config.lock/pid"
+  _start "$_alive" > "$STATE/config.lock/pid_start"
+  touch -d '90 seconds ago' "$STATE/config.lock"
+  if MODDIR="$MOD" ASB_CONFIG_STATE="$STATE" ASB_CONFIG_LOCK_WAIT_TICKS=2 \
+    "$_sh" "$WRITER" set gnss_trim 1 >/dev/null 2>&1; then
+    echo "FAIL: writer stole a live lock with a matching start time ($_sh)" >&2; exit 1
+  fi
+  # A live process that only got the dead writer's number has another start time: no owner.
+  printf '%s\n' 1 > "$STATE/config.lock/pid_start"
+  touch -d '90 seconds ago' "$STATE/config.lock"
+  _v=1; grep -qx 'gnss_trim=1' "$MOD/config/governor.conf" && _v=0
+  MODDIR="$MOD" ASB_CONFIG_STATE="$STATE" ASB_CONFIG_LOCK_WAIT_TICKS=2 \
+    "$_sh" "$WRITER" set gnss_trim "$_v" >/dev/null 2>&1 || {
+    echo "FAIL: a reused pid keeps a dead writer's lock ($_sh)" >&2; kill "$_alive" 2>/dev/null; exit 1; }
+  kill "$_alive" 2>/dev/null || true
+  need "$MOD/config/governor.conf" "gnss_trim=$_v"
+  grep -q "^lock_recovered=stale_owner=$_alive,owner_state=pid_present,age=" "$STATE/config_last_txn" || {
+    echo "FAIL: reused pid reclaim provenance absent ($_sh)" >&2; exit 1; }
+  [ ! -d "$STATE/config.lock" ] || { echo "FAIL: the writer left its lock metadata behind ($_sh)" >&2; exit 1; }
+done
+
 echo 'PASS config lock lease contract'
 )
 
@@ -10563,6 +10590,26 @@ out="$(run_nc apply)"; printf '%s\n' "$out" | grep -x 'interface=switch' >/dev/n
 setup_case; mkdir -p "$T/case/oplus"; printf 'x\n' > "$T/case/oplus/mmi_charging_enable"
 out="$(run_nc apply)"; [ "$(state "$out")" = not_exposed ] || fail "a non-binary mmi node was used: $out"
 grep -q '/sys/class/oplus_chg/battery/mmi_charging_enable' "$ROOT/tools/asb_diag.sh" || fail 'diag shows no evidence for the OPlus switch'
+
+# "Always" mode has no window that ends: a switch put back by the driver at unplug, or by someone
+# else during a charge, stands until that charger is gone, and the next charge is limited again.
+setup_case; mkdir -p "$T/case/oplus" "$T/case/usb"; printf '1\n' > "$T/case/oplus/mmi_charging_enable"
+printf 'charge_limit_mode=always\ncharge_limit_pct=80\n' >> "$T/case/mod/config/governor.conf"
+sess() { printf '%s\n' "$1" > "$T/case/usb/online"; printf '%s\n' "$2" > "$T/case/psy/status"; printf '%s\n' "$3" > "$T/case/psy/capacity"; }
+mmi="$T/case/oplus/mmi_charging_enable"
+for at_unplug in 1 0; do
+  sess 1 Charging 80; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] && [ "$(cat "$mmi")" = 0 ] || fail "always mode hold: $out"
+  if [ "$at_unplug" = 0 ]; then
+    # moved while the charger is connected: respected to the end of this charge
+    printf '1\n' > "$mmi"; sess 1 Charging 85
+    for i in 1 2; do out="$(run_nc tick)"; [ "$(state "$out")" = external_change ] && [ "$(cat "$mmi")" = 1 ] || fail "a change during the charge was not respected: $out"; done
+    grep -qx 'owned=0' "$T/case/state/night_charge.ledger" || fail 'a change during the charge was not yielded to'
+  fi
+  printf '1\n' > "$mmi"; sess 0 Discharging 79
+  out="$(run_nc tick)"; [ "$(state "$out")" = waiting ] && [ ! -e "$T/case/state/night_charge.ledger" ] || fail "the end of the charge did not end the yield: $out"
+  [ "$(cat "$mmi")" = 1 ] || fail 'unplugged: the switch was written'
+done
+sess 1 Charging 85; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] && [ "$(cat "$mmi")" = 0 ] || fail "the limit stays off in the next charge: $out"
 
 # Uninstall calls the same restore command and hands back an ASB-owned value.
 setup_case; make_limit; out="$(run_nc apply)"

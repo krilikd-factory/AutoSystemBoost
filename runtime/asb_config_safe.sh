@@ -44,13 +44,29 @@ _lock_age() {
   _age=$((_now - _then)); [ "$_age" -ge 0 ] 2>/dev/null || _age=0
   printf '%s' "$_age"
 }
+# Start time of process $1 (field 22 of its stat line, counted after the parenthesised name)
+# into _pst; empty when there is no such process.
+_proc_start() {
+  _pst=""; _psl=""
+  { read -r _psl < "/proc/$1/stat"; } 2>/dev/null || return 0
+  set -- ${_psl##*) }
+  _pst="${20:-}"
+}
 _lock_owner_alive() {
   _pid="$1"
-  [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null
+  [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null || return 1
+  # A pid is handed out again once its process is gone, and kill -0 also answers for a thread
+  # id, so the number alone would keep a dead writer's lock for as long as a stranger lives.
+  # A lock without the start time (an older writer) is judged by the number only.
+  _lst=""
+  [ -r "$LOCK/pid_start" ] && { read -r _lst < "$LOCK/pid_start"; } 2>/dev/null
+  [ -n "$_lst" ] || return 0
+  _proc_start "$_pid"
+  [ -z "$_pst" ] || [ "$_pst" = "$_lst" ]
 }
 _lock_release() {
   [ "${_LOCK_HELD:-0}" = 1 ] || return 0
-  rm -f "$LOCK/pid" "$LOCK/started" 2>/dev/null
+  rm -f "$LOCK/pid" "$LOCK/pid_start" "$LOCK/started" 2>/dev/null
   rmdir "$LOCK" 2>/dev/null || true
   _LOCK_HELD=0
 }
@@ -124,6 +140,9 @@ _lock() {
   _LOCK_HELD=1
   # Owner metadata is diagnostics-only, written after successful atomic acquisition.
   # A fresh metadata-less directory is protected by LOCK_STALE_S in _lock_reclaim_stale.
+  # The start time goes first: a waiter that sees the pid then also sees whose pid it is.
+  _proc_start "$$"
+  [ -z "$_pst" ] || printf '%s\n' "$_pst" > "$LOCK/pid_start" 2>/dev/null || true
   { printf '%s\n' "$$" > "$LOCK/pid"; printf '%s\n' "$(_now_s)" > "$LOCK/started"; } 2>/dev/null || true
   trap '_lock_release' EXIT HUP INT TERM
 }

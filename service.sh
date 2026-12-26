@@ -4724,6 +4724,11 @@ esac
       if grep -qE '^[[:space:]]*feel_night_dim=on' "$MODDIR/config/governor.conf" 2>/dev/null || [ -f /data/adb/asb/night_dim.ledger ]; then
         MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dim-tick >/dev/null 2>&1
       fi
+      # With a broadcast waiting the screen is read again: ten minutes may have passed since, and a
+      # phone unlocked in between would get its whole interface rebuilt in the user's hands.
+      case "$_nl_scr" in
+        false|Asleep) [ ! -f /data/adb/asb/anim_broadcast_pending ] || _nl_scr="$(asb_screen_state)" ;;
+      esac
       case "$_nl_scr" in
         false|Asleep)
           # Screen just went off: flush a configuration broadcast held back earlier.
@@ -4883,6 +4888,8 @@ if [ -f "$MODDIR/runtime/asb_haptics_apply.sh" ]; then
   case "$_asb_hap_t" in
     [0-9]|10) _asb_hap_run=1 ;;
   esac
+  # So has each of the three kinds with a level of its own.
+  grep -qE '^[[:space:]]*haptic_(ring|notif|alarm)_strength=[[:space:]]*([0-9]|10)[[:space:]]*$' "$_asb_hap_conf" 2>/dev/null && _asb_hap_run=1
   if [ "$_asb_hap_run" = "1" ]; then
     sh "$MODDIR/runtime/asb_haptics_apply.sh" >/dev/null 2>&1
     asb_log "haptics re-asserted (alerts=$_asb_hap touch=$_asb_hap_t)"

@@ -2086,7 +2086,8 @@ if [ -r "$_state" ]; then
   case "$_oh_ms:$_oh_up" in
     *[!0-9:]*|:*|*:) : ;;
     *) if [ "$_oh_up" -ge 600 ] 2>/dev/null; then
-         _oh_mh=$(( _oh_ms * 3600 / _oh_up ))
+         # In awk: Android's shell counts in 32 bits, and ten minutes of CPU in ms times 3600 is past that.
+         _oh_mh="$(awk -v c="$_oh_ms" -v u="$_oh_up" 'BEGIN { printf "%d", c * 3600 / u }')"
          _oh_rate=" over $(( _oh_up / 3600 )) h $(( _oh_up % 3600 / 60 )) min = $(( _oh_mh / 1000 )).$(( _oh_mh % 1000 / 100 )) s of CPU per hour"
        fi ;;
   esac

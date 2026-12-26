@@ -14882,6 +14882,16 @@ cut -d'|' -f1-8 "$T/desk/meter" > "$T/m8"; cat "$T/m8" > "$T/desk/meter"
 NOW=$((NOW + 1800)); MIN=0; run tick; awk -F'|' 'NF != 14 { exit 1 }' "$T/desk/meter" || fail "$SH: an older meter line: $(cat "$T/desk/meter")"
 en 5400000; NOW=$((NOW + 27000)); MIN=450; run tick
 [ "$(tail -n 1 "$T/desk/nights" | cut -d'|' -f3)" = 50000 ] || fail "$SH: a night begun by an older build: $(tail -n 1 "$T/desk/nights")"
+# 700 mAh in eight hours: times 3600 that is past 32 bits, the width of the phone's own shell. A
+# row an older build left below zero is no night for the averages.
+en 6000000; NOW=$((NOW + 46800)); MIN=1410; run tick
+en 6700000; NOW=$((NOW + 28800)); MIN=450; run tick
+[ "$(tail -n 1 "$T/desk/nights" | cut -d'|' -f3)" = 87500 ] || fail "$SH: a heavy night's figure overflowed: $(tail -n 1 "$T/desk/nights")"
+grep -q 'note:verdict|.*class=night;mode=[a-z]*;uah_per_h=87500;' "$T/desk/journal" || fail "$SH: a heavy night in the journal: $(tail -n 1 "$T/desk/journal")"
+cp "$T/desk/nights" "$T/nights.k"; printf '20800|smart|40000|1|krilikd\n20801|smart|-61630|1|krilikd\n' > "$T/desk/nights"
+printf '%s\n' "$(st)" | grep -q '^r6|nights_base=0|nights_smart=1|uah_h_base=-|uah_h_smart=40000|' || fail "$SH: an overflowed night is averaged: $(st | grep '^r6|')"
+mv "$T/nights.k" "$T/desk/nights"
+grep -nE '\$\(\([^)]*(_used_uah|_oh_ms) *\* *3600' "$DK" "$ROOT/tools/asb_diag.sh" && fail "a night's uAh or the governor's CPU ms times 3600 in the shell's own arithmetic"
 # ---- V67-test14: a night with nobody to hold does not end the quiet night for good, and a night
 # that stops being known lets go of what it holds ----
 : > "$T/desk/qn_active"
@@ -24191,6 +24201,53 @@ o="$(sh "$M/runtime/asb_haptics_apply.sh")"
 [ "$o" = 'haptics: stock (restored)' ] || fail "hand-back: $o"
 [ "$(get ring_vibration_intensity)" = 2 ] && [ "$(get alarm_vibration_intensity)" = 2 ] || fail 'kinds not back to the baseline'
 [ "$(get ring_stepless_vibration_intensity)" = 1000 ] || fail 'ring level not back to the baseline'
+# Touch alone is set here: what the user sets for ring and notifications in Android stays through
+# the runs at boot, and putting touch back on stock hands back the touch keys and nothing else.
+own="$T/state/haptics_owned"
+tcfg() { printf 'haptic_strength=stock\nhaptic_touch_strength=%s\nhaptic_ring_strength=-1\nhaptic_notif_strength=-1\nhaptic_alarm_strength=-1\n' "$1" > "$M/config/governor.conf"; }
+put() { printf '%s\n' "$2" > "$S/system.$1"; }
+for SH in sh mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  # "old": the state of a build that kept a row for every key and no list.
+  for from in fresh old; do
+    rm -rf "$T/state"; mkdir -p "$T/state"
+    put ring_stepless_vibration_intensity 1000; put notification_vibration_intensity 2; put haptic_feedback_intensity 2; put touch_stepless_vibration_intensity 900
+    tcfg 5
+    if [ "$from" = old ]; then
+      for k in notification_vibration_intensity ring_vibration_intensity alarm_vibration_intensity media_vibration_intensity haptic_feedback_intensity \
+        notification_stepless_vibration_intensity ring_stepless_vibration_intensity touch_stepless_vibration_intensity; do printf '%s|%s\n' "$k" "$(get "$k" | sed 's/absent/null/')"; done > "$T/state/haptics_baseline.conf"
+      put haptic_feedback_intensity 3; put touch_stepless_vibration_intensity 1200
+    else
+      "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null
+    fi
+    put ring_stepless_vibration_intensity 2000; put notification_vibration_intensity 0
+    for i in 1 2; do "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null; done
+    [ "$(get ring_stepless_vibration_intensity)" = 2000 ] && [ "$(get notification_vibration_intensity)" = 0 ] || fail "$SH/$from: the user's ring or notification level went back: $(get ring_stepless_vibration_intensity) $(get notification_vibration_intensity)"
+    [ "$(get touch_stepless_vibration_intensity)" = 1200 ] || fail "$SH/$from: touch level: $(get touch_stepless_vibration_intensity)"
+    grep -q '^ring_\|^notification_' "$T/state/haptics_baseline.conf" && fail "$SH/$from: uninstall would still take the user's levels back: $(cat "$T/state/haptics_baseline.conf")"
+    tcfg -1; "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null
+    [ "$(get touch_stepless_vibration_intensity)" = 900 ] && [ "$(get haptic_feedback_intensity)" = 2 ] || fail "$SH/$from: touch not handed back: $(get touch_stepless_vibration_intensity)"
+    [ "$(get ring_stepless_vibration_intensity)" = 2000 ] || fail "$SH/$from: ring changed with touch"
+    [ -f "$own" ] && [ ! -s "$own" ] || fail "$SH/$from: keys still listed after the hand-back: $(cat "$own" 2>&1)"
+    # The next time the group is used its baseline is what the user had just before.
+    put touch_stepless_vibration_intensity 700; tcfg 8; "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null; tcfg -1; "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null
+    [ "$(get touch_stepless_vibration_intensity)" = 700 ] || fail "$SH/$from: an old baseline came back: $(get touch_stepless_vibration_intensity)"
+  done
+done
+# Every baseline is taken before the first write: a second run started meanwhile (a slider moved
+# twice) finds all keys listed and never takes a level just set here for the user's own.
+rm -rf "$T/state"; put haptic_feedback_intensity 2; put touch_stepless_vibration_intensity 900; tcfg 5
+mkdir -p "$T/spy"; printf '#!/bin/sh\n[ "$1" != put ] || [ -f "%s/first" ] || cp "%s" "%s/first"\nexec "%s/bin/settings" "$@"\n' "$T" "$own" "$T" "$T" > "$T/spy/settings"; chmod +x "$T/spy/settings"
+PATH="$T/spy:$PATH" sh "$M/runtime/asb_haptics_apply.sh" >/dev/null
+[ "$(sort "$T/first" 2>/dev/null | tr '\n' ' ')" = 'haptic_feedback_intensity touch_stepless_vibration_intensity ' ] || fail "written before every baseline was taken: $(cat "$T/first" 2>&1)"
+[ "$(sort "$T/state/haptics_baseline.conf" | tr '\n' ' ')" = 'haptic_feedback_intensity|2 touch_stepless_vibration_intensity|900 ' ] || fail "baselines: $(cat "$T/state/haptics_baseline.conf")"
+# At boot each of the five levels is enough to re-assert; the defaults are not.
+awk '/^if \[ -f "\$MODDIR\/runtime\/asb_haptics_apply.sh" \]; then$/ { f = 1 } f { print } f && /^fi$/ { exit }' "$ROOT/service.sh" > "$T/gate.sh"
+grep -q asb_haptics_apply "$T/gate.sh" || fail 'the boot gate moved'
+mkdir -p "$T/g/runtime" "$T/g/config"; printf 'echo ran >> "%s/ran"\n' "$T" > "$T/g/runtime/asb_haptics_apply.sh"
+gate() { rm -f "$T/ran"; printf '%b\n' "$1" > "$T/g/config/governor.conf"; MODDIR="$T/g" sh -c 'asb_log() { :; }; . "$1"' x "$T/gate.sh"; [ -f "$T/ran" ]; }
+for l in haptic_touch_strength=5 haptic_ring_strength=8 haptic_notif_strength=0 haptic_alarm_strength=10; do gate "haptic_strength=stock\n$l" || fail "$l alone is not re-asserted at boot"; done
+if gate 'haptic_strength=stock\nhaptic_touch_strength=-1\nhaptic_ring_strength=-1\nhaptic_notif_strength=-1\nhaptic_alarm_strength=-1'; then fail 'the defaults run the apply at boot'; fi
 mkdir -p "$T/w/mod/config" "$T/w/state"
 cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
 W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
@@ -27049,8 +27106,53 @@ sh -c "$(printf '%s\n' "$L" | sed "s#/data/adb/asb#$T#g")"
 for l in junk_cleanup/run.lock soter_fix/run.lock tweak_probe.tsv.lock night_charge.lock; do [ ! -d "$T/$l" ] || f "$l left after the boot line"; done
 [ -f "$T/maintenance.lock/keep" ] || f "non-empty lock dir removed"
 [ -d "$T/junk_cleanup" ] || f "state dir removed with its lock"
+# Locks that carry their owner's pid: the metadata goes first, then the empty dir, nothing else.
+grep -q 'LOCK="$STATE/config.lock"' "$ROOT/runtime/asb_config_safe.sh" || f "config lock moved"
+grep -q 'LOCK="$D/refresh.lock"' "$ROOT/runtime/asb_smart7.sh" || f "smart7 lock moved"
+grep -q 'LOCK="$D/refresh.lock"' "$ROOT/runtime/asb_lsposed_lite.sh" || f "lsposed_lite lock moved"
+grep -q 'LOCK="$D/zygisk_aot.lock"' "$ROOT/runtime/asb_zygisk_aot.sh" || f "zygisk compile lock moved"
+P2="$(grep -E '^(rm -f|rmdir) /data/adb/asb/config\.lock' "$P")"
+for l in config.lock smart7/refresh.lock lsp_lite/refresh.lock zygisk_aot.lock; do mkdir -p "$T/$l"; echo 123 > "$T/$l/pid"; done
+echo 1 > "$T/config.lock/pid_start"; echo 1 > "$T/config.lock/started"; echo keep > "$T/smart7/evidence"
+sh -c "$(printf '%s\n' "$P2" | sed "s#/data/adb/asb#$T#g")"
+for l in config.lock smart7/refresh.lock lsp_lite/refresh.lock zygisk_aot.lock; do [ ! -d "$T/$l" ] || f "$l survives a reboot"; done
+[ -f "$T/smart7/evidence" ] || f "the smart7 evidence went with its lock"
 rm -rf "$T"
 [ "$fail" = 0 ] && echo "PASS stale locks: reboot-orphaned mkdir locks are cleared in post-fs-data"
+exit "$fail"
+)
+
+t_deferred_config_broadcast_screen_off() (
+# The configuration broadcast a profile change puts off for the screen-off time is sent with the
+# screen off at that moment, not with the state read before a ten-minute sleep.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL deferred broadcast: $*" >&2; fail=1; }
+mkdir -p "$T/st" "$T/m/config"; : > "$T/m/config/governor.conf"
+awk '/^    _no_prev=""$/ { f = 1; next } f { print } f && /^    done$/ { exit }' "$ROOT/service.sh" | sed "s#/data/adb/asb#$T/st#g" > "$T/loop.sh"
+grep -q 'anim_broadcast_pending' "$T/loop.sh" || f "the loop moved"
+# rounds <screen at each read...>: one pass per sleep, the third sleep ends the loop.
+rounds() {
+  printf '%s\n' "$@" > "$T/scr"; echo 0 > "$T/n"; echo 0 > "$T/slept"; : > "$T/am"; true > "$T/st/anim_broadcast_pending"
+  T="$T" MODDIR="$T/m" "$SH" -c '
+    asb_screen_state() { _n=$(($(cat "$T/n") + 1)); echo "$_n" > "$T/n"; sed -n "${_n}p" "$T/scr"; }
+    am() { echo "$*" >> "$T/am"; }
+    sleep() { _z=$(($(cat "$T/slept") + 1)); echo "$_z" > "$T/slept"; [ "$_z" -lt 2 ] || exit 0; }
+    _no_prev=""
+    . "$T/loop.sh"' >/dev/null 2>&1
+}
+for SH in sh mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  for off in Asleep false; do
+    rounds "$off" true true
+    [ ! -s "$T/am" ] || f "$SH: sent with the screen on: $(cat "$T/am")"
+    [ -f "$T/st/anim_broadcast_pending" ] || f "$SH: dropped instead of kept for the next screen-off"
+    rounds "$off" "$off" "$off"
+    [ "$(grep -c CONFIGURATION_CHANGED "$T/am")" = 1 ] && [ ! -f "$T/st/anim_broadcast_pending" ] || f "$SH: not sent once with the screen off: $(cat "$T/am")"
+  done
+done
+[ "$fail" = 0 ] && echo "PASS deferred broadcast: sent only with the screen off after the wait, kept for later otherwise"
 exit "$fail"
 )
 

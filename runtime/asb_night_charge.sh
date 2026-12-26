@@ -357,6 +357,16 @@ _nc_reconcile() {
   fi
   if _nc_ledger_load; then
     [ "$L_KIND" = "$NC_KIND" ] || { _nc_status external_change; return 0; }
+    # Whoever moved the charge switch keeps it for as long as that charger stays connected. With the
+    # charger gone the session is over - a driver that puts its switch back at unplug is no owner -
+    # and the limit the user chose starts afresh with the next one; in "always" mode no window ever
+    # ends to clear this record.
+    if _nc_is_switch "$L_KIND" && [ "$NC_BATTERY_STATUS" = Discharging ] && ! _nc_plugged \
+       && { [ "$L_OWNED" != 1 ] || [ "$(_nc_read "$NC_NODE")" != "$L_APPLIED" ]; }; then
+      rm -f "$LEDGER" 2>/dev/null
+      _nc_status waiting
+      return 0
+    fi
     [ "$L_OWNED" = 1 ] || { _nc_status external_change; return 0; }
     _cur="$(_nc_read "$NC_NODE")"
     if [ "$_cur" != "$L_APPLIED" ]; then

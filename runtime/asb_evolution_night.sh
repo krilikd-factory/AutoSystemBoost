@@ -158,6 +158,9 @@ _order() {
     _knob "$_k" || continue
     _last="$(grep "|knob=$_k|" "$VERD" 2>/dev/null | grep -E '[|]verdict=(no_clear_saving|lost_dearer|unmeasurable|already_on|canary_passed|canary_rolled_back|denied|too_few_nights)[|]' | tail -n 1)"
     _lts="$(_f "$_last" ts)"
+    # An older build broke the verdict of a plan without counted nights over two lines and lost its
+    # time; the plan's own start stands in for it, or the same knob would go first once more.
+    [ -n "$_lts" ] || _lts="$(_f "$_last" exp | sed -n 's/^n\([0-9][0-9]*\)$/\1/p')"
     if [ -n "$_lts" ] && [ $((NOW - _lts)) -lt $((RECHECK_DAYS * 86400)) ] 2>/dev/null; then continue; fi
     _score="$(awk -F'|' -v k="$_k" -v a="$_st" -v m="$_mo/*/*/*" '
       $1 == "hint" && $3 == k && ($2 == a || $2 == m || $2 == "*/*/*/*") {

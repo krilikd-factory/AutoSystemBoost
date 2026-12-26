@@ -866,8 +866,11 @@ _meter() {
       if [ "$_src" = krilikd ]; then _used_uah=$(( $2 - _e0 )); else _used_uah=$(( _e0 - $2 )); fi
       [ "$_used_uah" -gt 0 ] || return 0
     fi
-    { [ -f "$D/nights" ] && tail -n 27 "$D/nights"; printf '%s|%s|%s|%s|%s\n' "$(( $(_now) / 86400 ))" "$_mm" $(( _used_uah * 3600 / _hrs )) "$_ma" "$_src"; } > "$D/nights.t" && mv -f "$D/nights.t" "$D/nights"
-    _journal verdict "class=night;mode=$_mm;uah_per_h=$(( _used_uah * 3600 / _hrs ));aod=$_ma;source=$_src$_msx" || true
+    # In awk: the shell on the phone counts in 32 bits, and more than 596 mAh times 3600 came out
+    # as a negative figure - on just the nights with the highest drain.
+    _uph="$(awk -v u="$_used_uah" -v s="$_hrs" 'BEGIN { printf "%d", u * 3600 / s }')"
+    { [ -f "$D/nights" ] && tail -n 27 "$D/nights"; printf '%s|%s|%s|%s|%s\n' "$(( $(_now) / 86400 ))" "$_mm" "$_uph" "$_ma" "$_src"; } > "$D/nights.t" && mv -f "$D/nights.t" "$D/nights"
+    _journal verdict "class=night;mode=$_mm;uah_per_h=$_uph;aod=$_ma;source=$_src$_msx" || true
   fi
 }
 _a8() {
@@ -891,23 +894,45 @@ _a8() {
     { print }
     END { if (!f) print d, a + 0, (t != "" ? t : 0), (t != "" ? 1 : 0), r }' | tail -n 28 > "$D/a8.t" && mv -f "$D/a8.t" "$D/a8"
 }
+# Minutes from 80 to 100 % on the charger this phone really uses, plus ten: when the hold has to end.
+# Measured over the whole top-up, "top" in $D/last being soc|time|last pass of its first pass at
+# 80 % or more. Two neighbouring passes used to be compared, and only a gap of ten minutes counted:
+# passes come every five, so a normal charge told nothing and one late pass set the figure alone,
+# to one end of its range or the other.
+_r9_lead() {
+  # A lead of that kind is let go once: 60 minutes stands until a charge has been measured.
+  _Vlast lead_by
+  [ "$_V" = top ] || { for _lk in lead rate_soc rate_ts; do _set_line "$D/last" "$_lk" ""; done; _put_last lead_by top; }
+  _ls=""; _lt=""; _lp=""
+  if _line "$D/last" top; then
+    _tl="$_ln"; _Vfld 2 "$_tl"; _ls="$_V"; _Vfld 3 "$_tl"; _lt="$_V"; _Vfld 4 "$_tl"; _lp="$_V"
+  fi
+  # ASB's own hold, pause or quiet current makes the charge slower than the charger is.
+  if [ "$_pp$_pn" != 11 ] || [ -e "${D%/*}/night_charge.ledger" ] || [ -e "${D%/*}/charge_quiet.ledger" ] || [ -e "${D%/*}/charge_pause.ledger" ]; then
+    _put_last top ""; return 0
+  fi
+  _Vrd "$PSY/capacity"; _c9="$_V"; _Vnow; _n9="$_V"
+  _num "$_c9" && [ "$_c9" -ge 80 ] || { _put_last top ""; return 0; }
+  if [ "$_c9" -lt 100 ]; then
+    # Still at the first level: the clock starts over, so a phone that itself waits at 80 % until
+    # the morning is timed from where it goes on.
+    if ! _num "$_ls" || [ "$_c9" -le "$_ls" ]; then _ls="$_c9"; _lt="$_n9"; fi
+    _put_last top "$_ls|$_lt|$_n9"
+    return 0
+  fi
+  _put_last top ""
+  # The moment 100 % was reached is known only when the pass before was a usual one.
+  _num "$_ls" && _num "$_lt" && _num "$_lp" && [ "$_ls" -le 90 ] && [ $((_n9 - _lp)) -le 1200 ] && [ "$_n9" -gt "$_lt" ] || return 0
+  _ld=$(( (_n9 - _lt) / 60 * 20 / (100 - _ls) + 10 )); [ "$_ld" -lt 30 ] && _ld=30; [ "$_ld" -gt 150 ] && _ld=150
+  _Vlast lead; _num "$_V" && _ld=$(( (_ld + _V) / 2 ))
+  _put_last lead "$_ld"
+}
 _r9_guard() {
   _pn=0; _plugged && _pn=1; _Vlast plug; _pp="$_V"
   _put_last plug "$_pn"
   if [ "$_pp" = 0 ] && [ "$_pn" = 1 ]; then _put_last plug_soc "$(_rd "$PSY/capacity")"; _put_last plug_ts "$(_now)"; _alarm_read; fi
-  if [ "$_pp" = 1 ] && [ "$_pn" = 1 ]; then
-    _Vrd "$PSY/capacity"; _c9="$_V"; _Vlast rate_soc; _c0="$_V"; _Vlast rate_ts; _t0="$_V"
-    if _num "$_c9" && _num "$_c0" && _num "$_t0" && [ "$_c9" -gt "$_c0" ] && [ "$_c9" -lt 100 ]; then
-      _mn=$(( ($(_now) - _t0) / 60 ))
-      if [ "$_mn" -ge 10 ]; then
-        _ld=$(( _mn * (100 - 80) / (_c9 - _c0) + 10 )); [ "$_ld" -lt 30 ] && _ld=30; [ "$_ld" -gt 150 ] && _ld=150
-        _put_last lead "$_ld"
-      fi
-    fi
-    _put_last rate_soc "$_c9"; _put_last rate_ts "$(_now)"
-  fi
+  _r9_lead
   if [ "$_pp" = 1 ] && [ "$_pn" = 0 ]; then
-    _put_last rate_soc ""; _put_last rate_ts ""
     _cu="$(_rd "$PSY/capacity")"
     if _is_granted charging wake && _num "$_cu" && [ "$_cu" -lt 97 ]; then
       _mw=$(( ( $(_mod) - NWAKE + 1440 ) % 1440 ))
@@ -1070,7 +1095,8 @@ _status() {
     END { printf "a8|days_before=%d|days_after=%d|full_h_week_before=%s|full_h_week_after=%s|night_temp_before=%s|night_temp_after=%s\n", nb, na,
       nb ? sprintf("%.1f", fb / 3600 / nb * 7) : "-", na ? sprintf("%.1f", fa / 3600 / na * 7) : "-",
       kb ? sprintf("%.1f", tb / kb / 10) : "-", ka ? sprintf("%.1f", ta / ka / 10) : "-" }' "$D/a8"
-  [ -s "$D/nights" ] && awk -F'|' 'NF == 5 { if ($2 == "smart") { s += $3; ns++ } else { b += $3; nb++ }
+  # A figure below zero is one an older build overflowed: no night to average.
+  [ -s "$D/nights" ] && awk -F'|' 'NF == 5 && $3 >= 0 { if ($2 == "smart") { s += $3; ns++ } else { b += $3; nb++ }
       if ($4 == "1") { ao += $3; no++ } else if ($4 == "0") { af += $3; nf++ }; src = $5 }
     END { printf "r6|nights_base=%d|nights_smart=%d|uah_h_base=%s|uah_h_smart=%s|source=%s\n", nb, ns, nb ? int(b / nb) : "-", ns ? int(s / ns) : "-", src
       printf "aod|nights_on=%d|nights_off=%d|uah_h_on=%s|uah_h_off=%s\n", no, nf, no ? int(ao / no) : "-", nf ? int(af / nf) : "-" }' "$D/nights"

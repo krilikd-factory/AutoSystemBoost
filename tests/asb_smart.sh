@@ -12498,6 +12498,13 @@ out="$(run start)"; echo "$out" | grep -qx knob=night_lte || fail "the next knob
 echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"
 fresh; run start night_wifi_ps | grep -qx result=started || fail "a radio the switch would change was not tried"
 rm -f "$T/mod/runtime/asb_wifi_ps.sh"
+# A verdict an older build broke over two lines has lost its time: the start of its plan stands in,
+# so the other knob gets its turn, and the knob is asked again once 60 days have passed.
+broken() { printf 'nverdict|exp=n%s|knob=night_wifi_ps|champ=off|chal=screen_off|verdict=too_few_nights|nights=0\n0|pairs=0|median_x1000=0|ts=%s\n' "$1" "$BASE" > "$T/d/night_verdicts.tsv"; }
+fresh; broken $((BASE - 29 * 86400)); run start | grep -qx knob=night_lte || fail "a broken old verdict gives the same knob another turn: $(cat "$T/d/night_plan")"
+fresh; broken $((BASE - 90 * 86400)); run start | grep -qx knob=night_wifi_ps || fail "a broken old verdict blocks its knob for good"
+_cz="$(grep -nE '^[[:space:]]*[^#[:space:]].*grep -[a-zA-Z]*c .*\|\| *(echo|printf) .?0' "$ROOT"/*.sh "$ROOT"/runtime/*.sh "$ROOT"/tools/*.sh "$ROOT"/tools/logkit/*.sh || true)"
+[ -z "$_cz" ] || fail "grep -c prints its own 0 and an echo 0 behind it makes two lines: $_cz"
 # Live is the user's own mode, neither of the two settings compared.
 fresh; printf 'net_screen_off_lte=0\nwifi_powersave=live\n' > "$T/conf"
 out="$(run start night_wifi_ps)" || true; [ "$out" = result=not_started ] && [ ! -f "$T/d/night_arm" ] || fail "Live was taken for off: $out"
@@ -16998,6 +17005,62 @@ grep -q 'asb_smart_store_save_atomic(&g_smart_store, ASB_SMART_STORE_FILE)' "$G"
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 if [ -n "$CC" ]; then "$CC" -std=gnu11 -fsyntax-only -I"$ROOT/src" "$G" || fail "governor does not compile"; fi
 echo "PASS smart store dirty save: buckets.bin written only with a banked session pending, app heat on its own cadence"
+)
+
+t_smart_charge_lead_runtime() (
+# The lead of "charge to the wake time" is the measured time from 80 to 100 %, plus ten minutes:
+# five-minute passes over a whole top-up give it, one late pass does not, and neither does a
+# charge that was unplugged early, waited at a level or was held or slowed by ASB itself.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DK="$ROOT/runtime/asb_smart_authority.sh"
+T0="$(mktemp -d)"; trap 'rm -rf "$T0"' EXIT
+fail() { echo "FAIL smart charge lead: $*" >&2; exit 1; }
+for SH in sh mksh; do
+command -v "$SH" >/dev/null 2>&1 || continue
+T="$T0/$SH"; mkdir -p "$T/mod/config" "$T/psy" "$T/psyroot/usb" "$T/net" "$T/logs" "$T/bin" "$T/desk"
+printf 'smart_trust=0\nnight_charge_enable=0\n' > "$T/mod/config/governor.conf"
+printf 'night_auto_ready=0\nscreen=0\n' > "$T/state"
+for b in pm dumpsys settings am cmd; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$b"; done; chmod +x "$T/bin/"*
+echo 300 > "$T/psy/temp"
+NOW=1800000000
+# at <minutes since the pass before> <level> [usb online]
+at() {
+  NOW=$((NOW + $1 * 60)); echo "$2" > "$T/psy/capacity"; echo "${3:-1}" > "$T/psyroot/usb/online"
+  if [ "${3:-1}" = 1 ]; then echo Charging > "$T/psy/status"; else echo Discharging > "$T/psy/status"; fi
+  PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" \
+  ASB_AU_SUM="$T/sum" ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
+  ASB_AU_NET="$T/net" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" ASB_AU_DOZE="$T/nodoze" ASB_AU_NC="$T/nonc" ASB_AU_SAFE="$T/safe" \
+  ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" ASB_AU_S5="$T/goal" ASB_AU_S6="$T/heat" ASB_AU_CX="$T/nocx" \
+  ASB_AU_NOW="$NOW" ASB_AU_MIN=720 "$SH" "$DK" tick
+}
+lead() { sed -n 's/^lead|//p' "$T/desk/last"; }
+# The figure an older build left behind is let go once.
+echo 'lead|150' > "$T/desk/last"
+at 5 50 0; [ -z "$(lead)" ] || fail "$SH: an old two-pass lead stays: $(lead)"
+# 50 to 100 %, the last twenty points in 40 minutes.
+top() { for c in 82 85 87 90 92 95 97 100; do at 5 "$c"; done; }
+at 5 50; for c in 56 62 68 74; do at 5 "$c"; done; at 5 80
+top; [ "$(lead)" = 50 ] || fail "$SH: a 40-minute top-up gave lead '$(lead)', not 50"
+at 5 100; [ "$(lead)" = 50 ] || fail "$SH: the lead moved at 100 %"
+# One late pass, in the fast part or near the end, sets nothing by itself.
+at 60 40 0; at 5 40; at 15 65; [ "$(lead)" = 50 ] || fail "$SH: a 15-minute gap at 40-65 % set the lead: $(lead)"
+at 5 80; for c in 82 85 87 90 92 95 98; do at 5 "$c"; done; at 20 99; at 5 100
+[ "$(lead)" = 60 ] || fail "$SH: a 60-minute top-up with one late pass gave '$(lead)', not the mean of 50 and 70"
+# When 100 % came during a long gap, nobody knows when.
+at 60 78 0; at 5 78; at 5 80; at 5 90; at 180 100; [ "$(lead)" = 60 ] || fail "$SH: a top-up that ended unseen was measured: $(lead)"
+# Unplugged at 85 %; then a charge that began above 90 %.
+at 60 78 0; at 5 78; at 5 80; at 5 85; at 5 85 0; at 5 93; at 5 94; at 5 100; [ "$(lead)" = 60 ] || fail "$SH: a part of a top-up was measured: $(lead)"
+# The phone itself waits at 80 % for hours, then goes on: only the way up counts (40 min, 50).
+at 60 78 0; at 5 78; i=0; while [ "$i" -lt 30 ]; do at 5 80; i=$((i + 1)); done
+top; [ "$(lead)" = 55 ] || fail "$SH: the wait at 80 % was counted into the lead: $(lead)"
+# ASB's own hold and quiet current are not the charger's pace.
+for l in night_charge.ledger charge_quiet.ledger charge_pause.ledger; do
+  at 60 78 0; at 5 78; at 5 80; : > "$T/$l"; at 5 82; at 90 90; rm -f "$T/$l"; at 5 95; at 5 100
+  [ "$(lead)" = 55 ] || fail "$SH: a charge under $l was measured: $(lead)"
+done
+done
+echo "PASS smart charge lead: the whole top-up from 80 % is measured, single late passes, early unplugs, waits and ASB's own holds are not"
 )
 
 t_smart_authority_set_line_noop() (
