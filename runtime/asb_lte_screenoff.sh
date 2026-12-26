@@ -627,6 +627,21 @@ _retry_later() {
   do_arm "$RETRY_S"
 }
 
+# 0 = the number in pid file $1 is a live process of this script; it is then in _op.
+# The files outlive a reboot and a killed watcher, and the number can by then belong to any
+# process (or to a thread of one, which kill takes for the whole process). Such a number is
+# never signalled and never read as "already running".
+_ours() {
+  _op=""
+  [ -f "$1" ] || return 1
+  read -r _op < "$1" 2>/dev/null
+  case "$_op" in ''|*[!0-9]*) return 1 ;; esac
+  case "$({ tr '\000' ' ' < "/proc/$_op/cmdline"; } 2>/dev/null)" in
+    *asb_lte_screenoff.sh*) kill -0 "$_op" 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+
 do_arm() {
   _arm_delay="${1:-$DELAY}"
   [ "$(_cfg net_screen_off_lte)" = "1" ] || return 0
@@ -636,10 +651,7 @@ do_arm() {
   [ -f "$SAVE" ] && [ "$(_saved_reason)" != light ] && return 0
   # One pending timer at a time: this script is called on every screen, profile and
   # thermal change, and only the first screen-off should start the clock.
-  if [ -f "$PIDF" ]; then
-    _p="$(cat "$PIDF" 2>/dev/null)"
-    [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && return 0
-  fi
+  _ours "$PIDF" && return 0
   (
     exec </dev/null >/dev/null 2>&1   # detach here, not with a redirect on the ( ): mksh then waits for a body that uses $(...)
     # The sleep runs as a child the timer can take down with it: a disarm (screen on) kills
@@ -720,8 +732,7 @@ do_arm() {
 
 do_disarm() {
   if [ -f "$PIDF" ]; then
-    _p="$(cat "$PIDF" 2>/dev/null)"
-    [ -n "$_p" ] && kill "$_p" 2>/dev/null
+    _ours "$PIDF" && kill "$_op" 2>/dev/null
     rm -f "$PIDF"
   fi
 }
@@ -729,8 +740,7 @@ do_disarm() {
 # ---- light-traffic mode (screen on) ------------------------------------------------------
 do_light_stop() {
   if [ -f "$LPIDF" ]; then
-    _lp="$(cat "$LPIDF" 2>/dev/null)"
-    [ -n "$_lp" ] && kill "$_lp" 2>/dev/null
+    _ours "$LPIDF" && kill "$_op" 2>/dev/null
     rm -f "$LPIDF"
   fi
 }
@@ -1000,10 +1010,7 @@ do_light_start() {
     esac
     rm -f "$NONR" "$NONR.chk" "$NRF" 2>/dev/null
   fi
-  if [ -f "$LPIDF" ]; then
-    _lp="$(cat "$LPIDF" 2>/dev/null)"
-    [ -n "$_lp" ] && kill -0 "$_lp" 2>/dev/null && return 0
-  fi
+  _ours "$LPIDF" && return 0
   # The WebUI starts this loop when the switch is turned on: out of the manager app's
   # cgroups first, so the loop runs where the boot-started one does (fix141).
   [ -f "$MODDIR/runtime/asb_cgroup.sh" ] && . "$MODDIR/runtime/asb_cgroup.sh" && asb_cgroup_detach $$ >/dev/null 2>&1
@@ -1085,8 +1092,8 @@ case "$1" in
     printf 'applied=%s\n' "$([ -f "$SAVE" ] && echo 1 || echo 0)"
     printf 'reason=%s\n' "$([ -f "$SAVE" ] && _saved_reason || echo none)"
     printf 'light=%s\n' "$(_cfg net_lte_light)"
-    printf 'light_watch=%s\n' "$([ -f "$LPIDF" ] && kill -0 "$(cat "$LPIDF" 2>/dev/null)" 2>/dev/null && echo 1 || echo 0)"
-    printf 'pending=%s\n' "$([ -f "$PIDF" ] && echo 1 || echo 0)"
+    printf 'light_watch=%s\n' "$(_ours "$LPIDF" && echo 1 || echo 0)"
+    printf 'pending=%s\n' "$(_ours "$PIDF" && echo 1 || echo 0)"
     printf 'unsupported=%s\n' "$([ -f "$UNSUP" ] && echo 1 || echo 0)"
     printf 'nonr=%s\n' "$(cut -d' ' -f1 "$NONR" 2>/dev/null || echo 0)"
     printf 'last=%s\n' "$(tail -n 1 "$LOGF" 2>/dev/null | cut -d' ' -f3-)"

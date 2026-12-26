@@ -26883,13 +26883,19 @@ if [ -n "$GC" ]; then
   grep -q '"/data/' "$T/rg/t.c" && f "the fixture would read a real path"
   "$GC" -O1 -Wall -Werror -o "$T/rg/t" "$T/rg/t.c" 2>"$T/rg/cc.log" || f "radio check fixture did not compile: $(head -n 3 "$T/rg/cc.log")"
   rg() { rm -f "$T/rg/lte_light.pid" "$T/rg/lte_light.nr"; [ -n "$1" ] && echo "$1" > "$T/rg/lte_light.pid"; [ "$2" = - ] || printf '%s\n' "$2" > "$T/rg/lte_light.nr"; "$T/rg/t"; }
-  [ "$(rg $$ 'seen 1766640000 2')" = '1 1' ] || f "a 5G leg with its time is not read: $(rg $$ 'seen 1766640000 2')"
-  [ "$(rg $$ seen)" = '1 1' ] || f "a live watcher with an NR leg seen: $(rg $$ seen)"
-  [ "$(rg $$ 7)" = '1 0' ] || f "a look count without an NR leg read as 5G seen, or the watcher as gone: $(rg $$ 7)"
-  [ "$(rg $$ -)" = '1 0' ] || f "no look taken yet: $(rg $$ -)"
-  [ "$(rg $$ '')" = '1 0' ] || f "an empty look file: $(rg $$ '')"
+  # The pid file outlives a reboot: only a process running the watcher's own script counts.
+  printf 'sleep 60\n:\n' > "$T/rg/asb_lte_screenoff.sh"
+  sh "$T/rg/asb_lte_screenoff.sh" >/dev/null 2>&1 & rw=$!
+  i=0; while [ "$i" -lt 50 ] && ! grep -q asb_lte_screenoff "/proc/$rw/cmdline" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  [ "$(rg $rw 'seen 1766640000 2')" = '1 1' ] || f "a 5G leg with its time is not read: $(rg $rw 'seen 1766640000 2')"
+  [ "$(rg $rw seen)" = '1 1' ] || f "a live watcher with an NR leg seen: $(rg $rw seen)"
+  [ "$(rg $rw 7)" = '1 0' ] || f "a look count without an NR leg read as 5G seen, or the watcher as gone: $(rg $rw 7)"
+  [ "$(rg $rw -)" = '1 0' ] || f "no look taken yet: $(rg $rw -)"
+  [ "$(rg $rw '')" = '1 0' ] || f "an empty look file: $(rg $rw '')"
   [ "$(rg '' seen)" = '0 0' ] || f "no watcher: $(rg '' seen)"
   [ "$(rg 999999999 seen)" = '0 0' ] || f "a dead watcher: $(rg 999999999 seen)"
+  [ "$(rg $$ seen)" = '0 0' ] || f "a number that is another process now read as the watcher: $(rg $$ seen)"
+  pkill -P "$rw" 2>/dev/null; kill "$rw" 2>/dev/null
   grep -q 'li.radio_blind = li.radio_watch && !g_lab_radio_nr;' "$ROOT/src/asb_governor.c" || f "the lab is not told that no NR leg was seen"
   grep -q 'if (k == LAB_RADIO) return in->radio_ok && !in->radio_blind && in->on_mobile;' "$ROOT/src/asb_lab.h" || f "a radio trial block starts without an NR leg seen"
   grep -q 'g_lab_radio_arm = in->radio_ok ? asb_lab_arm_in_force(LAB_RADIO) : 0;' "$ROOT/src/asb_lab.h" || f "the decided radio default no longer follows the watcher alone"
@@ -26898,6 +26904,83 @@ fi
 exit "$fail"
 )
 
+
+t_stale_pid_files_runtime() (
+# The state directory outlives a reboot, the process numbers in it do not: after one they belong
+# to whatever process got them next, and kill(2) takes a thread's number for its whole process.
+# Checked with the REAL scripts: an unrelated process named in a pid file is never signalled and
+# never taken for a running watcher, and a real watcher is still found and stopped.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail=0; f() { echo "FAIL stale pid: $*" >&2; fail=1; }
+T="$(mktemp -d)"; S1=""; S2=""; TH=""
+cleanup() { for p in $S1 $S2 $TH $(cat "$T"/st/*.pid "$T/st/ltpo_video.guard" 2>/dev/null); do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+trap cleanup EXIT
+mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/mod/runtime"
+cp "$ROOT/runtime/asb_lte_screenoff.sh" "$ROOT/runtime/asb_wifi_fallback.sh" "$ROOT/runtime/asb_ltpo_video.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+for c in cmd dumpsys settings getprop ip svc; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$c"; done
+chmod +x "$T/bin/"*
+export PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_WIFI_FALLBACK_STATE_DIR="$T/st" \
+  ASB_LTPO_STATE_DIR="$T/st" ASB_LTPO_RSTATE="$T/rstate" ASB_LTE_LIGHT_TICK_S=30
+printf 'net_lte_light=1\nnet_screen_off_lte=1\n' > "$T/mod/config/governor.conf"
+running() { [ -d "/proc/$1" ] && case "$(awk '{print $3}' "/proc/$1/stat" 2>/dev/null)" in Z|X|'') return 1 ;; *) return 0 ;; esac; }
+L="$T/mod/runtime/asb_lte_screenoff.sh"
+sleep 120 & S1=$!
+sleep 120 & S2=$!
+for shl in sh mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  rm -f "$T"/st/*
+  echo "$S1" > "$T/st/lte_screenoff.pid"; echo "$S2" > "$T/st/lte_light.pid"
+  "$shl" "$L" status | grep -qx 'light_watch=0' || f "$shl: status takes an unrelated process for the watcher"
+  "$shl" "$L" status | grep -qx 'pending=0' || f "$shl: status takes an unrelated process for the timer"
+  "$shl" "$L" screen_on
+  running "$S1" || { f "$shl: screen_on killed the process named in lte_screenoff.pid"; sleep 120 & S1=$!; }
+  w="$(cat "$T/st/lte_light.pid" 2>/dev/null)"
+  [ -n "$w" ] && [ "$w" != "$S2" ] || f "$shl: the watcher did not start over a stale number"
+  "$shl" "$L" status | grep -qx 'light_watch=1' || f "$shl: status does not see the real watcher"
+  "$shl" "$L" arm
+  sleep 0.2
+  [ -n "$w" ] && [ "$w" != "$S2" ] && running "$w" && f "$shl: arm left the real watcher running"
+  t="$(cat "$T/st/lte_screenoff.pid" 2>/dev/null)"
+  [ -n "$t" ] && running "$t" || f "$shl: arm started no timer"
+  "$shl" "$L" arm; [ "$(cat "$T/st/lte_screenoff.pid" 2>/dev/null)" = "$t" ] || f "$shl: a second arm replaced the running timer"
+  "$shl" "$L" restore; sleep 0.2
+  [ -n "$t" ] && running "$t" && f "$shl: restore left the timer running"
+  # A stale number read by the timer and by arm.
+  echo "$S1" > "$T/st/lte_screenoff.pid"; echo "$S2" > "$T/st/lte_light.pid"
+  "$shl" "$L" arm
+  running "$S2" || { f "$shl: arm killed the process named in lte_light.pid"; sleep 120 & S2=$!; }
+  [ "$(cat "$T/st/lte_screenoff.pid" 2>/dev/null)" != "$S1" ] || f "$shl: a stale number kept the timer from starting"
+  "$shl" "$L" restore
+  running "$S1" || { f "$shl: restore killed an unrelated process"; sleep 120 & S1=$!; }
+  # The video guard and the Wi-Fi watcher's two numbers.
+  echo "$S1" > "$T/st/ltpo_video.guard"
+  "$shl" "$T/mod/runtime/asb_ltpo_video.sh" stop
+  running "$S1" || { f "$shl: the video watcher killed the process named in its guard file"; sleep 120 & S1=$!; }
+  mkdir -p "$T/st/wifi_fallback.watch.lock"
+  echo "$S1" > "$T/st/wifi_fallback.pid"; echo "$S2" > "$T/st/wifi_fallback.watch.lock/pid"
+  "$shl" "$T/mod/runtime/asb_wifi_fallback.sh" stop
+  running "$S1" || { f "$shl: the Wi-Fi watcher's stop killed the process in its pid file"; sleep 120 & S1=$!; }
+  running "$S2" || { f "$shl: the Wi-Fi watcher's stop killed the process in its lock"; sleep 120 & S2=$!; }
+  [ ! -e "$T/st/wifi_fallback.pid" ] && [ ! -e "$T/st/wifi_fallback.watch.lock" ] || f "$shl: stop kept the stale files"
+done
+# A thread's number: kill -0 and kill accept it, and the signal takes the whole process.
+if command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import threading,time,sys
+t=threading.Thread(target=time.sleep,args=(60,),daemon=True); t.start()
+open(sys.argv[1],"w").write(str(t.native_id)+"\n"); time.sleep(60)' "$T/tid" & TH=$!
+  i=0; while [ ! -s "$T/tid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  cp "$T/tid" "$T/st/lte_light.pid"
+  sh "$L" arm; sleep 0.2
+  running "$TH" || f "a thread's number in the pid file took its process down"
+  sh "$L" restore
+fi
+# The boot that makes them stale also removes them.
+grep -q '/data/adb/asb/lte_light.pid /data/adb/asb/lte_screenoff.pid' "$ROOT/post-fs-data.sh" || f "boot keeps the last boot's LTE pid files"
+grep -q 'kill -0 "$(cat /data/adb/asb/lte_light.pid' "$ROOT/action.sh" && f "the action status takes any process for the watcher"
+[ "$fail" = 0 ] && echo "PASS stale pid files: an unrelated process is neither signalled nor taken for a watcher; real watchers still start once and stop"
+exit "$fail"
+)
 
 t_uninstall_defers_fw_restores_before_boot() (
 # test65 LIFECYCLE-01: the module manager runs uninstall.sh in post-fs-data of the next boot.

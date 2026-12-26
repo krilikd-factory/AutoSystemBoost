@@ -2420,7 +2420,19 @@ static int asb_lab_radio_watcher_live(long now) {
     long pid = 0;
     if (fscanf(f, "%ld", &pid) != 1) pid = 0;
     fclose(f);
-    if (pid > 1 && kill((pid_t)pid, 0) == 0) {
+    /* The file outlives a reboot, the number does not: only a process whose command line names
+     * the watcher's script is the watcher. */
+    char wp[48], cmd[256];
+    size_t cn = 0;
+    snprintf(wp, sizeof(wp), "/proc/%ld/cmdline", pid);
+    FILE *c = pid > 1 ? fopen(wp, "re") : NULL;
+    if (c) {
+        cn = fread(cmd, 1, sizeof(cmd) - 1, c);
+        fclose(c);
+    }
+    for (size_t i = 0; i < cn; i++) if (!cmd[i]) cmd[i] = ' ';
+    cmd[cn] = '\0';
+    if (strstr(cmd, "asb_lte_screenoff.sh")) {
         g_lab_radio_ok = 1;
         /* A trial of LTE against 5G needs a place where 5G is: the watcher writes "seen" once
          * a look found an NR leg. Until then the two arms are the same radio - in a region

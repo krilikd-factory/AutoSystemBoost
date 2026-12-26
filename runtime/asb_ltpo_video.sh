@@ -215,7 +215,11 @@ _quiet() {
 
 _guard_stop() {
   _gp="$(cat "$GUARD" 2>/dev/null | tr -dc '0-9')"
-  [ -n "$_gp" ] && kill "$_gp" 2>/dev/null
+  # The file can outlive the guard (a reboot, a kill) and its number can by then be anybody's.
+  # The script's own name is the guard in the moment before it became getevent.
+  [ -n "$_gp" ] && case "$({ tr '\000' ' ' < "/proc/$_gp/cmdline"; } 2>/dev/null)" in
+    *getevent*|*asb_ltpo_video.sh*) kill "$_gp" 2>/dev/null ;;
+  esac
   rm -f "$GUARD" 2>/dev/null
 }
 
