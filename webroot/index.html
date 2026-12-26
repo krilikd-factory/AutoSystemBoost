@@ -27294,6 +27294,9 @@ function parseLogReport(txt) {
       if ((+kv.min || 0) >= 5 && (+kv.pctph || 0) >= 8)
         d.activities.push({ phase:kv.phase || 'active', min:+kv.min || 0, drop:+kv.drop || 0,
           pctph:+kv.pctph || 0, start:component(kv.start), end:component(kv.end) });
+    } else if (tag === 'wkh') {
+      /* Kernel wake sources by the time they were active over the long screen-off stretches. */
+      if (kv.src) (d.wkhs = d.wkhs || []).push({ src: kv.src, held: +kv.held_s || 0, pct: +kv.pct_off || 0, n: +kv.stretches || 0, cls: kv.cls || 'other' });
     } else if (tag === 'kwk') {
       /* fix207: kernel holders on the charger - batterystats counts no app wakelock
          while charging, so these are the only names a charging day has. */
@@ -36063,6 +36066,17 @@ function logReportKernelSleep(d) {
      is due within seconds, and the reader took it for the culprit. */
   if (sf > 0 && abt < 20 && /^alarmtimer/.test(String(ks.last_dev || '')))
     s.appendChild(logReportNote(T('lr_ks_alarmtimer', 'alarmtimer means an alarm was due within seconds, so the kernel itself called the sleep off. This is not a driver fault; frequent alarms from apps show under Wake-ups: tags and alarms.')));
+  /* The abort reasons name what was pending when a sleep was tried. A kernel source held active
+     stops the attempt itself, so the ones active longest over the screen-off stretches of half
+     an hour or more are listed by name, with the subsystem where the name gives it. Names only:
+     this row draws no conclusion and is never marked. */
+  const wkh = (d.wkhs || []).filter(function (w) { return w.held >= 60; }).slice(0, 4);
+  if (wkh.length) {
+    const wl = { modem: ['lr_ws_modem', 'mobile data (modem)'], alarm: ['lr_ws_alarm', 'alarms due'], wifi: ['lr_ws_wifi', 'Wi-Fi'], bt: ['lr_ws_bt', 'Bluetooth'] };
+    s.appendChild(logReportRow(T('lr_ks_wkh', 'Held awake by the kernel (screen off, stretches of 30 min+)'), wkh.map(function (w) {
+      return w.src + (wl[w.cls] ? ' [' + T(wl[w.cls][0], wl[w.cls][1]) + ']' : '') + ' ' + logReportDur(Math.round(w.held / 60)) + ' (' + String(w.pct) + '%)';
+    }).join(' · ')));
+  }
   const off = +ks.off_s || 0, ns = +ks.nosusp_s || 0;
   if (off >= 600) s.appendChild(logReportRow(T('lr_ks_off', 'Screen off: suspends'),
     logReportT('lr_ks_off_fmt', '{n} in {dur}', { n: String(+ks.off_susp || 0), dur: dur(off) }), (+ks.off_susp || 0) === 0 && off >= 1800));

@@ -6787,6 +6787,7 @@
   "lr_dx_net_bulk": "Dont {mib} en un seul transfert de {min} à partir de {at} : une mise à jour système ou un gros téléchargement, pas du trafic de fond.",
   "lr_ks_why": "Ce qui a annulé la veille",
   "lr_ks_why_modem": "Des paquets du réseau mobile arrivaient pendant que le téléphone tentait de dormir. Aucun réglage ne peut faire taire le modem ; moins de transferts en arrière-plan écran éteint (applis bavardes, téléchargements auto) signifie moins d'annulations.",
+  "lr_ks_wkh": "Maintenu éveillé par le noyau (écran éteint, périodes de 30 minutes et plus)",
   "lr_ws_modem": "données mobiles (modem)",
   "lr_ws_alarm": "alarmes dues",
   "lr_ws_wifi": "Wi-Fi",

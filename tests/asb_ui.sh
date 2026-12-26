@@ -24494,7 +24494,7 @@ const w=logReportWhy({errno:0,stdout:'',stderr:''},'',{error:'empty'}); if(w!=='
 const x=logReportWhy({errno:1,stdout:'',stderr:'bridge error'},'zzz\tq',{error:''}); if(x!=='(rc=1 · 5 B · zzz\tq)')throw Error(x);" || fail "logReportWhy"
 grep -qF "runtime/asb_debug_support.sh goal ' + g" "$H" || fail "the goal buttons do not call the goal action"
 for l in ar de en es fr hy id it pt ru tr uk zh; do
-  for k in lr_sec_kpi lr_kpin_night lr_kpin_bt lr_kpi_u_pctph lr_kpi_q_short lr_blind lr_sec_settings lr_epoch_n lr_goal lr_next_night lr_sec_tev lr_sec_timeline lr_summary_copy lr_kpi_now lr_reccost lr_reccost_offshort lr_phys_warn; do
+  for k in lr_sec_kpi lr_kpin_night lr_kpin_bt lr_kpi_u_pctph lr_kpi_q_short lr_blind lr_sec_settings lr_epoch_n lr_goal lr_next_night lr_sec_tev lr_sec_timeline lr_summary_copy lr_kpi_now lr_reccost lr_reccost_offshort lr_phys_warn lr_ks_wkh; do
     grep -q "\"$k\":" "$ROOT/webroot/i18n/$l.json" || fail "$l.json lacks $k"
   done
 done
@@ -24820,6 +24820,8 @@ t_report_sleep_rows_windows_runtime() (
 # digest written before the window was named keeps its old sentence.
 # Failed suspend attempts are normal (every wake costs a retry), so the suspend_stats counts
 # are marked only after half an hour of screen-off time that was not a good sleep.
+# The kernel wake sources active longest over the long screen-off stretches (the digest's wkh
+# rows) are listed by name in the Kernel sleep section, unmarked; no rows, no line.
 # Host Chromium.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -24847,6 +24849,11 @@ const rp = require(process.argv[2]); const WEB = process.argv[3];
         const row = Array.from(sec.querySelectorAll('.lgr-row')).find(e => /^suspend_stats/.test(e.textContent));
         return row ? row.textContent + (row.querySelector('.lgr-v').classList.contains('lgr-warn') ? ' WARN' : ' plain') : 'no row';
       }),
+      wkh: ['wkh\tsrc=src_a\theld_s=1800\tpct_off=50\tstretches=1\tcls=other\nwkh\tsrc=IPA_CLIENT_X\theld_s=360\tpct_off=10\tstretches=2\tcls=modem\n', ''].map(rows => {
+        const d = parseLogReport('meta\telapsed_min=300\nksusp\trows=40\tsrc=stats\tss_ok=20\tss_fail=30\toff_s=7200\toff_susp=20\n' + rows);
+        const row = Array.from(logReportKernelSleep(d).querySelectorAll('.lgr-row')).find(e => e.querySelector('.lgr-k').textContent === T('lr_ks_wkh', ''));
+        return row ? row.querySelector('.lgr-v').textContent + (row.querySelector('.lgr-v').classList.contains('lgr-warn') ? ' WARN' : ' plain') : 'no row';
+      }),
     };
   });
   const bad = [];
@@ -24857,13 +24864,15 @@ const rp = require(process.argv[2]); const WEB = process.argv[3];
   if (!/about 360 s per hour \(1 s per hour with the screen off\)/.test(r.old)) bad.push('an older digest lost its sentence: ' + r.old.slice(-160));
   const want = ['plain', 'WARN', 'plain', 'WARN', 'WARN'], what = ['10 min of screen off', '2 h off, 40% awake', '2 h off, 6% awake', '2 h off, no awake share', '2 h off, awake share on too little data'];
   r.ks.forEach((t, i) => { if (!/20 \/ 30 (WARN|plain)$/.test(t) || t.slice(-want[i].length) !== want[i]) bad.push('suspend_stats row, ' + what[i] + ': ' + t); });
+  if (r.wkh[0] !== 'src_a 30 min (50%) · IPA_CLIENT_X [mobile data (modem)] 6 min (10%) plain') bad.push('kernel wake sources row: ' + r.wkh[0]);
+  if (r.wkh[1] !== 'no row') bad.push('a kernel wake sources row without digest rows: ' + r.wkh[1]);
   if (s.errs.length) bad.push('page errors: ' + s.errs.slice(0, 2).join(' | '));
   await s.close();
   if (bad.length) { console.log('FAIL ' + bad.join('; ')); process.exit(1); }
 })().catch(e => { console.log('FAIL ' + e); process.exit(1); });
 JS
 node "$T/b.js" "$T/rp.js" "$WEB" || fail "page"
-echo "PASS report sleep rows: the recorder's screen-off cost is rated only over half an hour of screen-off time, older digests read as before; failed suspends are marked only after half an hour of screen-off time that was not a good sleep"
+echo "PASS report sleep rows: the recorder's screen-off cost is rated only over half an hour of screen-off time, older digests read as before; failed suspends are marked only after half an hour of screen-off time that was not a good sleep; the kernel wake sources of the long screen-off stretches are listed by name"
 )
 
 t_gpu_cap_hw_max_test38() (

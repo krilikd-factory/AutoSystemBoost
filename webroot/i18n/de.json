@@ -6787,6 +6787,7 @@
   "lr_dx_net_bulk": "Davon kamen {mib} in einer Übertragung von {min} ab {at} - ein Systemupdate oder ein großer Download, kein Hintergrundverkehr.",
   "lr_ks_why": "Was den Schlaf abbrach",
   "lr_ks_why_modem": "Pakete aus dem Mobilfunknetz kamen an, während das Telefon einschlafen wollte. Das Modem selbst lässt sich nicht abschalten; weniger Hintergrundübertragungen bei ausgeschaltetem Bildschirm (gesprächige Apps, Auto-Downloads) bedeuten weniger davon.",
+  "lr_ks_wkh": "Vom Kernel wach gehalten (Bildschirm aus, Abschnitte ab 30 Minuten)",
   "lr_ws_modem": "Mobile Daten (Modem)",
   "lr_ws_alarm": "fällige Alarme",
   "lr_ws_wifi": "WLAN",

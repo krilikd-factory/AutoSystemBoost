@@ -6787,6 +6787,7 @@
   "lr_dx_net_bulk": "De ello, {mib} llegaron en una sola transferencia de {min} desde {at}: una actualización del sistema o una descarga grande, no tráfico en segundo plano.",
   "lr_ks_why": "Qué canceló el reposo",
   "lr_ks_why_modem": "Llegaban paquetes de la red móvil mientras el teléfono intentaba dormir. Ningún ajuste puede silenciar el módem; menos transferencias en segundo plano con la pantalla apagada (apps charlatanas, descargas automáticas) significan menos de estas.",
+  "lr_ks_wkh": "Mantenido despierto por el kernel (pantalla apagada, tramos de 30 minutos o más)",
   "lr_ws_modem": "datos móviles (módem)",
   "lr_ws_alarm": "alarmas pendientes",
   "lr_ws_wifi": "Wi-Fi",

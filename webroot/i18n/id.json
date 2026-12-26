@@ -6787,6 +6787,7 @@
   "lr_dx_net_bulk": "Dari jumlah itu, {mib} datang dalam satu transfer selama {min} sejak {at} — pembaruan sistem atau unduhan besar, bukan lalu lintas latar.",
   "lr_ks_why": "Apa yang membatalkan tidur",
   "lr_ks_why_modem": "Paket dari jaringan seluler terus datang saat ponsel mencoba tidur. Tidak ada pengaturan yang bisa membungkam modem; lebih sedikit transfer latar saat layar mati (aplikasi cerewet, unduhan otomatis) berarti lebih sedikit pembatalan.",
+  "lr_ks_wkh": "Ditahan terjaga oleh kernel (layar mati, rentang 30 menit atau lebih)",
   "lr_ws_modem": "data seluler (modem)",
   "lr_ws_alarm": "alarm jatuh tempo",
   "lr_ws_wifi": "Wi-Fi",

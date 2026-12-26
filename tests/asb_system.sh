@@ -14741,6 +14741,59 @@ done
 echo "PASS digest recorder cost: the screen-off rate is per recorded screen-off hour and names its window; no screen-off time gives no figure"
 )
 
+t_digest_kernel_wake_sources_long_stretches() (
+# The recorder brackets every screen-off stretch with a read of the kernel wake sources
+# (wake_kernel_delta.tsv), and nothing read the table: a source held active stops Android from
+# even trying to suspend, so it never shows among the abort reasons. The digest names the
+# longest ones over the stretches of half an hour or more on battery. A short stretch (mostly
+# the wake that ends it), a stretch on the charger, one whose sources could not be read, the
+# recorder's own source and the userspace wakelock sources are left out.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL digest kernel wake sources: $*" >&2; exit 1; }
+C="$T/cap"; mkdir -p "$C" "$T/st"
+dg() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/st" ASB_CFG_FILE="$T/none" ASB_TOMBSTONE_DIR="$T/tomb" ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent "$1" "$ROOT/tools/logkit/asb_fullday_digest.sh" "$C" 2>/dev/null | grep '^wkh	'; }
+echo ' capture: 0h target (until stopped), 300 min elapsed' > "$C/_full_day_report.txt"
+s() { printf 'S\t%s\t%s\t%s\t10\t20\tscreen_on\t%s\t%s\n' "$1" "$(($1 + $2))" "$2" "$3" "$4"; }
+w() { printf 'W\t%s\t%s\t4\t5\t6\t%s\t0\n' "$1" "$2" "$3"; }
+{ echo '# kernel wake sources per screen-off stretch'
+  s 1000 3600 battery 5
+  w 1000 src_a 1800000; w 1000 IPA_CLIENT_X 360000; w 1000 PowerManagerService.WakeLocks 900000
+  w 1000 SuspendControl.x 600000; w 1000 asb_logkit_1 90000; w 1000 src_brief 30000
+  printf 'R\t1500\tsome resume reason\n'
+  s 5000 90 battery 2
+  w 5000 src_a 80000
+  s 6000 7200 charger 3
+  w 6000 src_b 7000000
+  s 20000 3600 mixed 1
+  w 20000 src_c 3000000
+  printf 'S\t30000\t33600\t3600\t-\t-\tscreen_on\tbattery\t-\n'
+} > "$C/wake_kernel_delta.tsv"
+want="$(printf 'wkh\tsrc=src_a\theld_s=1800\tpct_off=50\tstretches=1\tcls=other\nwkh\tsrc=IPA_CLIENT_X\theld_s=360\tpct_off=10\tstretches=1\tcls=modem')"
+for shl in sh mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  o="$(dg "$shl")"
+  [ "$o" = "$want" ] || fail "$shl: $o"
+done
+# A second long stretch: the time adds up over both, each source counts its stretches, the
+# rows stay four at most and a source active for longer than the stretches reads 100%.
+{ s 40000 3600 battery 6
+  w 40000 src_a 900000; w 40000 bt_host_wake 720000; w 40000 wlan_x 400000; w 40000 alarmtimer 300000; w 40000 src_e 200000
+} >> "$C/wake_kernel_delta.tsv"
+o="$(dg sh)"
+want="$(printf 'wkh\tsrc=src_a\theld_s=2700\tpct_off=37\tstretches=2\tcls=other\nwkh\tsrc=bt_host_wake\theld_s=720\tpct_off=10\tstretches=1\tcls=bt\nwkh\tsrc=wlan_x\theld_s=400\tpct_off=5\tstretches=1\tcls=wifi\nwkh\tsrc=IPA_CLIENT_X\theld_s=360\tpct_off=5\tstretches=1\tcls=modem')"
+[ "$o" = "$want" ] || fail "two stretches: $o"
+{ echo '# h'; s 1000 1800 battery 1; w 1000 src_a 2700000; } > "$C/wake_kernel_delta.tsv"
+[ "$(dg sh)" = "$(printf 'wkh\tsrc=src_a\theld_s=2700\tpct_off=100\tstretches=1\tcls=other')" ] || fail "share over 100%: $(dg sh)"
+# No long stretch on battery, or no table at all: no row.
+{ echo '# h'; s 5000 1799 battery 2; w 5000 src_a 1700000; } > "$C/wake_kernel_delta.tsv"
+[ -z "$(dg sh)" ] || fail "a stretch under half an hour is named: $(dg sh)"
+rm -f "$C/wake_kernel_delta.tsv"
+[ -z "$(dg sh)" ] || fail "rows without the table: $(dg sh)"
+echo "PASS digest kernel wake sources: the longest holders over the screen-off stretches of 30+ min on battery, with their share, stretches and subsystem; short, charger and unread stretches and the recorder's own source are left out"
+)
+
 t_probe_boot_rechecks_transient_audio() (
 # 14.12 (group log L-ab6602): ring_eq probed before the DSP library was mounted stayed
 # "absent|no_dsp_library" while the library was installed. Boot re-checks only those reasons.

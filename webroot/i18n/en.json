@@ -6598,6 +6598,7 @@
   "lr_dx_net_bulk": "{mib} of it came in one transfer of {min} from {at} - a system update or a large download, not background traffic.",
   "lr_ks_why": "What called sleep off",
   "lr_ks_why_modem": "Packets from the mobile network kept arriving as the phone tried to sleep. No setting can silence the modem itself; fewer background transfers with the screen off (chatty apps, auto-downloads) mean fewer of these.",
+  "lr_ks_wkh": "Held awake by the kernel (screen off, stretches of 30 min+)",
   "lr_ws_modem": "mobile data (modem)",
   "lr_ws_alarm": "alarms due",
   "lr_ws_wifi": "Wi-Fi",

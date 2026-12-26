@@ -6787,6 +6787,7 @@
   "lr_dx_net_bulk": "Di questi, {mib} sono arrivati in un unico trasferimento di {min} da {at}: un aggiornamento di sistema o un grosso download, non traffico in background.",
   "lr_ks_why": "Cosa ha annullato il sonno",
   "lr_ks_why_modem": "Arrivavano pacchetti dalla rete mobile mentre il telefono cercava di dormire. Nessuna impostazione può zittire il modem; meno trasferimenti in background a schermo spento (app chiacchierone, download automatici) significano meno annullamenti.",
+  "lr_ks_wkh": "Tenuto attivo dal kernel (schermo spento, tratti di almeno 30 minuti)",
   "lr_ws_modem": "dati mobili (modem)",
   "lr_ws_alarm": "sveglie in scadenza",
   "lr_ws_wifi": "Wi-Fi",

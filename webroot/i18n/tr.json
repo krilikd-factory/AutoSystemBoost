@@ -6787,6 +6787,7 @@
   "lr_dx_net_bulk": "Bunun {mib} kadarı {at} itibarıyla {min} süren tek bir aktarımla geldi — sistem güncellemesi ya da büyük bir indirme, arka plan trafiği değil.",
   "lr_ks_why": "Uykuyu ne iptal etti",
   "lr_ks_why_modem": "Telefon uyumaya çalışırken mobil ağdan paketler geldi. Hiçbir ayar modemin kendisini susturamaz; ekran kapalıyken daha az arka plan aktarımı (konuşkan uygulamalar, otomatik indirmeler) bunları azaltır.",
+  "lr_ks_wkh": "Çekirdeğin uyanık tuttuğu süre (ekran kapalı, 30 dakika ve üzeri aralıklar)",
   "lr_ws_modem": "mobil veri (modem)",
   "lr_ws_alarm": "zamanı gelen alarmlar",
   "lr_ws_wifi": "Wi-Fi",

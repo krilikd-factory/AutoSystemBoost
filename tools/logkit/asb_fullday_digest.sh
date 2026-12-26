@@ -54,6 +54,9 @@
 #   wla      tag=<alarm source>  n=<count>      (top 4 alarm/wakeup sources, n>=2)
 #   sradio   mib=<x.x>                          (idle/sleep mobile traffic, screen off)
 #   kwk      tag=<kernel wakelock>  min=<n>      (up to 3 rows, holders on the charger)
+#   wkh      src=<kernel wake source>  held_s=<n>  pct_off=<n>  stretches=<n>  cls=<modem|bt|wifi|alarm|other>
+#            (up to 4 rows, longest first: time active over the screen-off stretches of
+#             30+ min on battery, from wake_kernel_delta.tsv)
 #   prof     name=<profile>  on_min=<n>  off_min=<n>  on_pctph=<x.x>  off_pctph=<x.x>
 #   scr      on_pctph=<x.x>  off_pctph=<x.x>  on_min=<n>  off_min=<n>
 #   phase    name=<p>  min=<n>  drop=<signed n>  pctph=<x.x>   (up to 10 rows, longest first)
@@ -1337,6 +1340,40 @@ if [ -f "$_DIR/_wakelock_report.txt" ]; then
          if (l ~ /^Abort:/) { ab[c] += n; at += n } else { wk[c] += n; wt += n }
        }
        END { if (at + wt > 0) printf "wsub\tab_total=%d\tab_modem=%d\tab_alarm=%d\tab_wifi=%d\tab_bt=%d\tab_other=%d\twk_total=%d\twk_modem=%d\twk_alarm=%d\twk_wifi=%d\twk_bt=%d\n", at, ab["modem"], ab["alarm"], ab["wifi"], ab["bt"], ab["other"] + ab["input"], wt, wk["modem"], wk["alarm"], wk["wifi"], wk["bt"] }' "$_DIR/_wakelock_report.txt" 2>/dev/null
+fi
+# Kernel wake sources by the time they were active while the screen was off. The abort reasons
+# above name only what was pending when a suspend was tried; a source held active stops Android
+# from trying at all and logs no abort. The recorder already brackets every screen-off stretch
+# with a read of /sys/class/wakeup (wake_kernel_delta.tsv, S and W rows). Only stretches of half
+# an hour or more on battery count: a stretch ends at the first tick that sees the screen on, up
+# to a slow poll late, so a short one is mostly the touch and display work of the wake itself.
+# The recorder's own source, and the two that stand for userspace wakelocks (their holders are
+# the wl/wlive rows), are left out. A source needs a minute and a percent of the time to be named.
+if [ -s "$_DIR/wake_kernel_delta.tsv" ]; then
+  awk -F'\t' '
+    $1 == "S" { if ($8 == "battery" && $4 ~ /^[0-9]+$/ && $4 + 0 >= 1800 && $9 ~ /^[0-9]+$/) { ok[$2] = 1; sd += $4 }; next }
+    $1 == "W" && ($2 in ok) && $7 ~ /^[0-9]+$/ {
+      if ($3 == "" || $3 ~ /^asb_logkit_/ || $3 ~ /^SuspendControl\./ || $3 ~ /^PowerManagerService\./) next
+      ms[$3] += $7; st[$3]++
+    }
+    END {
+      if (sd <= 0) exit
+      for (k = 1; k <= 4; k++) {
+        m = ""
+        for (n in ms) if (!(n in out) && ms[n] >= 60000 && ms[n] >= sd * 10 && (m == "" || ms[n] > ms[m] || (ms[n] == ms[m] && n < m))) m = n
+        if (m == "") break
+        out[m] = 1
+        # The same subsystem rule as the abort reasons (wsub).
+        c = "other"
+        if (m ~ /hs_uart|bt_host_wake|bluetooth|btfmslim/) c = "bt"
+        else if (m ~ /IPA_|qrtr|rmnet|smp2p-modem|modem|mpss/) c = "modem"
+        else if (m ~ /wlan|cnss|WLAN|wcnss|qcom_rx_wakelock/) c = "wifi"
+        else if (m ~ /alarmtimer|rtc/) c = "alarm"
+        p = int(ms[m] / 10 / sd); if (p > 100) p = 100
+        nm = m; gsub(/[=\t]/, "_", nm)
+        printf "wkh\tsrc=%s\theld_s=%d\tpct_off=%d\tstretches=%d\tcls=%s\n", nm, ms[m] / 1000, p, st[m], c
+      }
+    }' "$_DIR/wake_kernel_delta.tsv" 2>/dev/null
 fi
 # V67-test7: what the Wi-Fi chip woke the phone for (network_trace.txt, one row a snapshot; none is
 # taken through the night, so the longest gap is the night). A counter that went down is a restart.
