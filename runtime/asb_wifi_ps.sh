@@ -50,6 +50,10 @@ case "${1:-want}" in
   tick)
     [ "$(_cfg wifi_powersave)" = live ] || { echo 'wps|idle|not_live'; exit 0; }
     command -v iw >/dev/null 2>&1 || { echo 'wps|idle|no_iw'; exit 0; }
+    # The driver answers for a radio without a link too, and the wanted state costs two system
+    # dumps: with Wi-Fi off there is nothing to decide. The first tick after it connects does.
+    _os=""; { read -r _os < "${ASB_NET_SYS:-/sys/class/net}/$IFACE/operstate"; } 2>/dev/null
+    case "$_os" in down|notpresent) echo 'wps|idle|no_link'; exit 0 ;; esac
     _n="$(_now)"
     case "$_n" in on|off) : ;; *) echo 'wps|idle|no_wifi'; exit 0 ;; esac
     [ -s "$D/wifipm_baseline" ] || { mkdir -p "$D" 2>/dev/null; printf '%s\n' "$_n" > "$D/wifipm_baseline" 2>/dev/null; }

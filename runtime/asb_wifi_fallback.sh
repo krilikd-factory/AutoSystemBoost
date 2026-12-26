@@ -145,6 +145,18 @@ _mobile_allowed() {
   [ "$(settings get global mobile_data 2>/dev/null | tr -d ' \r')" != 0 ] || return 1
   _ma_rc=0
 }
+# Every wlan* link reads down: Wi-Fi is switched off or not connected, so it cannot own a route.
+# Read by the shell itself. A link that says anything else, or cannot be read, proves nothing
+# and leaves the answer to the route look below.
+_wlan_down() {
+  _wl_seen=1
+  for _wl in "${ASB_NET_SYS:-/sys/class/net}"/wlan*; do
+    _wl_st=""
+    { read -r _wl_st < "$_wl/operstate"; } 2>/dev/null
+    case "$_wl_st" in down|notpresent) _wl_seen=0 ;; *) return 1 ;; esac
+  done
+  return "$_wl_seen"
+}
 _wifi_default() {
   _wd_rt="$(ip route get 1.1.1.1 2>/dev/null)"
   printf '%s\n' "$_wd_rt" | grep -Eq '(^| )dev wlan[0-9A-Za-z_.-]*([[:space:]]|$)' && return 0
@@ -634,6 +646,14 @@ _watch() {
   while _cfg_refresh && _enabled; do
     _reconcile_action
     _scr_memo=""; _rs_now=""; _unv_memo=""; unset _ws
+    # No Wi-Fi link at all: nothing can arm or act whatever the screen says, so neither the
+    # screen nor the route is asked, and a minute is often enough to notice Wi-Fi coming back.
+    if [ ! -f "$ACTION" ] && _wlan_down; then
+      [ "$_armed" = "1" ] && { _log 'fallback disarmed (Wi-Fi link gone)'; rm -f "$GW_OK" "$DEAD" 2>/dev/null; }
+      _armed=0; _arm_good=0; _fast=0
+      sleep "$OFF_INTERVAL_S"
+      continue
+    fi
     # Screen off: nothing is decided, so do not pay for the route and Wi-Fi reads (fix134).
     # The release window above still ends on time.
     if [ ! -f "$ACTION" ] && ! _screen_on; then

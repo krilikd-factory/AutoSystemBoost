@@ -1955,6 +1955,9 @@ static void case_qualcomm_keeps_priority(void) {
     thermal_discover();
 
     check_s("qcom: prime sensor still wins over a generic cpu_ zone", g_thermal_cpu_type, "cpu-1-1-0");
+    /* which cluster that core is in depends on the chip, so the log must not name one */
+    check_i("qcom: the control core is not called the prime core",
+            strstr(g_thermal_cpu_reason, "control core") != NULL && !strstr(g_thermal_cpu_reason, "prime"), 1);
 }
 
 /* 07.12 field log: a Pixel (Tensor) names its CPU sensors BIG / MID / LITTLE and has no
