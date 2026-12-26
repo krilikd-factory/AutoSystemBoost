@@ -26229,7 +26229,7 @@ for k in keys:
 assert "kind === 'goals') { uiSound('nav'); _x1.open = ''; cfgShowGroup('goals'); }" in h and "cfgConfigsMenuAction(event,'goals')" in h
 assert "if (groupId === 'goals') { if (typeof x1Render === 'function') x1Render(list); return; }" in h
 assert "if (g === 'ui' && s === 'services' && tweakProbeOk('mem_profile') && typeof s4Card === 'function') s4Card(list);" in h
-for f in ('toast(msg, type) {\n  if (typeof _x1Q', "uiSound(kind) {\n  if (!_uiSoundOn || (typeof _x1Q", 'haptic() {\n  if (typeof _x1Q'):
+for f in ('toast(msg, type, ms) {\n  if (typeof _x1Q', "uiSound(kind) {\n  if (!_uiSoundOn || (typeof _x1Q", 'haptic() {\n  if (typeof _x1Q'):
     assert f in h, f
 PY
 command -v node >/dev/null 2>&1 || { echo 'SKIP goal presets X1: no node'; echo 'PASS goal presets X1: ledger and static contract'; exit 0; }
