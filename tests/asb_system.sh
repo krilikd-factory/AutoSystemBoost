@@ -14098,6 +14098,16 @@ printf '%s\n' "$o" | grep -q -- '  -> \|likely culprit (' && fail "a hint from i
 printf '%s\n' 'SuspendControl.FailedSuspendDelay|2518000|200000' > "$T/wlt"
 o="$(run)"
 printf '%s\n' "$o" | grep -q 'likely culprit (wake events per source since boot): fastrpc-non_secure (181900x)' || fail "a count inside Android's failure count lost its line: $o"
+# Only from a snapshot taken in this boot: the per-source counts start at boot, so an earlier
+# boot's failed attempts cannot make room for a top count above this boot's failures.
+echo 40 > "$T/ss/success"; echo 60 > "$T/ss/fail"; rm -rf "$T/wk"; wk 1 IPA_WS 150; wk 2 rmnet_ctl 30
+printf '%s\n' 'SuspendControl.FailedSuspendDelay|200000|400' > "$T/wlt"; touch -d '2001-01-01 00:00:00' "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'likely culprit: not named - the top source counts 150 events against 60 failed suspends' || fail "an earlier boot's failure count named a culprit: $o"
+printf '%s\n' "$o" | grep -q -- '  -> \|likely culprit (' && fail "a hint from an earlier boot's bound: $o"
+touch "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'likely culprit (wake events per source since boot): IPA_WS (150x), rmnet_ctl (30x)$' || fail "this boot's snapshot no longer bounds the count: $o"
 # 3. A healthy night: a few failures, short back-off - no alarm.
 rm -rf "$T/wk" "$T/ss"/failed_*; echo 900 > "$T/ss/success"; echo 12 > "$T/ss/fail"
 printf '%s\n' 'SuspendControl.FailedSuspendDelay|176000|284' > "$T/wlt"
@@ -14136,11 +14146,22 @@ printf '%s\n' "$o" | grep -q 'failed attempts (FailedSuspendDelay, since the las
 touch "$T/wlt"
 o="$(_awk_pct=4 _awk_win=40; export _awk_pct _awk_win; run)"
 printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320' || fail "a 40 min stretch cleared the warning: $o"
+# The stretch is kept across restarts: a night that ended before this boot is not the outcome
+# of this boot's attempts. The warning stays, with the old night as context; a stretch that
+# ended in this boot still clears it.
+o="$(_awk_pct=6 _awk_win=492 _aw_end=1; export _awk_pct _awk_win _aw_end; run)"
+printf '%s\n' "$o" | grep -q 'night slept' && fail "a night from before this boot cleared the warning: $o"
+printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320 suspend attempts failed since boot.*; last measured night, before this boot: awake 6% of 492 min - not this boot.s$' || fail "an earlier night is not said as context beside the warning: $o"
+o="$(_awk_pct=6 _awk_win=492 _aw_end="$(date +%s)"; export _awk_pct _awk_win _aw_end; run)"
+printf '%s\n' "$o" | grep -q '(i) suspend attempts fail, but the night slept (awake 6% of 492 min): 120 of 320' || fail "a night of this boot no longer clears the warning: $o"
+printf '%s\n' "$o" | grep -q 'WARN\|before this boot' && fail "a night of this boot was called an earlier one: $o"
+o="$(_awk_pct=31 _awk_win=492 _aw_end=1; export _awk_pct _awk_win _aw_end; run)"
+printf '%s\n' "$o" | grep -q 'last measured night' && fail "a restless earlier night was offered as context: $o"
 grep -q '_sf_okn=1' "$ROOT/tools/asb_diag.sh" && grep -q '^_awk_pct=' "$ROOT/tools/asb_diag.sh" || fail "the night outcome does not reach the verdict"
 # 4. Nothing failing and no back-off: silent.
 echo 0 > "$T/ss/fail"; : > "$T/wlt"
 [ -z "$(run)" ] || fail "spoke with nothing to say: $(run)"
-echo "PASS sleep failing verdict: failed suspends or a long FailedSuspendDelay give one verdict with the failing step and the likely culprit (kernel abort counters, else sources that track the failures; apps and aggregates never named), a hint per culprit class, and silence on a healthy night"
+echo "PASS sleep failing verdict: failed suspends or a long FailedSuspendDelay give one verdict with the failing step and the likely culprit (kernel abort counters, else sources that track the failures; apps and aggregates never named), a hint per culprit class, silence on a healthy night, and nothing from before this boot bounds a culprit or clears the warning"
 )
 
 t_doze_night_compare_runtime() (

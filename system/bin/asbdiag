@@ -5363,10 +5363,19 @@ if [ "$_sf_fsd_s" -ge 900 ] && { [ $(( _sf_ok + _sf_fail )) -gt 0 ] || [ "$_sf_f
 # L12: the failures are a cause, the night is the outcome. With an hour-plus stretch measured
 # at 15% awake or less (the OP15: 492 min at 6-7%) the radio's aborted attempts cost nothing
 # visible - said as a note with the same detail, not a warning.
-_sf_okn=0
+# The stretch is kept across restarts while the kernel's counters start at boot: a night that
+# ended before this boot is not the outcome of these attempts. It clears nothing then, and is
+# said as context beside the warning, the same as a boot with no night measured yet.
+_sf_okn=0; _sf_okold=0
 case "${_awk_pct:-}/${_awk_win:-}" in
   *[!0-9/]*|/*|*/) ;;
-  *) [ "$_awk_win" -ge 60 ] && [ "$_awk_pct" -le 15 ] && _sf_okn=1 ;;
+  *) if [ "$_awk_win" -ge 60 ] && [ "$_awk_pct" -le 15 ]; then
+       _sf_awe="${_aw_end:-$_sf_now}"
+       case "$_sf_awe:$_sf_now:$_sf_up" in
+         *[!0-9:]*|:*|*::*|*:) ;;
+         *) if [ "$_sf_awe" -ge $(( _sf_now - _sf_up )) ]; then _sf_okn=1; else _sf_okold=1; fi ;;
+       esac
+     fi ;;
 esac
 if [ "$_sf_bad" = 1 ]; then
   _sf_l="SLEEP IS FAILING:"
@@ -5375,6 +5384,7 @@ if [ "$_sf_bad" = 1 ]; then
   [ "$_sf_fail" -gt 0 ] && _sf_l="$_sf_l $_sf_fail of $(( _sf_ok + _sf_fail )) suspend attempts failed since boot"
   _sf_fsw="since the last unplug"; [ "$_sf_fsd_cur" = 1 ] || _sf_fsw="$_sf_fsw, snapshot from before this boot"
   [ "$_sf_fsd_s" -gt 0 ] && _sf_l="$_sf_l; Android waited ${_sf_fsd_s} s after ${_sf_fsd_n} failed attempts (FailedSuspendDelay, $_sf_fsw)"
+  [ "$_sf_okold" = 1 ] && _sf_l="$_sf_l; last measured night, before this boot: awake ${_awk_pct}% of ${_awk_win} min - not this boot's"
   if [ "$_sf_okn" = 1 ]; then NOTE "$_sf_l"; else P "  [WARN] $_sf_l"; fi
   _sf_sn=""; [ "$_sf_stepn" -gt 0 ] && _sf_sn=" ($_sf_stepn of the failures)"
   [ -n "$_sf_step" ] && NOTE "  failing step: $_sf_step$_sf_sn"
@@ -5382,7 +5392,9 @@ if [ "$_sf_bad" = 1 ]; then
   # parentheses are escaped: mksh reads a bare one in a ${v#pattern} as the start of a group.
   _sf_top="${_sf_who#* \(}"; _sf_top="${_sf_top%%x\)*}"
   case "$_sf_top" in ''|*[!0-9]*) _sf_top=0 ;; esac
-  _sf_lim="$_sf_fail"; [ "$_sf_fsd_n" -gt "$_sf_lim" ] && _sf_lim="$_sf_fsd_n"
+  # Android's count is one of the two only from a snapshot taken in this boot: the per-source
+  # counts start at boot, and an earlier boot's failures cannot make room for them.
+  _sf_lim="$_sf_fail"; [ "$_sf_fsd_cur" = 1 ] && [ "$_sf_fsd_n" -gt "$_sf_lim" ] && _sf_lim="$_sf_fsd_n"
   if [ -n "$_sf_who" ] && [ "$_sf_how" = "wake events per source since boot" ] && [ "$_sf_top" -gt "$_sf_lim" ]; then
     NOTE "  $_sf_how: $_sf_who"
     NOTE "  likely culprit: not named - the top source counts $_sf_top events against $_sf_lim failed suspends, so this counter does not say what broke the sleep"
