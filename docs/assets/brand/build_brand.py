@@ -5,7 +5,7 @@ usage: python3 build_brand.py            (run from this directory)
 
 Writes factory_banner.svg (organization page) and profile_hero.svg (personal page), both with
 the five projects in the order of projects.py (the layers of the phone, bottom to top), and
-the linked cells of both in links/ (factory5_*.svg, hero5_*.svg; the markup is printed).
+the linked cells of both in links/ (factory5_*.svg, hero6_*.svg; the markup is printed).
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
 icon_kernel.png, icon_krisufs.png, icon_krizygisk.png and icon_krintegrity.png (the marks, see
@@ -296,10 +296,10 @@ def profile_hero():
     S = 92
     # a point of an orbit; the moving dots start in the gaps between the projects, not on their labels
     at = lambda r, deg: (round(cx + r * math.cos(math.radians(deg)), 1), round(cy + r * math.sin(math.radians(deg)), 1))
-    # the five projects on one orbit, clockwise from the lower left in the order of the layers
+    # the five projects on one orbit: AutoSystemBoost on top, then clockwise the layers from the kernel up
     nodes = []
     for i, key in enumerate(ORDER):
-        a = math.radians(126 + 72 * i)
+        a = math.radians(72 * i - 18)
         nodes.append((key, (round(cx + R * math.cos(a)), round(cy + R * math.sin(a)))))
     HERO_NODES.update(nodes)
     node_svg, links = [], []
@@ -420,9 +420,9 @@ def hero_links(svg):
     """profile_hero.svg cut so each project icon on the orbit opens its repository."""
     import slicer
     n = HERO_NODES
-    top = ORDER[2]                                   # the one at the top of the orbit
-    left, right = ORDER[1], ORDER[3]                 # the two at the sides
-    low_l, low_r = ORDER[0], ORDER[4]                # the two at the bottom
+    top = ORDER[4]                                   # the one at the top of the orbit
+    left, right = ORDER[3], ORDER[0]                 # the two at the sides
+    low_l, low_r = ORDER[2], ORDER[1]                # the two at the bottom
     # The cells of two rows differ in width by a fraction of a pixel, so a cut through a line of text
     # on the left shifts its halves against each other. Both cuts pass between the lines.
     # Every cell also starts its animations on its own, so nothing that moves may cross a cut: the icons
@@ -442,7 +442,7 @@ def hero_links(svg):
                   (r0, 1280, *link("b4", right))]),
         (y2, 640, [(0, mid - 236, "c1", ORG, fac), (mid - 236, mid, *link("c2", low_l)),
                    (mid, mid + 236, *link("c3", low_r)), (mid + 236, 1280, "c4", ORG, fac)]),
-    ], LINKS_DIR, "hero5", LINKS_RAW)
+    ], LINKS_DIR, "hero6", LINKS_RAW)
 
 
 def factory_links(svg):
