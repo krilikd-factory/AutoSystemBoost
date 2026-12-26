@@ -26526,9 +26526,19 @@ _held() {
     ASB_LTE_LAB_FILE="$T/lab" ASB_EVN_CFG="$T/night" HOOK="$2" timeout 20 $1 -c '. "$T/hdr.sh"
     do_restore() { echo r >> "$T/restored"; rm -f "$SAVE"; }
     sleep() { echo "$1" >> "$T/sleeps"; _n="$(wc -l < "$T/sleeps" | tr -d " ")"; eval "$HOOK"; }
+    grep() { echo g >> "$T/greps"; command grep "$@"; }
+    cat() { echo c >> "$T/cats"; command cat "$@"; }
     do_light_loop'
 }
 for sh in sh bash $_mk; do
+  # Nothing changes while LTE is held: the config is read once for the whole loop and no tick
+  # starts a cat. Counted in the shell, so it holds where strace may not trace.
+  _conf 1 202001010000; rm -f "$T/greps" "$T/cats"
+  _held "$sh" 'case "$_n" in 6) printf "screen=0\n" > "$T/state" ;; esac' || f "$sh: loop did not end at screen-off"
+  [ "$(tr '\n' ' ' < "$T/sleeps")" = "30 10 10 10 10 10 " ] || f "$sh: ticks with LTE held: $(tr '\n' ' ' < "$T/sleeps")"
+  [ "$(wc -l < "$T/greps" | tr -d ' ')" = 1 ] || f "$sh: six quiet ticks read the config $(wc -l < "$T/greps" | tr -d ' ') times (want once)"
+  [ ! -s "$T/cats" ] || f "$sh: six quiet ticks start cat $(wc -l < "$T/cats" | tr -d ' ') times (want none: the record and the lab word are read by the shell)"
+  [ ! -e "$T/restored" ] || f "$sh: quiet ticks gave 5G back"
   # Switched off in the WebUI while LTE is held: seen on that very tick, 5G given back.
   _conf 1 202001010000
   _held "$sh" 'case "$_n" in 3) printf "net_lte_light=0\n" > "$T/mod/config/governor.conf" ;; esac' || f "$sh: loop did not end with the switch turned off"
@@ -26537,6 +26547,17 @@ for sh in sh bash $_mk; do
   _conf 1 202001010000
   _held "$sh" 'case "$_n" in 3) printf "net_lte_light=0\n" > "$T/mod/config/governor.conf"; touch -t 201901010000 "$T/mod/config/governor.conf" ;; esac' || f "$sh: loop did not end with an older config put back"
   [ "$(wc -l < "$T/sleeps" | tr -d ' ')" = 3 ] && [ "$(cat "$T/restored" 2>/dev/null)" = r ] || f "$sh: older config put back: $(wc -l < "$T/sleeps" | tr -d ' ') ticks (want 3 and one restore)"
+  # A config whose time is not behind the stamp (saved within the second of the read where the
+  # shell compares whole seconds, a clock set back): never "unchanged", so a rewrite that leaves
+  # that time where it was is seen as well.
+  _conf 1 203001010000
+  _held "$sh" 'case "$_n" in 3) printf "net_lte_light=0\n" > "$T/mod/config/governor.conf"; touch -t 203001010000 "$T/mod/config/governor.conf" ;; 6) printf "screen=0\n" > "$T/state" ;; esac' || f "$sh: loop did not end with a config dated past the stamp"
+  [ "$(wc -l < "$T/sleeps" | tr -d ' ')" = 3 ] && [ "$(cat "$T/restored" 2>/dev/null)" = r ] || f "$sh: config dated past the stamp: $(wc -l < "$T/sleeps" | tr -d ' ') ticks (want 3 and one restore)"
+  # A second watcher took the stamp over (two started at once): this one reads for itself and
+  # does not take the other's "nothing changed" for its own.
+  _conf 1 202001010000
+  _held "$sh" 'case "$_n" in 3) printf "net_lte_light=0\n" > "$T/mod/config/governor.conf"; touch -t 202001010000 "$T/mod/config/governor.conf"; echo other > "$T/st/lte_light.cfgstamp" ;; 6) printf "screen=0\n" > "$T/state" ;; esac' || f "$sh: loop did not end under another watcher's stamp"
+  [ "$(wc -l < "$T/sleeps" | tr -d ' ')" = 3 ] && [ "$(cat "$T/restored" 2>/dev/null)" = r ] || f "$sh: another watcher's stamp: $(wc -l < "$T/sleeps" | tr -d ' ') ticks (want 3 and one restore)"
   # The night's value goes away: the config's own answer counts again on that tick.
   _conf 0 202001010000
   _held "$sh" 'case "$_n" in 1) printf "net_lte_light=1\n" > "$T/night" ;; 3) rm -f "$T/night" ;; esac' || f "$sh: loop did not end once the night value was gone"
@@ -26556,7 +26577,7 @@ if command -v strace >/dev/null 2>&1 && strace -f -qq -e trace=execve -o "$T/tr"
     printf 'screen=1\n' > "$T/state"; printf '1|1234|light\n' > "$T/st/lte_screenoff.saved"
     PATH="$T/bin:$PATH" T="$T" N="$2" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" ASB_NET_SYS="$T/net" \
       ASB_LTE_LAB_FILE="$T/lab" ASB_EVN_CFG="$T/none" ASB_LTE_LIGHT_TICK_S=1 \
-      strace -f -qq -e trace=execve,clone,?clone3,fork,vfork -o "$T/tr" "$1" -c '. "$T/hdr.sh"; _light_bursts_note() { :; }; _nt=0; wait() { _nt=$((_nt + 1)); [ "$_nt" -lt "$N" ] || printf "screen=0\n" > "$T/state"; }
+      timeout 60 strace -f -qq -e trace=execve,clone,?clone3,fork,vfork -o "$T/tr" "$1" -c '. "$T/hdr.sh"; _light_bursts_note() { :; }; _nt=0; wait() { _nt=$((_nt + 1)); [ "$_nt" -lt "$N" ] || printf "screen=0\n" > "$T/state"; }
         do_light_loop' >/dev/null 2>&1
     echo "$(grep -c 'execve.*= 0' "$T/tr") $(grep -Ec '^[0-9]+ +(clone3?|v?fork)\(' "$T/tr")"
   }

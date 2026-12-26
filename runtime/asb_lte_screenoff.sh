@@ -851,20 +851,25 @@ _nr_absent() {
 #    (the same second counts as written);
 #  - put back with another time on it (a restored copy, a clock set back): its time is not the
 #    one noted at that read;
-#  - the night's value file is there, or was at the last read.
+#  - the night's value file is there, or was at the last read;
+#  - the stamp is not this watcher's: two started at the same moment share the file, and the one
+#    that read a change first would hide it from the other, which would then go on switching
+#    with the option turned off. The stamp carries the number of the shell that started the
+#    watcher, so each of them reads the change for itself.
 # Without the stamp or the noted time it is read every time, as before. Turning the switch off
 # is still seen within one tick - nothing else stops this loop while the screen stays on.
 _light_cfg() {
   _lcc="$MODDIR/config/governor.conf"
+  _lco=""; [ -r "$LCFGST" ] && read -r _lco < "$LCFGST" 2>/dev/null
   if [ -n "$_lcf" ] && [ "$_lcE" = 0 ] && [ ! -s "${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}" ] \
-     && [ -f "$LCFGST.m" ] && [ "$LCFGST" -nt "$_lcc" ] \
+     && [ "$_lco" = "$$" ] && [ -f "$LCFGST.m" ] && [ "$LCFGST" -nt "$_lcc" ] \
      && ! [ "$_lcc" -nt "$LCFGST.m" ] && ! [ "$_lcc" -ot "$LCFGST.m" ]; then
     return 0
   fi
   _lcE=0; [ -s "${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}" ] && _lcE=1
   # A stamp or a time that cannot be written keeps its old value, and that never reads as
   # "unchanged" for a config written since.
-  echo 1 > "$LCFGST" 2>/dev/null
+  echo "$$" > "$LCFGST" 2>/dev/null
   touch -r "$_lcc" "$LCFGST.m" 2>/dev/null
   _lcf="$(_cfg net_lte_light)"
 }
