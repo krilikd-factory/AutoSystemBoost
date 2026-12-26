@@ -4883,6 +4883,8 @@ if [ -f "$MODDIR/runtime/asb_haptics_apply.sh" ]; then
   case "$_asb_hap_t" in
     [0-9]|10) _asb_hap_run=1 ;;
   esac
+  # So has each of the three kinds with a level of its own.
+  grep -qE '^[[:space:]]*haptic_(ring|notif|alarm)_strength=[[:space:]]*([0-9]|10)[[:space:]]*$' "$_asb_hap_conf" 2>/dev/null && _asb_hap_run=1
   if [ "$_asb_hap_run" = "1" ]; then
     sh "$MODDIR/runtime/asb_haptics_apply.sh" >/dev/null 2>&1
     asb_log "haptics re-asserted (alerts=$_asb_hap touch=$_asb_hap_t)"

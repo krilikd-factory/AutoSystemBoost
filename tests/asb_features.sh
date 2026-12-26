@@ -24191,6 +24191,46 @@ o="$(sh "$M/runtime/asb_haptics_apply.sh")"
 [ "$o" = 'haptics: stock (restored)' ] || fail "hand-back: $o"
 [ "$(get ring_vibration_intensity)" = 2 ] && [ "$(get alarm_vibration_intensity)" = 2 ] || fail 'kinds not back to the baseline'
 [ "$(get ring_stepless_vibration_intensity)" = 1000 ] || fail 'ring level not back to the baseline'
+# Touch alone is set here: what the user sets for ring and notifications in Android stays through
+# the runs at boot, and putting touch back on stock hands back the touch keys and nothing else.
+own="$T/state/haptics_owned"
+tcfg() { printf 'haptic_strength=stock\nhaptic_touch_strength=%s\nhaptic_ring_strength=-1\nhaptic_notif_strength=-1\nhaptic_alarm_strength=-1\n' "$1" > "$M/config/governor.conf"; }
+put() { printf '%s\n' "$2" > "$S/system.$1"; }
+for SH in sh mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  # "old": the state of a build that kept a row for every key and no list.
+  for from in fresh old; do
+    rm -rf "$T/state"; mkdir -p "$T/state"
+    put ring_stepless_vibration_intensity 1000; put notification_vibration_intensity 2; put haptic_feedback_intensity 2; put touch_stepless_vibration_intensity 900
+    tcfg 5
+    if [ "$from" = old ]; then
+      for k in notification_vibration_intensity ring_vibration_intensity alarm_vibration_intensity media_vibration_intensity haptic_feedback_intensity \
+        notification_stepless_vibration_intensity ring_stepless_vibration_intensity touch_stepless_vibration_intensity; do printf '%s|%s\n' "$k" "$(get "$k" | sed 's/absent/null/')"; done > "$T/state/haptics_baseline.conf"
+      put haptic_feedback_intensity 3; put touch_stepless_vibration_intensity 1200
+    else
+      "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null
+    fi
+    put ring_stepless_vibration_intensity 2000; put notification_vibration_intensity 0
+    for i in 1 2; do "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null; done
+    [ "$(get ring_stepless_vibration_intensity)" = 2000 ] && [ "$(get notification_vibration_intensity)" = 0 ] || fail "$SH/$from: the user's ring or notification level went back: $(get ring_stepless_vibration_intensity) $(get notification_vibration_intensity)"
+    [ "$(get touch_stepless_vibration_intensity)" = 1200 ] || fail "$SH/$from: touch level: $(get touch_stepless_vibration_intensity)"
+    grep -q '^ring_\|^notification_' "$T/state/haptics_baseline.conf" && fail "$SH/$from: uninstall would still take the user's levels back: $(cat "$T/state/haptics_baseline.conf")"
+    tcfg -1; "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null
+    [ "$(get touch_stepless_vibration_intensity)" = 900 ] && [ "$(get haptic_feedback_intensity)" = 2 ] || fail "$SH/$from: touch not handed back: $(get touch_stepless_vibration_intensity)"
+    [ "$(get ring_stepless_vibration_intensity)" = 2000 ] || fail "$SH/$from: ring changed with touch"
+    [ -f "$own" ] && [ ! -s "$own" ] || fail "$SH/$from: keys still listed after the hand-back: $(cat "$own" 2>&1)"
+    # The next time the group is used its baseline is what the user had just before.
+    put touch_stepless_vibration_intensity 700; tcfg 8; "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null; tcfg -1; "$SH" "$M/runtime/asb_haptics_apply.sh" >/dev/null
+    [ "$(get touch_stepless_vibration_intensity)" = 700 ] || fail "$SH/$from: an old baseline came back: $(get touch_stepless_vibration_intensity)"
+  done
+done
+# At boot each of the five levels is enough to re-assert; the defaults are not.
+awk '/^if \[ -f "\$MODDIR\/runtime\/asb_haptics_apply.sh" \]; then$/ { f = 1 } f { print } f && /^fi$/ { exit }' "$ROOT/service.sh" > "$T/gate.sh"
+grep -q asb_haptics_apply "$T/gate.sh" || fail 'the boot gate moved'
+mkdir -p "$T/g/runtime" "$T/g/config"; printf 'echo ran >> "%s/ran"\n' "$T" > "$T/g/runtime/asb_haptics_apply.sh"
+gate() { rm -f "$T/ran"; printf '%b\n' "$1" > "$T/g/config/governor.conf"; MODDIR="$T/g" sh -c 'asb_log() { :; }; . "$1"' x "$T/gate.sh"; [ -f "$T/ran" ]; }
+for l in haptic_touch_strength=5 haptic_ring_strength=8 haptic_notif_strength=0 haptic_alarm_strength=10; do gate "haptic_strength=stock\n$l" || fail "$l alone is not re-asserted at boot"; done
+if gate 'haptic_strength=stock\nhaptic_touch_strength=-1\nhaptic_ring_strength=-1\nhaptic_notif_strength=-1\nhaptic_alarm_strength=-1'; then fail 'the defaults run the apply at boot'; fi
 mkdir -p "$T/w/mod/config" "$T/w/state"
 cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
 W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }

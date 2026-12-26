@@ -41,10 +41,6 @@ _cfg() {
   grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null \
     | head -1 | sed 's/.*=//' | tr -d ' \r' | tr '[:upper:]' '[:lower:]'
 }
-_asb_setting_put() {
-  if command -v asb_settings_put >/dev/null 2>&1; then asb_settings_put "$@"; else settings put "$@" >/dev/null 2>&1; fi
-}
-
 _lvl="$(_cfg haptic_strength)"
 _lvl_touch="$(_cfg haptic_touch_strength)"
 # Plan E3: ring, notifications and alarm each may leave the alert group (-1 = as alerts).
@@ -111,32 +107,64 @@ case "$_lvl" in
   *)                        _want="" ;;
 esac
 
-# Baseline, captured before anything is changed - and TOP UP if keys are missing.
-#
-# The old code wrote the baseline once and never looked at it again ("if [ !
-mkdir -p "${BASE%/*}" 2>/dev/null
-[ -f "$BASE" ] || true > "$BASE" 2>/dev/null
-for _k in $_keys; do
-  grep -q "^$_k|" "$BASE" 2>/dev/null && continue
-  echo "$_k|$(settings get system "$_k" 2>/dev/null)" >> "$BASE" 2>/dev/null
-done
-
-# Restore a single key from the baseline.
-_hap_restore_key() {
-  _rk="$1"
-  _rv="$(grep "^$_rk|" "$BASE" 2>/dev/null | head -1 | sed 's/^[^|]*|//')"
-  if [ -z "$_rv" ] || [ "$_rv" = "null" ]; then
-    settings delete system "$_rk" >/dev/null 2>&1 || true
-  else
-    settings put system "$_rk" "$_rv" >/dev/null 2>&1 || true
-  fi
-}
-
 # Touch level: its own value if set, otherwise follow the alert level.
 case "$_lvl_touch" in
   0|1|2|3|4|5|6|7|8|9|10) _want_t="$_lvl_touch" ;;
   *)                      _want_t="$_want" ;;
 esac
+
+# The keys ASB itself has set, one per line. Only these are ever handed back, each to the value it
+# had right before ASB's first write. Every key of a group on "stock" used to get its row of a
+# baseline taken once: with touch alone set here, a ring level changed in Android's own settings
+# went back to a long outdated value at every boot.
+OWNED="${ASB_HAP_OWNED:-${BASE%/*}/haptics_owned}"
+_owned() { grep -qx "$1" "$OWNED" 2>/dev/null; }
+# What the config asks of a key now; empty = that key is on stock.
+_want_of() {
+  _wk="$(_kind_of "$1")"
+  [ -z "$_wk" ] || { echo "$_wk"; return 0; }
+  case " $_coarse_touch $_stepless_touch " in *" $1 "*) echo "$_want_t" ;; *) echo "$_want" ;; esac
+}
+_hap_row_drop() {
+  { grep -v "^$1|" "$BASE" 2>/dev/null; true; } > "$BASE.tmp.$$" 2>/dev/null && mv -f "$BASE.tmp.$$" "$BASE" 2>/dev/null
+}
+_hap_own() {
+  case " $_keys " in *" $1 "*) ;; *) return 0 ;; esac
+  _owned "$1" && return 0
+  _hap_row_drop "$1"
+  echo "$1|$(settings get system "$1" 2>/dev/null)" >> "$BASE" 2>/dev/null
+  echo "$1" >> "$OWNED" 2>/dev/null
+}
+mkdir -p "${BASE%/*}" 2>/dev/null
+if [ ! -f "$OWNED" ]; then
+  # Rows of a build without the list: a key the config still sets is ASB's, and with everything
+  # just put on stock all of them are. The rest was never written or was given back already.
+  true > "$OWNED" 2>/dev/null
+  for _k in $_keys; do
+    grep -q "^$_k|" "$BASE" 2>/dev/null || continue
+    if [ -n "$(_want_of "$_k")" ] || [ -z "$_want$_want_t$_k_any" ]; then echo "$_k" >> "$OWNED" 2>/dev/null
+    else _hap_row_drop "$_k"; fi
+  done
+fi
+_asb_setting_put() {
+  _hap_own "$2"
+  if command -v asb_settings_put >/dev/null 2>&1; then asb_settings_put "$@"; else settings put "$@" >/dev/null 2>&1; fi
+}
+
+# Hand a key back to its baseline, once, if it is ASB's.
+_hap_restore_key() {
+  _rk="$1"
+  _owned "$_rk" || return 0
+  _rv="$(grep "^$_rk|" "$BASE" 2>/dev/null | head -1 | sed 's/^[^|]*|//')"
+  if [ -z "$_rv" ] || [ "$_rv" = "null" ]; then
+    settings delete system "$_rk" >/dev/null 2>&1 || return 0
+  else
+    settings put system "$_rk" "$_rv" >/dev/null 2>&1 || return 0
+  fi
+  # The list stays, even empty: without it the next run would take the config for its content.
+  { grep -vx "$_rk" "$OWNED" 2>/dev/null; true; } > "$OWNED.tmp.$$" 2>/dev/null && mv -f "$OWNED.tmp.$$" "$OWNED" 2>/dev/null
+  _hap_row_drop "$_rk"
+}
 
 # Both on stock -> restore everything and leave.
 #
