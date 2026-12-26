@@ -76,6 +76,126 @@ asb_feature_enabled() {
 asb_bt_policy_enabled() {
   asb_feature_enabled BT && [ -f /data/adb/asb/enable_bt_policy ]
 }
+# Boot fuse: counts the boots that never finish while ASB puts something in front of the system,
+# and takes all of it out after a few in a row. It runs before the first bind, so the boot that
+# trips it already starts without them, and it does not depend on VENDOR_OVERLAY: the refresh
+# table, the feedback list and the generated files (the DSP library among them) are mounted
+# with that feature off as well. Nothing in place - nothing counted. service.sh sets the count
+# back to zero on every finished boot.
+#
+# The /odm binds are not a reason to count: service.sh makes them after boot_completed.
+_asb_fuse_cfg() {
+  [ "$(grep "^$1=" "$MODDIR/config/governor.conf" 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d ' \r')" = "1" ]
+}
+_fuse_on=""; _fuse_tripped=0
+[ -s /data/adb/asb/ltpo_bind_manifest.txt ] && _asb_fuse_cfg ltpo_force && _fuse_on="$_fuse_on,ltpo"
+[ -s /data/adb/asb/mmfeed_bind_manifest.txt ] && _asb_fuse_cfg mmfeed_off && _fuse_on="$_fuse_on,mmfeed"
+[ ! -f "$MODDIR/skip_mount" ] && grep -q '^[^#]' "$MODDIR/generated_overlay_manifest.txt" 2>/dev/null \
+  && _fuse_on="$_fuse_on,overlay"
+_fuse_on="${_fuse_on#,}"
+_mounts_log="/data/adb/asb/vendor_mounts.log"
+_bootctr="/data/adb/asb/vendor_boot_counter"
+_cur_ctr=$(cat "$_bootctr" 2>/dev/null || echo 0)
+case "$_cur_ctr" in ''|*[!0-9]*) _cur_ctr=0 ;; esac
+# How many bad boots before everything is taken out.
+#
+# One unfinished boot is not evidence: a battery that ran out or a forced power-off looks the
+# same from here, and a false trip costs the user the DSP, the camera files and the refresh
+# table until the next install. So two in a row on the generic path, where the overlay is not
+# validated for the model, and three on reference devices, where a failed boot is more likely to
+# be something else entirely.
+_fuse_max=3
+[ "$(cat "$MODDIR/overlay_device_class" 2>/dev/null)" = "generic" ] && _fuse_max=2
+# The clock is not set this early; a time before 2020 is written as unknown, as in the bind logs.
+_fuse_ts="$(date +%s 2>/dev/null)"
+case "$_fuse_ts" in ''|*[!0-9]*) _fuse_ts=0 ;; esac
+[ "$_fuse_ts" -ge 1577836800 ] || _fuse_ts="0 up=$(cut -d. -f1 /proc/uptime 2>/dev/null)"
+if [ -n "$_fuse_on" ] && [ "$_cur_ctr" -ge "$_fuse_max" ]; then
+  echo "ts=$_fuse_ts action=skip reason=bootloop_protection counter=$_cur_ctr fuse_max=$_fuse_max active=$_fuse_on" >> "$_mounts_log"
+  # The block goes first: a power-off in the middle of the removal must not leave the binds free.
+  echo "boot_fuse counter=$_cur_ctr fuse_max=$_fuse_max active=$_fuse_on" > /data/adb/asb/vendor_overlay_blocked 2>/dev/null
+  _fuse_tripped=1
+  rm -f /data/adb/asb/vendor_overlay_active 2>/dev/null
+  rm -f "$MODDIR"/system/vendor/etc/perf/* 2>/dev/null
+  # The unified device-native pipeline clones THIS device's own audio, camera,
+  # media, GPS and perf into the module. If the device keeps failing to boot,
+  # tear the whole generated overlay back out so it returns fully stock for all
+  # of these (everything re-clones on the next clean reinstall). Audio is
+  # included because a malformed mixer/effects file is a plausible boot blocker.
+  # We remove by category AND replay the manifest, so anything generated is
+  # covered even if the category list ever drifts.
+  rm -rf "$MODDIR/system/vendor/etc/audio" \
+         "$MODDIR/system/vendor/odm/etc/audio" \
+         "$MODDIR/system/odm/etc/audio" 2>/dev/null
+  # The DSP effect too, not just the config files it reads.
+  #
+  # The effect attaches to AUDIO_SESSION_OUTPUT_MIX - every stream on the device passes
+  # through it. If it deadlocks, audioserver blocks and the UI goes with it: a OnePlus 12
+  # user reported a hard freeze on opening MX Player Pro, which is exactly the shape of
+  # an audio-path stall rather than a crash.
+  #
+  # Tearing out the mixer XML while leaving the effect library in place would have left
+  # the actual suspect running. Cleared here so a phone that keeps failing to boot
+  # comes back with the audio path fully stock.
+  rm -f "$MODDIR"/system/lib64/soundfx/libasbdsp*.so \
+        "$MODDIR"/system/lib/soundfx/libasbdsp*.so \
+        "$MODDIR"/system/vendor/lib64/soundfx/libasbdsp*.so \
+        "$MODDIR"/system/vendor/lib/soundfx/libasbdsp*.so 2>/dev/null
+  resetprop -n persist.asb.dsp.enable 0 >/dev/null 2>&1 \
+    || setprop persist.asb.dsp.enable 0 >/dev/null 2>&1
+  rm -rf "$MODDIR/system/vendor/odm/etc/camera" \
+         "$MODDIR/system/odm/etc/camera" \
+         "$MODDIR/system/vendor/etc/camera" 2>/dev/null
+  rm -f  "$MODDIR/system/vendor/etc/media_profiles"*.xml \
+         "$MODDIR/system/vendor/odm/etc/media_profiles"*.xml \
+         "$MODDIR/system/odm/etc/media_profiles"*.xml 2>/dev/null
+  rm -f  "$MODDIR/system/vendor/etc/gps.conf" "$MODDIR/system/odm/etc/gps.conf" \
+         "$MODDIR/system/vendor/odm/etc/gps.conf" \
+         "$MODDIR/system/vendor/etc/izat.conf" "$MODDIR/system/odm/etc/izat.conf" \
+         "$MODDIR/system/vendor/odm/etc/izat.conf" 2>/dev/null
+  # Manifest replay: delete every file the generator recorded (belt + braces).
+  if [ -f "$MODDIR/generated_overlay_manifest.txt" ]; then
+    while IFS= read -r _gf; do
+      case "$_gf" in '#'*|'') continue ;; esac
+      rm -f "$MODDIR/$_gf" 2>/dev/null
+    done < "$MODDIR/generated_overlay_manifest.txt"
+    mv -f "$MODDIR/generated_overlay_manifest.txt" \
+          "$MODDIR/generated_overlay_manifest.reverted.txt" 2>/dev/null
+  fi
+  echo "ts=$_fuse_ts action=revert_generated_overlay reason=bootloop_protection" >> "$_mounts_log"
+
+  # Disable the /odm runtime binds too, and record why.
+  #
+  # Two separate mechanisms put files in front of the system here: the magic-mount
+  # overlay under $MODDIR/system, torn out above, and the bind mounts listed in
+  # odm_bind_manifest.txt whose payload lives in /data/adb/asb/odm_patched. The
+  # protection only ever undid the first. A device stopped by a bad BOUND file - a
+  # mixer, an effects config, a volume table - kept getting that same file bound on
+  # every boot, and the counter just ran on with nothing actually changing.
+  #
+  # vendor_overlay_blocked is the flag every producer of these files already checks
+  # before regenerating, and install.sh even tells the user to delete it to try
+  # again; it is written at the top of this branch.
+  rm -f /data/adb/asb/odm_bind_manifest.txt 2>/dev/null
+  rm -rf /data/adb/asb/odm_patched 2>/dev/null
+  # The LTPO bind is the same class of file-in-front-of-the-system: if we are here, it
+  # goes too, or a bad patched refresh table would keep landing on every boot.
+  rm -f /data/adb/asb/ltpo_bind_manifest.txt /data/adb/asb/ltpo_bind.active 2>/dev/null
+  rm -rf /data/adb/asb/ltpo_patched 2>/dev/null
+  # The multimedia-telemetry bind is the same class: it goes too.
+  rm -f /data/adb/asb/mmfeed_bind_manifest.txt /data/adb/asb/mmfeed_bind.active 2>/dev/null
+  rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
+  # And the call-recording binds/staging are the same class again.
+  rm -f /data/adb/asb/callrec_line_manifest.txt /data/adb/asb/callrec_line.active 2>/dev/null
+  rm -f /data/adb/asb/callrec_prompt.active /data/adb/asb/callrec_apps.active 2>/dev/null
+  rm -f /data/adb/asb/callrec_boot_pending 2>/dev/null
+  rm -rf /data/adb/asb/callrec_patched 2>/dev/null
+  echo "ts=$_fuse_ts action=block_odm_binds reason=bootloop_protection" >> "$_mounts_log"
+elif [ -n "$_fuse_on" ]; then
+  _cur_ctr=$((_cur_ctr + 1))
+  echo "$_cur_ctr" > "$_bootctr"
+  echo "ts=$_fuse_ts action=boot counter=$_cur_ctr fuse_max=$_fuse_max active=$_fuse_on" >> "$_mounts_log"
+fi
 # Dynamic audio/camera overlay edits require the overlay feature and an exact
 # fingerprint-validated overlay pack; never mutate generic-device payloads.
 if asb_feature_enabled VENDOR_OVERLAY && command -v asb_device_pack_allows >/dev/null 2>&1 && asb_device_pack_allows overlay \
@@ -194,118 +314,11 @@ if asb_bt_policy_enabled && command -v asb_device_pack_allows >/dev/null 2>&1 &&
 fi
 # ASB:BT:END
 # ASB:VENDOR_OVERLAY:BEGIN
-if asb_feature_enabled VENDOR_OVERLAY && command -v asb_device_pack_allows >/dev/null 2>&1 && asb_device_pack_allows overlay && { [ -d "$MODDIR/system/vendor/etc/perf" ] || [ -d "$MODDIR/system/vendor/odm/etc/camera" ] || [ -d "$MODDIR/system/odm/etc/camera" ] || [ -d "$MODDIR/system/vendor/etc/audio" ] || [ -f "$MODDIR/generated_overlay_manifest.txt" ]; }; then
-  _mounts_log="/data/adb/asb/vendor_mounts.log"
-  _bootflag="/data/adb/asb/vendor_overlay_active"
-  _bootctr="/data/adb/asb/vendor_boot_counter"
-  _cur_ctr=$(cat "$_bootctr" 2>/dev/null || echo 0)
-  case "$_cur_ctr" in ''|*[!0-9]*) _cur_ctr=0 ;; esac
-
-  # How many bad boots before the overlay is torn out.
-  #
-  # The installer tells non-reference OnePlus owners their overlay is "guarded by a
-  # 1-strike boot fuse". It was not: the threshold was 3 for every device, so what the
-  # promise described as one recoverable boot was in practice three failed ones - which
-  # is precisely what a user experiences as "it bootloops" rather than "it came back by
-  # itself". A device on the generic path is running an overlay this module knows it has
-  # not validated for that model, so one strike is the honest number there.
-  #
-  # Reference devices keep 3. On those the overlay IS validated, so an isolated failed
-  # boot is more likely to be something else entirely, and tearing the overlay out on
-  # the first hiccup would trade a real feature for a phantom.
-  _fuse_max=3
-  if [ "$(cat "$MODDIR/overlay_device_class" 2>/dev/null)" = "generic" ]; then
-    _fuse_max=1
-  fi
-  if [ "$_cur_ctr" -ge "$_fuse_max" ]; then
-    echo "ts=$(date +%s) action=skip reason=bootloop_protection counter=$_cur_ctr fuse_max=$_fuse_max" > "$_mounts_log"
-    rm -f "$_bootflag" 2>/dev/null
-    rm -f "$MODDIR"/system/vendor/etc/perf/* 2>/dev/null
-    # The unified device-native pipeline clones THIS device's own audio, camera,
-    # media, GPS and perf into the module. If the device has failed to boot 3x,
-    # tear the whole generated overlay back out so it returns fully stock for all
-    # of these (everything re-clones on the next clean reinstall). Audio is
-    # included because a malformed mixer/effects file is a plausible boot blocker.
-    # We remove by category AND replay the manifest, so anything generated is
-    # covered even if the category list ever drifts.
-    rm -rf "$MODDIR/system/vendor/etc/audio" \
-           "$MODDIR/system/vendor/odm/etc/audio" \
-           "$MODDIR/system/odm/etc/audio" 2>/dev/null
-    # The DSP effect too, not just the config files it reads.
-    #
-    # The effect attaches to AUDIO_SESSION_OUTPUT_MIX - every stream on the device passes
-    # through it. If it deadlocks, audioserver blocks and the UI goes with it: a OnePlus 12
-    # user reported a hard freeze on opening MX Player Pro, which is exactly the shape of
-    # an audio-path stall rather than a crash.
-    #
-    # Tearing out the mixer XML while leaving the effect library in place would have left
-    # the actual suspect running. Cleared here so a phone that has failed to boot three
-    # times comes back with the audio path fully stock.
-    rm -f "$MODDIR"/system/lib64/soundfx/libasbdsp*.so \
-          "$MODDIR"/system/lib/soundfx/libasbdsp*.so \
-          "$MODDIR"/system/vendor/lib64/soundfx/libasbdsp*.so \
-          "$MODDIR"/system/vendor/lib/soundfx/libasbdsp*.so 2>/dev/null
-    resetprop -n persist.asb.dsp.enable 0 >/dev/null 2>&1 \
-      || setprop persist.asb.dsp.enable 0 >/dev/null 2>&1
-    rm -rf "$MODDIR/system/vendor/odm/etc/camera" \
-           "$MODDIR/system/odm/etc/camera" \
-           "$MODDIR/system/vendor/etc/camera" 2>/dev/null
-    rm -f  "$MODDIR/system/vendor/etc/media_profiles"*.xml \
-           "$MODDIR/system/vendor/odm/etc/media_profiles"*.xml \
-           "$MODDIR/system/odm/etc/media_profiles"*.xml 2>/dev/null
-    rm -f  "$MODDIR/system/vendor/etc/gps.conf" "$MODDIR/system/odm/etc/gps.conf" \
-           "$MODDIR/system/vendor/odm/etc/gps.conf" \
-           "$MODDIR/system/vendor/etc/izat.conf" "$MODDIR/system/odm/etc/izat.conf" \
-           "$MODDIR/system/vendor/odm/etc/izat.conf" 2>/dev/null
-    # Manifest replay: delete every file the generator recorded (belt + braces).
-    if [ -f "$MODDIR/generated_overlay_manifest.txt" ]; then
-      while IFS= read -r _gf; do
-        case "$_gf" in '#'*|'') continue ;; esac
-        rm -f "$MODDIR/$_gf" 2>/dev/null
-      done < "$MODDIR/generated_overlay_manifest.txt"
-      mv -f "$MODDIR/generated_overlay_manifest.txt" \
-            "$MODDIR/generated_overlay_manifest.reverted.txt" 2>/dev/null
-    fi
-    echo "ts=$(date +%s) action=revert_generated_overlay reason=bootloop_protection" >> "$_mounts_log"
-
-    # Disable the /odm runtime binds too, and record why.
-    #
-    # Two separate mechanisms put files in front of the system here: the magic-mount
-    # overlay under $MODDIR/system, torn out above, and the bind mounts listed in
-    # odm_bind_manifest.txt whose payload lives in /data/adb/asb/odm_patched. The
-    # protection only ever undid the first. A device stopped by a bad BOUND file - a
-    # mixer, an effects config, a volume table - kept getting that same file bound on
-    # every boot, and the counter just ran past 3 with nothing actually changing.
-    #
-    # vendor_overlay_blocked is the flag every producer of these files already checks
-    # before regenerating, and install.sh even tells the user to delete it to try
-    # again. Nothing in the module ever created it: six places read it, none wrote it,
-    # so the safety valve had never once been opened. This is where it belongs.
-    true > /data/adb/asb/vendor_overlay_blocked 2>/dev/null
-    rm -f /data/adb/asb/odm_bind_manifest.txt 2>/dev/null
-    rm -rf /data/adb/asb/odm_patched 2>/dev/null
-    # The LTPO bind is the same class of file-in-front-of-the-system: if we are here, it
-    # goes too, or a bad patched refresh table would keep landing on every boot.
-    rm -f /data/adb/asb/ltpo_bind_manifest.txt /data/adb/asb/ltpo_bind.active 2>/dev/null
-    rm -rf /data/adb/asb/ltpo_patched 2>/dev/null
-    # The multimedia-telemetry bind is the same class: it goes too.
-    rm -f /data/adb/asb/mmfeed_bind_manifest.txt /data/adb/asb/mmfeed_bind.active 2>/dev/null
-    rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
-    # And the call-recording binds/staging are the same class again.
-    rm -f /data/adb/asb/callrec_line_manifest.txt /data/adb/asb/callrec_line.active 2>/dev/null
-    rm -f /data/adb/asb/callrec_prompt.active /data/adb/asb/callrec_apps.active 2>/dev/null
-    rm -f /data/adb/asb/callrec_boot_pending 2>/dev/null
-    rm -rf /data/adb/asb/callrec_patched 2>/dev/null
-    echo "ts=$(date +%s) action=block_odm_binds reason=bootloop_protection" >> "$_mounts_log"
-  else
-    _next_ctr=$((_cur_ctr + 1))
-    echo "$_next_ctr" > "$_bootctr"
-    echo "ts=$(date +%s) action=boot counter=$_next_ctr" > "$_mounts_log"
-    echo 1 > "$_bootflag"
-    if command -v resetprop >/dev/null 2>&1; then
-      resetprop -n ro.vendor.perf.qape.boost_duration 3 >/dev/null 2>&1 || true
-      resetprop -n ro.vendor.perf.qape.max_boost_count 1 >/dev/null 2>&1 || true
-    fi
+if [ "$_fuse_tripped" = 0 ] && asb_feature_enabled VENDOR_OVERLAY && command -v asb_device_pack_allows >/dev/null 2>&1 && asb_device_pack_allows overlay && { [ -d "$MODDIR/system/vendor/etc/perf" ] || [ -d "$MODDIR/system/vendor/odm/etc/camera" ] || [ -d "$MODDIR/system/odm/etc/camera" ] || [ -d "$MODDIR/system/vendor/etc/audio" ] || [ -f "$MODDIR/generated_overlay_manifest.txt" ]; }; then
+  echo 1 > /data/adb/asb/vendor_overlay_active
+  if command -v resetprop >/dev/null 2>&1; then
+    resetprop -n ro.vendor.perf.qape.boost_duration 3 >/dev/null 2>&1 || true
+    resetprop -n ro.vendor.perf.qape.max_boost_count 1 >/dev/null 2>&1 || true
   fi
 fi
 # ASB:VENDOR_OVERLAY:END

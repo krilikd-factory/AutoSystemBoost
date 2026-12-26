@@ -27129,6 +27129,92 @@ printf '%s\n' "$_o" | grep -q '^DONE$' || f "--once without a governor did not r
 exit "$fail"
 )
 
+t_boot_fuse_counts_binds_runtime() (
+# The boot fuse has to count whenever a bind or the generated overlay is in place, not only with
+# VENDOR_OVERLAY=1, and it has to act before the first bind of the boot. The REAL post-fs-data.sh
+# and bind scripts run in a sandbox; mount only writes down what it was asked for.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL boot fuse: $*" >&2; fail=1; }
+mk() { # $1=name
+  S="$T/$1"; M="$S/data/adb/modules/AutoSystemBoost"; A="$S/data/adb/asb"
+  mkdir -p "$M/runtime" "$M/config" "$M/system/vendor/lib64/soundfx" "$M/system/bin" "$A/ltpo_patched" "$S/live/etc" "$S/bin" "$S/dev"
+  cp "$ROOT/runtime/asb_ltpo_apply.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$ROOT/runtime/asb_mmfeed_apply.sh" "$M/runtime/"
+  sed -e "s#/data/adb#$S/data/adb#g" -e "s#/dev/#$S/dev/#g" -e "s#$S/dev/null#/dev/null#g" "$ROOT/post-fs-data.sh" > "$M/post-fs-data.sh"
+  echo 'VENDOR_OVERLAY=0' > "$M/features.conf"; echo id=AutoSystemBoost > "$M/module.prop"
+  printf 'ltpo_force=1\nmmfeed_off=1\n' > "$M/config/governor.conf"
+  echo reference > "$M/overlay_device_class"
+  for b in resetprop setprop getprop; do printf '#!/bin/sh\nexit 0\n' > "$S/bin/$b"; done
+  printf '#!/bin/sh\nexit 1\n' > "$S/bin/nsenter"
+  printf '#!/bin/sh\necho "$*" >> "%s/mounts"\n' "$S" > "$S/bin/mount"
+  chmod +x "$S/bin/"*; : > "$S/mounts"; : > "$S/proc_mounts"
+}
+ltpo() {
+  echo '{ "a": 1 }' > "$S/live/etc/oplus_vrr_config.json"; echo '{ "a": 2 }' > "$A/ltpo_patched/t.json"
+  echo "$S/live/etc/oplus_vrr_config.json|$A/ltpo_patched/t.json" > "$A/ltpo_bind_manifest.txt"
+}
+boot() {
+  : > "$S/mounts"
+  PATH="$S/bin:$PATH" ASB_LTPO_STATE_DIR="$A" ASB_LTPO_LIVE_ROOT="$S/live" ASB_LTPO_PROC_MOUNTS="$S/proc_mounts" \
+    ASB_MMFEED_STATE_DIR="$A" ASB_MMFEED_PROC_MOUNTS="$S/proc_mounts" ASB_LTPO_SUSFS=0 \
+    ASB_LTPO_MODULES_ROOT="$S/none" sh "$M/post-fs-data.sh" >/dev/null 2>&1
+}
+ctr() { cat "$A/vendor_boot_counter" 2>/dev/null || echo none; }
+
+# Only the refresh table is bound, VENDOR_OVERLAY=0: three unfinished boots, then it is gone.
+mk ltpo; ltpo
+for n in 1 2 3; do
+  boot
+  [ "$(ctr)" = "$n" ] || f "boot $n was not counted ($(ctr))"
+  grep -q 'oplus_vrr_config.json' "$S/mounts" || f "boot $n: the bind was not made"
+done
+[ "$(grep -c "action=boot counter=.* active=ltpo\$" "$A/vendor_mounts.log")" = 3 ] || f "counts are not in vendor_mounts.log"
+boot
+[ -s "$S/mounts" ] && f "the boot that trips the fuse still mounts: $(cat "$S/mounts")"
+grep -q '^boot_fuse counter=3 .*active=ltpo$' "$A/vendor_overlay_blocked" 2>/dev/null || f "no block, or no reason in it"
+[ -e "$A/ltpo_bind_manifest.txt" ] || [ -e "$A/ltpo_patched" ] && f "the refresh payload stayed"
+grep -q 'reason=bootloop_protection' "$A/vendor_mounts.log" || f "the trip is not logged"
+c="$(ctr)"; boot
+[ -s "$S/mounts" ] && f "a bind came back after the trip"
+[ "$(ctr)" = "$c" ] || f "counting goes on with nothing left in place"
+
+# A finished boot in between (service.sh writes 0) starts the count again.
+mk good; ltpo
+boot; boot; echo 0 > "$A/vendor_boot_counter"; boot; boot
+[ "$(ctr)" = 2 ] && [ ! -e "$A/vendor_overlay_blocked" ] || f "tripped although a boot finished in between"
+
+# The generated overlay on a model it is not validated for: two boots, never a single one.
+mk gen; echo generic > "$M/overlay_device_class"
+echo lib > "$M/system/vendor/lib64/soundfx/libasbdsp.so"
+printf '# header\nsystem/vendor/lib64/soundfx/libasbdsp.so\n' > "$M/generated_overlay_manifest.txt"
+boot; boot
+[ -e "$M/system/vendor/lib64/soundfx/libasbdsp.so" ] || f "one unfinished boot tore the overlay out"
+boot
+[ -e "$M/system/vendor/lib64/soundfx/libasbdsp.so" ] && f "the overlay survived two unfinished boots"
+
+# The power goes off in the middle of the removal: the next boot finishes it.
+mk cut; ltpo; echo 3 > "$A/vendor_boot_counter"; echo "boot_fuse counter=3" > "$A/vendor_overlay_blocked"
+boot
+[ -s "$S/mounts" ] || [ -e "$A/ltpo_patched" ] && f "an interrupted removal was not finished"
+
+# Nothing in place, or a payload the user has switched off: nothing is counted.
+mk none; printf '# header only\n' > "$M/generated_overlay_manifest.txt"
+boot; boot
+[ "$(ctr)" = none ] || f "counted with nothing in place"
+mk off; ltpo; echo 'ltpo_force=0' > "$M/config/governor.conf"
+boot
+[ "$(ctr)" = none ] || f "counted a payload that is switched off"
+
+# A boot slower than the 180 s policy wait still clears the count once it finishes.
+sed -n '/^  _t=0$/,/^) >\/dev\/null 2>&1 &$/p' "$ROOT/service.sh" | grep -A2 'until \[ "$(getprop sys.boot_completed' \
+  | grep -q 'echo 0 > /data/adb/asb/vendor_boot_counter' || f "a slow finished boot stays counted"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+grep -q 'boot fuse TRIPPED' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show the trip"
+[ "$fail" = 0 ] && echo "PASS boot fuse: counts binds and the overlay without VENDOR_OVERLAY, trips before the first bind, never on one boot"
+exit "$fail"
+)
+
 t_stale_locks_cleared_at_boot() (
 # test65 LIFECYCLE-05: mkdir locks of jobs killed by a reboot survived in /data and made every
 # later run report "busy" forever. post-fs-data clears them; nothing can hold them that early.

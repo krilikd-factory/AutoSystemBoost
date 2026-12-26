@@ -2330,6 +2330,15 @@ P "  module flags:"
 for _fl in disable remove update skip_mount; do
   [ -f "$MODDIR/$_fl" ] && P "    - $_fl present (!!)" || P "    - $_fl absent (ok)"
 done
+# Boot fuse: post-fs-data counts the boots that never finish while a bind or the generated overlay
+# is in place; a finished boot sets the count back to zero.
+_bf_dir="${ASB_DIAG_FUSE_DIR:-/data/adb/asb}"
+P "  boot fuse: unfinished boots counted = $(cat "$_bf_dir/vendor_boot_counter" 2>/dev/null || echo 0)"
+_bf_last="$(grep -s 'action=boot counter=' "${ASB_DIAG_MOUNTS_LOG:-$_bf_dir/vendor_mounts.log}" | tail -n 1)"
+[ -n "$_bf_last" ] && P "    last count: $_bf_last"
+if grep -qs '^boot_fuse ' "$_bf_dir/vendor_overlay_blocked"; then
+  NOTE "boot fuse TRIPPED ($(head -n 1 "$_bf_dir/vendor_overlay_blocked")): the phone did not finish booting several times in a row, so ASB removed its overlay and binds; the next module install builds them again"
+fi
 # governor process
 _gov_pid="$(pgrep -f '/bin/asb$' 2>/dev/null | head -1)"
 if [ "$(cat "$MODDIR/current_profile" 2>/dev/null)" = "stock" ]; then

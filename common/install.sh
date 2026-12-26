@@ -780,7 +780,7 @@ asb_detect_compat() {
 
   echo "$ASB_MANUFACTURER_L $ASB_MODEL_L $ASB_DEVICE_L $ASB_FP_L" | grep -Eqi '(oneplus|oplus)' && ASB_IS_ONEPLUS=true
   # OPPO and realme run the same ColorOS / realme UI stack (ro.build.version.oplusrom) and get the
-  # same device-native overlay path, behind the same 1-strike boot fuse as a non-reference OnePlus.
+  # same device-native overlay path, behind the same boot fuse as a non-reference OnePlus.
   ASB_IS_OPLUS="$ASB_IS_ONEPLUS"
   if [ -n "$(asb_prop_first ro.build.version.oplusrom)" ] || echo "$ASB_MANUFACTURER_L" | grep -Eqi '^(oppo|realme)'; then
     ASB_IS_OPLUS=true
@@ -3903,7 +3903,7 @@ else
       rm -rf "$MODPATH/system/odm" "$MODPATH/system/my_product" 2>/dev/null || true
       asb_detail "preparing odm runtime binds"
       asb_generate_odm_binds
-      ui_print "[*] ${ASB_BRAND:-ColorOS}: device-native patched overlay, guarded by a 1-strike boot fuse"
+      ui_print "[*] ${ASB_BRAND:-ColorOS}: device-native patched overlay, removed again after 2 boots in a row that do not finish"
     fi
   fi
 fi
@@ -5229,7 +5229,7 @@ EOF
 # file overlay is NOT mounted on the first boot.
 # It is staged and activated by service.sh only after sys.boot_completed confirms a clean boot,
 # so a bad clone can never brick the very first boot (field: Ace 6 bootloops survived the
-# 1-strike fuse because users recovery-flash before boot #2).
+# boot fuse because users recovery-flash before boot #2).
 _mo_src="$MODPATH/system/odm"; _mo_dst="$MODPATH/system/vendor/odm"
 if [ -d "$_mo_src" ]; then
   ( cd "$_mo_src" && find . -type f 2>/dev/null ) | while IFS= read -r _mf; do

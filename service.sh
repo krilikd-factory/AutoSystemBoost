@@ -789,6 +789,11 @@ asb_migrate_perf_thermal
     else
       asb_log "audio_dsp: skipped (AUDIO disabled)"
     fi
+  else
+    # Slower than the wait above (a first boot after a ROM update): the policy work is skipped,
+    # but a boot that does finish must not stay counted as a failed one in the boot fuse.
+    until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; do sleep 10; done
+    echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null
   fi
 ) >/dev/null 2>&1 &
 case "$(grep -E '^[[:space:]]*bt_ldac_(quality|rate)=' "$MODDIR/config/governor.conf" 2>/dev/null | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
