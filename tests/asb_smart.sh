@@ -12204,11 +12204,15 @@ int main(void) {
     CHK(g_nask == 1 && !strcmp(g_asked[0], "scan"), "the screen-off pass was not asked");
     asb_mt_tick(1, NULL, o + 200, ms += 1000); asb_mt_tick(0, NULL, o + 300, ms += 1000); asb_mt_tick(0, NULL, o + 500, ms += 1000);
     CHK(g_nask == 1, "asked again within 6 h");
+    put(ASB_MT_SCAN_FILE, "v=1\nscan_at=4\nexit_scans=1\nexit_lowmem=0\nexit_cached=9\nexit_freezer=8\n", o + 500);
+    asb_mt_tick(0, NULL, o + 510, ms += 1000);
+    CHK(g_mt_exit[6] == 9 && g_mt_exit[7] == 8, "cached/freezer exits not read");
     put(ASB_MT_SCAN_FILE, "v=1\nscan_at=5\nexit_scans=1\nexit_lowmem=4\nexit_system=1\nexit_user=2\nexit_crash=0\nexit_self=1\n"
         "switch_n=3\nswitch_med_ms=420\nswitch_warm_n=2\nswitch_warm_med_ms=300\nswitch_cold_n=1\nswitch_cold_med_ms=900\n", o + 501);
     asb_mt_tick(0, NULL, o + 520, ms += 1000);
     CHK(asb_mt_exit_lowmem() == 4 && asb_mt_switch_med_ms(0) == 420 && asb_mt_switch_med_ms(2) == 900, "scan file not read");
-    /* a file from before the cached and freezer classes: not known, never a zero */
+    /* a file from before the cached and freezer classes: not known - never a zero, and never
+     * the numbers of the file read before it */
     CHK(g_mt_exit[6] == -1 && g_mt_exit[7] == -1, "cached/freezer exits known from a file without them");
     put(ASB_MT_SCAN_FILE, "v=1\nscan_at=6\nexit_scans=2\nexit_lowmem=4\nexit_system=1\nexit_user=2\nexit_crash=0\nexit_self=1\n"
         "exit_cached=7\nexit_freezer=3\nswitch_n=3\nswitch_med_ms=420\n", o + 502);
@@ -12297,6 +12301,27 @@ X
   rm -f "$T/d/multitask_scan.state"
   run scan >/dev/null
   [ "$(g exit_scans) $(g exit_system) $(g exit_user) $(g exit_cached)" = "1 1 2 2" ] || fail "old totals were kept under the new classes: $(cat "$T/d/multitask_scan.txt")"
+  # the classes number by number, one record each: a wrong number in the list would move its
+  # exits into another class without any of the records above noticing
+  mkdir -p "$T/d2"; n=0
+  {
+    echo '#!/bin/sh'; echo "cat <<'E'"
+    for p in 3/0 13/6 13/30 \
+             10/0 11/0 13/21 13/22 13/23 \
+             4/0 5/0 6/0 7/0 \
+             1/0 \
+             13/2 13/3 13/4 13/5 13/16 13/18 \
+             14/0 13/19 13/20 13/31 \
+             0/0 2/0 8/0 9/7 12/0 13/0 13/1 13/15 13/17 13/24 13/32 16/0; do
+      n=$((n + 1))
+      printf '        ApplicationExitInfo #%d:\n          timestamp=2027-01-15 07:%02d:00.000 pid=%d realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=%d (SOME REASON) subreason=%d (SOME SUBREASON) status=0 importance=400\n' "$n" "$n" "$n" "${p%/*}" "${p#*/}"
+    done
+    echo E
+  } > "$T/bin/dumpsys2"
+  chmod +x "$T/bin/dumpsys2"
+  TZ=UTC ASB_MT_DIR="$T/d2" ASB_MT_LOCK="$T/d2/lock" ASB_DUMPSYS="$T/bin/dumpsys2" ASB_LOGCAT="$T/bin/logcat" ASB_MT_NOW=1800000000 ASB_MT_GOV_STATE="$T/state" sh "$S" scan >/dev/null
+  g2() { sed -n "s/^$1=//p" "$T/d2/multitask_scan.txt"; }
+  [ "$(g2 exit_lowmem) $(g2 exit_user) $(g2 exit_crash) $(g2 exit_self) $(g2 exit_cached) $(g2 exit_freezer) $(g2 exit_system)" = "3 5 4 1 6 4 12" ] || fail "a reason or subreason number is in the wrong class: $(cat "$T/d2/multitask_scan.txt")"
   run bogus 2>/dev/null && fail "an unknown command was accepted"
   grep -q 'asb_mt_state(f);' "$ROOT/src/asb_governor.c" || fail "not in the state file"
   grep -q 'runtime/asb_multitask.sh' "$ROOT/src/asb_governor.c" || fail "the governor does not ask the script"
