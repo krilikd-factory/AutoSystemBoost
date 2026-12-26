@@ -6346,6 +6346,104 @@ X
 echo "PASS writer hold bypass/accounting: held-request backoff, changed-request bypass, and attempts/no-op/physical reads counted separately"
 )
 
+t_writer_uclamp_single_readback_runtime() (
+# A uclamp write is confirmed by one read, and that read is the percent one.
+#
+# The generic integer confirmation ran for every node before the node type was looked at.
+# On a uclamp tier its result was thrown away - the verdict comes from the textual
+# percentage read a few lines later - so each write opened the cgroup file twice and the
+# readback counter grew by two. The REAL writer function is cut out of asb_writer.h and run
+# against a fake cgroup node that answers "NN.00": one changed write must cost exactly one
+# confirmation read, never an integer one, and a refused write must still report the
+# percentage it read in its failure event.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/src/asb_writer.h"
+fail() { echo "FAIL writer uclamp single readback: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP writer uclamp single readback: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+sed -n '/^typedef enum {$/,/^static void writer_write_health_dump(FILE \*f) {$/p' "$W" | sed '$d' > "$T/w.c"
+grep -q '^static int writer_write_int_confirmed(asb_write_node_t node, const char \*path, int requested) {$' "$T/w.c" \
+  || fail "writer function not found"
+# The event writers are replaced by recorders so the reported value can be read back.
+sed -e 's/^static void writer_write_failure_event(/static void real_writer_write_failure_event(/' \
+    -e 's/^static void writer_write_unsupported_event(/static void real_writer_write_unsupported_event(/' \
+    "$T/w.c" > "$T/w2.c"
+grep -q '^static void real_writer_write_failure_event(' "$T/w2.c" || fail "failure event writer not found"
+: > "$T/node"
+cat > "$T/t.c" <<'X'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <time.h>
+#include <unistd.h>
+/* A cgroup uclamp file: holds a percentage, answers it with two decimals. A vendor that
+ * owns the tier (g_vendor >= 0) keeps its own number whatever is written. */
+static int g_live = 40, g_vendor = -1, g_writes = 0, g_int_reads = 0, g_str_reads = 0;
+static int g_cpu_live = 100;
+static int g_event_observed = -1, g_events = 0;
+static int sysfs_read_int(const char *p, int d) { (void)p; g_int_reads++; return g_cpu_live ? g_cpu_live : d; }
+static int sysfs_write_int(const char *p, int v) {
+    (void)p; g_writes++;
+    g_live = g_vendor >= 0 ? g_vendor : v;
+    g_cpu_live = v;
+    return 0;
+}
+static int sysfs_read_str(const char *p, char *b, size_t n) {
+    (void)p; g_str_reads++;
+    snprintf(b, n, "%d.00\n", g_live);
+    return (int)strlen(b);
+}
+#define writer_write_failure_event(node, path, requested, observed, retry_at) \
+    do { (void)(node); (void)(path); (void)(requested); (void)(retry_at); g_event_observed = (observed); g_events++; } while (0)
+#define writer_write_unsupported_event(node, path, requested, observed, retry_at) \
+    do { (void)(node); (void)(path); (void)(requested); (void)(retry_at); g_event_observed = (observed); g_events++; } while (0)
+#include "w2.c"
+int main(int argc, char **argv) {
+    int bad = 0;
+    const char *NODE = argc > 1 ? argv[1] : "/dev/null";
+    asb_write_health_t *h = &g_write_health[ASB_WRITE_UCL_TOP];
+
+    /* 40 -> 50: one precheck read (text), one write, ONE confirmation read (text). */
+    int rc = writer_write_int_confirmed(ASB_WRITE_UCL_TOP, NODE, 50);
+    if (rc != 0 || strcmp(h->status, "applied") != 0 || h->observed != 50) {
+        printf("uclamp write not applied (rc %d, status %s, observed %d)\n", rc, h->status, h->observed); bad = 1;
+    }
+    if (g_writes != 1 || g_stat_writes != 1) { printf("writes %d/%lu, want 1\n", g_writes, (unsigned long)g_stat_writes); bad = 1; }
+    if (g_stat_readbacks != 1) { printf("a uclamp write counted %lu confirmation reads, want 1\n", (unsigned long)g_stat_readbacks); bad = 1; }
+    if (g_int_reads != 0) { printf("a uclamp node was read as an integer %d time(s)\n", g_int_reads); bad = 1; }
+    if (g_str_reads != 2) { printf("uclamp text reads %d, want 2 (precheck + confirmation)\n", g_str_reads); bad = 1; }
+
+    /* The vendor answers 30 to a request of 60: a mismatch, and the event carries the 30
+     * that was read - not an unset placeholder. */
+    g_vendor = 30;
+    rc = writer_write_int_confirmed(ASB_WRITE_UCL_TOP, NODE, 60);
+    if (rc != -1 || strcmp(h->status, "readback_mismatch") != 0) { printf("foreign readback not a mismatch (rc %d, %s)\n", rc, h->status); bad = 1; }
+    if (g_events != 1 || g_event_observed != 30) { printf("failure event observed %d (events %d), want 30\n", g_event_observed, g_events); bad = 1; }
+    if (g_stat_writes != 2 || g_stat_readbacks != 2 || g_int_reads != 0) {
+        printf("second uclamp write: writes %lu readbacks %lu int reads %d\n",
+               (unsigned long)g_stat_writes, (unsigned long)g_stat_readbacks, g_int_reads); bad = 1;
+    }
+
+    /* A CPU node keeps its integer confirmation: one precheck and one readback. */
+    int i0 = g_int_reads, s0 = g_str_reads;
+    rc = writer_write_int_confirmed(ASB_WRITE_CPU_MAX0, NODE, 200);
+    if (rc != 0 || g_stat_writes != 3 || g_stat_readbacks != 3 || g_int_reads != i0 + 2 || g_str_reads != s0) {
+        printf("cpu write accounting changed (rc %d writes %lu readbacks %lu int +%d str +%d)\n", rc,
+               (unsigned long)g_stat_writes, (unsigned long)g_stat_readbacks, g_int_reads - i0, g_str_reads - s0); bad = 1;
+    }
+    /* Across node types every physical write has exactly one confirmation read. */
+    if (g_stat_readbacks != g_stat_writes) { printf("readbacks %lu != writes %lu\n", (unsigned long)g_stat_readbacks, (unsigned long)g_stat_writes); bad = 1; }
+    return bad;
+}
+X
+"$CC" -O1 -Wall -Wno-unused-function -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
+"$T/t" "$T/node" || fail "uclamp confirmation wrong"
+echo "PASS writer uclamp single readback: one percent read confirms a uclamp write, the integer read is CPU-only, the failure event keeps the read value"
+)
+
 t_writer_uclamp_foreign_holddown_runtime() (
 # A uclamp tier owned by the vendor's policy daemon is not refought every minute.
 #

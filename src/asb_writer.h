@@ -292,7 +292,10 @@ static int writer_write_int_confirmed(asb_write_node_t node, const char *path, i
     g_writer_apply_had_physical = 1;
     int rc = sysfs_write_int(path, requested);
     int observed = INT_MIN;
-    if (rc == 0) {
+    /* A uclamp node is confirmed further down by its own percent read. An integer read
+     * here cannot decide anything for it ("max" does not parse, "85.00" only by luck), so
+     * it would be a second open/read/close per write and a readback counted twice. */
+    if (rc == 0 && !writer_node_is_uclamp(node)) {
         g_stat_readbacks++;
         observed = sysfs_read_int(path, INT_MIN);
     }
@@ -348,6 +351,9 @@ static int writer_write_int_confirmed(asb_write_node_t node, const char *path, i
         } else {
             h->observed = INT_MIN;
         }
+        /* The failure and unsupported events below report the local value: give them
+         * the percentage that was actually read, not an unset placeholder. */
+        observed = h->observed;
     }
 
     /* A smaller live CPU maximum still satisfies ASB's request: a ceiling is an
