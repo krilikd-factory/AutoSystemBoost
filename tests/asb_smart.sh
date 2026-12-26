@@ -7404,6 +7404,45 @@ out="$("$T/t")" || fail "$out"
 echo "PASS clock step back: a day forward and back publishes, checks the profile and re-asserts on the first wake, holds keep the seconds they had left, the heartbeat returns within 15 min"
 )
 
+t_highload_preset_documented_runtime() (
+# highload_mode is applied after governor.conf and replaces four keys written right above it. The
+# file says so and names the numbers in force; this ties those numbers to the REAL preset.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL highload preset: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP highload preset: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#include "asb_config.h"
+static void show(const char *n, const asb_runtime_config_t *c) {
+    printf("%s %d / %d / %d / %d\n", n, c->gaming_gap_ticks, c->gaming_retry_cooldown_s,
+           c->gaming_retry_temp_max, c->sustained_reentry_cooldown_s);
+}
+int main(int argc, char **argv) {
+    static const char *const names[4] = { "default", "burst", "stable", "auto" };
+    asb_runtime_config_t f, c;
+    asb_config_defaults(&f);
+    if (argc < 2 || asb_config_load_file(argv[1], &f) != 0) return 1;
+    show("file", &f);
+    printf("mode %s\n", names[f.highload_mode]);
+    for (int m = 0; m < 4; m++) { c = f; c.highload_mode = m; asb_config_apply_highload_mode(&c); show(names[m], &c); }
+    return 0;
+}
+X
+"$CC" -std=gnu11 -w -I"$ROOT/src" -o "$T/t" "$T/t.c" -lm 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+for n in governor.conf governor.conf.shipped; do
+  C="$ROOT/config/$n"
+  "$T/t" "$C" > "$T/out" || fail "$n does not load"
+  v() { sed -n "s/^$1 //p" "$T/out"; }
+  [ "$(v burst)" = "$(v auto)" ] || fail "burst and auto differ, the note in $n names one set"
+  grep -Eq "^# +stable +$(v stable)\$" "$C" || fail "$n does not say what stable puts in force ($(v stable))"
+  grep -Eq "^# +burst\|auto +$(v burst)\$" "$C" || fail "$n does not say what burst and auto put in force ($(v burst))"
+  [ "$(v default)" = "$(v file)" ] || fail "with highload_mode=default the file's own numbers are not used"
+done
+echo "PASS highload preset: governor.conf names the four numbers each preset puts in force, and default leaves the file's own"
+)
+
 t_shell_cap_owner_runtime() (
 # Runtime (fix182/fix183): in a manual profile the governor judges the live ceiling against the
 # one the shell wrote, holds a thermal cap or cooldown at or under it, and hands its own writes
