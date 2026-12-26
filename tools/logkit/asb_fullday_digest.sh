@@ -1952,27 +1952,39 @@ if [ -f "$_RPT" ]; then
       {
         k = $3 SUBSEP $2
         if (!(k in fr)) ord[++n] = k
-        fr[k] += $4; jk[k] += $5; ui[k] += $6; dr[k] += $7
-        if ($16 + 0 > 0 && $17 ~ /^[0-9]+$/ && $18 ~ /^[0-9]+$/) { gn[k] += $16; g8[k] += $17; g16[k] += $18 }
+        fr[k] += $4; jk[k] += $5; ui[k] += $6; dr[k] += $7; ni[k]++
+        if ($16 + 0 > 0 && $17 ~ /^[0-9]+$/ && $18 ~ /^[0-9]+$/) { gn[k] += $16; g8[k] += $17; g16[k] += $18
+          if ($18 + 0 > mx16[k] + 0) { mx16[k] = $18; mxf[k] = $4; mxj[k] = $5; mxu[k] = $6; mxd[k] = $7; mxgn[k] = $16; mxg8[k] = $17; mxe[k] = $1 } }
         if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
         if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
         if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
       }
       # Same rule as lk_emit_jank_why: the GPU histogram counts all frames (gn), the
       # slow-UI/draw counters only the late ones - scale the GPU share to the frames drawn.
-      function gpu_explains(c, k) { return gn[k] > 0 && c * fr[k] * 100 >= jk[k] * gn[k] * 40 }
-      function cause(k,   j) {
-        j = jk[k]
+      function gpu_explains(c, f, j, g) { return g > 0 && c * f * 100 >= j * g * 40 }
+      function cause_of(f, j, u, d, g, e8, e16) {
         if (j < 30) return "few"
-        if (gpu_explains(g16[k], k)) return "gpu"
-        if (ui[k] * 100 >= j * 40) return "ui"
+        if (gpu_explains(e16, f, j, g)) return "gpu"
+        if (u * 100 >= j * 40) return "ui"
         # The RenderThread also waits for the GPU inside "slow draw": where a fifth of all frames
         # carry 8 ms or more of GPU work, the GPU is named, not the CPU side of drawing.
-        if (g8[k] * 5 >= gn[k] && gpu_explains(g8[k], k)) return "gpu8"
-        if (dr[k] * 100 >= j * 40) return "draw"
-        if (gpu_explains(g8[k], k)) return "gpu8"
-        if (gn[k] == 0) return "unknown"
+        if (e8 * 5 >= g && gpu_explains(e8, f, j, g)) return "gpu8"
+        if (d * 100 >= j * 40) return "draw"
+        if (gpu_explains(e8, f, j, g)) return "gpu8"
+        if (g == 0) return "unknown"
         return "other"
+      }
+      # Same burst rule as lk_emit_jank_why: one interval with half or more of the frames over a
+      # 60 Hz frame of GPU work, and no "gpu" from the other intervals without it, is a burst
+      # (cause=gpu_burst with rest=<what the other intervals say> and the epoch of that interval),
+      # not the GPU ceiling of the state. An app seen in one interval keeps the plain verdict.
+      function cause(k,   c, r) {
+        c = cause_of(fr[k], jk[k], ui[k], dr[k], gn[k], g8[k], g16[k])
+        if (c == "gpu" && ni[k] >= 2 && mx16[k] * 2 >= g16[k]) {
+          r = cause_of(fr[k] - mxf[k], jk[k] - mxj[k], ui[k] - mxu[k], dr[k] - mxd[k], gn[k] - mxgn[k], g8[k] - mxg8[k], g16[k] - mx16[k])
+          if (r != "gpu") return "gpu_burst\trest=" r "\tburst_epoch=" (mxe[k] ~ /^[0-9]+$/ ? mxe[k] : "-")
+        }
+        return c
       }
       END {
         for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (jk[ord[j]] > jk[ord[i]]) { t = ord[i]; ord[i] = ord[j]; ord[j] = t }

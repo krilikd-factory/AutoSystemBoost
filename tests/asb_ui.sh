@@ -8153,6 +8153,19 @@ chk(allText(reportBody).indexOf(I18N.ru.lr_reboots.split('{n}').join('2')) >= 0,
   chk(logReportTips(jwFew, true).some(function (t) { return t.key === 'lr_tip_jank_bad_bat'; }), 'fix288: under half of the late frames keeps the Battery advice');
   const jwGpu = parseLogReport(jwRows.map(function (r) { return r.indexOf('anthropic') >= 0 ? r.replace('cause=other', 'cause=gpu') : r; }).join('\n'));
   chk(logReportTips(jwGpu, true).some(function (t) { return t.key === 'lr_tip_jank_bad_bat'; }), 'fix288: GPU-bound late frames keep the Battery advice');
+  /* One interval carried the GPU-heavy frames: the row names it with its time and the verdict
+     of the other intervals, never the GPU-ceiling wording, and is not marked. */
+  const jwBurst = parseLogReport(jwRows.map(function (r) { return r.indexOf('state=MODERATE') >= 0 ? r.replace('cause=other', 'cause=gpu_burst\trest=ui\tburst_epoch=1800000000') : r; }).join('\n'));
+  const jwB = jwBurst.jwhys[0], jwBt = new Date(1800000000 * 1000), jwP2 = function (n) { return (n < 10 ? '0' : '') + n; };
+  chk(jwB.cause === 'gpu_burst' && jwB.rest === 'ui' && jwB.burst === '1800000000', 'a burst row parses: ' + JSON.stringify(jwB));
+  const jwBc = logReportJwhyCause(jwB);
+  chk(jwBc === I18N.ru.lr_jwhy_c_gpu_burst.split('{t}').join(jwP2(jwBt.getHours()) + ':' + jwP2(jwBt.getMinutes())).split('{rest}').join(I18N.ru.lr_jwhy_c_ui) && jwBc.indexOf('{') < 0,
+    'the burst names its time and the other intervals: ' + jwBc);
+  chk(jwBc.indexOf(I18N.ru.lr_jwhy_c_gpu) < 0 && logReportJwhyCause({ cause: 'gpu_burst', rest: 'gpu', burst: 'x' }).indexOf(I18N.ru.lr_jwhy_c_gpu) < 0, 'a burst is worded as the GPU ceiling');
+  chk(logReportJwhyCause({ cause: 'gpu_burst', rest: '', burst: '' }).indexOf(I18N.ru.lr_jwhy_c_few) > 0, 'a burst without a rest verdict has no fallback');
+  logReportRender(jwBurst);
+  const jwBrow = (function find(e) { return String(e.className).split(/\s+/).indexOf('lgr-row') >= 0 && e.children[0] && e.children[0].textContent === jwB.pkg + ' · ' + jwB.state ? e : e.children.map(find).filter(Boolean)[0]; })(reportBody);
+  chk(jwBrow && String(jwBrow.children[1].className).indexOf('lgr-warn') < 0 && allText(reportBody).indexOf(jwBc) >= 0, 'the burst row is marked or its verdict is missing');
   const jwTop = logReportJwhyTop(jwDay);
   chk(jwTop && jwTop.pkg === 'com.anthropic.claude' && jwTop.state === 'MODERATE', 'fix288: the top late app is not SystemUI');
   const jwDx = logReportDiagnose(jwDay).filter(function (x) { return x.area === 'smooth'; });
@@ -13595,6 +13608,34 @@ printf '%s\n' "$lw" | grep -E '^  com.example.game +MODERATE +1000 +10% \| +10% 
 printf '%s\n' "$lw" | grep -F 'com.example.game in MODERATE: GPU work over a 60 Hz frame in enough of all its frames' >/dev/null || f "GPU cause not scaled to the frames drawn: $lw"
 touch "$T/lw/_full_day_report.txt"
 sh "$DG" "$T/lw" 2>/dev/null | grep -q '^jwhy	pkg=com.example.game	.*cause=gpu$' || f "digest cause: $(sh "$DG" "$T/lw" 2>/dev/null | grep '^jwhy')"
+# One interval must not carry the GPU verdict for a whole state. A chat app in MODERATE: five
+# intervals with next to no frames over a 60 Hz frame of GPU work and a slow UI thread in half
+# of the late ones, and one interval with 400 of the 420 such frames. Pooled, the GPU rule
+# passes and the report blamed the state's GPU ceiling; the cause is the burst, named with its
+# time, and the other intervals say "ui". Spread evenly over the intervals the same total is
+# still "gpu", as is a burst whose other intervals are GPU-bound too.
+mkdir -p "$T/bu"
+{ echo '# h'
+  for i in 1 2 3 4 5; do echo "$((1000000 + i * 100))|MODERATE|com.example.chat|4000|60|30|20|0|60|5|20|30|4|8|12|4000|100|4|9|500"; done
+  echo '1000600|MODERATE|com.example.chat|1000|500|50|300|0|500|5|20|30|4|18|25|1000|600|400|9|500'
+  for i in 1 2 3 4 5 6; do echo "$((1000000 + i * 100))|MODERATE|com.example.even|3500|130|20|20|0|130|5|20|30|4|18|25|3500|200|70|9|500"; done
+  echo '1000100|MODERATE|com.example.heavy|1000|200|10|10|0|200|5|20|30|4|18|25|1000|400|300|9|500'
+  echo '1000200|MODERATE|com.example.heavy|1000|150|10|10|0|150|5|20|30|4|18|25|1000|300|200|9|500'
+} > "$T/bu/jank_detail.tsv"
+printf '# h\n1000500|2026-01-01T14:03:20|active|MODERATE|100|0|0|5|4000|60|60|0|0|0|0|com.example.chat|-\n1000600|2026-01-01T14:05:00|active|MODERATE|100|0|0|5|1000|500|500|0|0|0|0|com.example.chat|-\n' > "$T/bu/jank_trace.tsv"
+bw="$(LK_OUT_DIR="$T/bu" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$bw" | grep -F 'com.example.chat in MODERATE: one interval at 14:05 carried most of the frames with GPU work over a 60 Hz frame (400 of 420); across the other intervals: its UI thread was slow: CPU work inside the app' >/dev/null || f "a one-interval burst is not named: $bw"
+printf '%s\n' "$bw" | grep 'com.example.chat in MODERATE:.*its ceiling in this state' >/dev/null && f "a one-interval burst still blames the GPU ceiling: $bw"
+printf '%s\n' "$bw" | grep -F 'com.example.even in MODERATE: GPU work over a 60 Hz frame in enough of all its frames' >/dev/null || f "GPU work spread over the intervals lost its verdict: $bw"
+printf '%s\n' "$bw" | grep -F 'com.example.heavy in MODERATE: GPU work over a 60 Hz frame in enough of all its frames' >/dev/null || f "a burst over GPU-bound intervals lost its verdict: $bw"
+rm -f "$T/bu/jank_trace.tsv"
+bw="$(LK_OUT_DIR="$T/bu" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$bw" | grep -F 'com.example.chat in MODERATE: one interval carried most of the frames with GPU work over a 60 Hz frame (400 of 420); across the other intervals:' >/dev/null || f "a burst without a smoothness row to take the time from: $bw"
+touch "$T/bu/_full_day_report.txt"
+bd="$(sh "$DG" "$T/bu" 2>/dev/null | grep '^jwhy')"
+printf '%s\n' "$bd" | grep -q '^jwhy	pkg=com.example.chat	state=MODERATE	frames=21000	janky=800	ui=200	draw=400	gn=21000	g8=1100	g16=420	.*	cause=gpu_burst	rest=ui	burst_epoch=1000600$' || f "digest burst row: $bd"
+printf '%s\n' "$bd" | grep -q '^jwhy	pkg=com.example.even	.*	cause=gpu$' || f "digest even row: $bd"
+printf '%s\n' "$bd" | grep -q '^jwhy	pkg=com.example.heavy	.*	cause=gpu$' || f "digest heavy row: $bd"
 # Field log 16729's own rows (tests/fixtures/logkit): 1244 of 31646 GPU-timed frames over 8 ms
 # against 1006 late ones - the report printed GPU>=8ms 100%; it is 4% of all frames.
 mkdir -p "$T/fld"; cp "$ROOT/tests/fixtures/logkit/field16729_jank_detail.tsv" "$T/fld/jank_detail.tsv"

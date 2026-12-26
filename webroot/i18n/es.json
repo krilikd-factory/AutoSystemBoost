@@ -2779,6 +2779,7 @@
   "lr_jwhy_c_draw": "El RenderThread emitió lentamente los comandos de dibujo: la parte de CPU del dibujo.",
   "lr_jwhy_c_few": "Muy pocos fotogramas tardíos para un veredicto.",
   "lr_jwhy_c_gpu": "En la mayoría, el trabajo de la GPU por sí solo tardó más que un fotograma: el límite es la GPU o su techo en este estado.",
+  "lr_jwhy_c_gpu_burst": "La mayoría de los fotogramas con trabajo largo de la GPU cayó en un solo intervalo a las {t}. En los demás intervalos: {rest}",
   "lr_jwhy_c_gpu8": "En la mayoría, la GPU cabe en un fotograma de 60 Hz pero no en uno de 120 Hz.",
   "lr_jwhy_c_other": "Ni la GPU ni el hilo de UI: la app o el compositor marcaron el ritmo de estos fotogramas, y un techo de frecuencia no lo cambia.",
   "lr_jwhy_c_ui": "El hilo de UI de la app fue lento: trabajo de CPU dentro de la propia app.",

@@ -2779,6 +2779,7 @@
   "lr_jwhy_c_draw": "Der RenderThread gab die Zeichenbefehle langsam ab: die CPU-Seite des Zeichnens.",
   "lr_jwhy_c_few": "Zu wenige verspätete Frames für ein Urteil.",
   "lr_jwhy_c_gpu": "Bei den meisten brauchte die GPU-Arbeit allein länger als ein Frame: die GPU oder ihre Obergrenze in diesem Zustand begrenzt.",
+  "lr_jwhy_c_gpu_burst": "Die meisten Frames mit langer GPU-Arbeit fielen in ein einziges Intervall um {t}. In den übrigen Intervallen: {rest}",
   "lr_jwhy_c_gpu8": "Bei den meisten passt die GPU in einen 60-Hz-Frame, aber nicht in einen 120-Hz-Frame.",
   "lr_jwhy_c_other": "Weder die GPU noch der UI-Thread: die App oder der Compositor hat diese Frames selbst getaktet, und eine Taktobergrenze ändert daran nichts.",
   "lr_jwhy_c_ui": "Der UI-Thread der App war langsam: CPU-Arbeit in der App selbst.",

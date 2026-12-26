@@ -2591,6 +2591,7 @@
   "lr_jwhy_c_draw": "The RenderThread was slow issuing draw commands: the CPU side of drawing.",
   "lr_jwhy_c_few": "Too few late frames for a verdict.",
   "lr_jwhy_c_gpu": "The GPU work alone took longer than a frame in most of them: the GPU, or its ceiling in this state, is the limit.",
+  "lr_jwhy_c_gpu_burst": "One interval at {t} carried most of the frames with long GPU work. In the other intervals: {rest}",
   "lr_jwhy_c_gpu8": "The GPU fits a 60 Hz frame but not a 120 Hz one in most of them.",
   "lr_jwhy_c_other": "Neither the GPU nor the UI thread: the app or the compositor paced these frames, and a clock ceiling does not change that.",
   "lr_jwhy_c_ui": "The app's UI thread was slow: CPU work inside the app.",

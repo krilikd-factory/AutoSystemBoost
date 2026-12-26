@@ -2779,6 +2779,7 @@
   "lr_jwhy_c_draw": "RenderThread 发出绘制命令慢：绘制的 CPU 部分。",
   "lr_jwhy_c_few": "延迟帧太少，无法得出结论。",
   "lr_jwhy_c_gpu": "其中大多数仅 GPU 工作就超过一帧：瓶颈是 GPU 或其在该状态下的上限。",
+  "lr_jwhy_c_gpu_burst": "GPU 耗时长的帧大多集中在 {t} 的一个区间内。其余区间：{rest}",
   "lr_jwhy_c_gpu8": "其中大多数 GPU 能在 60 Hz 一帧内完成，但在 120 Hz 一帧内不行。",
   "lr_jwhy_c_other": "既不是 GPU 也不是 UI 线程：这些帧的节奏由应用或合成器自己决定，频率上限无法改变。",
   "lr_jwhy_c_ui": "应用的 UI 线程慢：应用自身内部的 CPU 工作。",

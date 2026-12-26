@@ -27319,7 +27319,7 @@ function parseLogReport(txt) {
          over a frame, a slow UI thread, slow draw commands, or none of these (pacing). */
       if (kv.pkg && kv.state) d.jwhys.push({ pkg: kv.pkg, state: kv.state, frames: +kv.frames || 0, janky: +kv.janky || 0,
         ui: +kv.ui || 0, draw: +kv.draw || 0, gn: +kv.gn || 0, g8: +kv.g8 || 0, g16: +kv.g16 || 0,
-        mhz: kv.mhz || '-', cause: kv.cause || 'unknown' });
+        mhz: kv.mhz || '-', cause: kv.cause || 'unknown', rest: kv.rest || '', burst: kv.burst_epoch || '' });
     } else if (tag === 'hz') {
       if (kv.mode) d.hzs.push({ mode: kv.mode, share: +kv.share || 0, ma: +kv.ma || 0 });
     } else if (tag === 'btdrop') {
@@ -28003,6 +28003,15 @@ function logReportJwhyCause(w) {
     unknown: 'Android kept no GPU times for this app.',
     few: 'Too few late frames for a verdict.'
   };
+  /* One interval carried the frames with long GPU work (a split-screen burst, a first render):
+     it is named with its time, followed by what the other intervals say. This is never the
+     wording that points at the state's GPU ceiling. */
+  if (w.cause === 'gpu_burst') {
+    const rc = fb[w.rest] && w.rest !== 'gpu' ? w.rest : 'few';
+    const bt = /^\d+$/.test(String(w.burst || '')) ? new Date(+w.burst * 1000) : null, p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return logReportT('lr_jwhy_c_gpu_burst', 'One interval at {t} carried most of the frames with long GPU work. In the other intervals: {rest}',
+      { t: bt ? p2(bt.getHours()) + ':' + p2(bt.getMinutes()) : '—', rest: T('lr_jwhy_c_' + rc, fb[rc]) });
+  }
   const c = fb[w.cause] ? w.cause : 'unknown';
   return T('lr_jwhy_c_' + c, fb[c]);
 }

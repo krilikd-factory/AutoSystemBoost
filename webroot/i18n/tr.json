@@ -2779,6 +2779,7 @@
   "lr_jwhy_c_draw": "RenderThread çizim komutlarını yavaş gönderdi: çizimin CPU tarafı.",
   "lr_jwhy_c_few": "Karar için çok az geç kare var.",
   "lr_jwhy_c_gpu": "Çoğunda yalnızca GPU işi bir kareden uzun sürdü: sınır GPU ya da bu durumdaki tavanı.",
+  "lr_jwhy_c_gpu_burst": "Uzun GPU işi olan karelerin çoğu {t} civarındaki tek bir aralığa düştü. Diğer aralıklarda: {rest}",
   "lr_jwhy_c_gpu8": "Çoğunda GPU 60 Hz kareye sığıyor ama 120 Hz kareye sığmıyor.",
   "lr_jwhy_c_other": "Ne GPU ne UI iş parçacığı: bu karelerin temposunu uygulama ya da birleştirici kendisi belirledi ve bir frekans tavanı bunu değiştirmez.",
   "lr_jwhy_c_ui": "Uygulamanın UI iş parçacığı yavaştı: uygulamanın kendi içindeki CPU işi.",

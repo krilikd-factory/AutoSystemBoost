@@ -1924,14 +1924,16 @@ lk_emit_jank_summary() {
 lk_emit_jank_why() {
   _jd="$LK_OUT_DIR/jank_detail.tsv"
   [ -s "$_jd" ] || return 0
-  awk -F'|' '
+  awk -F'|' -v JT="$LK_OUT_DIR/jank_trace.tsv" '
     /^#/ { next }
     NF < 20 || $4 !~ /^[0-9]+$/ || $4 + 0 == 0 { next }
     {
       k = $3 SUBSEP $2
       if (!(k in fr)) ord[++n] = k
-      fr[k] += $4; jk[k] += $5; ui[k] += $6; dr[k] += $7
-      if ($16 + 0 > 0 && $17 ~ /^[0-9]+$/ && $18 ~ /^[0-9]+$/) { gn[k] += $16; g8[k] += $17; g16[k] += $18 }
+      fr[k] += $4; jk[k] += $5; ui[k] += $6; dr[k] += $7; ni[k]++
+      if ($16 + 0 > 0 && $17 ~ /^[0-9]+$/ && $18 ~ /^[0-9]+$/) { gn[k] += $16; g8[k] += $17; g16[k] += $18
+        # The interval with the most frames over a 60 Hz frame of GPU work, for the burst check.
+        if ($18 + 0 > mx16[k] + 0) { mx16[k] = $18; mxf[k] = $4; mxj[k] = $5; mxu[k] = $6; mxd[k] = $7; mxgn[k] = $16; mxg8[k] = $17; mxe[k] = $1 } }
       if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
       if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
       if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
@@ -1942,19 +1944,42 @@ lk_emit_jank_why() {
     # over a frame "explains" the late frames only when that share of all frames, applied to
     # the frames drawn, is at least 40% of the late count. Dividing the all-frame histogram
     # by the late count printed GPU>=8ms 100% for every app.
-    function gpu_explains(c, k) { return gn[k] > 0 && c * fr[k] * 100 >= jk[k] * gn[k] * 40 }
-    function cause(k,   j) {
-      j = jk[k]
+    function gpu_explains(c, f, j, g) { return g > 0 && c * f * 100 >= j * g * 40 }
+    # f frames, j late ones, u slow UI, d slow draw, g frames with GPU timing, e8/e16 of them
+    # with 8/16 ms or more of GPU work.
+    function cause_of(f, j, u, d, g, e8, e16) {
       if (j < 30) return "few"
-      if (gpu_explains(g16[k], k)) return "gpu"
-      if (ui[k] * 100 >= j * 40) return "ui"
+      if (gpu_explains(e16, f, j, g)) return "gpu"
+      if (u * 100 >= j * 40) return "ui"
       # The RenderThread also waits for the GPU inside "slow draw": where a fifth of all frames
       # carry 8 ms or more of GPU work, the GPU is named, not the CPU side of drawing.
-      if (g8[k] * 5 >= gn[k] && gpu_explains(g8[k], k)) return "gpu8"
-      if (dr[k] * 100 >= j * 40) return "draw"
-      if (gpu_explains(g8[k], k)) return "gpu8"
-      if (gn[k] == 0) return "unknown"
+      if (e8 * 5 >= g && gpu_explains(e8, f, j, g)) return "gpu8"
+      if (d * 100 >= j * 40) return "draw"
+      if (gpu_explains(e8, f, j, g)) return "gpu8"
+      if (g == 0) return "unknown"
       return "other"
+    }
+    # The totals of an app in a state pool every interval, so one heavy interval (a split-screen
+    # burst, a first render) can carry the whole GPU verdict and point at the GPU ceiling of the
+    # state. When a single interval holds half or more of the frames over a 60 Hz frame of GPU
+    # work and the rest of the intervals do not give "gpu" without it, the cause is that burst;
+    # rest[k] keeps what the other intervals say. One interval alone is still the plain verdict.
+    function cause(k,   c, r) {
+      c = cause_of(fr[k], jk[k], ui[k], dr[k], gn[k], g8[k], g16[k])
+      if (c == "gpu" && ni[k] >= 2 && mx16[k] * 2 >= g16[k]) {
+        r = cause_of(fr[k] - mxf[k], jk[k] - mxj[k], ui[k] - mxu[k], dr[k] - mxd[k], gn[k] - mxgn[k], g8[k] - mxg8[k], g16[k] - mx16[k])
+        if (r != "gpu") { rest[k] = r; return "gpu_burst" }
+      }
+      return c
+    }
+    function verdict(c) {
+      if (c == "gpu") return "GPU work over a 60 Hz frame in enough of all its frames to account for at least 40% of the late ones: the GPU, or its ceiling in this state, is the limit"
+      if (c == "ui") return "its UI thread was slow: CPU work inside the app"
+      if (c == "draw") return "its RenderThread was slow issuing draw commands: the CPU side of drawing"
+      if (c == "gpu8") return "the GPU fits a 60 Hz frame but not a 120 Hz one in enough of all its frames to account for at least 40% of the late ones"
+      if (c == "other") return "neither the GPU nor the UI thread: the app or the compositor paced these frames, which a clock ceiling does not change"
+      if (c == "unknown") return "Android kept no GPU times for this app"
+      return ""
     }
     function share(a, b,   v) { if (b <= 0) return "-"; v = 100.0 * a / b; if (v > 100) v = 100; return sprintf("%.0f%%", v) }
     function level(k,   x, z, best, bv) {
@@ -1977,13 +2002,12 @@ lk_emit_jank_why() {
           (gw[k] > 0 ? sprintf("%d ms", gp[k] / gw[k] + 0.5) : "-"), (fw[k] > 0 ? sprintf("%d ms", fp[k] / fw[k] + 0.5) : "-"), level(k)
         shown++
         c = cause(k)
-        if (c == "gpu") v = "GPU work over a 60 Hz frame in enough of all its frames to account for at least 40% of the late ones: the GPU, or its ceiling in this state, is the limit"
-        else if (c == "ui") v = "its UI thread was slow: CPU work inside the app"
-        else if (c == "draw") v = "its RenderThread was slow issuing draw commands: the CPU side of drawing"
-        else if (c == "gpu8") v = "the GPU fits a 60 Hz frame but not a 120 Hz one in enough of all its frames to account for at least 40% of the late ones"
-        else if (c == "other") v = "neither the GPU nor the UI thread: the app or the compositor paced these frames, which a clock ceiling does not change"
-        else if (c == "unknown") v = "Android kept no GPU times for this app"
-        else v = ""
+        if (c == "gpu_burst") {
+          # The clock time of the burst, from the smoothness row written at the same poll.
+          if (!jtr) { jtr = 1; while ((getline l < JT) > 0) { if (l ~ /^#/) continue; split(l, jr, "|"); if (jr[2] ~ /T[0-9][0-9]:[0-9][0-9]/) hm[jr[1]] = substr(jr[2], index(jr[2], "T") + 1, 5) }; close(JT) }
+          v = verdict(rest[k]); if (v == "") v = "too few late frames for a verdict"
+          v = sprintf("one interval%s carried most of the frames with GPU work over a 60 Hz frame (%d of %d); across the other intervals: %s", ((mxe[k] in hm) ? " at " hm[mxe[k]] : ""), mx16[k], g16[k], v)
+        } else v = verdict(c)
         if (v != "") vl = vl sprintf("  %s in %s: %s\n", z[1], z[2], v)
       }
       if (vl != "") printf "%s", vl

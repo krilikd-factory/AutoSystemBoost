@@ -2779,6 +2779,7 @@
   "lr_jwhy_c_draw": "A RenderThread emitiu devagar os comandos de desenho: a parte de CPU do desenho.",
   "lr_jwhy_c_few": "Poucos quadros atrasados para um veredito.",
   "lr_jwhy_c_gpu": "Na maioria, só o trabalho da GPU levou mais que um quadro: o limite é a GPU ou seu teto neste estado.",
+  "lr_jwhy_c_gpu_burst": "A maior parte dos quadros com trabalho longo da GPU caiu num único intervalo às {t}. Nos outros intervalos: {rest}",
   "lr_jwhy_c_gpu8": "Na maioria, a GPU cabe num quadro de 60 Hz, mas não num de 120 Hz.",
   "lr_jwhy_c_other": "Nem a GPU nem a thread de UI: o app ou o compositor ditou o ritmo desses quadros, e um teto de frequência não muda isso.",
   "lr_jwhy_c_ui": "A thread de UI do app estava lenta: trabalho de CPU dentro do próprio app.",
