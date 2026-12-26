@@ -23534,6 +23534,42 @@ sh "$T/diag_dns.sh" | grep -q 'specifier=dns.google applied=mobile|hostname|dns.
 echo 'PASS private DNS N3: Wi-Fi and mobile modes, a hashed per-network exception, bad host falls back to automatic, both Stock and uninstall restore the mode and server from before ASB, the probe leaves nothing'
 )
 
+t_logkit_config_copy_private_runtime() (
+# The recorder compares governor.conf with a copy of it to log what the user changed. A tester sends
+# the capture folder, so the copy (app lists, the private DNS server) is kept out of it, and a DNS
+# server that was changed is logged without its name.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_cfgcopy.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL recorder config copy: $*" >&2; exit 1; }
+M="$T/mod"; mkdir -p "$M/config" "$T/out/.cfg_snapshot"
+printf 'some_list=com.example.app\npdns_wifi_host=none\nnet_qdisc=auto\n' > "$M/config/governor.conf"
+printf 'APP_FREEZER=0\n' > "$M/features.conf"; printf 'smart\n' > "$M/current_profile"
+cp "$M/config/governor.conf" "$T/out/.cfg_snapshot/governor"
+{ echo "LK_OUT_DIR='$T/out'; LK_MODDIR='$M'; ASB_LK_STATE_DIR='$T/state'"
+  awk '/^lk_config_watch_(init|row)\(\) \{/ { on = 1 } on { print } on && /^\}/ { on = 0 }' "$ROOT/tools/logkit/_asb_logkit_common.sh"
+  cat <<X
+lk_config_watch_init
+lk_config_watch_row
+printf 'some_list=com.example.app\npdns_wifi_host=abc123.dns.example.net\nnet_qdisc=fq\n' > "$M/config/governor.conf"
+lk_config_watch_row
+lk_config_watch_row
+printf 'some_list=com.example.app\nnet_qdisc=fq\n' > "$M/config/governor.conf"
+lk_config_watch_row
+LK_RESUME=1; printf 'some_list=com.example.app\nnet_qdisc=auto\n' > "$M/config/governor.conf"
+lk_config_watch_init
+lk_config_watch_row
+X
+} > "$T/run.sh"
+sh "$T/run.sh"
+if grep -rqE 'abc123|com\.example\.app' "$T/out"; then fail "the capture folder holds: $(grep -rnE 'abc123|com\.example\.app' "$T/out")"; fi
+[ ! -e "$T/out/.cfg_snapshot" ] || fail 'a copy from an older recorder stays in the capture folder'
+o="$(cut -d'|' -f3- "$T/out/config_changes.txt" | tail -n +2 | tr '\n' ' ')"
+[ "$o" = 'governor|pdns_wifi_host|none|hostname governor|net_qdisc|auto|fq governor|pdns_wifi_host|hostname|(removed) governor|net_qdisc|fq|auto ' ] || fail "changes: $o"
+echo 'PASS recorder config copy: kept out of the capture folder, a DNS server change logged without the name, a change over a resume still logged'
+)
+
 t_wifi_leave_dbm_n5() (
 # Plan N5: the leave level is a bounded setting and the live signal reads the connected link.
 set -eu

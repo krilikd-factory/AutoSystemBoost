@@ -4242,7 +4242,10 @@ LK_AUDIO_ROUTE="none"
 # the active profile, and writes one line per changed key with old and new values, on the
 # same epoch clock as every other trace so the two can be lined up directly.
 lk_config_watch_init() {
-  LK_CFG_SNAP="$LK_OUT_DIR/.cfg_snapshot"
+  # The copy to compare with is the whole governor.conf: app lists, the private DNS server. It stays
+  # in ASB's own directory - the capture folder is what a tester sends.
+  LK_CFG_SNAP="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/cfg_snapshot"
+  [ -d "$LK_OUT_DIR/.cfg_snapshot" ] && rm -rf "$LK_OUT_DIR/.cfg_snapshot" 2>/dev/null
   mkdir -p "$LK_CFG_SNAP" 2>/dev/null || true
   LK_CFG_MOD="${LK_MODDIR:-$(lk_resolve_moddir)}"
   if [ "${LK_RESUME:-0}" = 1 ] && [ -s "$LK_OUT_DIR/config_changes.txt" ]; then
@@ -4284,18 +4287,20 @@ lk_config_watch_row() {
     if [ ! -f "$_cwp" ]; then cp -f "$_cwf" "$_cwp" 2>/dev/null; continue; fi
     cmp -s "$_cwf" "$_cwp" 2>/dev/null && continue
     # Key-level diff, so the line says what changed rather than that something did.
+    # A DNS server is written as "hostname": the time of the change matters, the name identifies.
     awk -F= -v E="$_cwe" -v D="$_cwd" -v SRC="$_cwn" '
+      function v(k, x) { return k ~ /_host$/ && x ~ /[.]/ ? "hostname" : x }
       NR==FNR {
         if ($0 ~ /^[[:space:]]*[A-Za-z_]+=/) { k=$1; sub(/^[[:space:]]+/,"",k); old[k]=$2 }
         next
       }
       $0 ~ /^[[:space:]]*[A-Za-z_]+=/ {
         k=$1; sub(/^[[:space:]]+/,"",k)
-        if (!(k in old))      printf "%s|%s|%s|%s|(absent)|%s\n", E, D, SRC, k, $2
-        else if (old[k]!=$2)  printf "%s|%s|%s|%s|%s|%s\n",       E, D, SRC, k, old[k], $2
+        if (!(k in old))      printf "%s|%s|%s|%s|(absent)|%s\n", E, D, SRC, k, v(k, $2)
+        else if (old[k]!=$2)  printf "%s|%s|%s|%s|%s|%s\n",       E, D, SRC, k, v(k, old[k]), v(k, $2)
         seen[k]=1
       }
-      END { for (k in old) if (!(k in seen)) printf "%s|%s|%s|%s|%s|(removed)\n", E, D, SRC, k, old[k] }
+      END { for (k in old) if (!(k in seen)) printf "%s|%s|%s|%s|%s|(removed)\n", E, D, SRC, k, v(k, old[k]) }
     ' "$_cwp" "$_cwf" >> "$LK_OUT_DIR/config_changes.txt" 2>/dev/null
     cp -f "$_cwf" "$_cwp" 2>/dev/null
   done

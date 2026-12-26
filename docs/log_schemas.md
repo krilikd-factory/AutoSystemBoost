@@ -671,6 +671,7 @@ Files the recorder writes once per epoch (a new module build closes an epoch, se
 | File | Columns / keys | Notes |
 |---|---|---|
 | `settings_snapshot.tsv` | `file  key  value  stock`; `# schema=<config_schema>` header | Only values that differ from stock, plus `profile current_profile <name> -`. Package lists are written as `list:<n>`, values over 40 characters as `long:<n>`: the snapshot never holds app names. |
+| `config_changes.txt` | `epoch\|datetime\|file\|key\|old\|new` | What the user changed during the capture, one row per key. A DNS server is written as `hostname`. The copy of `governor.conf` it is compared with stays in `/data/adb/asb/logkit/cfg_snapshot`, not in the capture folder. |
 | `signal_passport.tsv` | `signal  state  source  note` | One row per signal: `cpu_temp`, `skin_temp`, `gpu_load`, `battery_current` (`unit=ua\|ma,sign=...`), `battery_voltage`, `charge_counter`, `full_capacity` (`mah=,design_mah=`), `cycles`, `refresh_rate`, `suspend_stats`, `kernel_energy`. `state` is `ok` or `missing`. |
 | `capture_goal.txt` | `goal=night\|day\|game\|check` | The goal picked in the report (`asb_debug_support.sh goal <g>`); copied into each new epoch. |
 | `tweak_events.tsv` | `time  tweak  event  value  result` | Rows of `/dev/.asb/tweak_events.tsv` (last 500) written while the capture ran: `dsp music_start_<path> <landed> ok\|fail\|skip`, `charge pause_start <temp_10x> <why>`, `charge pause_end <seconds> ok`, `maint night_run <seconds> <result>`. |
