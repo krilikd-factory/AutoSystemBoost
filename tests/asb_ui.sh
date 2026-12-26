@@ -1717,6 +1717,93 @@ node "$T/evo.js" "$T/rp.js" "$WEB" "${ASB_EVO_SHOTS:-}" || fail 'see above'
 echo 'PASS webui evolution real page: loading card alone with asbPaintYield before one read, error -> one Read again, previous data kept and marked with actions blocked, one read per entry and none per repaint, late answers dropped, <=4 basic blocks with one gate-chosen step (Stop while running, rollback never picked), commands/confirmations unchanged, everything else in folds, hostile text inert, shared section geometry, 320-400 px x RU/EN/AR x dark/light x solid/glass (host Chromium, not ColorOS WebView)'
 )
 
+t_webui_zygisk_scroll_keep_runtime() (
+# A user's report (26.12): moving a switch on the Smart card of the Zygisk page threw the page to
+# its bottom. The page is rebuilt after each action and a new card off the screen stands in at
+# 320px, so cards above that are really taller let the same scroll land far below. On the REAL
+# index.html in Chromium, with a finger's scroll down to the card:
+#  - each of the three switches stays under the finger (2px) at once and after the page settles;
+#  - the same in a right-to-left language with the page zoomed, and with a list opened above;
+#  - "Read the evidence again" (loading card, then the page) comes back to the same place;
+#  - a page opened again starts at the top.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui zygisk scroll keep: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui zygisk scroll keep: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/zk.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+async function one(lang, zoom) {
+  const s = await rp.open(WEB, { lang, width: 412, height: 850 }), p = s.p, who = lang + (zoom === 1 ? '' : ' zoom ' + zoom);
+  await p.evaluate(([zoom]) => {
+    if (zoom !== 1) document.body.style.zoom = zoom;
+    window._st = { budget: 1, data: 1, learn: 1 };
+    window._s7 = () => 'version=1\nauto_budget=' + _st.budget + '\nauto_data=' + _st.data + '\nprofile=smart\nevidence_age=-1\nusage=ok\nledger=1';
+    window._nc = () => 'learn=' + _st.learn + '\nunplug_samples=0';
+    runBatch = async l => {
+      const o = {};
+      for (const [k, c] of l) {
+        const m = k === 'act' && /'?(budget|data|learn)'? '?(on|off)'?\s*$/.exec(c);
+        if (m) _st[m[1]] = m[2] === 'on' ? 1 : 0;
+        o[k] = { errno: 0, stdout: k === 'act' ? 'result=ok' : k === 's7' ? _s7() : k === 'nc' ? _nc() : '' };
+      }
+      return o;
+    };
+    /* The guard and engine cards as tall as on a phone with many apps, with one list to open. */
+    ['zygiskGuardCard', 'zygiskLinkCard'].forEach(n => { const f = window[n]; window[n] = function () {
+      const c = f(), t = document.createElement('div'), d = document.createElement('details'); t.style.height = '900px';
+      d.className = 'tst-list'; d.innerHTML = '<summary>list</summary><div style="height:240px"></div>'; c.appendChild(t); c.appendChild(d); return c; }; });
+    zygiskPageLoad = async function () {};
+    openZygiskPage();
+    window._asbZygiskLinkData = { sections: { zygisk_observer: { enabled: '1' } } };
+    _zyS7 = smart7Parse(_s7(), _nc()); zygiskPageRender(_asbZygiskLinkData);
+  }, [zoom]);
+  await p.waitForTimeout(600);
+  const down = async () => {
+    for (let i = 0; i < 60; i++) {
+      const t = await p.evaluate(() => { const c = _el('zy-s7').getBoundingClientRect().top; if (c > 160) _el('zygiskPage').scrollBy(0, Math.min(200, c - 140)); return c; });
+      await p.waitForTimeout(25); if (t <= 160) break;
+    }
+    await p.waitForTimeout(250);
+  };
+  const seg = (n, tap) => p.evaluate(([n, tap]) => {
+    const row = document.querySelectorAll('#zy-s7 .cfg-seg')[n], b = row && [...row.querySelectorAll('button')];
+    if (!b || b.length !== 2) return null;
+    if (tap) { const off = b.find(x => !x.classList.contains('on')); off.focus(); off.click(); }
+    return row.getBoundingClientRect().top;
+  }, [n, tap]);
+  const stays = async (n, what) => {
+    const a = await seg(n, false), was = JSON.stringify(await p.evaluate(() => _st));
+    chk(a !== null && a > 60 && a < 850, who + ': the switch ' + n + ' is not on the screen before the tap: ' + a);
+    await seg(n, true);
+    for (const w of [80, 200, 700]) { await p.waitForTimeout(w); const b = await seg(n, false); chk(b !== null && Math.abs(a - b) <= 2, who + ': ' + what + ' ' + n + ' moved from ' + a + ' to ' + b); }
+    chk(JSON.stringify(await p.evaluate(() => _st)) !== was, who + ': the tap on switch ' + n + ' did nothing');
+  };
+  await down();
+  chk(await p.evaluate(() => _el('zy-engine').offsetHeight) > 900, who + ': the cards above are not taller than their stand-in');
+  for (const n of [0, 1, 2, 0]) await stays(n, 'switch');
+  /* A list opened in the card above closes with the repaint. */
+  await p.evaluate(() => { document.querySelector('#zy-engine .tst-list').open = true; }); await p.waitForTimeout(150); await down();
+  await stays(1, 'switch under an opened list');
+  /* Refresh: the loading card, then the page again. */
+  const a = await seg(0, false);
+  await p.evaluate(() => { const d = _asbZygiskLinkData; zygiskPageRender(null); setTimeout(() => zygiskPageRender(d), 200); });
+  await p.waitForTimeout(700); const b = await seg(0, false);
+  chk(b !== null && Math.abs(a - b) <= 2, who + ': a refresh moved the page from ' + a + ' to ' + b);
+  await p.evaluate(() => { const d = _asbZygiskLinkData; closeZygiskPage(); openZygiskPage(); zygiskPageRender(d); }); await p.waitForTimeout(500);
+  chk(await p.evaluate(() => _el('zygiskPage').scrollTop) === 0, who + ': an opened page does not start at the top');
+  chk(!s.errs.length, who + ': page errors ' + s.errs.join(' | '));
+  await s.close();
+}
+(async () => { await one('ru', 1); await one('ar', 0.9); process.exit(bad ? 1 : 0); })().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
+JS
+node "$T/zk.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui zygisk scroll keep: the switches of the Smart card stay under the finger with tall cards above (RU, AR zoomed), under an opened list and after a refresh; an opened page starts at the top'
+)
+
 t_webui_evolution_autopilot_runtime() (
 # Evolution plan E22/E23 (test58): the one screen on the REAL index.html in Chromium.
 #  - on top, one card of exactly four rows (now / missing / last decision / mode) built from the
@@ -10034,6 +10121,7 @@ let runOut = null;
 async function run(c) { if (!_el('deviceMeta').hidden) throw new Error('device actions visible during collection'); log.push('run:' + _el('deviceStatus').textContent); return runOut; }
 function runAsync(c, o) { return run(c); }   /* webui-perf P4: the spawn path, modelled as the exec fallback */
 async function asbPaintYield() { log.push('yield'); }
+function asbPageKeep() { return function () {}; }
 const MD = "/mod"; const window = {};
 JS
   for fn in deviceInfoCacheGet deviceInfoCacheSet deviceInfoStamp asbDeviceInfoLoad lvMonCacheRom wlManualParse wlManualTime wlManualState wlManualOthers; do
@@ -14422,6 +14510,8 @@ eval(grab('asbPageJumpActive'));
 eval(grab('asbPageJumpWatch'));
 eval(grab('asbPageJump'));
 eval(grab('asbCosmicLoading'));
+global.asbOwnScroll=function () {};
+eval(grab('asbPageKeep'));
 eval(grab('zygiskPageRender'));
 const chk=(c,m)=>{ if(!c) throw new Error(m); };
 const navs=()=>body.children.filter(c=>String(c.className).split(/\s+/).includes('zy-page-nav'));

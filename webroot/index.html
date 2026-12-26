@@ -3087,13 +3087,8 @@ html[data-asb-theme="light"] .smart-banner-pill.we { color: #007c63; background:
    the bottom of the viewport the way it does on the main and monitor pages, where the
    content fits. Matching the spacing is what makes it look consistent; pinning it would
    put it in the middle of a scrolled page. */
-/* Same rule as the other pages: margin-top: auto.
- *
- * I had set this to 0 on the theory that a scrolling page cannot pin the link to the
- * viewport bottom. True while the list is long - but a category with six cards is short,
- * and there margin-top: 0 parks the link right under the last card while the main and
- * monitor pages put it at the bottom. auto is correct in both cases: it pushes to the
- * bottom when there is room and follows the content when there is not. */
+/* As on the other pages: auto pushes the link to the bottom of a short category and follows a
+ * long one. */
 /* The monitor page says only margin-top: auto and inherits its padding from the base rule.
    This one restated the padding as well - the same 24px, so it looked harmless, but it
    meant the two pages were following different rules that merely agreed. They now follow
@@ -3956,14 +3951,7 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
    * state change does not move the text by turning a square into a pill. */
   border-radius: 11px;
   transition: background 0.22s ease, box-shadow 0.22s ease, opacity 0.2s ease;
-  /*
-   * Buttons share the width instead of each demanding its own.
-   *
-   * min-width: 0 is the part that matters: a flex item defaults to min-width: auto, which
-   * means "never smaller than my text", and that is why the segment could not shrink no
-   * matter what the container allowed. With it, four options divide the row evenly and a
-   * long label wraps inside its own button rather than pushing the others off the card.
-   */
+  /* Buttons share the width: min-width: 0 lets a long label wrap inside its own button. */
   flex: 1 1 auto;
   min-width: 0;
   text-align: center;
@@ -4878,14 +4866,7 @@ html[data-asb-theme="light"] .kernel-state.bad { color:#b3261e; }
    compositor still clips the last pixels at curved corners. A symmetric 14px rail avoids
    that false zero without changing the sheet's own one-pixel border thickness. */
 .cfg-profile-modal { position: fixed; z-index: 1400; inset: 0; display: flex;
-  /* Centred, not bottom-anchored.
-   *
-   * A bottom sheet has to fight the gesture bar for its last few pixels - that is what put
-   * its rounded corners off screen and made them look cut. Centring removes the conflict
-   * entirely: the safe-area padding still applies, but nothing is pressed against it.
-   *
-   * It also matches the reset dialog, which was already centred, so the two no longer
-   * behave differently for no visible reason. */
+  /* Centred like the reset dialog: a bottom sheet loses its rounded corners to the gesture bar. */
   -webkit-backdrop-filter:none; backdrop-filter:none;
   align-items: center; justify-content: center; box-sizing: border-box;
     padding: 0 max(14px, env(safe-area-inset-right, 0px))
@@ -5643,22 +5624,9 @@ html[data-asb-theme="light"] .tg-link-sub { color:var(--text-secondary) !importa
   z-index: 200;
   display: flex;
   align-items: stretch;
-  /* Own background, not --surface.
-   *
-   * --surface is rgba(255,255,255,0.04) - a white wash meant to lift a panel off the
-   * page. Over the pure black background that reads as grey, and on a floating bar with
-   * nothing behind it the effect is stronger than on an inline card.
-   *
-   * A near-black with its own slight lift keeps the bar distinct from the page without
-   * looking washed out; the light theme keeps --surface, where the wash does its job. */
+  /* Own near-black, not --surface: that white wash reads as grey over pure black. */
   background:
-    /* Half the wash of the status pill, over pure black.
-     *
-     * The pill sits on a page background that is already lifted, so 0.08 reads as a hint
-     * of colour there. The bar sits on #000 with nothing behind it, where the same value
-     * reads as grey - the eye judges it against the black around it, not against the
-     * value it was copied from. Halving keeps the green edge and the gradient direction
-     * while letting the bar stay black. */
+    /* Half the wash of the status pill: over #000 the same value reads as grey. */
     var(--cap-wash),
     var(--tabbar-bg, #000000);
   border: 1px solid var(--cap-edge);
@@ -5667,14 +5635,7 @@ html[data-asb-theme="light"] .tg-link-sub { color:var(--text-secondary) !importa
   /* The inner top line is the lit edge a raised surface has; with the outer shadow it is
    * what separates the bar from cards scrolling underneath without any blur. */
   box-shadow: var(--cap-shadow);
-  /* No backdrop blur.
-   *
-   * Blur samples whatever is behind the element and mixes it in. Against a bar pinned to
-   * the bottom edge there was rarely anything there; a floating bar hovers over the page
-   * content, so the light cards underneath bled through and washed it to grey.
-   *
-   * The base is opaque now, which makes the blur invisible anyway - and dropping it
-   * saves a compositor pass on every scroll frame. */
+  /* No backdrop blur: the base is opaque, and it costs a compositor pass on every scroll frame. */
 }
 
 .asb-tab {
@@ -31099,11 +31060,36 @@ function zygiskHero(d) {
   wrap.appendChild(hero); if (on) wrap.appendChild(grid);
   return wrap;
 }
+/* A new card off the screen stands in at 320px, so after a repaint the old scroll landed screens
+ * below the tapped switch. The new cards are laid out in full for a moment, and the tapped switch
+ * (else its card, else the first card on screen) goes back to its place; a loading card in between
+ * does not lose it. */
+function asbPageKeep(page, body) {
+  const all = function (n, s) { return n && n.querySelectorAll ? Array.from(n.querySelectorAll(s)) : []; };
+  const sel = '.lgr-sec[id],section[id]', seg = '.cfg-seg', top = function (c) { return c.getBoundingClientRect().top; };
+  const cards = all(body, sel);
+  if (cards.length || !body.querySelectorAll) {
+    const has = function (c) { return c.contains(document.activeElement); };
+    const on = cards.filter(function (c) { const r = c.getBoundingClientRect(); return r.bottom > 60 && r.top < window.innerHeight; });
+    const a = on.filter(has).pop() || on[0], i = all(a, seg).findIndex(has);
+    page._asbKeep = { y: page.scrollTop, id: a && a.id, i: i, top: a && top(all(a, seg)[i] || a) };
+  }
+  return function () {
+    const k = page._asbKeep, now = all(body, sel);
+    if (!k || !(k.y > 0)) return;
+    now.forEach(function (c) { c.style.contentVisibility = 'visible'; });
+    asbOwnScroll(); page.scrollTop = k.y;
+    const a = k.id && _el(k.id);
+    if (a) page.scrollTop += (top(all(a, seg)[k.i] || a) - k.top) / (page.getBoundingClientRect().width / page.offsetWidth || 1);
+    /* Once drawn, a card's real height is remembered. */
+    setTimeout(function () { asbOwnScroll(); now.forEach(function (c) { c.style.contentVisibility = ''; }); }, 120);
+  };
+}
 function zygiskPageRender(d, state) {
   const page = _el('zygiskPage'); asbPageJumpClear(page);
   const body = _el('zygiskBody');
   if (!body) return;
-  const y = _el('zygiskPage') ? _el('zygiskPage').scrollTop : 0;
+  const keep = asbPageKeep(page, body);
   body.textContent = '';
   if (!d || !d.sections || !d.sections.zygisk_observer) {
     if (state === 'error') {
@@ -31142,7 +31128,7 @@ function zygiskPageRender(d, state) {
     const s7Off = smart7Card(); s7Off.id = 'zy-s7'; body.appendChild(s7Off);
     const evoOff = evolutionCard(); evoOff.id = 'zy-evo'; body.appendChild(evoOff);
     zyCompact(body);
-    if (_el('zygiskPage') && y) _el('zygiskPage').scrollTop = y;
+    keep();
     return;
   }
   body.appendChild(asbPageJump([
@@ -31181,7 +31167,7 @@ function zygiskPageRender(d, state) {
   body.appendChild(apps);
   const evidence = zygiskEvidenceCard(d); evidence.id = 'zy-evidence'; body.appendChild(evidence);
   zyCompact(body);
-  if (_el('zygiskPage') && y) _el('zygiskPage').scrollTop = y;
+  keep();
 }
 /* Long Zygisk explanations open only on demand; controls and current values stay visible.
  * Lists of more than four rows still show three with a bounded "show more" action. */
@@ -32650,7 +32636,7 @@ function openZygiskPage() {
   _zygiskOpen = true;
   asbNavAnimMark();
   p.setAttribute('aria-hidden', 'false');
-  p.scrollTop = 0;
+  p.scrollTop = 0; p._asbKeep = null;
   document.body.classList.add('live-active', 'zygisk-active');
   asbTabbarVisibility();
   p.classList.add('open');
@@ -32901,7 +32887,7 @@ function openDevicePage() {
   _deviceOpen = true;
   asbNavAnimMark();
   p.setAttribute('aria-hidden', 'false');
-  p.scrollTop = 0;
+  p.scrollTop = 0; p._asbKeep = null;
   document.body.classList.add('live-active', 'device-active');
   asbTabbarVisibility();
   /* Navigation never performs another collection when the splash already supplied a usable
@@ -33060,7 +33046,7 @@ async function asbDeviceInfoLoad() {
     status.classList.remove('dev-status-old');
     body.classList.remove('lv-stale');
   }
-  const scrollY = page ? page.scrollTop : 0;
+  const keep = page && !background ? asbPageKeep(page, body) : null;
   try {
     const cache = background || body.dataset.devShown === '1' ? null : deviceInfoCacheGet();
     const cd = cache ? parseDeviceInfo(cache.raw) : null;
@@ -33105,6 +33091,7 @@ async function asbDeviceInfoLoad() {
       }
       return;
     }
+    if (prevShown && page) asbPageKeep(page, body);
     if (!prevShown || (r && r.errno === 0 && d.count)) body.textContent = '';
     if (!r || r.errno !== 0 || !d.count) {
       if (prev) {
@@ -33143,7 +33130,7 @@ async function asbDeviceInfoLoad() {
       status.textContent = T('dev_facts_status', '%s facts').replace('%s', String(shown));
     }
     prev = null;
-    if (page && scrollY) page.scrollTop = scrollY;
+    if (keep) keep();
   } finally {
     if (!background) {
       if (asbDeviceInfoLoad.busySeq === seq) asbDeviceInfoLoad.busySeq = 0;
@@ -33295,9 +33282,9 @@ function deviceLsposedCollect(d) {
       d.sections.lsposed_hooks = got.sections.lsposed_hooks;
       window._asbDeviceInfoRaw = (window._asbDeviceInfoRaw || '').split('\n').filter(function (l) { return l.indexOf('D\tlsposed_hooks\t') !== 0; })
         .concat(runText(r).split('\n').filter(function (l) { return l.indexOf('D\tlsposed_hooks\t') === 0; })).join('\n');
-      const page = _el('devicePage'), y = page ? page.scrollTop : 0;
+      const page = _el('devicePage'), keep = page ? asbPageKeep(page, _el('deviceBody')) : null;
       deviceInfoRender(d);
-      if (page) page.scrollTop = y;
+      if (keep) keep();
     } else {
       btn.disabled = false;
       btn.textContent = T('dev_lsposed_collect', 'Collect hook evidence');
