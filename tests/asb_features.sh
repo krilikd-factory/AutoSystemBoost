@@ -5036,6 +5036,8 @@ held() { reset; printf '0|916481|%s\n' "$1" > "$SAVE"; echo "$NR_OFF" > "$MASK"
          if [ -n "$2" ]; then echo $(( $(date +%s) - $2 )) > "$T/st/lte_screenoff.since"; else rm -f "$T/st/lte_screenoff.since"; fi; }
 N="$T/st/lte_screenoff.offneed"
 rm -f "$N"
+# A stay is never longer than the uptime: a machine started minutes ago would cut the ones here.
+echo "100000.0 1.0" > "$T/up"; export ASB_LTE_UPTIME_FILE="$T/up"
 held off 20; sh "$L" screen_on
 [ "$(need)" = 2 ] || f "a 20 s stay did not double the windows (got $(need))"
 grep -q 'off: LTE lasted 2[0-9]s - the next screen-off switch waits for 2 windows with data' "$T/st/lte_screenoff.log" || f "the longer wait is not logged"
@@ -5050,6 +5052,9 @@ held light 20; echo net_lte_light=0 >> "$T/mod/config/governor.conf"; sh "$L" sc
 [ -f "$N" ] && f "a light-traffic record changed the screen-off wait"
 held off 20; sh "$L" restore; [ -f "$N" ] && f "a restore not caused by the screen changed the wait"
 held off ''; sh "$L" screen_on; [ -f "$N" ] && f "a stay without a start time was taken for a short one"
+echo "60.0 1.0" > "$T/up"; held off 900; sh "$L" screen_on
+[ ! -f "$SAVE" ] && [ ! -f "$N" ] || f "a record from before a reboot was taken for a short stay"
+echo "100000.0 1.0" > "$T/up"
 # The timer: with two windows asked for, one busy window is not enough, and a quiet one between
 # two busy ones does not start the count again.
 reset; echo 2 > "$N"; b=1000000; rx $b

@@ -530,14 +530,15 @@ do_restore() {   # $1 = screen when the screen coming on is what ended the stay
   if [ "$_now" = "$_orig" ]; then
     rm -f "$SAVE"
     _t0="$(cat "$SINCE" 2>/dev/null)"; rm -f "$SINCE"
-    case "$_t0" in ''|*[!0-9]*) _dt=0 ;; *) _dt=$(( $(date +%s) - _t0 )); [ "$_dt" -lt 0 ] && _dt=0 ;; esac
+    case "$_t0" in ''|*[!0-9]*) _dt=0 ;; *) _dt=$(( $(date +%s) - _t0 )); [ "$_dt" -lt 0 ] && { _dt=0; _t0=""; } ;; esac
     # A record carried over a reboot would count the hours the phone was off (OP15 14.12: 38 h of LTE in a 19 h log).
-    _up="$(cut -d. -f1 /proc/uptime 2>/dev/null)"
-    case "$_up" in ''|*[!0-9]*) : ;; *) [ "$_dt" -gt "$_up" ] && _dt="$_up" ;; esac
+    # Its length is unknown then, so it is no sign of a short stay below either.
+    _up="$(cut -d. -f1 "$UPTIMEF" 2>/dev/null)"
+    case "$_up" in ''|*[!0-9]*) : ;; *) [ "$_dt" -gt "$_up" ] && { _dt="$_up"; _t0=""; } ;; esac
     _stats_add 0 1 "$_dt"
     _log "restore: sub=$_sub mask=$_orig (5G allowed again after ${_dt}s on LTE)"
     # Only a stay the screen ended says how the phone is used: a transfer, a toggle or a boot
-    # that gives 5G back does not, and neither does a stay without a start time.
+    # that gives 5G back does not, and neither does a stay whose start is not known.
     if [ "${1:-}" = screen ] && [ "${_rsn:-off}" = off ]; then
       case "$_t0" in ''|*[!0-9]*) : ;; *) _offneed_note "$_dt" ;; esac
     fi
