@@ -1100,10 +1100,10 @@ if [ -n "$_cfgrc" ]; then
   V "governor accepted governor.conf (it runs your WebUI settings)" "0" "$_cfgrc"
   case "$_cfgrc" in
     0) : ;;
-    -16) NOTE "rc=-16: governor.conf has more keys than this governor reads - it runs its last good or built-in values, not your settings; update ASB" ;;
-    -3) NOTE "rc=-3: a key appears twice in governor.conf - the governor keeps its last good or built-in values; save any setting in the WebUI to rewrite the file" ;;
-    -1) NOTE "rc=-1: governor.conf could not be opened - the governor runs its built-in values" ;;
-    *) NOTE "rc=$_cfgrc: a value in governor.conf is out of range or malformed - the governor keeps its last good or built-in values; its log names the refusal (config_reject)" ;;
+    -16) NOTE "rc=-16: governor.conf has more keys than this governor reads - it runs its last good or the shipped values, not your settings; update ASB" ;;
+    -3) NOTE "rc=-3: a key appears twice in governor.conf - the governor keeps its last good or the shipped values; save any setting in the WebUI to rewrite the file" ;;
+    -1) NOTE "rc=-1: governor.conf could not be opened - the governor runs the shipped values" ;;
+    *) NOTE "rc=$_cfgrc: a value in governor.conf is out of range or malformed - the governor keeps its last good or the shipped values; its log names the refusal (config_reject)" ;;
   esac
 fi
 

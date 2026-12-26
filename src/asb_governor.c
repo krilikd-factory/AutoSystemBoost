@@ -9752,15 +9752,13 @@ int main(int argc, char **argv) {
     signal(SIGINT,  sig_handler);
     signal(SIGPIPE, SIG_IGN);
 
-    asb_config_defaults(&g_asb_cfg);
-    int initial_cfg_rc = asb_config_load_file(CONFIG_FILE, &g_asb_cfg);
+    int cfg_used = 0;
+    int initial_cfg_rc = asb_config_load_startup(CONFIG_FILE, CONFIG_FILE ".shipped", &g_asb_cfg, &cfg_used);
     g_cfg_load_rc = initial_cfg_rc;
     g_cfg_load_ts = time(NULL);
     if (initial_cfg_rc != 0) {
-        asb_log("config_reject: startup load failed rc=%d; using built-in safe defaults", initial_cfg_rc);
-        asb_config_defaults(&g_asb_cfg);
-    } else {
-        asb_config_apply_highload_mode(&g_asb_cfg);
+        asb_log("config_reject: startup load failed rc=%d; using %s", initial_cfg_rc,
+                cfg_used == 1 ? "governor.conf.shipped" : "built-in safe defaults");
     }
     /*
      * Per-device bounds override (Phase 2, opt-in via device_bounds_override=1).
