@@ -226,7 +226,10 @@ _session_end() {
         ;;
     esac
   fi
-  rm -f "$BASE" "$SEEN" 2>/dev/null
+  # The once-per-period notes are forgotten only when a screen-off period really closed: this
+  # also runs on every screen-on tick, and then each verdict was logged again every 5 minutes.
+  [ -s "$BASE" ] && rm -f "$SEEN" 2>/dev/null
+  rm -f "$BASE" 2>/dev/null
 }
 _hist_update() {
   _hb="$(tr -d ' \r\n' < "$BOOTID" 2>/dev/null)"; _hb="${_hb:-none}"
@@ -401,7 +404,9 @@ _tick() {
   _cur="$(_ledger)"
   [ -n "$_cur" ] || return 0
   mkdir -p "$TMPD" 2>/dev/null
-  [ -s "$BASE" ] || { echo "t $_now_t"; printf '%s\n' "$_cur"; } > "$BASE" 2>/dev/null
+  # A new screen-off period starts its own notes: what the screen-on session logged does not
+  # silence the same verdict here.
+  [ -s "$BASE" ] || { rm -f "$SEEN" 2>/dev/null; { echo "t $_now_t"; printf '%s\n' "$_cur"; } > "$BASE" 2>/dev/null; }
   _bs="$(sed -n '1s/^t //p' "$BASE" 2>/dev/null)"; case "$_bs" in ''|*[!0-9]*) _bs="$_now_t" ;; esac
   _pt="$(sed -n '1s/^t //p' "$PREV" 2>/dev/null)"
   sed '1d' "$PREV" > "$PREV.old" 2>/dev/null || rm -f "$PREV.old" 2>/dev/null
