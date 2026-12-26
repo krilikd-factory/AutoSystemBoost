@@ -84,6 +84,8 @@ lk_status_json() {
 # of them a `cat`, a `grep | sed` or an `awk | awk` for one value each; these are built-ins.
 #
 # First line of a file into LK_RV, empty when it cannot be read. For one-line sysfs/proc nodes.
+# Not for a number under /proc/sys: the shell reads a byte at a time and the kernel gives such a
+# file out in its first read only, so 100 would come back as 1.
 lk_rd() {
   LK_RV=""; IFS= read -r LK_RV 2>/dev/null < "$1" || :
 }
@@ -4479,7 +4481,7 @@ lk_asb_feature_row() {
   lk_rd /dev/.asb/lpm_mode
   _flpm="$LK_RV"; while :; do case "$_flpm" in *'|'*) _flpm="${_flpm%%\|*},${_flpm#*\|}" ;; *) break ;; esac; done
   _fgain="$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"
-  lk_rd /proc/sys/vm/swappiness; _fsw="$LK_RV"
+  _fsw="$(cat /proc/sys/vm/swappiness 2>/dev/null)"   # not lk_rd: see there
   lk_rd /dev/cpuctl/foreground/cpu.uclamp.max; _fuc="$LK_RV"
   lk_rd /dev/cpuset/foreground/cpus; _fcp="$LK_RV"
   echo "$_fe|$_fd|${LKV_camera_hold%%=*}|$_flpm|$_fdsp|$_fgain|$_fabi|${LKV_smart_thermal_veto%%=*}|${LKV_smart_battery_lean%%=*}|$_fsw|$_fuc|$_fcp" \
@@ -4519,7 +4521,9 @@ lk_sample_audio() {
   [ "${_ad4%%[!0-9]*}" = 1 ] && LK_AUDIO_PLAY=1
   _anl='
 '
-  _ad4="${_ad4#*"$_anl"}$_anl$_anl$_anl"
+  # The substitution drops empty lines at the end: put them back before the first cut, or a dump
+  # with none of the three leaves its player flag as the route line.
+  _ad4="$_ad4$_anl$_anl$_anl$_anl"; _ad4="${_ad4#*"$_anl"}"
   _rl="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
   LK_AUDIO_MODE="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
   LK_AUDIO_MODE_OWNER="${_ad4%%"$_anl"*}"

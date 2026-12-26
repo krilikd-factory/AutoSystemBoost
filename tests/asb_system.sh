@@ -11157,6 +11157,10 @@ camera_hold=0
 smart_thermal_veto=1
 state=LATER'
 p dev/.asb/lpm_mode 'normal|handover=1|active=1'; p proc/sys/vm/swappiness 100
+# A real number of /proc/sys: the kernel gives it out in the first read only, which a plain file
+# does not show and a shell reading byte by byte trips over.
+[ ! -r /proc/sys/kernel/pid_max ] || ln -sf /proc/sys/kernel/pid_max "$T/proc/sys/vm/swappiness"
+SWP="$(cat "$T/proc/sys/vm/swappiness")"
 p dev/cpuctl/foreground/cpu.uclamp.max max; p dev/cpuset/foreground/cpus 0-7
 J='{"state":"MODERATE","profile":"smart","cpu_max":[1000000,1200000],"temp":52,"temp_valid":1,"temp_age_s":3,"temp_read_epoch":1000,"temp_invalid_reason":"ok, really {yes}","skin_temp":36,"surface_hotspot":38,"board_temp":0,"thermal_cpu_zone":1,"thermal_cpu_type":"cpu-1","freq_table_n":"18,32","thermal_skin_zone":4,"thermal_surface_zone":-1,"headroom_pct":100,"headroom_valid":1,"headroom_invalid_reason":"ok","thermal_cpu_fallback_type":"none","screen":0,"dwell_sec":91,"ses_max_temp":86,"ses_max_surface_temp":39,"bat_deep_idle":5,"bat_light_idle":2,"bat_wake_cycles":1,"cap_owner":"asb","perf_cap_p0":2000000,"perf_cap_p6":2100000,"idle_q":-1,"last":7}'
 mkdir -p "$T/bin" "$T/out"
@@ -11194,7 +11198,7 @@ BATT='1000|2026-01-02 03:04:05|MODERATE|smart|0|70|400000|4000000|300|52|36|38|0
 CHG='1000|2026-01-02 03:04:05|Charging|Fast|Unknown [SDP] DCP|1|?|70|400000|4000000|300|4000000|6000000|?|?|9000000|Good|50|?|MODERATE|smart'
 FSM='1000|2026-01-02T03:04:05|idle|MODERATE|smart|12|3.40|1|-|2|-|-|-|-|none|0'
 LIVE='1000|kactive=?|ktop=|plocks=PARTIAL_WAKE_LOCK "job/com.example.app/x" ACQ=-1s (uid=10100);FULL_WAKE_LOCK "b" *;PARTIAL_WAKE_LOCK "c";'
-FEAT='1000|2026-01-02 03:04:05|0|normal,handover=1,active=1|0|0|?|1||100|max|0-7'
+FEAT="1000|2026-01-02 03:04:05|0|normal,handover=1,active=1|0|0|?|1||$SWP|max|0-7"
 for sh in sh mksh; do
   command -v "$sh" >/dev/null 2>&1 || continue
   rm -f "$T/out/"*
@@ -11253,6 +11257,7 @@ printf -- '- STREAM_RING:\n   Devices: speaker(2)\n- STREAM_MUSIC:\n   Muted: fa
 printf 'player piid:63 state:started\n- STREAM_MUSIC:\n   Muted: false\n- STREAM_ALARM:\n   Devices: usb_headset(4)\nmode (internal) = x\n mMode = MODE_IN_CALL MODE_X\nMode owner: pid 1 com.example.app %0150d\nMode owner: other\n' 7 > "$T/d/a2"
 printf '  AudioPlaybackConfiguration piid:1 state:paused\n WIRED headset only\n mode (external) MODE_IN_COMMUNICATION MODE_RINGTONE\n' > "$T/d/a3"
 printf -- '- STREAM_MUSIC:\n   Devices: a\n- STREAM_MUSIC:\n   Devices: speaker\n- Mode owner:\n' > "$T/d/a4"
+printf '   Devices: speaker(2)\n  AudioPlaybackConfiguration piid:1 state:started\n' > "$T/d/a5"
 printf 'codec=LDAC\nquality=\nrate=96000\ncodec=AAC\ncaps_rates_list=44100,96000\nplayback_active=1\noutcome=a=b $(x) `y`\nrearm_count=3\nlast_event_action=last' > "$T/d/codec"
 printf 'id=x\nmonitor_status=on\nzygote_64_status=ok\ndaemon_64_status=run\nmonitor_status=late\n' > "$T/kz/module.prop"
 echo strict > "$T/kz/monitor_mode"; printf 'suspended=com.example.app\nx=1\nsuspended=b' > "$T/kz/crash_protection.status"
@@ -11264,7 +11269,7 @@ T="$1"; . "$T/fn.sh"
 lk_tmp_dir() { echo "$T"; }; lk_dumpsys() { while IFS= read -r l; do echo "$l"; done < "$T/d/$D"; }
 lk_dumpsys_file() { cp "$T/d/$D" "$T/dump"; echo "$T/dump"; }; lk_wake_from_prop() { echo prop; }; LK_WAKE_FALLBACKS=0
 for D in p1 p2 p3 p4 p5; do lk_tick_power_read; echo "$D $LK_TICK_POWER_OK $LK_TICK_WL_OK [$LK_TICK_WAKEFULNESS] $LK_WAKE_FALLBACKS"; echo "$LK_TICK_WAKELOCKS"; done
-for D in a1 a2 a3 a4; do lk_sample_audio; echo "$D $LK_AUDIO_PLAY $LK_AUDIO_ROUTE [$LK_AUDIO_MODE] [$LK_AUDIO_MODE_OWNER]"; done
+for D in a1 a2 a3 a4 a5; do lk_sample_audio; echo "$D $LK_AUDIO_PLAY $LK_AUDIO_ROUTE [$LK_AUDIO_MODE] [$LK_AUDIO_MODE_OWNER]"; done
 ASB_LK_UPTIME_FILE="$T/up"; ASB_LK_TIMER_FILE="$T/timers"; echo "$(lk_uptime_s) $(lk_mono_s)"
 ASB_LK_UPTIME_FILE="$T/none"; ASB_LK_TIMER_FILE="$T/none"; echo "$(lk_uptime_s) $(lk_mono_s)"
 lks_kvs "$T/d/codec" codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action
@@ -11276,7 +11281,7 @@ for D in p1 p2 p3 p4 p5; do p="$T/d/$D"
   w="$(grep -m1 'mWakefulness=' "$p" | sed 's/.*mWakefulness=//;s/ .*//')"; l="$(sed -n '/Wake Locks:/,/^$/p' "$p" | head -n 400)"
   ok=0; grep -q 'Wake Locks:' "$p" && ok=1; [ -n "$w" ] || { w=prop; fb=$((fb + 1)); }
   echo "$D 1 $ok [$w] $fb"; echo "$l"; done
-for D in a1 a2 a3 a4; do p="$T/d/$D"; pl=0; r=none
+for D in a1 a2 a3 a4 a5; do p="$T/d/$D"; pl=0; r=none
   grep -qE 'AudioPlaybackConfiguration .*state:started' "$p" && pl=1
   rl=$(awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' "$p" | tr 'A-Z' 'a-z')
   [ -z "$rl" ] && rl=$(grep -iE '^[[:space:]]*Devices:' "$p" | tr 'A-Z' 'a-z'); [ -z "$rl" ] && rl=$(tr 'A-Z' 'a-z' < "$p")
@@ -11294,9 +11299,9 @@ for sh in sh mksh; do
   command -v "$sh" >/dev/null 2>&1 || continue
   : > "$COUNT"; PATH="$T/bin:$PATH" "$sh" "$T/run.sh" "$T" > "$T/got" 2> "$T/err" || fail "$sh: $(cat "$T/err")"
   cmp -s "$T/want" "$T/got" || fail "$sh: a value changed: $(diff "$T/want" "$T/got" | head -20)"
-  # 5 power dumps, one awk each; 4 audio dumps, one awk each and at most three for a dump with no
+  # 5 power dumps, one awk each; 5 audio dumps, one awk each and at most three for a dump with no
   # STREAM_MUSIC route.
-  n="$(wc -l < "$COUNT")"; [ "$n" -le 14 ] || fail "$sh: nine dumps and the codec state take $n programs: $(sort "$COUNT" | uniq -c | tr '\n' ' ')"
+  n="$(wc -l < "$COUNT")"; [ "$n" -le 17 ] || fail "$sh: ten dumps and the codec state take $n programs: $(sort "$COUNT" | uniq -c | tr '\n' ' ')"
   : > "$COUNT"
   sig="$(LKS_KZ_WORK="$T/kz" LKS_KZ_DIAG="$T/kz" LKS_GATE="$T/none" LKS_SYSCTL="$T/none" LKS_BLOCK="$T/none" PATH="$T/bin:$PATH" "$sh" -c '. "$1"; lks_stack_sig' x "$T/fn.sh")"
   case "$sig" in *'|nogate|strict|on|ok||run|com.example.app,b,|normal') ;; *) fail "$sh: stack signature: $sig" ;; esac
