@@ -907,6 +907,11 @@ listed here because Device diagnostics, the WebUI and host fixtures consume them
   its pending row and approval. Positive exact-alarm, foreground-service and notification
   listener/policy-access evidence produces `protected_alarm`, `protected_fgs` or
   `protected_notifications`; empty/unknown runtime output is not negative proof.
+- `/data/adb/asb/zygisk_aot_count` ranks the apps for ART and the automatic observer list:
+  `b BOOT_ID`, `h EPOCH` (when the totals were last halved), then `PKG TOTAL THIS_BOOT` for at most
+  64 apps. Every 14 days each total is halved and one still above 200 is set to 200, so an app no
+  longer used, or one that once restarted in a loop, gives its place to the apps used now. A file
+  without the `h` line is halved at the first update.
 - `/data/adb/asb/zygisk_aot_charge` contains `state=0|1`, `batch=0|1` and
   `boot=BOOT_ID|unknown`; `last_charge_batch=available|used|unknown` is exposed by ART status.
   `batch=1` prevents another package batch in the same charging session, including after the

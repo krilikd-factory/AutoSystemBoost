@@ -7892,7 +7892,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       fi
       P "     launch_art : enabled=$(_za_kv enabled) charging=$(_za_kv charging) compiling=$(_za_kv running) launches_recorded=$(_za_kv launches) apps=$(printf '%s\n' "$_za_out" | grep -c '^app|') excluded=$(printf '%s\n' "$_za_out" | grep -c '^exclude|')"
       printf '%s\n' "$_za_out" | awk -F'|' '$1 == "app" {
-          printf "       %s: %s launches, ART %s (%s), last result %s", $2, $3, $4, $5, $7
+          printf "       %s: started in front %s times lately, ART %s (%s), last result %s", $2, $3, $4, $5, $7
           if ($10 > 0) printf ", cold start median %s ms over %s", $11, $10; else printf ", no cold start recorded"
           if ($8 > 0) printf "; before compile %s ms over %s, after %s ms over %s", ($13 > 0 ? $13 : "-"), $12, ($15 > 0 ? $15 : "-"), $14
           printf "\n"
@@ -7924,7 +7924,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
             if ($5 == "measured") printf ", cold start median %s ms over %s", $7, $6; else if ($5 == "hooks") printf ", %s of 3 cold starts measured", $6
             if ($5 == "excluded") printf ", protected system app (never classed)"
             if ($8 > 0) printf ", LSPosed modules %s: %s", $8, $9
-            if ($10 > 0) printf ", opened %s", $10
+            if ($10 > 0) printf ", started in front %s times", $10
             if ($11 >= 0) printf ", background starts %s", $11
             if ($12 != "-") printf ", guard %s", $12
             if ($13 != "-") printf ", ART %s", $13

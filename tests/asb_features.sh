@@ -16970,7 +16970,28 @@ for sh in sh bash $_mk; do for scr in 1 0; do
   echo boot-2 > "$T/bootid"; led 1; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; echo boot-1 > "$T/bootid"
   grep -qx 'com.example.app100 600 600 600 200 200 200' "$h" && grep -qx 'com.example.app100 600 200' "$c" || fail "$sh: after a restart: $(grep app100 "$h" "$c")"
 done; done
-echo "PASS zygisk ticks: an ordinary five-minute tick of the guard and of the compile helper starts a handful of programs, and the history and count kept over restarts add up"
+# The totals fade. An app that once restarted thousands of times in front must not hold the first
+# place for good: a file from an older build is halved at once, then every 14 days, and the starts
+# of the running boot are neither lost nor counted twice.
+NOW=1800000000; printf '#!/bin/sh\n[ "$1" = +%%s ] && { cat "%s/now"; exit 0; }\nexec /bin/date "$@"\n' "$T" > "$T/bin/date"; chmod 755 "$T/bin/date"
+daily() { printf 'L\tcom.example.daily\t0\t0\t%s\t0\n' "$1" > "$T/run/state.arm64-v8a.tsv"; : > "$T/run/state.armeabi-v7a.tsv"; }
+tot() { sed -n "s/^com\.example\.$1 \([0-9]*\) .*/\1/p" "$c"; }
+for sh in sh bash $_mk; do
+  rm -rf "$T/d" "$T/run"; mkdir -p "$T/d" "$T/run"; : > "$T/d/zygisk_aot"; echo screen=1 > "$T/state"; c="$T/d/zygisk_aot_count"
+  printf 'b boot-1\ncom.example.loop 6000 0\ncom.example.daily 100 10\ncom.example.rare 7 0\n' > "$c"
+  daily 10; echo 0 > "$T/now"; run asb_zygisk_aot.sh
+  [ "$(tot loop)" = 6000 ] && ! grep -q '^h ' "$c" || fail "$sh: totals aged on a clock that is not set: $(cat "$c")"
+  echo "$NOW" > "$T/now"; run asb_zygisk_aot.sh
+  [ "$(tot loop) $(tot daily) $(tot rare)" = '200 50 3' ] && grep -qx "h $NOW" "$c" || fail "$sh: first ageing: $(cat "$c")"
+  daily 30; echo $((NOW + 86400)) > "$T/now"; run asb_zygisk_aot.sh; run asb_zygisk_aot.sh
+  grep -qx 'com.example.loop 200 0' "$c" && grep -qx 'com.example.daily 70 30' "$c" && grep -qx "h $NOW" "$c" || fail "$sh: a day later: $(cat "$c")"
+  n=30; for step in 1 2; do
+    n=$((n + 60)); daily "$n"; echo $((NOW + step * 1209600)) > "$T/now"; run asb_zygisk_aot.sh
+  done
+  [ "$(tot loop)" = 50 ] && [ "$(tot daily)" -gt "$(tot loop)" ] || fail "$sh: the old loop is still ahead: $(cat "$c")"
+  rm -f "$T/d/zygisk_aot_apps"
+done
+echo "PASS zygisk ticks: an ordinary five-minute tick of the guard and of the compile helper starts a handful of programs, the history and count kept over restarts add up, and the count fades every 14 days"
 )
 
 t_zygisk_aot_runtime() (
