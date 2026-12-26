@@ -10100,12 +10100,14 @@ sed -e "s#/data/adb/modules/AutoSystemBoost#$T/mod#g" -e "s#/data/adb/asb#$T/asb
 grep -q "$T/vm/watermark_scale_factor" "$T/tune.sh" || fail 'tuner path rewrite failed'
 snap() { cat "$T/vm/"* "$T/lru/enabled" "$T/blk/sda/queue/"* | tr '\n' ' '; }
 before="$(snap)"
+echo > "$T/asb/wifipm_baseline"   # written while Wi-Fi was off: not a state
 echo off > "$T/pm"; : > "$T/calls"
 PATH="$T/bin:$PATH" sh "$T/tune.sh" 0 0 0 manual
 grep -qx 'lte arm' "$T/calls" || fail "manual screen-off did not arm LTE with the screen off: $(cat "$T/calls")"
 grep -qx 'iw on' "$T/calls" || fail 'manual screen-off did not turn Wi-Fi power save on'
 grep -q '^audio' "$T/calls" && fail 'manual mode ran the DSP mirror'
 [ "$(snap)" = "$before" ] || fail "manual mode wrote memory or I/O nodes: $before -> $(snap)"
+[ "$(cat "$T/asb/wifipm_baseline")" = off ] || fail "the radio's first state was not kept: $(cat "$T/asb/wifipm_baseline" 2>&1)"
 [ -e "$T/asb/wmark_restore" ] && fail 'manual mode saved a watermark it never lowered'
 : > "$T/calls"
 PATH="$T/bin:$PATH" sh "$T/tune.sh" 2 0 1 manual

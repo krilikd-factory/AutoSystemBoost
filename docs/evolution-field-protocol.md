@@ -205,13 +205,17 @@ and 06:00 local time (3 h or more, stretches of 60 s or more), the charge spent,
 the mobile traffic, the suspends, whether the night's setting was applied in every stretch and
 how long music played. `runtime/asb_evolution_night.sh start` turns night experiments on (Evolution
 page → Night experiments). Two knobs: `night_lte` (`net_screen_off_lte` 0/1) and `night_wifi_ps`
-(`wifi_powersave` off/screen_off; skipped with `always`). Nights alternate ABBA; a night counts
-only when clean (applied in every stretch, ≥ 3 h, music under 10 %, the same arm all night). The
+(`wifi_powersave` off/screen_off; skipped with `always` and `live`). Nights alternate ABBA; a night counts
+only when clean (applied in every stretch, ≥ 3 h, music under 10 %, the same arm all night), and
+for `night_lte` only when mobile data moved, because the switch does nothing without it. The
 cost is corrected for traffic with a slope learnt on champion nights; the awake share is shown,
 never subtracted. A decision needs 4-7 pairs: a win is a median and mean 3 % or more cheaper with
 t beyond the 97.5 % point; plainly dearer (5 %) stops after 3 pairs; where the phone's own
 night-to-night noise (median absolute deviation of consecutive champion nights of one run) would
-need more than 7 pairs, the knob is `unmeasurable`. A win is written by `asb_config_safe.sh` only
+need more than 7 pairs, the knob is `unmeasurable`: not started, and ended when a running
+experiment's own nights show it before a verdict. `night_wifi_ps` is `already_on` and not tried
+where the radio saves power without ASB (`asb_wifi_ps.sh state` says `effect=none`): both of its
+settings are the same there. A win is written by `asb_config_safe.sh` only
 in the autopilot mode; in "ask" it waits for "Apply the winner", in "reports only" it is shown and
 never applied (one mode, `asb_evolution.sh mode report|ask|auto`). Four canary nights follow; 3 %
 dearer than the old setting rolls it back. The tuner applies the night's value only with the

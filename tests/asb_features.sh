@@ -5147,6 +5147,43 @@ sh "$L" apply
 [ "$(cat "$MASK")" = "$NR_ON" ] || f "5G not given back after the screen came on during the switch"
 grep -q 'the screen came on during the switch' "$T/st/lte_screenoff.log" || f "interrupted switch not logged"
 
+# 4b. A stay the unlock ends too soon makes the next switch wait for more windows with data; a
+#     long one clears that, and only a screen-off record ended by the screen counts at all.
+need() { sh "$L" status | sed -n 's/^offneed=//p'; }
+held() { reset; printf '0|916481|%s\n' "$1" > "$SAVE"; echo "$NR_OFF" > "$MASK"
+         if [ -n "$2" ]; then echo $(( $(date +%s) - $2 )) > "$T/st/lte_screenoff.since"; else rm -f "$T/st/lte_screenoff.since"; fi; }
+N="$T/st/lte_screenoff.offneed"
+rm -f "$N"
+# A stay is never longer than the uptime: a machine started minutes ago would cut the ones here.
+echo "100000.0 1.0" > "$T/up"; export ASB_LTE_UPTIME_FILE="$T/up"
+held off 20; sh "$L" screen_on
+[ "$(need)" = 2 ] || f "a 20 s stay did not double the windows (got $(need))"
+grep -q 'off: LTE lasted 2[0-9]s - the next screen-off switch waits for 2 windows with data' "$T/st/lte_screenoff.log" || f "the longer wait is not logged"
+for _ in 1 2 3 4; do held off 20; sh "$L" screen_on; done
+[ "$(need)" = 8 ] || f "the wait is not capped at 8 windows (got $(need))"
+held off 300; sh "$L" screen_on
+[ "$(need)" = 4 ] || f "a five-minute stay did not halve the wait (got $(need))"
+held off 900; sh "$L" screen_on
+[ "$(need)" = 1 ] && [ ! -f "$N" ] || f "a long stay did not clear the wait"
+held light 20; echo net_lte_light=0 >> "$T/mod/config/governor.conf"; sh "$L" screen_on
+[ -f "$SAVE" ] && f "a light record with the light mode off was not given back"
+[ -f "$N" ] && f "a light-traffic record changed the screen-off wait"
+held off 20; sh "$L" restore; [ -f "$N" ] && f "a restore not caused by the screen changed the wait"
+held off ''; sh "$L" screen_on; [ -f "$N" ] && f "a stay without a start time was taken for a short one"
+echo "60.0 1.0" > "$T/up"; held off 900; sh "$L" screen_on
+[ ! -f "$SAVE" ] && [ ! -f "$N" ] || f "a record from before a reboot was taken for a short stay"
+echo "100000.0 1.0" > "$T/up"
+# The timer: with two windows asked for, one busy window is not enough, and a quiet one between
+# two busy ones does not start the count again.
+reset; echo 2 > "$N"; b=1000000; rx $b
+sh "$L" arm; sleep 0.7; b=$((b + 3000000)); rx $b
+sleep 1.4; [ -f "$SAVE" ] && f "switched after one window with two asked for"
+sleep 1; [ -f "$SAVE" ] && f "a quiet window was counted"
+b=$((b + 9000000)); rx $b
+i=0; while [ "$i" -lt 30 ] && [ ! -f "$SAVE" ]; do sleep 0.1; i=$((i + 1)); done
+[ -f "$SAVE" ] || f "no switch after the second window with data"
+sh "$L" restore; rm -f "$N"
+
 # 5. MediaTek: ccmni counted.
 reset; rm -rf "$T/net/rmnet_data3"; mkdir -p "$T/net/ccmni1/statistics"
 echo 5242880 > "$T/net/ccmni1/statistics/rx_bytes"; echo 1048576 > "$T/net/ccmni1/statistics/tx_bytes"
@@ -8302,6 +8339,27 @@ out="$(run set --always a0 a1 a2 a3 a4 a5 a6 a7 --sleep a7 b0 b1 b2 b3 b4 b5 b6 
 [ "$out" = 'wakeup_blocker|applied|8|unknown' ] || fail "16-name deduplicated union rejected: $out"
 set +e; out="$(run set --always a0 a1 a2 a3 a4 a5 a6 a7 --sleep a7 b0 b1 b2 b3 b4 b5 b6 b7 b8)"; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ "$out" = 'wakeup_blocker|too_many_rules||' ] || fail '17-name effective union accepted'
+# The screen change itself switches the lists: the tuner, which the governor starts on every
+# screen change, up to its first section. Everything else of it is left out.
+sed '/^# Smart V8 (T5) helpers begin$/,$d' "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/tune.sh"
+grep -q '^_sdt_stale || _wb_screen_rules$' "$T/tune.sh" || fail 'the tuner no longer switches the lists before its first section'
+mkdir -p "$T/shim" "$T/run"; printf '#!/bin/sh\necho "$*" >> "%s"\nexec bash "$@"\n' "$T/starts" > "$T/shim/sh"; chmod +x "$T/shim/sh"
+tune() { # tune <screen 0|1> <mode>
+  : > "$T/starts"
+  BASH_ENV="$T/env.sh" WB_STATE="$T/state" WB_FAIL_ON='' WB_CLEARS="$T/clears" MODDIR="$T/mod" ASB_CONF=/dev/null \
+    ASB_WAKEUP_BLOCKLIST_NODE="$T/node" ASB_WAKEUP_MODE_STATE="$T/mode_state" ASB_WAKEUP_SNAPSHOT="$T/snapshot" ASB_WAKEUP_EVENTS_NODE="$T/events" \
+    ASB_EVN_CFG="$T/run/evn_cfg" ASB_EVN_ON="$T/run/evn_on" ASB_EVN_APPLIED="$T/run/evn_app" ASB_SDT_GEN="$T/run/gen" ASB_SAFE_MODE_FILE="$T/run/safe" \
+    PATH="$T/shim:$PATH" /bin/sh "$T/tune.sh" 2 0 "$1" "$2"; }
+run set --always alpha --sleep night >/dev/null
+for m in smart manual; do
+  tune 0 $m; cmp -s "$T/state" <(command printf 'alpha\nnight\n') || fail "$m: the screen going off did not put the screen-off list in force: $(command cat "$T/state")"
+  tune 0 $m; [ ! -s "$T/starts" ] || fail "$m: a second run with the list in force started the helper again"
+  tune 1 $m; cmp -s "$T/state" <(command printf 'alpha\n') || fail "$m: the screen coming on left a screen-off rule blocked: $(command cat "$T/state")"
+done
+: > "$T/run/safe"; tune 0 smart; [ ! -s "$T/starts" ] && cmp -s "$T/state" <(command printf 'alpha\n') || fail 'Safe mode: the tuner wrote a wakeup rule'
+rm -f "$T/run/safe"
+run set --always alpha --sleep >/dev/null; rm -f "$T/mode_state"
+tune 0 smart; [ ! -s "$T/starts" ] || fail 'without screen-off rules the helper was started'
 grep -Fq 'asb_wakeup_blocker.sh" apply auto' "$ROOT/service.sh" || fail 'five-minute screen-state reconciliation missing'
 # buildfix21: the bounded boot_completed waiter performs a second exact-list apply
 # after Android is up, without Safe mode or another persistent worker.
@@ -8331,7 +8389,7 @@ printf '999999\n' > "$T/mod/config/wakeup_blocklist.conf.lock/pid"
 out="$(run set --always pedometer_minute_lock --sleep qcom,rx)"
 [ "$out" = 'wakeup_blocker|applied|1|unknown' ] || fail "stale PID lock was not recovered: $out"
 [ ! -e "$T/mod/config/wakeup_blocklist.conf.lock" ] || fail 'Save left its lock directory behind'
-echo 'PASS wakeup blocker: first-try exact split Save/readback, live busy and stale-PID locking, screen-state unions, fail-closed writes, Safe mode and no worker'
+echo 'PASS wakeup blocker: first-try exact split Save/readback, live busy and stale-PID locking, screen-state unions, lists switched by the screen change itself, fail-closed writes, Safe mode and no worker'
 )
 
 t_wakeup_observation_runtime() (
@@ -11369,6 +11427,21 @@ wait_count 'wifi disable' 1 200 || fail "unusable rung did not release an unvali
 # The watcher writes this line just after svc returns, so a loaded runner can read the log first.
 n=0; while ! grep -q 'released unvalidated Wi-Fi default route' "$TMP/state/wifi_fallback.log" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 grep -q 'released unvalidated Wi-Fi default route' "$TMP/state/wifi_fallback.log" || fail "validation release not logged"
+
+# 6a. Every wlan link down (Wi-Fi switched off): the route is not even asked. A link that is up,
+# next to one that is down, is asked as before.
+run stop
+printf 'radio_policy_enable=0\nnet_wifi_leave=weak\nnet_wifi_leave_dbm=-80\n' > "$TMP/mod/config/governor.conf"
+screen 1; dump -85 true
+mkdir -p "$TMP/net/wlan0" "$TMP/net/wlan1"; echo down > "$TMP/net/wlan0/operstate"; echo down > "$TMP/net/wlan1/operstate"
+rm -f "$TMP/svc.log" "$TMP/state/wifi_fallback.log" "$TMP/ip.log"
+ASB_NET_SYS="$TMP/net" run reconcile
+n=0; while ! grep -q 'watcher started' "$TMP/state/wifi_fallback.log" 2>/dev/null && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+grep -q 'watcher started' "$TMP/state/wifi_fallback.log" || fail "no watcher to look at the links"
+sleep 3
+[ ! -s "$TMP/ip.log" ] || fail "the route was asked with every Wi-Fi link down: $(cat "$TMP/ip.log")"
+echo up > "$TMP/net/wlan0/operstate"
+wait_count 'wifi disable' 1 || fail "a Wi-Fi link that came up was not watched"
 
 # 6b. Screen on, no Wi-Fi route (mobile data, test59 diag): nothing can arm or act, so the
 # watcher waits at the idle cadence instead of polling every interval.
@@ -14475,7 +14548,12 @@ setst no_experiment call; NOW=$((NOW + 600)); run tick
 printf '%s\n' "$(st)" | grep -q '^r8|days=[0-9]*|screen_off_wifi_passes=[1-9][0-9]*|.*blocked_call=[1-9]' || fail "$SH: the R8 report: $(printf '%s\n' "$(st)" | grep '^r8')"
 [ ! -f "$T/desk/radio_wifi" ] || fail "$SH: Wi-Fi power save granted during a call"
 # 16.12: radio may act - screen off on Wi-Fi with the user's power save off grants it (autopilot)
-setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2)); run tick
+# - unless the radio saves power without ASB: then there is nothing to count or to act on
+setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2))
+mkdir -p "$T/mod/runtime"; echo 'echo "now=on first=- asb_on=0 effect=none"' > "$T/mod/runtime/asb_wifi_ps.sh"; run tick
+grep -q '^radio|' "$T/desk/granted" && fail "$SH: radio acted on a radio that already saves power"
+[ "$(awk -F'|' -v d=$((NOW / 86400)) '$1 == d { print $2 "|" $3 }' "$T/desk/r8")" = '1|0' ] || fail "$SH: R8 counted a pass with nothing to save: $(cat "$T/desk/r8")"
+echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"; run tick
 grep -q '^radio|screen_off|wifi_ps|smart|' "$T/desk/granted" || fail "$SH: radio did not act: $(cat "$T/desk/granted")"
 [ -f "$T/desk/radio_wifi" ] || fail "$SH: no radio grant file"
 setst no_experiment tethering; NOW=$((NOW + 600)); run tick
@@ -24537,12 +24615,28 @@ if W probe >/dev/null; then fail 'probe passed while the driver gives no answer'
 echo on > "$T/ps"
 [ "$(W probe)" = 'ok|power_save_readable' ] || fail 'probe with an answering driver'
 [ "$(W tick)" = 'wps|idle|not_live' ] && [ "$(cat "$T/ps")" = on ] || fail 'tick outside Live'
+# state: on without ASB = the screen-off switch changes nothing; off, or on because ASB switched
+# it, = it does; no answer from the radio leaves it open.
+st() { [ "$(W state)" = "$1" ] || fail "state: $(W state), not $1"; }
+st 'now=on first=- asb_on=0 effect=none'
+echo off > "$T/ps"; st 'now=off first=- asb_on=0 effect=some'
+echo on > "$T/ps"; echo off > "$T/d/wifipm_baseline"; echo off > "$T/d/wifipm_restore"; st 'now=on first=off asb_on=1 effect=some'
+rm -f "$T/ps" "$T/d/wifipm_restore"; st 'now=- first=off asb_on=0 effect=unknown'
+echo on > "$T/ps"; echo > "$T/d/wifipm_baseline"   # an empty line from a time with Wi-Fi off
+grep -q 'case "$_wpsm:$_wpss" in' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag does not say when the screen-off switch changes nothing'
+grep -q '"$_wpsm" = live .*asb_wifi_ps.sh want' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag shows what Live wants in the other modes'
 printf 'wifi_powersave=live\n' > "$T/conf"
 [ "$(W tick)" = 'wps|kept|on|idle' ] || fail 'idle Live must keep power save on'
-[ "$(cat "$T/d/wifipm_baseline")" = on ] || fail 'first state not kept'
+[ "$(cat "$T/d/wifipm_baseline")" = on ] || fail 'first state not kept, or an empty line taken for one'
 printf 'smart_app_hint=4\n' > "$T/state"
 [ "$(W tick)" = 'wps|set|off|game' ] && [ "$(cat "$T/ps")" = off ] && [ -f "$T/d/wifipm_live" ] || fail 'a game did not switch power save off'
 [ "$(ASB_WPS_HINT=1 W want)" = 'on|idle' ] || fail 'the tuner hint must win over the state file'
+# Without a Wi-Fi link nothing is decided and the call state is not asked for; a link that is up is.
+mkdir -p "$T/net/wlan0"; echo down > "$T/net/wlan0/operstate"; printf 'smart_app_hint=1\n' > "$T/state"
+[ "$(ASB_NET_SYS="$T/net" W tick)" = 'wps|idle|no_link' ] && [ "$(cat "$T/ps")" = off ] || fail 'a tick with the Wi-Fi link down still decided'
+echo up > "$T/net/wlan0/operstate"
+[ "$(ASB_NET_SYS="$T/net" W tick)" = 'wps|set|on|idle' ] || fail 'a tick with the link up did not decide'
+echo off > "$T/ps"
 printf 'smart_app_hint=1\n' > "$T/state"; printf 'mCallState=2\n' > "$T/tel"
 [ "$(W tick)" = 'wps|kept|off|call' ] || fail 'a phone call must keep power save off'
 printf 'mCallState=0\n' > "$T/tel"; printf 'Audio mode:\n  mMode = MODE_IN_COMMUNICATION\n' > "$T/audio"
@@ -25533,7 +25627,7 @@ process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'preset logic'
 cmp -s "$ROOT/system/bin/asbdiag" "$ROOT/tools/asb_diag.sh" || fail 'the two asbdiag copies differ'
-for w in 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh status' 'asb_goal_presets.sh status goals' 'asb_goal_presets.sh status mem' 'asb_readouts.sh stage5' 'asb_readouts.sh mem-status'; do
+for w in 'asb_wifi_ps.sh state' 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh status' 'asb_goal_presets.sh status goals' 'asb_goal_presets.sh status mem' 'asb_readouts.sh stage5' 'asb_readouts.sh mem-status'; do
   grep -Fq "_s3h $w" "$ROOT/system/bin/asbdiag" || fail "asbdiag does not read: $w"
 done
 ! sed -n '/^# Plan stage 5: the new live keys/,/^SEC /p' "$ROOT/system/bin/asbdiag" | grep -Eq 'probe-|test-|[^_]tick|netid|ssid' || fail 'asbdiag stage 5 rows must only read'
@@ -27022,7 +27116,8 @@ grep -q '^OFF_INTERVAL_S=60$' "$W" || f "no OFF_INTERVAL_S=60"
 grep -q '^IDLE_INTERVAL_S=30$' "$W" || f "IDLE_INTERVAL_S changed"
 grep -q '^_valid_seconds "$_raw_idle" 1 300 && OFF_INTERVAL_S="$_raw_idle"$' "$W" || f "idle override does not cover the screen-off interval"
 awk '/if \[ ! -f "\$ACTION" \] && ! _screen_on; then/ { f = 1; next } f { print; exit }' "$W" | grep -q 'sleep "$OFF_INTERVAL_S"' || f "screen-off branch does not sleep OFF_INTERVAL_S"
-[ "$(grep -c 'OFF_INTERVAL_S' "$W")" = 3 ] || f "OFF_INTERVAL_S used outside the screen-off branch"
+awk '/if \[ ! -f "\$ACTION" \] && _wlan_down; then/ { f = 1; next } f && /continue/ { exit } f { print }' "$W" | grep -q 'sleep "$OFF_INTERVAL_S"' || f "no-link branch does not sleep OFF_INTERVAL_S"
+[ "$(grep -c 'OFF_INTERVAL_S' "$W")" = 4 ] || f "OFF_INTERVAL_S used outside the screen-off and no-link branches"
 [ "$fail" = 0 ] && echo "PASS watchers screen off: ltpo_video and wifi_fallback look once a minute with the screen off"
 exit "$fail"
 )

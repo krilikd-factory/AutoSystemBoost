@@ -74,7 +74,7 @@ _evn_set() {
     _eo="$(_cfg "$_ek")"
     case "$_ek" in
       net_screen_off_lte) [ "$_eo" = 1 ] || _eo=0 ;;
-      wifi_powersave) case "$_eo" in screen_off|always) : ;; *) _eo=off ;; esac ;;
+      wifi_powersave) case "$_eo" in screen_off|always|live) : ;; *) _eo=off ;; esac ;;
     esac
     [ "$_eo" = "$_ec" ] || { _evn_why setting_changed; return 0; }
   fi
@@ -112,6 +112,27 @@ case "$_sdt_prev" in
        while [ "$_sdt_w" -lt 8 ] && kill -0 "$_sdt_prev" 2>/dev/null; do sleep 1; _sdt_w=$((_sdt_w + 1)); done
      fi ;;
 esac
+
+# The KRILIKD wakeup blocker's "only while the screen is off" list. The five-minute pass of
+# service.sh was the only thing that looked at it between boots, and its sleep counts awake
+# time: the better a phone slept, the later in the night the list went live, and after the
+# unlock it stayed for minutes of use. The governor runs this script on every screen change, so
+# the list follows the screen here; that pass stays the safety net. After the wait above, so
+# the newest screen state is written last. Without such rules, or once the list for this
+# screen state is in force, it is a file test and no process.
+WBM="${ASB_WAKEUP_MODE_STATE:-/dev/.asb/wakeup_blocker_mode}"
+_wb_screen_rules() {
+  _wbd="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+  [ -s "${ASB_WAKEUP_SLEEP_POLICY:-$_wbd/config/wakeup_blocklist_sleep.conf}" ] || return 0
+  [ -w "${ASB_WAKEUP_BLOCKLIST_NODE:-/sys/kernel/asb_wakeup/blocklist}" ] || return 0
+  [ ! -f "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] && [ -f "$_wbd/runtime/asb_wakeup_blocker.sh" ] || return 0
+  case "$SCREEN" in 0) _wbs=off ;; *) _wbs=on ;; esac
+  _wbm=""; [ -r "$WBM" ] && read -r _wbm < "$WBM" 2>/dev/null
+  case "$_wbm" in "$_wbs|"*) return 0 ;; esac
+  MODDIR="$_wbd" ASB_WAKEUP_SCREEN_STATE="$_wbs" sh "$_wbd/runtime/asb_wakeup_blocker.sh" apply auto >/dev/null 2>&1
+  return 0
+}
+_sdt_stale || _wb_screen_rules
 
 # Smart V8 (T5) helpers begin
 # Smart's memory policy (src/asb_memory.h) only CHOOSES: a trial value or a kept winner per RAM
@@ -288,9 +309,12 @@ if [ "$_cam_guard" = "0" ]; then
     if [ "$_wpm" != "off" ] && command -v iw >/dev/null 2>&1; then
       _pm_now="$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -1)"
       # What the ROM shipped, written once and never overwritten - the reference for the
-      # marker-less restore above.
-      [ -s /data/adb/asb/wifipm_baseline ] || \
-        printf '%s\n' "$_pm_now" > /data/adb/asb/wifipm_baseline 2>/dev/null
+      # marker-less restore above. Only an answer counts: with Wi-Fi off the radio gave none,
+      # and the empty line written then stood for good as the state the ROM shipped.
+      case "$_pm_now" in on|off)
+        [ -f /data/adb/asb/wifipm_restore ] || grep -qxE 'on|off' /data/adb/asb/wifipm_baseline 2>/dev/null || \
+          printf '%s\n' "$_pm_now" > /data/adb/asb/wifipm_baseline 2>/dev/null ;;
+      esac
       if [ "$_pm_now" = "off" ]; then
         printf 'off\n' > /data/adb/asb/wifipm_restore 2>/dev/null
         iw dev wlan0 set power_save on >/dev/null 2>&1 || true

@@ -4213,6 +4213,8 @@ if { [ "$(cfg net_screen_off_lte)" = 1 ] || [ "$(cfg net_lte_light)" = 1 ]; } &&
   fi
   NOTE "screen-off LTE: applied $(printf '%s\n' "$_lst" | sed -n 's/^applies=//p') time(s), restored $(printf '%s\n' "$_lst" | sed -n 's/^restores=//p'), $(printf '%s\n' "$_lst" | sed -n 's/^lte_minutes=//p') min on LTE in total; now applied=$(printf '%s\n' "$_lst" | sed -n 's/^applied=//p') unsupported=$(printf '%s\n' "$_lst" | sed -n 's/^unsupported=//p')"
   NOTE "screen-off LTE: 5G kept in $(printf '%s\n' "$_lst" | sed -n 's/^quiet_windows=//p') screen-off window(s) with no mobile data moving - nothing to save there, and no switch back at the unlock (fix122)"
+  _lon="$(printf '%s\n' "$_lst" | sed -n 's/^offneed=//p')"
+  [ "${_lon:-1}" -gt 1 ] 2>/dev/null && NOTE "screen-off LTE: the last stays on LTE were short, so the next switch waits for $_lon windows with mobile data"
   # fix131: downloads keep 5G - how often a transfer was seen, on each side of the screen.
   _lbs="$(grep -cE 'light: .*(sustained|in a row).* 5G back' /data/adb/asb/lte_screenoff.log 2>/dev/null)"
   _lbb="$(sed -n 's/.*light: \([0-9][0-9]*\) busy window(s) of a feed burst stayed on LTE.*/\1/p' /data/adb/asb/lte_screenoff.log 2>/dev/null | awk '{ t += $1 } END { print t + 0 }')"
@@ -4226,7 +4228,7 @@ if { [ "$(cfg net_screen_off_lte)" = 1 ] || [ "$(cfg net_lte_light)" = 1 ]; } &&
     yes) NOTE "5G allowed now: yes" ;;
     no)  NOTE "5G allowed now: NO$([ -f /data/adb/asb/lte_screenoff.saved ] && { grep -q '|light$' /data/adb/asb/lte_screenoff.saved 2>/dev/null && echo ' (parked by ASB, light traffic)' || echo ' (parked by ASB, screen off)'; } || echo ' - and ASB holds no record of removing it: if you did not turn 5G off yourself, turn it back on in Settings')" ;;
   esac
-  grep -E 'restore:|repair:|light|bulk:|is a transfer' /data/adb/asb/lte_screenoff.log 2>/dev/null | tail -n 4 | while IFS= read -r _l5l; do P "    $_l5l"; done
+  grep -E 'restore:|repair:|light|bulk:|is a transfer| off: ' /data/adb/asb/lte_screenoff.log 2>/dev/null | tail -n 4 | while IFS= read -r _l5l; do P "    $_l5l"; done
 fi
 _dip=ip; for _ipb in /system/bin/ip /vendor/bin/ip; do [ -x "$_ipb" ] && { _dip="$_ipb"; break; }; done
 if command -v ip >/dev/null 2>&1 || [ -x "$_dip" ]; then
@@ -4756,6 +4758,7 @@ if [ -r "$MODDIR/runtime/asb_evolution_night.sh" ]; then
       w["not_applied"] = "the night ran without its setting in at least one screen-off stretch"
       w["short"] = "under 3 h with the screen off between 00:00 and 06:00"
       w["music"] = "playback for a tenth of the night or more"
+      w["no_mobile_data"] = "no mobile data moved, so the LTE switch had nothing to act on"
       w["no_meter"] = "the charge counter gave no reading"
       w["mixed"] = "the setting changed in the middle of the night"
       if (n > 0) printf "    (i) nights of this plan that could not count: %d - the last one: %s\n", n, (why in w) ? w[why] : why
@@ -6991,7 +6994,12 @@ NOTE "KRILIKD features (Y2): $(if [ -r /sys/kernel/krilikd/caps ]; then sed -n '
 # Plan stage 5: the new live keys, the goal and memory preset records, own tweaks and the
 # research-only readouts (K4, K7, I3, E1, E6 have no switch; their verdict is in the s5 lines).
 # Only reads here: no probe or test is run, the network rows carry no network id.
-NOTE "Wi-Fi power save Live (N4): mode=$(cfg wifi_powersave) · $(_s3h asb_wifi_ps.sh want)"
+# What Live wants is a verdict only in Live: in the other modes it read as the radio's state.
+_wpsm="$(cfg wifi_powersave)"; _wpss="$(_s3h asb_wifi_ps.sh state)"
+NOTE "Wi-Fi power save (N4): mode=${_wpsm:-off} · radio ${_wpss}$([ "$_wpsm" = live ] && printf '· Live wants %s' "$(_s3h asb_wifi_ps.sh want)")"
+case "$_wpsm:$_wpss" in
+  screen_off:*effect=none*) NOTE "Wi-Fi power save: the radio already saves power without ASB, so \"screen off\" changes nothing here" ;;
+esac
 NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(printf '%s' "$_s3ls" | tr ' ' '\n' | grep '^line|pick|' | tr '\n' ' ')"
 # Plan N7: the last best-chain search per link kind (button only): epoch|verdict|reason|ramp|queue|
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.

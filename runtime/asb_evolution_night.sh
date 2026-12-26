@@ -25,7 +25,12 @@
 # - a decision needs at least 4 pairs; at most 7. A win: median and mean of the pair
 #   differences 3 % or more cheaper and the t statistic beyond the 97.5 % point. Plainly dearer
 #   (5 %, same t) ends it at once. Where the phone's own night-to-night noise would need more
-#   than 7 pairs to show 3 %, the setting is "unmeasurable" here and not tried.
+#   than 7 pairs to show 3 %, the setting is "unmeasurable" here and not tried - and an
+#   experiment that began before enough nights were known ends as soon as they say so.
+# - where Wi-Fi power save is on without ASB, its two settings are the same night: "already_on",
+#   not tried.
+# - the LTE switch acts only while mobile data moves, so a night without any tells nothing
+#   about it and does not count for that knob.
 # - a win changes governor.conf only in the autopilot mode (asb_config_safe.sh, the one writer),
 #   otherwise it waits (asb_evolution.sh's one mode); then 4 canary nights, rolled back if the night costs
 #   3 % more than the old setting did. Safe mode or "stop" removes the night's setting at once.
@@ -69,8 +74,10 @@ _knob() {
   case "$1" in
     night_lte) K_KEY=net_screen_off_lte; K_A="$(_cfg net_screen_off_lte)"
       case "$K_A" in 1) K_B=0 ;; *) K_A=0; K_B=1 ;; esac ;;
+    # "live" is a mode of its own, not one of the two compared here: read as "off", its user
+    # would lose power save on half the nights, and a win would write screen_off over it.
     night_wifi_ps) K_KEY=wifi_powersave; K_A="$(_cfg wifi_powersave)"
-      case "$K_A" in screen_off) K_B=off ;; always) return 1 ;; *) K_A=off; K_B=screen_off ;; esac ;;
+      case "$K_A" in screen_off) K_B=off ;; always|live) return 1 ;; *) K_A=off; K_B=screen_off ;; esac ;;
     *) return 1 ;;
   esac
   return 0
@@ -149,7 +156,7 @@ _order() {
   _clock
   for _k in $KNOBS; do
     _knob "$_k" || continue
-    _last="$(grep "|knob=$_k|" "$VERD" 2>/dev/null | grep -E '[|]verdict=(no_clear_saving|lost_dearer|unmeasurable|canary_passed|canary_rolled_back|denied|too_few_nights)[|]' | tail -n 1)"
+    _last="$(grep "|knob=$_k|" "$VERD" 2>/dev/null | grep -E '[|]verdict=(no_clear_saving|lost_dearer|unmeasurable|already_on|canary_passed|canary_rolled_back|denied|too_few_nights)[|]' | tail -n 1)"
     _lts="$(_f "$_last" ts)"
     if [ -n "$_lts" ] && [ $((NOW - _lts)) -lt $((RECHECK_DAYS * 86400)) ] 2>/dev/null; then continue; fi
     _score="$(awk -F'|' -v k="$_k" -v a="$_st" -v m="$_mo/*/*/*" '
@@ -168,7 +175,9 @@ _verdict() {
     "$(_plan_get exp)" "$(_plan_get knob)" "$(_plan_get champ)" "$(_plan_get chal)" "$1" \
     "$(_count_nights)" "${3:-0}" "${2:-0}" "$(_now)" >> "$VERD"
 }
-_count_nights() { grep -c "^nres|exp=$(_plan_get exp)|" "$RES" 2>/dev/null || echo 0; }
+# grep -c prints its 0 and fails as well: an "|| echo 0" behind it made two lines of a verdict
+# without nights, the second one with its time, and the knob was asked again every morning.
+_count_nights() { _cnn="$(grep -c "^nres|exp=$(_plan_get exp)|" "$RES" 2>/dev/null)"; echo "${_cnn:-0}"; }
 
 # The traffic slope (mW per KiB/s) from the champion's nights in nights.tsv: the plain least
 # squares of the night's cost on its traffic, never negative, from 6 nights on.
@@ -236,10 +245,22 @@ _apply() {
   sh "$CFGW" set "$1" "$2" >/dev/null 2>&1
 }
 
+# "screen_off" turns the radio's power save on when it is off, and "off" leaves it alone: with
+# it on already both arms are one setting.
+_same_arms() {
+  [ "$1" = night_wifi_ps ] || return 1
+  case "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" state 2>/dev/null)" in *" effect=none") return 0 ;; esac
+  return 1
+}
 _begin() {
   _k="$1"
   _knob "$_k" || return 1
   _clock
+  if _same_arms "$_k"; then
+    printf 'nplan1|exp=n%s|knob=%s|key=%s|champ=%s|chal=%s|idx=0|started=%s|state=done|last_date=0\n' "$NOW" "$_k" "$K_KEY" "$K_A" "$K_B" "$NOW" > "$PLAN"
+    _verdict already_on
+    return 2
+  fi
   _need_n="$(_need)"
   if [ "${_need_n:-0}" -gt "$MAX_PAIRS" ] 2>/dev/null; then
     printf 'nplan1|exp=n%s|knob=%s|key=%s|champ=%s|chal=%s|idx=0|started=%s|state=done|last_date=0\n' "$NOW" "$_k" "$K_KEY" "$K_A" "$K_B" "$NOW" > "$PLAN"
@@ -276,6 +297,10 @@ _take_night() {
   fi
   _i="$(_plan_get idx)"
   [ "$(_arm_at "${_i:-0}")" = "$_a" ] || { NWHY=other_plan; return 1; }
+  # Both arms of the LTE switch are the same phone on such a night (Wi-Fi, or mobile data off).
+  # Canary nights above still count: they only watch that nothing got dearer, and with no limit
+  # in days a phone that sleeps on Wi-Fi would otherwise stay in the canary for good.
+  [ "$(_plan_get knob)" != night_lte ] || [ "$(_f "$_l" kibps_x10)" != 0 ] || { NWHY=no_mobile_data; return 1; }
   printf 'nres|exp=%s|idx=%s|arm=%s|date=%s|mw=%s|awake_x1000=%s|kibps_x10=%s|h_x100=%s|ksleep_uah=%s|ksleep_vms=%s\n' "$_exp" "$_i" "$_a" \
     "$(_f "$_l" date)" "$_mw" "$(_f "$_l" awake_x1000)" "$(_f "$_l" kibps_x10)" "$_h" "$(_f "$_l" ksleep_uah)" "$(_f "$_l" ksleep_vms)" >> "$RES"
   return 0
@@ -354,7 +379,16 @@ cmd_close() {
     _plan_set last_date "$_dt"
   done
   case "$(_plan_get state)" in
-    running) _decide ;;
+    # A verdict the nights already carry stands. Without one, a phone whose champion nights
+    # have shown it to be too uneven stops here: _begin could not know with a few nights, and
+    # every further night would change the user's setting for an answer that cannot come.
+    running) _decide || {
+      _need_n="$(_need)"
+      if [ "${_need_n:-0}" -gt "$MAX_PAIRS" ] 2>/dev/null; then
+        set -- $(_stats)
+        _plan_set state done
+        _verdict unmeasurable "$(awk -v m="${3:-0}" 'BEGIN { printf "%d", m * 1000 }')" "${1:-0}"
+      fi; } ;;
     canary) _canary ;;
   esac
   if [ "$(_plan_get state)" = running ] && [ $((NOW - ${_started:-$NOW})) -gt $((MAX_DAYS * 86400)) ]; then
@@ -413,7 +447,7 @@ cmd_status() {
   if [ -f "$ON" ]; then echo "night_on=1"; else echo "night_on=0"; fi
   echo "mode=$(_mode)"
   if [ -r /sys/kernel/krilikd/energy ]; then echo "kernel_energy=1"; else echo "kernel_energy=0"; fi
-  echo "nights=$(grep -c '^n1|' "$NIGHTS" 2>/dev/null || echo 0)"
+  _cnn="$(grep -c '^n1|' "$NIGHTS" 2>/dev/null)"; echo "nights=${_cnn:-0}"
   echo "need_pairs=$(_need)"
   echo "stack=$(_stack)"
   if [ -s "$PLAN" ]; then
