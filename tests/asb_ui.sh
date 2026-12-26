@@ -2085,6 +2085,71 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 echo "PASS asbdiag write ratio: writes per transition against the phone's own slots, chatter by how often the state changes"
 )
 
+t_asbdiag_cpu_sections_runtime() (
+# asbdiag names where the governor's CPU went, and only when the governor says so.
+#
+# "governor cpu 5000 ms/h" is what the module costs; it does not say whether the sensor
+# read, the decision, the writer or the state file is the part worth making cheaper. The
+# governor now publishes its main thread's time by section of the loop, and the REAL lines
+# of tools/asb_diag.sh are run against a synthetic state: the sections are listed with
+# their shares and add up, the wake line says its entries are descriptors, and a state from
+# a governor without the sections prints no section line at all - zeros would read as
+# "measured, and free".
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+fail() { echo "FAIL asbdiag cpu sections: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/^  _wbs="\$\(grep -m1 .\^wake_by_src=. / { f = 1 } f { print } f && /NOTE "governor cpu by section: / { exit }' "$D" > "$T/b.sh"
+grep -q 'governor cpu by section' "$T/b.sh" || fail "section lines not found"
+# The block reads the live state path for the wake line; point it at the fixture.
+sed "s#/dev/\.asb/state#$T/st#g" "$T/b.sh" > "$T/b2.sh"
+run() {
+  { echo 'NOTE() { echo "(i) $1"; }; _rget() { grep -E "^$1=" "$2" 2>/dev/null | tail -1 | sed "s/^[^=]*=//"; }'
+    echo "_state=$T/st"; cat "$T/b2.sh"; echo ':'; } > "$T/r.sh"
+  sh "$T/r.sh"
+}
+# A governor that publishes the sections.
+cat > "$T/st" <<'S'
+governor_event_wakeups=1000
+governor_timer_wakeups=700
+governor_cpu_ms=4200
+governor_nontimer_wakeups=320
+wake_by_src="active:680,idle:15,hourly:5,touch:250,display:10,wakekey:2,uevent:8,socket:60"
+lab_cpu_ms=40
+energy_cpu_ms=10
+metrics_cpu_ms=2000
+fsm_cpu_ms=800
+writer_cpu_ms=300
+publish_cpu_ms=500
+sock_cpu_ms=50
+other_cpu_ms=200
+startup_cpu_ms=100
+S
+out="$(run)"
+printf '%s\n' "$out" | grep -F 'governor cpu by section: metrics 2000 (50%), fsm 800 (20%), lab 40 (1%), energy 10 (0%), writer 300 (8%), publish 500 (13%), socket 50 (1%), other 200 (5%), startup 100 (3%) = 4000 ms on the main thread; governor_cpu_ms 4200 is the whole process' >/dev/null \
+  || fail "sections line: $out"
+printf '%s\n' "$out" | grep -F 'wakeups by source: active:680,idle:15,hourly:5,touch:250,display:10,wakekey:2,uevent:8,socket:60 (ready descriptors per source - one wake can carry several; 320 wake(s) carried something other than a timer)' >/dev/null \
+  || fail "wake line: $out"
+# An older governor: timers only, no sections. The wake line stays as it was, no section line.
+cat > "$T/st" <<'S'
+governor_event_wakeups=1000
+governor_timer_wakeups=700
+governor_cpu_ms=4200
+wake_by_src="active:680,idle:15,hourly:5"
+lab_cpu_ms=40
+energy_cpu_ms=10
+S
+out="$(run)"
+[ "$out" = '(i) wakeups by source: active:680,idle:15,hourly:5' ] || fail "older state: $out"
+# A damaged value is not a measurement.
+printf 'metrics_cpu_ms=abc\nfsm_cpu_ms=10\n' > "$T/st"
+out="$(run)"
+[ -z "$out" ] || fail "unreadable sections were printed: $out"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo "PASS asbdiag cpu sections: the loop's sections with their shares, descriptors named as such, nothing for a governor that does not publish them"
+)
+
 t_asbdiag_settings_summary_runtime() (
 # Runtime (fix159): asbdiag ends with "your settings vs what is live" - what the user changed
 # in the WebUI (name, default -> value), what the device really has (one line per live check,

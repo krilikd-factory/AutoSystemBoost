@@ -5742,6 +5742,139 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is stale"
 echo "PASS asbdiag stock governor: the governor is looked up by its own binary, expected stopped on Stock, and the learning sections say why they are empty"
 )
 
+t_governor_cost_sections_runtime() (
+# The governor's CPU time has an owner: sections of the loop that add up, and a name for
+# every descriptor that wakes it.
+#
+# The total was published (governor_cpu_ms) and so were the lab's and the energy table's
+# shares, a percent or two of it; the rest of a tick was one unnamed lump, and the wakes the
+# three timers did not explain had no source at all. The REAL stopwatch is cut out of
+# asb_governor.c and run: whatever path the loop takes - a nested section, one left through
+# `continue` - every microsecond lands in exactly one bucket and the buckets add up to the
+# thread's CPU time. The loop's wiring is then checked on the source.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"
+fail() { echo "FAIL governor cost sections: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+
+# --- wiring -----------------------------------------------------------------------------
+for k in metrics fsm writer publish sock other startup; do
+  grep -q "${k}_cpu_ms=%llu" "$G" || fail "${k}_cpu_ms is not published"
+done
+grep -q 'governor_nontimer_wakeups=%lu' "$G" || fail "the wakes that carried a non-timer descriptor are not published"
+# The lab and the energy table run inside the FSM section: published without them.
+grep -q 'unsigned long long _fsm = g_cost_fsm_us > _in_fsm ? g_cost_fsm_us - _in_fsm : 0;' "$G" \
+  || fail "fsm_cpu_ms still holds the lab and the energy table"
+sed -n '/^    while (g_running) {$/,/^    }$/p' "$G" > "$T/loop.c"
+[ -s "$T/loop.c" ] || fail "main loop not found"
+# Every writer pass and every state+JSON publication of the loop's own cadence is timed.
+awk '
+  /writer_apply_caps\(&_effective_caps,/ { w++; if (prev !~ /asb_cost_section\(&g_cost_writer_us\)/) bad = bad " writer@" NR }
+  /^ *write_state\(&fsm, &metrics, cur_pred\);$/ { ws = NR; wsprev = prev }
+  /^ *write_learner_state_json\(&fsm\);$/ {
+    p++
+    if (wsprev !~ /asb_cost_section\(&g_cost_publish_us\)/ || NR - ws > 6) bad = bad " publish@" NR
+    getline; if ($0 !~ /asb_cost_section\(_cs_/) bad = bad " publish-end@" NR
+  }
+  /^ *metrics_read_all\(&metrics, need_hr, need_thermal\);$/ { m++; if (prev !~ /asb_cost_section\(&g_cost_metrics_us\)/) bad = bad " metrics@" NR }
+  /asb_smart_tick\(&metrics, &fsm\);/ { st++ }
+  { if ($0 !~ /^[ \t]*$/) prev = $0 }
+  END { if (w != 2 || p != 2 || m != 1 || st != 2) bad = bad " counts(w" w " p" p " m" m " st" st ")"; print bad }
+' "$T/loop.c" > "$T/wiring"
+[ -z "$(cat "$T/wiring" | tr -d ' ')" ] || fail "a section of the loop is not timed:$(cat "$T/wiring")"
+grep -q 'unsigned long long \*_cs_hb = asb_cost_section(&g_cost_fsm_us);' "$T/loop.c" || fail "the heartbeat Smart tick is not in the FSM section"
+grep -q 'unsigned long long \*_cs_fsm = asb_cost_section(&g_cost_fsm_us);' "$T/loop.c" || fail "the per-tick decision block is not in the FSM section"
+grep -q '(void)asb_cost_section(_cs_fsm);' "$T/loop.c" || fail "the FSM section is never closed"
+grep -q '(void)asb_cost_section(&g_cost_sock_us);' "$T/loop.c" || fail "socket commands are not timed"
+
+# Every descriptor branch of the loop names itself in wake_by_src.
+sed -n '/^        for (int i = 0; i < nev; i++) {$/,/^        if (need_metrics) {$/p' "$T/loop.c" > "$T/fds.c"
+awk '
+  function close_branch() { if (head != "" && !hit) miss = miss " [" head "]"; }
+  /^            (else )?if \(.*fd.*\) \{$/ { close_branch(); head = $0; sub(/^ +/, "", head); hit = 0; n++; next }
+  /g_wake_by_src\[ASB_WAKE_[A-Z]+\]\+\+;/ { hit = 1 }
+  END { close_branch(); print n "|" miss }
+' "$T/fds.c" > "$T/branches"
+[ "$(cut -d'|' -f1 "$T/branches")" = 8 ] || fail "expected 8 descriptor branches in the loop, found $(cut -d'|' -f1 "$T/branches")"
+[ -z "$(cut -d'|' -f2 "$T/branches")" ] || fail "descriptor branch without a wake source:$(cut -d'|' -f2 "$T/branches")"
+# One name per source, and the counter is per descriptor: the wake-level figure is separate.
+[ "$(sed -n '/^static const char \*const g_wake_src_name\[ASB_WAKE_SRC_COUNT\] = {$/,/^};$/p' "$G" | grep -o '"[a-z]*"' | wc -l)" = 8 ] \
+  || fail "g_wake_src_name does not name 8 sources"
+grep -q 'if (_nontimer_fd) g_governor_nontimer_wakeups++;' "$T/loop.c" || fail "non-timer wakes are not counted once per wake"
+
+# --- the stopwatch itself ---------------------------------------------------------------
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP governor cost sections runtime: no C compiler (wiring checked)"; exit 0; }
+{ sed -n '/^static unsigned long long asb_thread_cpu_us(void) {$/,/^}$/p' "$G"
+  sed -n '/^static unsigned long long g_cost_metrics_us = 0,/,/^}$/p' "$G"; } > "$T/cost.c"
+grep -q '^static unsigned long long \*asb_cost_section(unsigned long long \*bucket) {$' "$T/cost.c" || fail "asb_cost_section not found"
+cat > "$T/t.c" <<'X'
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <time.h>
+#include "cost.c"
+static void burn(void) {
+    /* A few milliseconds of this thread's CPU, measured on the same clock. */
+    unsigned long long t0 = asb_thread_cpu_us();
+    volatile unsigned long x = 0;
+    while (asb_thread_cpu_us() - t0 < 3000ULL) for (int i = 0; i < 20000; i++) x += (unsigned long)i;
+}
+#define CHECK(c, ...) do { if (!(c)) { printf(__VA_ARGS__); printf("\n"); bad = 1; } } while (0)
+int main(void) {
+    int bad = 0;
+    burn();                                            /* before the loop */
+    (void)asb_cost_section(&g_cost_other_us);          /* first wake: startup ends */
+    CHECK(g_cost_startup_us >= 3000ULL, "startup %llu us, want the time before the loop", g_cost_startup_us);
+    CHECK(g_cost_other_us == 0, "other was charged before it ran");
+
+    unsigned long long *p = asb_cost_section(&g_cost_metrics_us);
+    CHECK(p == &g_cost_other_us, "entering a section did not return the one it replaced");
+    burn();
+    (void)asb_cost_section(p);
+    CHECK(g_cost_cur == &g_cost_other_us, "leaving did not restore the outer section");
+
+    /* A nested section: the writer inside the decision block. */
+    p = asb_cost_section(&g_cost_fsm_us);
+    burn();
+    unsigned long long fsm_before = g_cost_fsm_us;
+    unsigned long long *q = asb_cost_section(&g_cost_writer_us);
+    CHECK(q == &g_cost_fsm_us, "nested enter did not return the FSM section");
+    unsigned long long fsm_at_enter = g_cost_fsm_us;
+    burn();
+    (void)asb_cost_section(q);
+    CHECK(g_cost_fsm_us == fsm_at_enter, "the outer section was charged while the nested one ran");
+    CHECK(fsm_at_enter >= fsm_before + 3000ULL, "the outer section lost its time before the nested one");
+    CHECK(g_cost_writer_us >= 3000ULL, "writer %llu us", g_cost_writer_us);
+    (void)asb_cost_section(p);
+
+    /* A section left through `continue`: the next loop-top check closes it. */
+    (void)asb_cost_section(&g_cost_sock_us);
+    burn();
+    if (g_cost_cur != &g_cost_other_us) (void)asb_cost_section(&g_cost_other_us);
+    CHECK(g_cost_sock_us >= 3000ULL, "socket section lost (%llu us)", g_cost_sock_us);
+    unsigned long long sock = g_cost_sock_us;
+    burn();
+    (void)asb_cost_section(&g_cost_other_us);
+    CHECK(g_cost_sock_us == sock, "a closed section kept being charged");
+    CHECK(g_cost_other_us >= 3000ULL, "other %llu us", g_cost_other_us);
+    CHECK(g_cost_publish_us == 0, "a section that never ran has time (%llu us)", g_cost_publish_us);
+
+    /* The buckets add up to the thread's CPU time at the last switch - exactly. */
+    unsigned long long sum = g_cost_metrics_us + g_cost_fsm_us + g_cost_writer_us + g_cost_publish_us +
+                             g_cost_sock_us + g_cost_other_us + g_cost_startup_us;
+    CHECK(sum == g_cost_mark_us, "buckets add up to %llu us, the thread had used %llu", sum, g_cost_mark_us);
+    CHECK(g_cost_mark_us <= asb_thread_cpu_us(), "the stopwatch is ahead of the clock");
+    if (!bad) printf("OK\n");
+    return bad;
+}
+X
+"$CC" -O1 -Wall -Wextra -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = OK ] || fail "$out"
+echo "PASS governor cost sections: the loop's sections are timed and add up to the thread's CPU, every descriptor names its wake"
+)
+
 t_intent_backup() (
 # intent_backup — intent transaction and backup preview regression.
 set -eu

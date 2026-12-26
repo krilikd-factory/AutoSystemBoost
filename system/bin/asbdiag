@@ -1635,7 +1635,32 @@ if [ -r "$_state" ]; then
   # Wakeups by source beside the writes: 674/h is the module's real cost, and the split
   # says which timer to look at before touching any interval.
   _wbs="$(grep -m1 '^wake_by_src=' /dev/.asb/state 2>/dev/null | cut -d= -f2- | tr -d '"')"
-  [ -n "$_wbs" ] && NOTE "wakeups by source: $_wbs"
+  # The entries count ready descriptors, and one wake can carry several of them: the wakes
+  # that carried anything other than a timer are counted separately, so the two are not
+  # added up into a wake total that never existed.
+  _ntw="$(_rget governor_nontimer_wakeups "$_state")"
+  case "$_ntw" in ''|*[!0-9]*) _ntw="" ;; esac
+  [ -n "$_wbs" ] && NOTE "wakeups by source: $_wbs${_ntw:+ (ready descriptors per source - one wake can carry several; $_ntw wake(s) carried something other than a timer)}"
+  # Where the governor's own CPU went, by section of its loop. The total alone says what
+  # the module costs, not which part of a tick to make cheaper: this line is what a cut in
+  # cadence or in the read set is judged on. Absent on a governor that does not publish
+  # the sections - a line of zeros would read as "measured, and free".
+  _gcs="$(awk -F= '
+    $1 ~ /^(metrics|fsm|lab|energy|writer|publish|sock|other|startup)_cpu_ms$/ && $2 ~ /^[0-9]+$/ { v[$1] = $2; if ($1 == "metrics_cpu_ms") have = 1 }
+    $1 == "governor_cpu_ms" && $2 ~ /^[0-9]+$/ { all = $2 }
+    END {
+      if (!have) exit
+      n = split("metrics fsm lab energy writer publish sock other startup", k, " ")
+      for (i = 1; i <= n; i++) sum += v[k[i] "_cpu_ms"]
+      for (i = 1; i <= n; i++) {
+        x = v[k[i] "_cpu_ms"] + 0
+        line = line (i > 1 ? ", " : "") (k[i] == "sock" ? "socket" : k[i]) " " x
+        if (sum > 0) line = line " (" int(x * 100 / sum + 0.5) "%)"
+      }
+      printf "%s = %d ms on the main thread", line, sum
+      if (all > 0) printf "; governor_cpu_ms %d is the whole process, the display waiter thread included", all
+    }' "$_state" 2>/dev/null)"
+  [ -n "$_gcs" ] && NOTE "governor cpu by section: $_gcs"
   # Boot cost, from the last boot's log line. Decides whether a config-read cache is
   # worth the risk of new state in the atomic writer.
   _bms="$(grep -ao 'post-boot policy took [0-9]* ms' /dev/.asb_profile_state/runtime_apply.log 2>/dev/null | tail -1)"

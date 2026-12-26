@@ -2308,6 +2308,37 @@ static unsigned long long asb_thread_cpu_us(void) {
     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) != 0) return 0;
     return (unsigned long long)t.tv_sec * 1000000ULL + (unsigned long long)t.tv_nsec / 1000ULL;
 }
+/* Where the main thread's CPU time goes, by section of the loop.
+ *
+ * The governor's total cost is known (governor_cpu_ms) and so is the lab's and the energy
+ * table's share, but those two are a percent or two of it: the rest had no owner, so a cut
+ * in cadence or in the read set could only be a guess. The loop is split into sections -
+ * the metrics read, the FSM/Smart decision, the writer, the state/JSON publication, socket
+ * commands - with everything else in "other" and the time before the loop in "startup".
+ *
+ * One stopwatch, not a pair of readings per section: asb_cost_section() charges the time
+ * since the last call to the section that was running and makes another one current. Every
+ * microsecond of the thread therefore lands in exactly one bucket, and the buckets add up
+ * to the thread's CPU time whatever path the loop took - a section left by `continue` is
+ * closed by the next call instead of being lost. It returns the section it replaced, so a
+ * nested one is closed by handing that back.
+ *
+ * The lab and the energy table keep their own readings and run inside the FSM section;
+ * the published fsm_cpu_ms has them taken out, so the published figures stay disjoint.
+ * CLOCK_THREAD_CPUTIME_ID is the main thread only - the display waiter is in clock(). */
+static unsigned long long g_cost_metrics_us = 0, g_cost_fsm_us = 0, g_cost_writer_us = 0,
+                          g_cost_publish_us = 0, g_cost_sock_us = 0, g_cost_other_us = 0,
+                          g_cost_startup_us = 0;
+static unsigned long long *g_cost_cur = &g_cost_startup_us;
+static unsigned long long g_cost_mark_us = 0;
+static unsigned long long *asb_cost_section(unsigned long long *bucket) {
+    unsigned long long now = asb_thread_cpu_us();
+    unsigned long long *prev = g_cost_cur;
+    if (now > g_cost_mark_us) *prev += now - g_cost_mark_us;
+    g_cost_mark_us = now;
+    g_cost_cur = bucket;
+    return prev;
+}
 static long g_lab_mobile_ts = 0, g_lab_wifi_ts = 0, g_lab_radio_ts = 0;
 static int g_lab_radio_nr = 0;
 static int asb_lab_radio_watcher_live(long now) {
@@ -2695,8 +2726,19 @@ static long g_ses_net_samples = 0;
  *
  * Three sources, matching the three timerfds. An audit asked for owner/reason tagging;
  * this is the owner half, which is the part that can be acted on. */
-typedef enum { ASB_WAKE_ACTIVE = 0, ASB_WAKE_IDLE, ASB_WAKE_HOURLY, ASB_WAKE_SRC_COUNT } asb_wake_src_t;
+typedef enum { ASB_WAKE_ACTIVE = 0, ASB_WAKE_IDLE, ASB_WAKE_HOURLY,
+               ASB_WAKE_TOUCH, ASB_WAKE_DISPLAY, ASB_WAKE_WAKEKEY, ASB_WAKE_UEVENT, ASB_WAKE_SOCKET,
+               ASB_WAKE_SRC_COUNT } asb_wake_src_t;
 static unsigned long g_wake_by_src[ASB_WAKE_SRC_COUNT];
+/* The other descriptors of the loop, counted the same way: the touch fd, the display
+ * state eventfd, the wake keys, the uevent socket and the command socket. The timers
+ * explained only part of governor_event_wakeups, and the rest had no name at all.
+ *
+ * These count READY DESCRIPTORS, not wakes: one epoll wake can carry several, so the
+ * entries can add up to more than governor_event_wakeups. g_governor_nontimer_wakeups is
+ * the figure in wakes - how many of them carried at least one descriptor that is not a
+ * timer, i.e. how often something other than the governor's own cadence got it up. */
+static unsigned long g_governor_nontimer_wakeups = 0;
 /* How each screen-on was noticed: directly from a display uevent, by the quick re-check
  * a display uevent armed, or only by a later timer tick. The last one is the slow path:
  * two field captures show 22 of 54 wakes found that way, each exactly one 45 s idle tick
@@ -2812,7 +2854,9 @@ static unsigned long g_scr_recheck_single = 0;
 static unsigned long g_scr_resume_chains = 0;   /* re-check chains armed because a tick followed a resume */
 static long          g_scr_tick_late_max_s = 0;
 static time_t        g_scr_off_since = 0;
-static const char *const g_wake_src_name[ASB_WAKE_SRC_COUNT] = { "active", "idle", "hourly" };
+static const char *const g_wake_src_name[ASB_WAKE_SRC_COUNT] = {
+    "active", "idle", "hourly", "touch", "display", "wakekey", "uevent", "socket"
+};
 
 /* Uevent bookkeeping: the epoll wake counter says HOW OFTEN the uevent fd fired, but
  * not WHAT fired it. A one-hour field capture read 14258 event wakeups against 884
@@ -4973,6 +5017,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
                "governor_cpu_ms=%ld\n",
             g_governor_event_wakeups, g_governor_timer_wakeups,
             (long)(clock() * 1000 / CLOCKS_PER_SEC));
+    fprintf(f, "governor_nontimer_wakeups=%lu\n", g_governor_nontimer_wakeups);
     long _active = fsm->ses_time_heavy_sec + fsm->ses_time_gaming_sec + fsm->ses_time_sustained_sec;
     int _sus_pct = (_active > 0) ? (int)(fsm->ses_time_sustained_sec * 100 / _active) : 0;
     long _bat_tot = fsm->bat_time_deep_idle_sec + fsm->bat_time_light_idle_sec + fsm->bat_time_moderate_sec;
@@ -5619,6 +5664,17 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_gpu_bound_streak, g_gpu_bound_entries, g_gpu_bound_pkg[0] ? g_gpu_bound_pkg : "-",
             g_gpu_bound_need, g_gpu_bound_backoffs);
     fprintf(f, "lab_cpu_ms=%llu\nenergy_cpu_ms=%llu\n", g_cost_lab_us / 1000ULL, g_cost_en_us / 1000ULL);
+    {
+        /* The lab and the energy table are timed inside the FSM section: take them out so
+         * no microsecond is published twice. */
+        unsigned long long _in_fsm = g_cost_lab_us + g_cost_en_us;
+        unsigned long long _fsm = g_cost_fsm_us > _in_fsm ? g_cost_fsm_us - _in_fsm : 0;
+        fprintf(f, "metrics_cpu_ms=%llu\nfsm_cpu_ms=%llu\nwriter_cpu_ms=%llu\npublish_cpu_ms=%llu\n"
+                   "sock_cpu_ms=%llu\nother_cpu_ms=%llu\nstartup_cpu_ms=%llu\n",
+                g_cost_metrics_us / 1000ULL, _fsm / 1000ULL, g_cost_writer_us / 1000ULL,
+                g_cost_publish_us / 1000ULL, g_cost_sock_us / 1000ULL, g_cost_other_us / 1000ULL,
+                g_cost_startup_us / 1000ULL);
+    }
     fprintf(f, "surface_pinned=%d\nsurface_pin_c=%d\nsurface_pin_boot=%d\nsurface_pin_revived=%lu\nsurface_zone_type=%s\n",
             g_surface_pinned, g_surface_pin_c, g_surface_pin_boot, g_surface_pin_revived,
             g_thermal_surface_type[0] ? g_thermal_surface_type : "-");
@@ -10135,9 +10191,13 @@ int main(int argc, char **argv) {
          * idle, the tick body runs once. That is what this counter is read as, so that is
          * what it should count. */
         g_governor_event_wakeups++;
+        /* Whatever the last iteration left running ends here: the time before the first
+         * wake is startup, and a section left through `continue` goes no further. */
+        if (g_cost_cur != &g_cost_other_us) (void)asb_cost_section(&g_cost_other_us);
         int need_metrics = 0;
         int force_write  = 0;
         int profile_changed = 0;
+        int _nontimer_fd = 0;
 
         static time_t g_last_state_touch = 0;
         static time_t g_last_heartbeat   = 0;
@@ -10197,7 +10257,9 @@ int main(int argc, char **argv) {
                     asb_awake_track(metrics.misc.screen_on || metrics.bat.charging);
                     asb_offdrain_track(metrics.misc.screen_on, metrics.bat.capacity_pct, metrics.bat.charging, fsm.profile_idx);
                     asb_curscale_track(metrics.misc.screen_on, metrics.bat.capacity_pct, metrics.bat.charging, metrics.bat.current_ma);
+                    unsigned long long *_cs_hb = asb_cost_section(&g_cost_fsm_us);
                     int _smart_updated = asb_smart_tick(&metrics, &fsm);
+                    (void)asb_cost_section(_cs_hb);
                     if (_smart_updated && fsm.profile_idx == PROFILE_SMART) {
                         asb_profile_caps_t _new_caps;
                         fsm_interpolate_caps(asb_profile_bounds_for(fsm.profile_idx),
@@ -10234,7 +10296,9 @@ int main(int argc, char **argv) {
                             asb_class_auto_apply(&_effective_caps, &fsm, &metrics);
                             asb_rec_apply_offcaps(&_effective_caps, &fsm, metrics.misc.screen_on);   /* fix184 */
                             asb_th_apply_caps(&_effective_caps);   /* Smart V8 stage 6 (A6): only lowers */
+                            unsigned long long *_cs_hw = asb_cost_section(&g_cost_writer_us);
                             int _w = writer_apply_caps(&_effective_caps, 1, fsm.state, fsm.thermal_cap);
+                            (void)asb_cost_section(_cs_hw);
                             g_writer_floor_pct = 0;
                             if (_w > 0) { g_total_writes += _w; g_last_write_ts = time(NULL); }
                             if (g_asb_cfg.smart_debug_log) {
@@ -10243,12 +10307,14 @@ int main(int argc, char **argv) {
                         }
                     }
                 }
+                unsigned long long *_cs_hp = asb_cost_section(&g_cost_publish_us);
                 write_state(&fsm, &metrics, cur_pred);
                 /*
                  * also write conflicts.json and learner_state.json for WebUI.
                  */
                 write_conflicts_json();
                 write_learner_state_json(&fsm);
+                (void)asb_cost_section(_cs_hp);
                 g_last_state_touch = _now;
             }
             if (g_last_heartbeat == 0) g_last_heartbeat = _now;
@@ -10298,6 +10364,9 @@ int main(int argc, char **argv) {
 
         for (int i = 0; i < nev; i++) {
             int fd = events[i].data.fd;
+            /* A socket command that left through `continue` stops being charged here. */
+            if (g_cost_cur != &g_cost_other_us) (void)asb_cost_section(&g_cost_other_us);
+            if (fd != tfd_active && fd != tfd_idle && fd != tfd_hourly) _nontimer_fd = 1;
 
             if (fd == tfd_active) {
                 timerfd_drain(fd);
@@ -10414,6 +10483,7 @@ int main(int argc, char **argv) {
                 }
             }
             else if (g_touch_fd >= 0 && fd == g_touch_fd) {
+                g_wake_by_src[ASB_WAKE_TOUCH]++;
                 /* A touch with the screen on (fix117). Sampled: out of epoll until the
                  * next active tick puts it back. */
                 int _touched = touch_drain(fd);
@@ -10438,6 +10508,7 @@ int main(int argc, char **argv) {
                 }
             }
             else if (g_disp_prop_evfd >= 0 && fd == g_disp_prop_evfd) {
+                g_wake_by_src[ASB_WAKE_DISPLAY]++;
                 /* Android entered or left display ON (fix116). Entering: on now - the
                  * metrics pass trusts a fresh ON for 3 s - and the usual re-check chain as
                  * the backstop. Leaving: look now instead of at the next active tick. */
@@ -10458,6 +10529,7 @@ int main(int argc, char **argv) {
                 }
             }
             else if (wake_key_is_fd(fd)) {
+                g_wake_by_src[ASB_WAKE_WAKEKEY]++;
                 /* A wake key while the screen reads off: look now, then the usual short
                  * re-check chain. sysfs decides; the key only says "look". */
                 int _wkp = wake_key_drain(fd);
@@ -10477,6 +10549,7 @@ int main(int argc, char **argv) {
                 }
             }
             else if (fd == uefd) {
+                g_wake_by_src[ASB_WAKE_UEVENT]++;
                 int final_scr = -1;
                 int drained = 0;
                 char ubuf[4096];
@@ -10584,6 +10657,8 @@ int main(int argc, char **argv) {
                 }
             }
             else if (fd == sockfd) {
+                g_wake_by_src[ASB_WAKE_SOCKET]++;
+                (void)asb_cost_section(&g_cost_sock_us);
                 char cmd[256] = {0};
                 struct sockaddr_un src = {0};
                 socklen_t srclen = sizeof(src);
@@ -10893,6 +10968,8 @@ int main(int argc, char **argv) {
                 (void)profile_changed;
             }
         }
+        if (g_cost_cur != &g_cost_other_us) (void)asb_cost_section(&g_cost_other_us);
+        if (_nontimer_fd) g_governor_nontimer_wakeups++;
 
         if (need_metrics) {
             /* sensor scheduler reads from session plan.
@@ -11169,7 +11246,9 @@ int main(int argc, char **argv) {
                     _cam_was = metrics.misc.camera_active;
                 }
             }
+            unsigned long long *_cs_m = asb_cost_section(&g_cost_metrics_us);
             metrics_read_all(&metrics, need_hr, need_thermal);
+            (void)asb_cost_section(_cs_m);
             /* A screen-on tick never decides on an old temperature (fix141).
              *
              * Deep-idle economy and the quiet-night wake ramp both skip the zones, and both
@@ -11840,6 +11919,10 @@ int main(int argc, char **argv) {
              * fix210: classify first on the manual profiles too - otherwise the hint
              * stays 0, the gate's "no package information" fallback counts as agreement,
              * and any busy GPU next to a busy CPU reads as GAMING. */
+            /* The decision part of the tick, timed as one section: classification, the FSM,
+             * the Smart tick and the composition of the caps, up to the end of the apply
+             * block. The writer and the publication inside it are sections of their own. */
+            unsigned long long *_cs_fsm = asb_cost_section(&g_cost_fsm_us);
             asb_fg_classify_tick(&metrics, &fsm);
             metrics.misc.app_hint = g_smart_rt.app_hint;
             metrics.misc.app_no_gpu_latch = asb_smart_pkg_no_gpu_latch(g_smart_rt.app_pkg_cached);
@@ -12734,17 +12817,21 @@ int main(int argc, char **argv) {
                  * caps after every other trim; it only lowers, never under a floor in force. */
                 asb_th_apply_caps(&_effective_caps);
                 g_last_caps_reassert = time(NULL);
+                unsigned long long *_cs_w = asb_cost_section(&g_cost_writer_us);
                 int writes = writer_apply_caps(&_effective_caps, force_write, fsm.state, fsm.thermal_cap);
+                (void)asb_cost_section(_cs_w);
                 g_writer_floor_pct = 0;
                 if (writes > 0) {
                     g_total_writes += writes;
                     g_last_write_ts = time(NULL);
                 }
 
+                unsigned long long *_cs_p = asb_cost_section(&g_cost_publish_us);
                 write_state(&fsm, &metrics, cur_pred);
                 
                 write_conflicts_json();
                 write_learner_state_json(&fsm);
+                (void)asb_cost_section(_cs_p);
 
                 /* Log the cooldown edges the FSM flagged.
                  *
@@ -12895,6 +12982,7 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+            (void)asb_cost_section(_cs_fsm);
 
             {
                 int boost_want = (fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_GAMING)
