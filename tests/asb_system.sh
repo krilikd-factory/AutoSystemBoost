@@ -1419,8 +1419,9 @@ fail() { echo "FAIL cfg conflicts: $*" >&2; exit 1; }
 
 grep -q "const _fix = cfgConflictResolve(key, val, cfgCurVal);" "$H" || fail "cfgSet does not resolve conflicts"
 grep -q "' set-many --snapshot ' + shQuote(snap) + ' ' +" "$H" || fail "no atomic set-many write"
-grep -Fq "_fix.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join('')" "$H" || fail "counterparts not in the same write"
-grep -Fq "_fix.forEach(function(c) { _cfgVals[c.key] = c.val; });" "$H" || fail "UI state not updated for the switched-off card"
+grep -Fq "const _also = _fix.concat(_mirror);" "$H" || fail "a settled counterpart is not part of the write"
+grep -Fq "_also.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join('')" "$H" || fail "counterparts not in the same write"
+grep -Fq "_also.forEach(function(c) { _cfgVals[c.key] = c.val; });" "$H" || fail "UI state not updated for the switched-off card"
 grep -Fq "((AUDIO_DSP_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) && !_fix.length) ? ' dsp' : ''" "$H" || fail "a resolved audio_profile change would take the DSP-only path"
 # The pair is real: the runtime resolves it the same way.
 grep -q 'eq_compat wins and the DSP is turned off outright' "$ROOT/runtime/asb_audio_apply.sh" || fail "eq_compat/DSP precedence gone from runtime - re-check the rule"

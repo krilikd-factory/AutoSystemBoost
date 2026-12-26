@@ -767,6 +767,7 @@ exports.open = async function (webroot, o) {
     } };
   }, o.lang || 'en');
   /* webui-perf tests: an extra init script (a string) may replace the bridge stub before the page runs. */
+  for (const k in o.expose || {}) await p.exposeFunction(k, o.expose[k]);
   if (o.init) await p.addInitScript({ content: o.init });
   await p.goto('http://127.0.0.1:' + srv.address().port + '/index.html');
   await p.waitForFunction(() => typeof cfgShowGroup === 'function' && typeof I18N === 'object');
@@ -794,6 +795,45 @@ exports.brokenWords = function (el) {
     }
   }
   return out;
+};
+JS
+}
+
+# The real page with the REAL config writer behind it: a throw-away module directory holds the
+# shipped governor.conf, every asb_config_safe.sh call of the page runs there, the Settings read
+# returns that file, and every other root call answers empty. window.__refuse makes the writer
+# refuse with that reason. Needs rp.js (_ui_realpage_js) in the same directory.
+_ui_realwriter_js() {
+  cat <<'JS'
+const rp = require('./rp.js'), fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
+exports.open = async function (webroot, root, dir, o) {
+  const mod = path.join(dir, 'mod'), st = path.join(dir, 'state'), conf = path.join(mod, 'config/governor.conf');
+  fs.rmSync(mod, { recursive: true, force: true }); fs.rmSync(st, { recursive: true, force: true });
+  fs.mkdirSync(path.join(mod, 'config'), { recursive: true }); fs.mkdirSync(path.join(mod, 'runtime'), { recursive: true }); fs.mkdirSync(st);
+  fs.copyFileSync(path.join(root, 'config/governor.conf.shipped'), conf + '.shipped');
+  fs.copyFileSync(path.join(root, 'runtime/asb_config_safe.sh'), path.join(mod, 'runtime/asb_config_safe.sh'));
+  let text = fs.readFileSync(path.join(root, 'config/governor.conf'), 'utf8');
+  for (const k in (o && o.conf) || {}) text = text.replace(new RegExp('^' + k + '=.*$', 'm'), k + '=' + o.conf[k]);
+  fs.writeFileSync(conf, text);
+  const s = await rp.open(webroot, Object.assign({}, o, { init: `(function(){var ex=window.ksu.exec;window.__refuse='';window.__toasts=[];
+    window.ksu.exec=function(cmd,opt,cb){var ans=function(r){window[cb]&&window[cb](r[0],r[1],r[2]);};
+      if(/'@@asb-part:[a-z0-9]+:conf'/.test(cmd)){window.__cmds.push(cmd);window.__conf().then(function(t){ans([0,t+'\\n\\n'+/'(@@asb-part:[a-z0-9]+:conf)'/.exec(cmd)[1]+'\\n','']);});return;}
+      if(/asb_config_safe\\.sh/.test(cmd)){window.__cmds.push(cmd);if(window.__refuse){setTimeout(ans,2,[1,'','asb_config_safe: '+window.__refuse]);return;}window.__writer(cmd).then(ans);return;}
+      return ex.call(this,cmd,opt,cb);};
+    document.addEventListener('DOMContentLoaded',function(){var t=window.toast;window.toast=function(m,c){window.__toasts.push(String(m));return t(m,c);};});})();`,
+    expose: { __conf: () => fs.readFileSync(conf, 'utf8'), __writer: cmd => {
+      const r = spawnSync('sh', ['-c', cmd.split('/data/adb/modules/AutoSystemBoost').join(mod).split('/data/adb/asb').join(st)], { encoding: 'utf8', env: Object.assign({}, process.env, { MODDIR: mod, ASB_CONFIG_STATE: st }) });
+      return [r.status, r.stdout, r.stderr]; } } }));
+  await s.p.evaluate(async () => { await cfgLoad(true); });
+  s.val = k => (new RegExp('^' + k + '=([^#\\s]*)', 'm').exec(fs.readFileSync(conf, 'utf8')) || [])[1];
+  /* One save; returns the root commands and the toasts it caused (the notice comes 2.3 s later). */
+  s.set = async (k, v, wait) => {
+    const n = await s.p.evaluate(() => { __toasts.length = 0; return __cmds.length; });
+    await s.p.evaluate(a => cfgSet(a[0], a[1], null), [k, v]);
+    if (wait) await s.p.waitForTimeout(wait);
+    return s.p.evaluate(n => ({ cmds: __cmds.slice(n), toasts: __toasts.slice() }), n);
+  };
+  return s;
 };
 JS
 }
@@ -21028,7 +21068,7 @@ assert '.dsp-eq-console > * { min-width:0; max-width:100%; box-sizing:border-box
 assert '#fb5f4f' not in h[h.index('/* buildfix39:'):h.index('</style>',h.index('/* buildfix39:'))]
 # Combined outputs are editing groups: cfgSet must fan out through the existing atomic writer.
 a=h.index('async function cfgSet(');b=h.index('\nfunction ',a+10);c=h[a:b]
-for token in ("const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key)","const _eqRoutes = _eqGroup === 'all' ? ['speaker','wired','bt'] : _eqGroup.split('+')",'_fix.push({key:other,val:val})'):
+for token in ("const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key)","const _eqRoutes = _eqGroup === 'all' ? ['speaker','wired','bt'] : _eqGroup.split('+')",'_mirror.push({key:other,val:val})'):
  assert token in c,token
 print('EQ console: ASB-native unclipped surface, seven editing outputs, primary-route controls, atomic group fan-out and draft-only SVG preview')
 PY
@@ -22751,6 +22791,45 @@ let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; 
 JS
 node "$T/dac.js" "$T/rp.js" "$WEB" || fail "see above"
 echo "PASS webui audio dac class: Hi-Fi DAC is one choice off / amp H / amp AB in RU and EN, the chosen variant is marked, taps write audio_dac_hifi=1 and 0, the option table names CLS_H_HIFI and CLS_AB_HIFI, no overflow at 320 px"
+)
+
+t_webui_eq_group_save_runtime() (
+# A band slider with several EQ outputs selected stores the same value for every selected route
+# in one transaction, and it is still an ordinary EQ edit: the live DSP path (no audioserver
+# restart), no "conflicts with" notice and no repaint of the list. A settled conflict
+# (audio_profile=eq_compat against loudness) keeps the full pass and its notice. The REAL page
+# with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui eq group save: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui eq group save: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, { conf: { dsp_eq_target: 'all', dsp_loudness: '5' } });
+  await s.p.evaluate(() => { window.__renders = 0; const r = cfgRender; cfgRender = function () { if (/cfgSet/.test(new Error().stack)) window.__renders++; return r.apply(this, arguments); }; });
+  let r = await s.set('dsp_eq_speaker_b0_f', '8000', 2600);
+  const w = r.cmds.filter(c => /asb_config_safe/.test(c)), a = r.cmds.filter(c => /asb_audio_apply/.test(c));
+  chk(w.length === 1 && /set-many/.test(w[0]), 'not one transaction: ' + w.join(' ; '));
+  for (const o of ['speaker', 'wired', 'bt']) chk(s.val('dsp_eq_' + o + '_b0_f') === '8000', o + ' was not stored: ' + s.val('dsp_eq_' + o + '_b0_f'));
+  chk(await s.p.evaluate(() => ['wired', 'bt'].every(o => _cfgVals['dsp_eq_' + o + '_b0_f'] === '8000')), 'the page kept the old value of a copied route');
+  chk(a.length === 1 && /asb_audio_apply\.sh dsp /.test(a[0]), 'a grouped edit left the live DSP path: ' + a.join(' ; '));
+  chk(r.toasts.length === 1 && !/dsp_eq_/.test(r.toasts[1] || ''), 'a grouped edit raised a conflict notice: ' + r.toasts.join(' | '));
+  chk(await s.p.evaluate(() => __renders) === 0, 'a grouped edit repainted the list');
+  r = await s.set('audio_profile', 'eq_compat', 2600);
+  const f = r.cmds.filter(c => /asb_audio_apply/.test(c));
+  chk(s.val('audio_profile') === 'eq_compat' && s.val('dsp_loudness') === '0', 'the conflict was not settled');
+  chk(f.length === 1 && !/ dsp /.test(f[0]), 'a settled conflict lost the full audio pass: ' + f.join(' ; '));
+  chk(r.toasts.length === 2, 'a settled conflict lost its notice: ' + r.toasts.join(' | '));
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui eq group save: one transaction for every selected route, live DSP path, no conflict notice, no repaint; a settled conflict keeps its full pass and notice'
 )
 
 t_webui_hidden_attribute_contract() (

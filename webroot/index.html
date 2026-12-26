@@ -24042,19 +24042,23 @@ async function cfgSet(key, val, ctl) {
   const _fix = cfgConflictResolve(key, val, cfgCurVal);
   /* Combined EQ outputs are editing groups, not new DSP routes. The existing atomic writer
    * stores the same band value in every selected independent profile in one transaction. */
+  /* The copies stay out of _fix: that list means "a conflict was settled" and costs a full
+   * audio pass, a notice and a repaint, none of which a grouped slider move is. */
+  const _mirror = [];
   const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key);
   if (_eqKey) {
     const _eqGroup = String(_cfgVals.dsp_eq_target || 'speaker');
     const _eqRoutes = _eqGroup === 'all' ? ['speaker','wired','bt'] : _eqGroup.split('+');
     if (_eqRoutes.length > 1) _eqRoutes.forEach(function(route) {
       const other = 'dsp_eq_' + route + '_b' + _eqKey[2] + '_' + _eqKey[3];
-      if (other !== key && String(_cfgVals[other]) !== String(val)) _fix.push({key:other,val:val});
+      if (other !== key && String(_cfgVals[other]) !== String(val)) _mirror.push({key:other,val:val});
     });
   }
   /* Loudness 0 switches the DSP off: its rows say so themselves, one toast is enough. */
   const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(key, val, cfgCurVal);
+  const _also = _fix.concat(_mirror);
   cfgMarkPending(key, val);
-  _fix.forEach(function(c) { cfgMarkPending(c.key, c.val); });
+  _also.forEach(function(c) { cfgMarkPending(c.key, c.val); });
   if (ctl) ctl.classList.add('busy');
   const safeWriter = MD + '/runtime/asb_config_safe.sh';
   const snap = '/data/adb/asb/governor.conf.snapshot';
@@ -24073,11 +24077,12 @@ async function cfgSet(key, val, ctl) {
         * was published at boot alone - so a live slider move on Smart did nothing until a
         * restart while the toast said "applied". */
        shQuote('sustained_temp_user_override') + ' ' + shQuote('1'))
-    : _fix.length
-    /* A conflict: the chosen value and the switched-off counterpart in one locked write. */
+    : _also.length
+    /* A conflict: the chosen value and the switched-off counterpart in one locked write.
+     * A grouped EQ output: the same band value for every selected route. */
     ? ('sh ' + shQuote(safeWriter) + ' set-many --snapshot ' + shQuote(snap) + ' ' +
        shQuote(key) + ' ' + shQuote(val) +
-       _fix.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join(''))
+       _also.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join(''))
     : ('sh ' + shQuote(safeWriter) + ' set ' + shQuote(key) + ' ' +
        shQuote(val) + ' ' + shQuote(snap));
   if (key=='dsp_loudness'&&!_fix.length) runAsync('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)+' >/dev/null 2>&1 &');
@@ -24090,7 +24095,7 @@ async function cfgSet(key, val, ctl) {
   if (r.errno === 0) {
     _cfgLoadSig = '';
     _cfgVals[key] = val;
-    _fix.forEach(function(c) { _cfgVals[c.key] = c.val; });
+    _also.forEach(function(c) { _cfgVals[c.key] = c.val; });
     /* The other card changed: re-draw it, then explain why. */
     if (_fix.length) { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     cfgRuleNotice(key, _fix, _notes);
