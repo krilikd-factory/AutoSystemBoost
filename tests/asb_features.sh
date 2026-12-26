@@ -24281,7 +24281,51 @@ N apply >/dev/null
 cfg stock none stock none
 [ "$(N apply)" = 'pdns|stock|restored' ] || fail 'both stock after a change'
 [ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'both stock did not restore'
-[ ! -e "$T/state/pdns.watch" ] && [ ! -e "$T/state/pdns.applied" ] || fail 'both stock kept state'
+[ ! -e "$T/state/pdns.watch" ] && [ ! -e "$T/state/pdns.applied" ] && [ ! -e "$T/state/pdns.prev" ] || fail 'both stock kept state'
+# What goes back is the value from before ASB took the setting this time, not the first one it
+# ever saw: a server the user chose on the transport left on Stock survives every network change.
+spec() { cat "$S/global.private_dns_specifier" 2>/dev/null || echo absent; }
+user() { echo "$1" > "$S/global.private_dns_mode"; echo "$2" > "$S/global.private_dns_specifier"; }
+M_() { ASB_PDNS_TRANSPORT=mobile N "$@"; }
+for SH in sh $(command -v mksh || true); do
+  N() { $SH "$M/runtime/asb_private_dns.sh" "$@"; }
+  rm -f "$T"/state/pdns.* "$S"/global.private_dns_*; echo opportunistic > "$S/global.private_dns_mode"
+  cfg off none stock none
+  N apply >/dev/null; [ "$(mode)" = off ] || fail "$SH: rule on Wi-Fi"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = opportunistic/absent ] || fail "$SH: first hand-back: $(mode)/$(spec)"
+  user hostname dns.example.org
+  M_ apply >/dev/null; N apply >/dev/null; [ "$(mode)" = off ] || fail "$SH: rule lost after a change by the user"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/dns.example.org ] || fail "$SH: the user's own server was replaced: $(mode)/$(spec)"
+  # Changed while ASB holds it: the change is the one to give back, also when the rule went on in between.
+  N apply >/dev/null; user hostname two.example.org
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/two.example.org ] || fail "$SH: a change on Wi-Fi was undone: $(mode)/$(spec)"
+  N apply >/dev/null; user hostname three.example.org; N apply >/dev/null; [ "$(mode)" = off ] || fail "$SH: the rule does not hold on its own network"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/three.example.org ] || fail "$SH: a change under the rule is lost: $(mode)/$(spec)"
+  # Only the server differs, and an excepted network in between.
+  cfg host dns.quad9.net stock none
+  N apply >/dev/null; N exclude-current on >/dev/null; N exclude-current off >/dev/null; [ "$(mode)/$(spec)" = hostname/dns.quad9.net ] || fail "$SH: rule after an exception"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/three.example.org ] || fail "$SH: an exception lost the user's server: $(mode)/$(spec)"
+  N apply >/dev/null; user hostname four.example.org; M_ apply >/dev/null
+  [ "$(mode)/$(spec)" = hostname/four.example.org ] || fail "$SH: another server chosen under the rule was undone: $(spec)"
+  # A refused mode gives the server back too.
+  FAIL_SETTING=global/private_dns_mode; export FAIL_SETTING; cfg off none stock none
+  [ "$(N apply)" = 'pdns|failed|mode' ] || fail "$SH: refused mode"; unset FAIL_SETTING
+  [ "$(mode)/$(spec)" = hostname/four.example.org ] && [ ! -e "$T/state/pdns.applied" ] || fail "$SH: a refused mode left $(mode)/$(spec)"
+  # Uninstall: the helper gives the latest choice back, once; without a rule in force it writes nothing.
+  N apply >/dev/null; N stock >/dev/null; [ "$(mode)/$(spec)" = hostname/four.example.org ] || fail "$SH: stock gave $(mode)/$(spec)"
+  user hostname five.example.org; N stock >/dev/null; [ "$(mode)/$(spec)" = hostname/five.example.org ] || fail "$SH: stock without a rule rewrote the setting"
+  # A rule written by an older build has no such record: the first value is all there is.
+  N apply >/dev/null; rm -f "$T/state/pdns.prev"; M_ apply >/dev/null
+  [ "$(mode)/$(spec)" = opportunistic/absent ] || fail "$SH: rule of an older build: $(mode)/$(spec)"
+done
+N() { sh "$M/runtime/asb_private_dns.sh" "$@"; }
+rm -f "$T"/state/pdns.*
+# ... and the uninstall replay of baseline.txt does not run over it.
+sed -n '/^if \[ -f "\$_BL" \]; then$/,/^fi$/p' "$ROOT/uninstall.sh" > "$T/bl.sh"
+grep -q '^settings|global|private_dns_mode|' "$ASB_BASELINE" || fail 'no baseline row to test with'
+( _BL="$ASB_BASELINE"; _BL_TMP="$T/bl.tmp"; echo 'settings|global|other|1' >> "$_BL"; MODDIR="$M"; . "$T/bl.sh"
+  grep -q private_dns "$_BL_TMP" && fail 'uninstall replays the first private DNS value'
+  grep -qx 'settings|global|other|1' "$_BL_TMP" || fail 'uninstall lost another row' ) || exit 1
 o="$(N probe)"; [ "$o" = 'ok|readback' ] || fail "probe: $o"
 [ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'the probe left a change'
 mkdir -p "$T/w/mod/config" "$T/w/state"
@@ -24336,7 +24380,8 @@ rm -f "$T/bin/ip"
 D="$ROOT/tools/asb_diag.sh"
 { printf 'P() { printf "%%s\\n" "$1"; }\nNOTE() { P "  (i) $1"; }\nSEC() { P "== $1"; }\nCONF="$MODDIR/config/governor.conf"\n'
   awk "/^_dns_awk='/ { on = 1 } on { print } on && /^'/ { exit }" "$D"
-  grep '^_s3h() {' "$D"
+  echo '_ms_now() { _MS=0; }; _s3t() { :; }'
+  sed -n '/^_s3h() {/,/^}/p' "$D"
   awk '/^NOTE "private DNS \(N3\)/ { on = 1 } /^NOTE "Wi-Fi leave level/ { exit } on' "$D"
   awk '/^SEC "9\. WEBUI CONFIG/ { on = 1 } /^SEC "10\./ { exit } on' "$D"
 } > "$T/diag_dns.sh"

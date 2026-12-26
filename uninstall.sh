@@ -114,7 +114,13 @@ _CC_FORCED=0
 [ -f /data/adb/asb/wifi_cc_forced ] && _CC_FORCED=1
 
 if [ -f "$_BL" ]; then
-  cp -f "$_BL" "$_BL_TMP" 2>/dev/null
+  if [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
+    # Private DNS is given back by its own helper, which knows the user's latest choice; the row
+    # here is the first one ASB ever saw and would be replayed over it.
+    grep -v '^settings|global|private_dns_' "$_BL" > "$_BL_TMP" 2>/dev/null
+  else
+    cp -f "$_BL" "$_BL_TMP" 2>/dev/null
+  fi
   while IFS='|' read -r _type _a1 _a2 _a3; do
     [ "$_type" = "prop" ] || continue
     if [ -z "$_a2" ]; then

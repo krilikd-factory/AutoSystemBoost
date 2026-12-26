@@ -312,6 +312,15 @@ Plain `key=value` sidecar written atomically by `runtime/asb_config_safe.sh` aft
 
 ---
 
+## `/data/adb/asb/pdns.applied` and `pdns.prev` — Private DNS per network
+
+`pdns.applied` is the rule in force, one line `transport|mode|server` (`server` empty unless the
+mode is `hostname`); no file = no rule in force. `pdns.prev` is the user's own setting, one line
+`mode|server`, taken when a rule takes the setting over and given back and removed when the current
+network is on Stock, at Stock for both, and at uninstall. If the live setting is no longer the one
+in `pdns.applied`, the user changed it: that choice stays, and is what `pdns.prev` holds from the
+next rule on. An empty mode or server means the key was absent.
+
 ## `runtime/asb_lsposed.sh status` and `/data/adb/asb/lsposed_verbose_prev` — LSPosed's verbose log (fix187)
 
 Read by the WebUI card *LSPosed Verbose Log* (`lsposed_verbose=keep|off`) and by asbdiag section 0f. `status` prints `key=value` lines:

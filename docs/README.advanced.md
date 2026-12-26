@@ -610,7 +610,7 @@ Goal presets and stage 5 (plan X1, S1, S2, S4, Z1):
 | `wifi_scan_throttle` | WiFi Scan Rate | `2` | Scan restraint level; stronger restraint can delay new-network discovery and roaming decisions. |
 | `net_wifi_leave` | Leave Bad Wi-Fi | `off` | Off/weak/unusable/aggressive fallback policy; can increase mobile-data use. |
 | `net_wifi_leave_dbm` | Leave Wi-Fi Below | `-80` | −95…−60 dBm signal level for the weak/unusable/aggressive rungs; the WebUI shows the live signal of the current link. Probe-first (X4). |
-| `pdns_wifi` | Private DNS on Wi-Fi | `stock` | `stock`/`off`/`auto`/`host` for Android private DNS while on Wi-Fi; re-applied when the default route changes; one Wi-Fi can be kept on plain DNS (stored as a hash, not by name). Both Stock restores the pre-ASB mode and server. Probe-first (X4). |
+| `pdns_wifi` | Private DNS on Wi-Fi | `stock` | `stock`/`off`/`auto`/`host` for Android private DNS while on Wi-Fi; re-applied when the default route changes; one Wi-Fi can be kept on plain DNS (stored as a hash, not by name). A network on Stock, or both, gets back the mode and server you had before the rule, or set since. Probe-first (X4). |
 | `pdns_wifi_host` | Wi-Fi DNS Server | `none` | DNS-over-TLS hostname for `host`; anything that is not a hostname falls back to `auto`. |
 | `pdns_mobile` | Private DNS on Mobile Data | `stock` | The same modes while on mobile data. |
 | `pdns_mobile_host` | Mobile DNS Server | `none` | DNS-over-TLS hostname for mobile `host`. |
