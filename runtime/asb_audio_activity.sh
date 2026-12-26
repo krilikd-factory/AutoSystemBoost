@@ -5,6 +5,9 @@ _aa_tasks=""
 _aa_outs=""
 _aa_prev=""
 _aa_s=""
+_aa_cards=""
+_aa_pcms=""
+_aa_keep=0
 
 _aa_runs() {
   _aa_rv=""
@@ -39,19 +42,36 @@ _aa_find_server() {
   return 1
 }
 
+_aa_pcm_list() {
+  _aa_pcms=""; _aa_keep=60
+  for _aa_f in "$_aa_snd"/card*/pcm*p/sub*/status; do
+    [ -e "$_aa_f" ] || continue
+    _aa_pcms="$_aa_pcms $_aa_f"
+  done
+}
+
 asb_audio_sig() {
   _aa_snd="${ASB_AUDIO_ASOUND:-/proc/asound}"
   _aa_proc="${ASB_AUDIO_PROC:-/proc}"
   _aa_sig=""
-  for _aa_f in "$_aa_snd"/card*/pcm*p/sub*/status; do
-    [ -e "$_aa_f" ] || continue
-    _aa_mode=pcm
-    for _aa_f in "$_aa_snd"/card*/pcm*p/sub*/status; do
+  # The playback substreams of a card do not change while it is there, and looking for them walks
+  # every PCM directory of every card - twice what reading their states takes. The list is kept and
+  # made again when a card came or went (one directory read a look), when a state could not be read,
+  # and every 60 looks.
+  _aa_c="$_aa_snd"
+  for _aa_f in "$_aa_snd"/card*; do _aa_c="$_aa_c $_aa_f"; done
+  _aa_keep=$((_aa_keep - 1))
+  if [ "$_aa_c" != "$_aa_cards" ] || [ "$_aa_keep" -lt 0 ]; then _aa_cards="$_aa_c"; _aa_pcm_list; fi
+  for _aa_try in 1 2; do
+    [ -n "$_aa_pcms" ] || break
+    _aa_mode=pcm; _aa_miss=""
+    for _aa_f in $_aa_pcms; do
       _aa_l=""
       IFS= read -r _aa_l 2>/dev/null < "$_aa_f"
-      case "$_aa_l" in *RUNNING*) _aa_sig="$_aa_sig$_aa_f " ;; esac
+      case "$_aa_l" in *RUNNING*) _aa_sig="$_aa_sig$_aa_f " ;; '') _aa_miss=1 ;; esac
     done
-    return 0
+    [ -n "$_aa_miss" ] && [ "$_aa_try" = 1 ] || return 0
+    _aa_sig=""; _aa_pcm_list
   done
   if ! _aa_find_server; then _aa_mode=""; return 0; fi
   _aa_list=""

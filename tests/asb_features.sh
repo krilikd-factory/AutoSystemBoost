@@ -3188,6 +3188,53 @@ grep -q 'elif \[ -n "\$_force" \]; then' "$SVC" || fail "a forced look does not 
 echo "PASS dsp route idle: one route look a minute into every idle stretch, none without PCM state"
 )
 
+t_audio_pcm_list_runtime() (
+# The route watcher reads the state of every playback substream every 5 s with the screen on. The
+# list of substreams is kept between looks: a card that comes or goes is seen at once, a stream
+# that opens or closes is seen as before, and a look walks the PCM directories only when the list
+# is made. The REAL asb_audio_sig over a fake /proc/asound, in every shell at hand.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL audio pcm list: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+pcm() { mkdir -p "$T/snd/$1/sub0"; echo "${2:-closed}" > "$T/snd/$1/sub0/status"; }
+cat > "$T/run.sh" <<'X'
+. "$ROOT/runtime/asb_audio_activity.sh"
+ASB_AUDIO_ASOUND="$T/snd"; ASB_AUDIO_PROC="$T/proc"
+look() { asb_audio_sig; echo "$1 mode=$_aa_mode sig=$_aa_sig" | sed "s|$T/snd/||g"; }
+st() { echo "$2" > "$T/snd/$1/sub0/status"; }
+look idle
+st card0/pcm3p 'state: RUNNING'; look one
+st card0/pcm5p 'state: RUNNING'; look two
+st card0/pcm3p closed; st card0/pcm5p closed; look closed
+mkdir -p "$T/snd/card1/pcm0p/sub0"; echo 'state: RUNNING' > "$T/snd/card1/pcm0p/sub0/status"; look usb_in
+rm -rf "$T/snd/card1"; look usb_out
+st card0/pcm3p 'state: RUNNING'; rm -rf "$T/snd/card0/pcm5p"; look gone
+rm -rf "$T/snd/card0"; look none
+X
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do
+  rm -rf "$T/snd"; for i in 0 1 2 3 4 5 6 7 8 9; do pcm card0/pcm${i}p; pcm card0/pcm${i}c 'state: RUNNING'; done
+  o="$(ROOT="$ROOT" T="$T" $sh "$T/run.sh" 2>&1)"
+  [ "$o" = "idle mode=pcm sig=
+one mode=pcm sig=card0/pcm3p/sub0/status 
+two mode=pcm sig=card0/pcm3p/sub0/status card0/pcm5p/sub0/status 
+closed mode=pcm sig=
+usb_in mode=pcm sig=card1/pcm0p/sub0/status 
+usb_out mode=pcm sig=
+gone mode=pcm sig=card0/pcm3p/sub0/status 
+none mode= sig=" ] || fail "$sh: $o"
+  rm -rf "$T/snd"; for i in 0 1 2 3 4 5 6 7 8 9; do pcm card0/pcm${i}p; pcm card0/pcm${i}c; done
+  if command -v strace >/dev/null 2>&1; then
+    if strace -f -qq -e trace=getdents64,execve -o "$T/tr" env ASB_AUDIO_ASOUND="$T/snd" $sh -c '. "$1"; i=0; while [ $i -lt 60 ]; do asb_audio_sig; i=$((i + 1)); done' x "$ROOT/runtime/asb_audio_activity.sh"; then
+      _n="$(grep -c getdents64 "$T/tr")"; [ "$_n" -le 300 ] || fail "$sh: 60 looks read directories $_n times"
+      [ "$(grep -c 'execve.*= 0' "$T/tr")" -le 2 ] || fail "$sh: a look starts a process"
+    fi
+  fi
+done
+echo "PASS audio pcm list: streams, cards that come and go and a kernel without PCM state are seen as before, and the PCM directories are walked once in 60 looks"
+)
+
 t_dsp_route_wake_runtime() (
 # Runtime (fix159): the DSP route watcher follows the route on phones whose kernel exposes no
 # PCM state, and the screen coming on is noticed in seconds.
