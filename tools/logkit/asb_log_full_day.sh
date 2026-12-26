@@ -2282,6 +2282,9 @@ lk_emit_full_day_report() {
     if [ -s "$LK_OUT_DIR/epoch_history.tsv" ]; then
       _le_done="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { n++ } END { print n+0 }' "$LK_OUT_DIR/epoch_history.tsv")"
       echo " completed epochs: $_le_done; separate reports: epochs/epoch-*/_full_day_report.txt"
+      _le_cut=0
+      for _le_f in "$LK_OUT_DIR"/epochs/epoch-*/raw_traces_removed.txt; do [ -f "$_le_f" ] && _le_cut=$((_le_cut + 1)); done
+      [ "$_le_cut" -gt 0 ] && echo " raw traces removed from the oldest $_le_cut of them to bound the folder; their reports and digests are kept"
     fi
     if [ -s "$LK_OUT_DIR/reboots.txt" ]; then
       awk -F'|' '!/^#/ && $1 ~ /^[0-9]+$/ {
@@ -2911,6 +2914,43 @@ lk_epoch_seal() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$_ea_start" "$2" "$3" "${_ea_identity:-unknown}" \
     "epochs/epoch-$(printf '%03d' "$1")/_full_day_report.txt" "${_ea_from:--}" "${_ea_to:--}" "${_ea_sum:--}" >> "$LK_OUT_DIR/epoch_history.tsv"
   LK_RESUME=0
+  lk_epoch_prune
+  return 0
+}
+
+# A capture without an end grows by a few MB a day, and nothing ever left the folder. Once it is
+# over max_mb, the raw traces of the oldest closed epochs go, oldest first, until it fits; the
+# newest keep_epochs closed epochs and the running one are never touched. Only file names listed
+# here are removed, from an epoch that is in the history and has both its report and its digest:
+# those, its ledger, settings and environment stay, and so does any file this list does not know.
+# Limits: keep_epochs= and max_mb= in the retention file of the logkit folder (max_mb=0: keep all).
+lk_epoch_prune() {
+  _er_f="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/retention"
+  _er_keep="${ASB_LK_KEEP_EPOCHS:-$(sed -n 's/^keep_epochs=\([0-9]\{1,4\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
+  _er_max="${ASB_LK_MAX_MB:-$(sed -n 's/^max_mb=\([0-9]\{1,6\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
+  case "$_er_keep" in ''|*[!0-9]*) _er_keep=6 ;; esac
+  case "$_er_max" in ''|*[!0-9]*) _er_max=64 ;; esac
+  [ "$_er_keep" -ge 1 ] || _er_keep=1
+  [ "$_er_max" -gt 0 ] || return 0
+  case "$LK_OUT_DIR" in */asb_log_full_day_*) ;; *) return 0 ;; esac
+  [ ! -L "$LK_OUT_DIR" ] && [ ! -L "$LK_OUT_DIR/epochs" ] || return 0
+  for _er_id in $(awk -F'\t' -v k="$_er_keep" '$1 ~ /^[0-9]+$/ { I[++n] = $1 } END { for (i = 1; i <= n - k; i++) print I[i] }' "$LK_OUT_DIR/epoch_history.tsv" 2>/dev/null); do
+    _er_kb="$(du -sk "$LK_OUT_DIR" 2>/dev/null | awk '{ print $1; exit }')"
+    case "$_er_kb" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$_er_kb" -gt $(( _er_max * 1024 )) ] || return 0
+    _er_d="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_er_id")"
+    [ -d "$_er_d" ] && [ ! -L "$_er_d" ] || continue
+    [ -s "$_er_d/_full_day_report.txt" ] && [ -s "$_er_d/epoch_digest.tsv" ] || continue
+    # The note comes first: the digest reader takes it as "use the kept digest", and an epoch
+    # with half its traces must never be counted again.
+    [ -s "$_er_d/raw_traces_removed.txt" ] || printf 'Raw traces of this epoch were removed to keep the capture under %s MB. The report and the digest are the ones written when it closed.\n' "$_er_max" > "$_er_d/raw_traces_removed.txt" 2>/dev/null
+    [ -s "$_er_d/raw_traces_removed.txt" ] || continue
+    for _er_x in "$_er_d"/*_trace.txt "$_er_d"/*_trace.tsv "$_er_d"/snapshot_[0-9]*.txt "$_er_d"/reboot_[0-9]*.txt \
+        "$_er_d"/netstats_uid_*.txt "$_er_d"/wake_live.txt "$_er_d"/wake_sources.txt "$_er_d"/kernel_params.txt \
+        "$_er_d"/bt_lifecycle_snapshots.txt "$_er_d"/asb_features.txt "$_er_d"/jank_detail.tsv "$_er_d"/audio_wakelock_attribution.tsv; do
+      [ -f "$_er_x" ] && [ ! -L "$_er_x" ] && rm -f "$_er_x" 2>/dev/null
+    done
+  done
   return 0
 }
 

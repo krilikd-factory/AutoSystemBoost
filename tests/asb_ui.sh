@@ -19348,7 +19348,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 FD="$ROOT/tools/logkit/asb_log_full_day.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL logkit epochs: $*" >&2; exit 1; }
-for fn in lk_epoch_identity lk_epoch_move_root lk_epoch_seal lk_epoch_archive lk_epoch_begin; do
+for fn in lk_epoch_identity lk_epoch_move_root lk_epoch_seal lk_epoch_prune lk_epoch_archive lk_epoch_begin; do
  sed -n "/^$fn() {\$/,/^}\$/p" "$FD" >> "$T/epoch.sh"
  grep -q "^$fn() {\$" "$T/epoch.sh" || fail "$fn not found"
 done
@@ -19484,6 +19484,71 @@ assert 'lk_resume_merge' in s and 'lk_wakelock_batterystats_reset' in s
 assert 'this report contains only this ASB/kernel identity' in s
 PY
 echo "PASS logkit epochs: module/kernel changes rotate reports and all counters; stable identity, charging/reboot/stop boundaries remain owned by existing recorder"
+)
+
+t_logkit_epoch_retention_runtime() (
+# A capture without an end: over its size limit, the oldest closed epochs lose their raw traces
+# and nothing else. The REAL archive runs on synthetic epochs; everything it may not touch
+# (reports, digests, ledger, unknown files, link targets, the newest epochs, an epoch without a
+# digest, a folder under the limit) is checked byte for byte.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+FD="$ROOT/tools/logkit/asb_log_full_day.sh"; DG="$ROOT/tools/logkit/asb_fullday_digest.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; trap 'exit 1' HUP INT TERM
+fail() { echo "FAIL logkit epoch retention: $*" >&2; exit 1; }
+for fn in lk_epoch_move_root lk_epoch_seal lk_epoch_prune lk_epoch_archive; do
+ grep -q "^$fn() {\$" "$FD" || fail "$fn not found"
+ sed -n "/^$fn() {\$/,/^}\$/p" "$FD" >> "$T/f.sh"
+done
+C="$T/asb_log_full_day_9"; mkdir -p "$T/mod" "$T/st" "$T/outside"; printf 'version=V9\n' > "$T/mod/module.prop"
+big() { dd if=/dev/zero bs=1024 count="$1" 2>/dev/null | tr '\0' 'x'; }
+RAW="battery_trace.txt kstate_trace.tsv snapshot_1000.txt snapshot_2000.txt reboot_1500.txt wake_live.txt wake_sources.txt kernel_params.txt bt_lifecycle_snapshots.txt asb_features.txt jank_detail.tsv audio_wakelock_attribution.tsv netstats_uid_start.txt"
+KEEP="_full_day_report.txt _wakelock_report.txt epoch_digest.tsv env.txt build_manifest.json phase_ledger.tsv phase_timeline.txt settings_snapshot.tsv .epoch_id notes_from_the_user.txt"
+mk() { # closed epochs 1..7 of about 400 KB, and a running epoch 8 to be archived
+ rm -rf "$C"; mkdir -p "$C/epochs"; printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n' > "$C/epoch_history.tsv"
+ for n in 1 2 3 4 5 6 7; do
+  d="$C/epochs/epoch-00$n"; mkdir "$d"; for f in $RAW; do big 30 > "$d/$f"; done; for f in $KEEP; do echo "$f $n" > "$d/$f"; done
+  printf 'meta\telapsed_min=%s00\trunning=0\n' "$n" > "$d/epoch_digest.tsv"
+  printf '%s\t%s000\t%s900\tidentity_change\tab\tepochs/epoch-00%s/_full_day_report.txt\tV%s\tV9\tmin=%s00\n' "$n" "$n" "$n" "$n" "$n" "$n" >> "$C/epoch_history.tsv"
+ done
+ echo 8 > "$C/.epoch_id"; echo 8000 > "$C/.capture_start_epoch"; echo r > "$C/_full_day_report.txt"; for f in $RAW; do big 30 > "$C/$f"; done; }
+arch() { env LK_OUT_DIR="$C" LK_MODDIR="$T/mod" ASB_LK_STATE_DIR="$T/st" ASB_LK_DIGEST_SCRIPT="$DG" "$@" sh -c 'set -u; . "$1"; lk_epoch_archive identity_change' sh "$T/f.sh" || fail "the archive failed"; }
+sums() { (cd "$C" && find . -type f | sort | xargs cksum); }
+cut_n() { ls "$C"/epochs/*/raw_traces_removed.txt 2>/dev/null | wc -l | tr -d ' '; }
+raw_left() { _rl=0; for f in $RAW; do [ -e "$C/epochs/epoch-00$1/$f" ] && _rl=$((_rl + 1)); done; echo "$_rl"; }
+all="$(set -- $RAW; echo $#)"
+
+mk; arch A=1; [ "$(cut_n)" = 0 ] && [ "$(raw_left 1)" = "$all" ] || fail "a folder under the default limit was pruned"
+mk; arch ASB_LK_MAX_MB=0 ASB_LK_KEEP_EPOCHS=1; [ "$(cut_n)" = 0 ] || fail "max_mb=0 does not switch it off"
+mk; arch ASB_LK_MAX_MB=1; [ "$(raw_left 1)$(raw_left 2)" = 00 ] && [ "$(raw_left 3)" = "$all" ] || fail "the newest six are not the default: $(raw_left 1) $(raw_left 2) $(raw_left 3)"
+
+# keep two, 1 MB: epochs 1-6 lose the raw traces, 7 and the just closed 8 do not.
+mk; echo secret > "$T/outside/kept.txt"; rm -f "$C/epochs/epoch-002/wake_live.txt"; ln -s "$T/outside/kept.txt" "$C/epochs/epoch-002/wake_live.txt"
+mkdir "$T/outside/ep"; echo mine > "$T/outside/ep/battery_trace.txt"; echo r > "$T/outside/ep/_full_day_report.txt"; echo d > "$T/outside/ep/epoch_digest.tsv"
+rm -rf "$C/epochs/epoch-003"; ln -s "$T/outside/ep" "$C/epochs/epoch-003"
+: > "$C/epochs/epoch-004/epoch_digest.tsv"
+hist="$(cat "$C/epoch_history.tsv")"
+printf 'keep_epochs=2\nmax_mb=1\n' > "$T/st/retention"; arch A=1
+for n in 1 5 6; do
+ [ "$(raw_left $n)" = 0 ] || fail "epoch $n kept raw traces: $(ls "$C/epochs/epoch-00$n")"
+ for f in $KEEP; do [ -s "$C/epochs/epoch-00$n/$f" ] || fail "epoch $n lost $f"; done
+ [ -s "$C/epochs/epoch-00$n/raw_traces_removed.txt" ] || fail "epoch $n does not say what was removed"
+done
+[ "$(cat "$T/outside/kept.txt")" = secret ] && [ "$(cat "$T/outside/ep/battery_trace.txt")" = mine ] && [ ! -e "$T/outside/ep/raw_traces_removed.txt" ] || fail "a link was followed out of the capture"
+[ "$(raw_left 4)" = "$all" ] || fail "an epoch without a digest lost its only evidence"
+[ "$(raw_left 7)" = "$all" ] && [ "$(raw_left 8)" = "$all" ] || fail "a kept epoch lost traces"
+[ "$(sed '$d' "$C/epoch_history.tsv")" = "$hist" ] || fail "the earlier history rows changed"
+# The WebUI recounts an opened epoch: a pruned one answers with the digest kept at its close.
+[ "$(ASB_LK_DIGEST_NO_HISTORY=1 sh "$DG" "$C/epochs/epoch-001")" = "$(cat "$C/epochs/epoch-001/epoch_digest.tsv")" ] || fail "a pruned epoch was recounted from nothing"
+one="$(sums)"; env LK_OUT_DIR="$C" ASB_LK_STATE_DIR="$T/st" sh -c 'set -u; . "$1"; lk_epoch_prune' sh "$T/f.sh"
+[ "$(sums)" = "$one" ] || fail "a second pass removed more"
+# It stops as soon as the folder fits, and never works outside a capture folder.
+mk; arch ASB_LK_MAX_MB=3 ASB_LK_KEEP_EPOCHS=1; n="$(cut_n)"; [ "$n" -ge 1 ] && [ "$n" -lt 4 ] && [ "$(raw_left 1)" = 0 ] && [ "$(raw_left 6)" = "$all" ] || fail "did not stop at the limit ($n pruned)"
+mv "$C" "$T/plain"; one="$(cd "$T/plain" && find . -type f | sort | xargs cksum)"
+LK_OUT_DIR="$T/plain" ASB_LK_MAX_MB=1 ASB_LK_KEEP_EPOCHS=1 sh -c '. "$1"; lk_epoch_prune' sh "$T/f.sh"
+[ "$(cd "$T/plain" && find . -type f | sort | xargs cksum)" = "$one" ] || fail "a folder that is no capture was pruned"
+grep -Fq 'raw traces removed from the oldest' "$FD" || fail "the report does not say that traces were removed"
+echo "PASS logkit epoch retention: over the limit only listed raw traces of old, digested epochs go, oldest first; reports, digests, unknown files, links and the newest epochs stay"
 )
 
 t_logkit_epoch_interrupted_start_runtime() (

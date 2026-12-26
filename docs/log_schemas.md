@@ -677,6 +677,9 @@ An update that is flashed but not yet restarted into does not close an epoch: th
 | `capture_goal.txt` | `goal=night\|day\|game\|check` | The goal picked in the report (`asb_debug_support.sh goal <g>`); copied into each new epoch. |
 | `tweak_events.tsv` | `time  tweak  event  value  result` | Rows of `/dev/.asb/tweak_events.tsv` (last 500) written while the capture ran: `dsp music_start_<path> <landed> ok\|fail\|skip`, `charge pause_start <temp_10x> <why>`, `charge pause_end <seconds> ok`, `maint night_run <seconds> <result>`. |
 | `epochs/epoch-NNN/epoch_digest.tsv` | digest lines | The closed epoch's digest at closing time. The WebUI recounts a closed epoch with the current digest when opened. |
+| `epochs/epoch-NNN/raw_traces_removed.txt` | one line of text | Written when the epoch's raw traces were removed to bound the capture folder. The digest script then answers with the kept `epoch_digest.tsv`. |
+
+The size of the capture folder is bounded when an epoch closes: while it is over `max_mb`, the raw traces (`*_trace.*`, hourly and reboot snapshots, `netstats_uid_*`, `wake_live.txt`, `wake_sources.txt`, `kernel_params.txt`, `bt_lifecycle_snapshots.txt`, `asb_features.txt`, `jank_detail.tsv`, `audio_wakelock_attribution.tsv`) of the oldest closed epochs are removed, oldest first. The newest `keep_epochs` closed epochs, the running epoch, an epoch without a report or digest and every other file are left alone. The limits are read from `/data/adb/asb/logkit/retention` (`keep_epochs=6`, `max_mb=64` when the file or a key is missing; `max_mb=0` keeps everything).
 
 A capture that has not been stopped is continued in its own folder after a reboot. With no ledger there yet (a reboot during the first minutes of a new epoch) the epoch starts again in the same folder; a reboot while a closed epoch was being moved to `epochs/` finishes that move first, and the history row then ends at the epoch's last battery row.
 
