@@ -9613,6 +9613,61 @@ grep -q 'active route lost' "$T/lost/net_routes_watch.exit" || fail "route-lost 
 echo "PASS net route watcher dormant: no route skips fallback; route loss stops it immediately"
 )
 
+t_net_route_watch_single_runtime() (
+# At boot the private DNS helper and service.sh start the route watcher at the same moment. Asked
+# with pgrep, each could take the other's question for a running watcher and neither started it.
+# The lock leaves exactly one, also over a lock left by a boot before or by a killed watcher.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+R="$ROOT/runtime/asb_net_routes.sh"
+fail() { echo "FAIL net route watcher single: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'touch "$T/stop"; sleep 0.6; rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config"
+printf 'net_route_tune=auto\n' > "$T/mod/config/governor.conf"
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"monitor route"*) echo up >> "$ASB_NET_STATE_DIR/monitors"; while [ ! -e "$ASB_TEST_STOP" ]; do sleep 0.2; done ;;
+esac
+exit 0
+X
+chmod +x "$T/bin/ip"
+export ASB_TEST_STOP="$T/stop" ASB_IP="$T/bin/ip" MODDIR="$T/mod"
+SHS=sh; command -v mksh >/dev/null 2>&1 && SHS="sh mksh"
+# A process that is alive but is not the watcher holds the number in the old lock.
+sleep 60 & OTHER=$!
+n=0
+for SH in $SHS; do
+  for kind in fresh stale fresh stale fresh stale; do
+    n=$((n + 1)); D="$T/s$n"; mkdir -p "$D"
+    [ "$kind" = fresh ] || { mkdir "$D/net_routes_watch.lock"; echo "$OTHER" > "$D/net_routes_watch.lock/pid"; }
+    ASB_NET_STATE_DIR="$D" $SH "$R" alive && fail "alive with no watcher ($kind)"
+    ( ASB_NET_STATE_DIR="$D" $SH "$R" watch > /dev/null 2>&1; echo "$?" >> "$D/left" ) &
+    ( ASB_NET_STATE_DIR="$D" $SH "$R" watch > /dev/null 2>&1; echo "$?" >> "$D/left" ) &
+  done
+done
+sleep 4
+i=0
+while [ "$i" -lt "$n" ]; do
+  i=$((i + 1)); D="$T/s$i"
+  [ "$(cat "$D/monitors" 2>/dev/null | grep -c up)" = 1 ] || fail "pair $i: $(cat "$D/monitors" 2>/dev/null | grep -c up) monitors, not one"
+  [ "$(cat "$D/left" 2>/dev/null)" = 0 ] || fail "pair $i: the second start did not leave with 0"
+  ASB_NET_STATE_DIR="$D" sh "$R" alive || fail "pair $i: not reported alive"
+done
+ASB_NET_STATE_DIR="$T/s1" sh "$R" watch >/dev/null 2>&1 || fail 'a later start is an error'
+[ "$(grep -c up "$T/s1/monitors")" = 1 ] || fail 'a later start opened a second monitor'
+# A killed holder leaves its lock: the next start takes it over.
+P="$(cat "$T/s1/net_routes_watch.lock/pid")"; kill -9 "$P"; sleep 0.2
+ASB_NET_STATE_DIR="$T/s1" sh "$R" alive && fail 'a dead watcher reported alive'
+ASB_NET_STATE_DIR="$T/s1" sh "$R" watch >/dev/null 2>&1 &
+sleep 3
+ASB_NET_STATE_DIR="$T/s1" sh "$R" alive || fail 'a dead lock was not taken over'
+[ "$(cat "$T/s1/net_routes_watch.lock/pid")" != "$P" ] || fail 'the old number stays in the lock'
+kill "$OTHER" 2>/dev/null || true
+if grep -n 'pgrep -f "asb_net_routes.sh watch"' "$ROOT/service.sh" "$ROOT/tools/asb_diag.sh" "$ROOT"/runtime/*.sh; then fail 'a caller still asks pgrep'; fi
+echo "PASS net route watcher single: two starts at once leave one monitor, a stale lock is taken over, callers ask the lock"
+)
+
 t_net_route_watch_ttl_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -9632,6 +9687,7 @@ X
 cat > "$T/bin/sleep" <<'X'
 #!/bin/sh
 [ "$1" = 60 ] && echo poll >> "$ASB_TEST_POLLS"
+[ "$1" != 60 ] || { [ -s "$ASB_NET_STATE_DIR/net_routes_watch.lock/pid" ] && echo yes || echo no; } >> "${ASB_TEST_POLLS%/*}/locked"
 exit 0
 X
 chmod +x "$T/bin/ip" "$T/bin/sleep"
@@ -9639,6 +9695,8 @@ ASB_TEST_POLLS="$T/polls"; export ASB_TEST_POLLS
 ASB_IP="$T/bin/ip" ASB_NET_STATE_DIR="$T/state" PATH="$T/bin:$PATH" MODDIR="$T/mod" sh "$R" watch >/dev/null 2>&1
 [ "$(wc -l < "$T/polls")" = 15 ] || fail "fallback did not stop after 15 polls: $(wc -l < "$T/polls")"
 [ "$(cat "$T/state/net_routes_watch.mode")" = dormant ] || fail "dormant mode not recorded"
+[ "$(sort -u "$T/locked")" = yes ] || fail "the lock was given up while the fallback polled"
+[ ! -e "$T/state/net_routes_watch.lock" ] || fail "the lock stays after the watcher ended"
 grep -q 'fallback TTL exhausted after 15 polls' "$T/state/net_routes_watch.exit" || fail "dormant reason missing"
 grep -q 'route link watcher: dormant' "$ROOT/tools/asb_diag.sh" || fail "diag does not explain dormant state"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "diag copies diverged"

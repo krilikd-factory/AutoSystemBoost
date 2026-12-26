@@ -84,7 +84,7 @@ case "${1:-status}" in
     if _car; then echo "car=yes"; else echo "car=no"; fi
     [ -f "$ACT" ] && echo "active=yes" || echo "active=no"
     echo "throttle=$(_get)"
-    if pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then echo "watch=yes"; else echo "watch=no"; fi
+    if sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then echo "watch=yes"; else echo "watch=no"; fi
     _l="$(tail -n 1 "$LOG" 2>/dev/null)"; [ -n "$_l" ] && echo "last=$_l"
     ;;
   enable)
@@ -92,7 +92,7 @@ case "${1:-status}" in
     mkdir -p "$D" 2>/dev/null; true > "$ON"
     [ -f "$ON" ] || { echo "result=failed"; exit 0; }
     _log "on"
-    if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && ! pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+    if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && ! sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
       ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
     fi
     _check

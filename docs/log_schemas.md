@@ -879,6 +879,8 @@ The same rule runs in `tools/asb_diag.sh` and in `tools/logkit/_asb_logkit_commo
 
 `network_trace.txt` records live route and TCP state followed by ASB network provenance. For every `net_congestion` and `net_qdisc` global/per-link key the snapshot reports the requested config and the last result from `net_apply_result` (`ok`, `pending`, `failed`, `unavailable` or `not_applied`). A pending Wi-Fi key while the global Wi-Fi switch is off means there is no applicable link, not a failed apply; mobile pending keys retain their own link-waiting semantics. The current kernel qdisc/congestion values remain the live authority. Its `# wifi link` block (fix178) is one `link:` line - frequency and band, RSSI, link speed, Wi-Fi standard - from `cmd wifi status` or the wifi dump; the SSID and BSSID are not recorded.
 
+`/data/adb/asb/net_routes_watch.*` belong to the route watcher (`asb_net_routes.sh watch`): `.lock/pid` is the running watcher (`asb_net_routes.sh alive` answers from it), `.mode` is `monitor`, `poll` or `dormant`, `.exit` is the time and reason of the last end, `.err` the last error of `ip monitor`.
+
 `kernel_params.txt` records ZRAM compression/size/stats where exported and `/proc/pressure/memory` lines. Memory PSI is read-only and must not be interpreted as a request to rebuild ZRAM or alter VM policy. This is specifically designed to distinguish a genuine memory-pressure hypothesis from an unrelated night-drain cause.
 
 ---

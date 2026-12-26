@@ -339,7 +339,7 @@ _win_put() { if [ -n "$2" ]; then printf '%s\n' "$2" > "$D/win_$1.tmp" && mv -f 
 _watch() {
   [ "${ASB_NT_NO_WATCH:-0}" = 1 ] && return 0
   [ -f "$MODDIR/runtime/asb_net_routes.sh" ] || return 0
-  pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1 && return 0
+  sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1 && return 0
   ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
 }
 

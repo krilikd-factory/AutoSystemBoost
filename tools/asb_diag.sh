@@ -4235,7 +4235,7 @@ fi
 # the process exited, it never started, it was blocked by the duplicate guard, or SELinux
 # refused it - and they need opposite responses. A single negative sentence sent two people
 # hunting for a runtime defect when the answer was a config value.
-if pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
   if [ "$(cat /data/adb/asb/net_routes_watch.mode 2>/dev/null)" = poll ]; then
     NOTE "route link watcher: running in fallback poll (1 check/min; ip monitor ended: $(cat /data/adb/asb/net_routes_watch.exit 2>/dev/null))"
   else

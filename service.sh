@@ -4367,7 +4367,7 @@ grep -qE '^[[:space:]]*net_per_network=1' "$MODDIR/config/governor.conf" 2>/dev/
 case "$_rw_mode" in
   auto|conservative|aggressive|cc_only)
     if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1 \
-       && ! pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+       && ! sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
       ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
       asb_log "net routes: link watcher restarted (was not running)"
     fi
@@ -4745,7 +4745,7 @@ esac
     case "$_asb_rt" in
       auto|conservative|aggressive|cc_only)
         if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1; then
-          if ! pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+          if ! sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
             ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
             asb_log "net routes: link watcher started (post-boot)"
           fi
