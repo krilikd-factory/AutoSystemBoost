@@ -5269,6 +5269,12 @@ esac
 NOTE "cool_gaming = $(cfg cool_gaming)  ·  suppress_gaming_on_battery = $(cfg bat_suppress_gaming)"
 NOTE "night_quiet = $(cfg night_quiet_enable)  ·  bg_trim = $(cfg BG_TRIM_LEVEL)"
 NOTE "throttle mode = $(cfg sustained_temp_mode) at $(cfg sustained_temp_enter)°C"
+if [ "$(cfg sustained_temp_mode)" = stock ]; then
+  case "$(_rget SOURCE "$_stock_thermal")" in
+    passive_trip_point) NOTE "  Stock: the phone's own trip point caps every profile (Balanced/Smart $(cfg balanced_sustained_temp_enter)°C, Performance $(cfg perf_sustained_temp_enter)°C when that is lower)" ;;
+    *) NOTE "  Stock changes nothing here: this phone publishes no CPU trip point, so each profile keeps its own (Balanced/Smart $(cfg balanced_sustained_temp_enter)°C, Performance $(cfg perf_sustained_temp_enter)°C, Battery $(cfg sustained_temp_enter)°C)" ;;
+  esac
+fi
 # The governor does not publish this key in its state file, so there is nothing to compare
 # against - checked rather than assumed. What CAN be verified is that the governor read
 # the config at all: it logs the reload, and a config newer than the last reload means the

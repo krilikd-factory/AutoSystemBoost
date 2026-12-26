@@ -4130,6 +4130,7 @@
   "st_ltpo_vid_low": "当前",
   "st_mmfeed_oem": "厂商已默认关闭",
   "st_mostly_on": "大多启用",
+  "st_no_trip_point": "手机未提供触发点 · 各配置保持自己的值",
   "st_not_accepted": "设备未接受",
   "st_not_running": "未运行",
   "st_off": "已停用",

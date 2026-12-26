@@ -4130,6 +4130,7 @@
   "st_ltpo_vid_low": "ahora",
   "st_mmfeed_oem": "ya desactivada por el OEM",
   "st_mostly_on": "casi siempre activo",
+  "st_no_trip_point": "el teléfono no indica su punto · cada perfil usa el suyo",
   "st_not_accepted": "el dispositivo no lo aceptó",
   "st_not_running": "no se ejecuta",
   "st_off": "Desactivado",

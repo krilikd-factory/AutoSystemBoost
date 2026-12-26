@@ -9581,6 +9581,18 @@ function T(key, fallback) {
   if (fallback === null) return null;
   return fallback !== undefined ? fallback : key;
 }
+/* The name of a setting no locale names: en.json carries only what differs from CFG_ITEMS. EQ
+ * bands, pinned apps and the battery goal have no card and borrow their controls' words. */
+function cfgSourceName(key) {
+  const it = CFG_ITEMS.filter(function (x) { return x.key === key; })[0];
+  if (it) return it.name || '';
+  const e = /^dsp_eq_[a-z]+_b([0-2])_([fqg])$/.exec(key);
+  if (e) return [T('dsp_eq_band_low', 'Low band'), T('dsp_eq_band_mid', 'Mid band'), T('dsp_eq_band_high', 'High band')][+e[1]] + ' \u00b7 ' +
+    (e[2] === 'f' ? T('dsp_eq_frequency', 'Frequency') : e[2] === 'q' ? T('dsp_eq_q', 'Q \u00d7 10') : T('dsp_eq_gain', 'Gain \u00d7 0.1 dB'));
+  if (key === 'smart_last_until') return T('s5_until_row', 'Battery should last');
+  if (key === 'smart_ws_pins') return T('lvr_ws_pins', 'Keep in memory (your pins win):').replace(/\s*[(\uff08:\uff1a].*$/, '');
+  return '';
+}
 function Tcfg(cfgKey, field, fallback) {
   var L = I18N[ASB_LANG];
   if (L && L.cfg && L.cfg[cfgKey] && L.cfg[cfgKey][field] != null) return L.cfg[cfgKey][field];
@@ -9589,6 +9601,8 @@ function Tcfg(cfgKey, field, fallback) {
   // a card than the source literal, and this keeps the two paths consistent.
   if (I18N.en && I18N.en.cfg && I18N.en.cfg[cfgKey] && I18N.en.cfg[cfgKey][field] != null)
     return I18N.en.cfg[cfgKey][field];
+  /* A caller with nothing better than the key would print the key. */
+  if (field === 'name' && (!fallback || fallback === cfgKey) && typeof CFG_ITEMS !== 'undefined') return cfgSourceName(cfgKey) || fallback;
   return fallback;
 }
 /* A value as the reader sees it on the card: a switch reads On/Off, not the stored 0/1
@@ -10569,7 +10583,7 @@ function stockRestoreToastClose() {
   t.classList.remove('stock-restoring');
   t.classList.remove('show');
 }
-function toast(msg, type) {
+function toast(msg, type, ms) {
   if (typeof _x1Q !== 'undefined' && _x1Q.on) { if (type === 'err') _x1Q.err++; return; }
   const t = document.getElementById('toast');
   clearTimeout(_stockRestoreToastTimer);
@@ -10577,7 +10591,7 @@ function toast(msg, type) {
   t.textContent = msg;
   requestAnimationFrame(() => {
     t.classList.add('show');
-    _stockRestoreToastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    _stockRestoreToastTimer = setTimeout(() => t.classList.remove('show'), ms || 2200);
   });
 }
 
@@ -13863,12 +13877,7 @@ const CFG_FILE = MD + '/config/governor.conf';
 // Keys that are mirrored into the external user snapshot on every change so a
 // reinstall / root-manager re-trigger can restore them. Must stay in sync with
 // the _user_keys / snapshot list in common/install.sh.
-/*
- * Keys mirrored into the external snapshot when changed here.
- */
-/*
- * Keys mirrored into the external snapshot when changed here.
- */
+/* Keys mirrored into the external snapshot when changed here. */
 const SNAP_KEYS = [
   'io_scheduler',
   'wifi_powersave',
@@ -14592,7 +14601,10 @@ function x1Rows(set, id) {
     if (cur === to || set === 'goals' && x1Further(id, it.key, cur, to)) return;
     out.push({ key:it.key, it:it, from:cur, to:to, manual:cur !== String(it.def) && !(lr[it.key] && lr[it.key].to === cur) });
   });
-  return out;
+  /* Any save of the throttling number means Manual. A set that leaves Manual hands the number
+   * back with the mode, and writing it afterwards would switch Manual on again. */
+  const tm = out.filter(function (r) { return r.key === 'sustained_temp_mode' && !r.hidden; })[0];
+  return tm && tm.to !== 'manual' ? out.filter(function (r) { return r.key !== 'sustained_temp_enter'; }) : out;
 }
 function x1ValText(it, v) { return typeof x3Val === 'function' ? x3Val(it, v) : String(v); }
 function x1Parse(o) {
@@ -15259,6 +15271,7 @@ function x3Items() {
   CFG_GROUPS.forEach(function (g) { hid = hid.concat(cfgGroupHiddenKeys(g.id)); });
   return CFG_ITEMS.filter(function (it) {
     const cur = _cfgVals[it.key] !== undefined ? _cfgVals[it.key] : it.def;
+    if (it.key === 'sustained_temp_enter' && String(cfgCurVal('sustained_temp_mode')) !== 'manual') return false;   /* the phone's own point, nobody's choice */
     return cfgGroupOf(it.key) && hid.indexOf(it.key) < 0 && String(cur) !== String(x3Base(it)) && (it.type === 'bool' || cfgIsActive(it, cur));
   });
 }
@@ -15574,7 +15587,8 @@ const CFG_ITEMS = [
     desc:'End hour of Quiet Night until ASB has learned your own sleep window. A window may cross midnight.' },
   { key:'sustained_temp_mode', type:'seg', def:'smart', stock:'stock', opts:['stock','smart','manual'], name:'Throttling Point',
     desc:'The temperature at which ASB starts holding performance back under long heavy load. The vendor\'s own thermal protection always stays active.\n\n🔋 Battery life / cooler phone: Manual with a lower temperature\n⚡ Performance: Smart\n✋ Not sure: Smart' },
-  { key:'sustained_temp_enter', type:'range', def:'65', min:52, max:70, step:1, name:'Throttling Temperature',
+  // 53: the point must stay above its release temperature (52 as shipped).
+  { key:'sustained_temp_enter', type:'range', def:'65', min:53, max:70, step:1, name:'Throttling Temperature',
     desc:'Manual mode only: the CPU temperature at which ASB starts limiting long heavy load. Lower means earlier and cooler but slower; higher means more speed and more heat. The vendor\'s limits stay in force.\n\n🔋 Battery life: 58-60\n⚡ Performance: 68-70\n✋ Not sure: 65' },
   { key:'perf_ceiling_pct', type:'range', def:'100', min:65, max:100, step:5, stock:'100', name:'Performance Ceiling',
     desc:'Caps the highest CPU and GPU speed ASB allows, as a share of the device maximum. Light work rarely reaches the cap; heavy work becomes slower but cooler. A lower cap does not always save battery: slower work keeps the chip awake longer.\n\n🔋 Battery life: 85\n⚡ Performance: 100\n✋ Not sure: 100' },
@@ -15689,6 +15703,7 @@ function cfgLoadParts() {
     ['ltpo', ltpoStatusCmd()], ['mmfeed', mmfeedStatusCmd()],
     ['lsp', 'sh ' + MD + '/runtime/asb_lsposed.sh status'], ['pkg', packageTweakStatusCmd()],
     ['nf', 'cut -d"|" -f1 /data/adb/asb/notif_fix'],
+    ['tstock', 'grep ^SOURCE= /data/adb/asb/thermal_stock'],
     ['nightcharge', 'sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' status'],
     ['probe', 'sh ' + shQuote(MD + '/runtime/asb_probe.sh') + ' status']];
   if (!_deviceClassKnown) parts.push(['devclass', 'cat ' + MD + '/overlay_device_class'], ['platform', 'getprop ro.board.platform']);
@@ -15768,6 +15783,7 @@ async function cfgLoadNow() {
    * reads as a bug in the module rather than as a fact about the phone. */
   await cfgLoadV64State(b);
   cfgLoadNightCharge(b.nightcharge);
+  _thermalStockSource = (/^SOURCE=(\w+)/m.exec((b.tstock && b.tstock.stdout) || '') || [])[1] || '';
   tweakProbeLoad(b.probe);
   await loadLtpoStatus(b.ltpo);
   await loadMmfeedStatus(b.mmfeed);
@@ -21802,6 +21818,10 @@ function nightChargeParse(raw) {
   });
   return out;
 }
+/* Where boot found this phone's own trip point ("passive_trip_point", or a word for none). Empty =
+ * not read: nothing is claimed. Without a point Stock has nothing to apply, and the card says so. */
+let _thermalStockSource = '';
+function thermalStockIdle() { return _thermalStockSource !== '' && _thermalStockSource !== 'passive_trip_point'; }
 function cfgLoadNightCharge(pre) {
   _nightCharge = nightChargeParse(pre && pre.stdout);
 }
@@ -22301,6 +22321,8 @@ function cfgStatus(it, cur) {
     // only thing this card should look inactive for is a DSP that is doing nothing.
     return { cls:'good', text: String(cur).toUpperCase() };
   }
+  if (it.key === 'sustained_temp_mode' && cur === 'stock' && thermalStockIdle())
+    return { cls:'neutral', text:T('st_no_trip_point', 'no trip point on this phone \u00b7 each profile keeps its own') };
   if (it.key === 'sustained_temp_enter') {
     const t = parseInt(cur, 10);
     // Idle sits at 40-44 C on this class of device, so a threshold at or below that is
@@ -22558,6 +22580,8 @@ const APPLY_MODE = {
   smart_goal:APPLY_LIVE, smart_media_guard:APPLY_LIVE, auto_battery_enable:APPLY_LIVE,
   heavy_prime_escape:APPLY_LIVE, prime_escape_burst_s:APPLY_LIVE, prime_escape_rest_s:APPLY_LIVE,
   wakelock_fitness:APPLY_LIVE, ltpo_video:APPLY_LIVE, ltpo_peak_force:APPLY_LIVE, ltpo_idle_speed:APPLY_LIVE,
+  /* Saved from Monitor and the Smart desk, not from a card; the governor reads both on its reload. */
+  smart_ws_pins:APPLY_LIVE, smart_last_until:APPLY_LIVE,
   smart_lab:APPLY_LIVE, smart_lab_mem:APPLY_LIVE, profile_class_auto:APPLY_LIVE, smart_records_balanced:APPLY_LIVE,
   charge_aware_enable:APPLY_LIVE, night_charge_enable:APPLY_LIVE, night_charge_start:APPLY_LIVE, night_charge_end:APPLY_LIVE, cool_gaming:APPLY_LIVE, bat_suppress_gaming:APPLY_LIVE,
   night_quiet_enable:APPLY_LIVE, night_modem_idle:APPLY_LIVE, net_screen_off_lte:APPLY_LIVE, net_lte_light:APPLY_LIVE, net_calls_2g:APPLY_LIVE, sustained_temp_mode:APPLY_LIVE,
@@ -22724,6 +22748,12 @@ function cfgMarkPending(key, val) {
   if (String(val) === String(_rebootBaseline[key])) delete _pendingReboot[key];
   else _pendingReboot[key] = true;
   cfgUpdatePendingBar();
+}
+
+/* A reset, a restore or a configuration file goes past cfgSet(): the bar is recounted from the
+ * stored values. Keys with a live route keep their own bookkeeping. */
+function cfgPendingRebuild() {
+  Object.keys(_rebootBaseline).forEach(function (k) { cfgMarkPending(k, cfgCurVal(k)); });
 }
 
 function cfgUpdatePendingBar() {
@@ -24009,12 +24039,8 @@ function cfgRuleNotice(key, fixed, notes) {
   });
   if (!parts.length) return;
   setTimeout(function() {
-    toast(parts.join('  ·  '), fixed.length ? cfgToastType(key) : 'err');
-    /* toast() hides after 2.2 s; two names and a reason need longer to read. */
-    clearTimeout(_stockRestoreToastTimer);
-    _stockRestoreToastTimer = setTimeout(function() {
-      const t = document.getElementById('toast'); if (t) t.classList.remove('show');
-    }, 4200);
+    /* Two names and a reason need longer than the usual 2.2 s. */
+    toast(parts.join('  ·  '), fixed.length ? cfgToastType(key) : 'err', 4200);
   }, 2300);
 }
 
@@ -24042,28 +24068,26 @@ async function cfgSet(key, val, ctl) {
   const _fix = cfgConflictResolve(key, val, cfgCurVal);
   /* Combined EQ outputs are editing groups, not new DSP routes. The existing atomic writer
    * stores the same band value in every selected independent profile in one transaction. */
+  /* Not in _fix: a settled conflict costs a full audio pass, a notice and a repaint. */
+  const _mirror = [];
   const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key);
   if (_eqKey) {
     const _eqGroup = String(_cfgVals.dsp_eq_target || 'speaker');
     const _eqRoutes = _eqGroup === 'all' ? ['speaker','wired','bt'] : _eqGroup.split('+');
     if (_eqRoutes.length > 1) _eqRoutes.forEach(function(route) {
       const other = 'dsp_eq_' + route + '_b' + _eqKey[2] + '_' + _eqKey[3];
-      if (other !== key && String(_cfgVals[other]) !== String(val)) _fix.push({key:other,val:val});
+      if (other !== key && String(_cfgVals[other]) !== String(val)) _mirror.push({key:other,val:val});
     });
   }
   /* Loudness 0 switches the DSP off: its rows say so themselves, one toast is enough. */
   const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(key, val, cfgCurVal);
-  cfgMarkPending(key, val);
-  _fix.forEach(function(c) { cfgMarkPending(c.key, c.val); });
+  const _also = _fix.concat(_mirror);
   if (ctl) ctl.classList.add('busy');
   const safeWriter = MD + '/runtime/asb_config_safe.sh';
   const snap = '/data/adb/asb/governor.conf.snapshot';
-  // Moving the sustained-temperature slider also makes its mode manual. The
-  // smart ceiling is a linked safety invariant (`ceiling >= enter`): when an
-  // Ace 5 user moved the slider from the shipped smart ceiling (68) to 70,
-  // writing only `enter` made the staged config invalid before manual mode
-  // could take effect. Publish enter, matching ceiling and mode together, so
-  // the writer validates one coherent policy and snapshots the same triple.
+  // Moving the sustained-temperature slider also makes its mode manual. The smart ceiling is
+  // a linked invariant (`ceiling >= enter`): `enter` alone above it would be refused. Enter,
+  // matching ceiling and mode go together, so the writer validates one coherent policy.
   const cmd = (key === 'sustained_temp_enter')
     ? ('sh ' + shQuote(safeWriter) + ' set-many --snapshot ' + shQuote(snap) + ' ' +
        shQuote(key) + ' ' + shQuote(val) + ' ' +
@@ -24073,11 +24097,12 @@ async function cfgSet(key, val, ctl) {
         * was published at boot alone - so a live slider move on Smart did nothing until a
         * restart while the toast said "applied". */
        shQuote('sustained_temp_user_override') + ' ' + shQuote('1'))
-    : _fix.length
-    /* A conflict: the chosen value and the switched-off counterpart in one locked write. */
+    : _also.length
+    /* A conflict: the chosen value and the switched-off counterpart in one locked write.
+     * A grouped EQ output: the same band value for every selected route. */
     ? ('sh ' + shQuote(safeWriter) + ' set-many --snapshot ' + shQuote(snap) + ' ' +
        shQuote(key) + ' ' + shQuote(val) +
-       _fix.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join(''))
+       _also.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join(''))
     : ('sh ' + shQuote(safeWriter) + ' set ' + shQuote(key) + ' ' +
        shQuote(val) + ' ' + shQuote(snap));
   if (key=='dsp_loudness'&&!_fix.length) runAsync('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)+' >/dev/null 2>&1 &');
@@ -24090,7 +24115,11 @@ async function cfgSet(key, val, ctl) {
   if (r.errno === 0) {
     _cfgLoadSig = '';
     _cfgVals[key] = val;
-    _fix.forEach(function(c) { _cfgVals[c.key] = c.val; });
+    _also.forEach(function(c) { _cfgVals[c.key] = c.val; });
+    /* Only a stored value can wait for a reboot: marked before the write, a refused save
+     * left the bar asking for a restart that would change nothing. */
+    cfgMarkPending(key, val);
+    _also.forEach(function(c) { cfgMarkPending(c.key, c.val); });
     /* The other card changed: re-draw it, then explain why. */
     if (_fix.length) { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     cfgRuleNotice(key, _fix, _notes);
@@ -24145,6 +24174,7 @@ async function cfgSet(key, val, ctl) {
                     /* Read by the governor on reload like the rest of this list. Its card
                      * said "applies immediately" while the toast sent the user to reboot. */
                     'smart_media_guard',
+                    'smart_lab','smart_lab_mem','smart_records_balanced','profile_class_auto',
                     /* Prime-core lift: the governor reads all three on reload. */
                     'heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s',
                     /* Plan B4: the Auto Battery levels and the static Quiet Night hours. */
@@ -24512,11 +24542,14 @@ async function cfgSet(key, val, ctl) {
         if (ctl) ctl.classList.remove('busy');
         return;
       }
-      /* Same flag, other direction: leaving manual must hand the point back to the
-       * profile now, not at the next boot. */
+      /* The writer settles who owns the point with the mode, so the slider card is told what
+       * was stored instead of keeping the number of the previous mode. */
       if (key === 'sustained_temp_mode') {
-        try { await run('sh ' + shQuote(MD + '/runtime/asb_config_safe.sh') + ' set sustained_temp_user_override ' +
-                        (String(val) === 'manual' ? '1' : '0') + ' ' + shQuote(snap) + ' >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        let tr = null;
+        try { tr = await run("grep -E '^sustained_temp_(enter|ceiling|user_override)=' " + CFG_FILE); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        String((tr && tr.stdout) || '').split('\n').forEach(function (l) {
+          const m = /^(sustained_temp_\w+)=(\d+)/.exec(l); if (m) _cfgVals[m[1]] = m[2];
+        });
       }
       /* BG_TRIM_LEVEL is applied by service.sh at boot, not by the governor. Off has a live
        * half - hand the buckets back now; safe/aggressive take the next boot, and the toast
@@ -24543,16 +24576,19 @@ async function cfgSet(key, val, ctl) {
       }
       if (GOV_KEYS.indexOf(key) >= 0) {
         try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-        toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
+        if (key === 'sustained_temp_mode' && val === 'stock' && thermalStockIdle())
+          toast(cfgToastText(key, val) + ' \u00b7 ' + T('st_no_trip_point', 'no trip point on this phone \u00b7 each profile keeps its own'), cfgToastType(key), 4500);
+        else
+          toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;
       }
       if (key === 'sustained_temp_enter') {
         // cfgSet() committed sustained_temp_enter and sustained_temp_mode=manual
-        // together through asb_config_safe.sh. The marker is separate state, not
-        // configuration, and tells boot-time calibration not to rewrite a user choice.
-        try { await run("mkdir -p /data/adb/asb && : > /data/adb/asb/thermal_user_set"); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        // together through asb_config_safe.sh. Mirror the linked keys, or the mode card
+        // goes on naming a mode that is no longer active.
+        _cfgVals.sustained_temp_ceiling = val; _cfgVals.sustained_temp_mode = 'manual'; _cfgVals.sustained_temp_user_override = '1';
         try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
@@ -24589,19 +24625,10 @@ async function cfgSet(key, val, ctl) {
     } else if (key === 'doze_level') {
       // Applied live: DeviceIdleController watches this key with a ContentObserver, so the
       // new timings are in force from the next idle evaluation - no reboot.
-      //
-      // This started as a standalone `if` above the chain, which ran the script and then
-      // fell through to the generic "reboot to apply" toast. The setting was already
-      // active by then, so that message was simply wrong.
       try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (HAPTIC_KEYS.indexOf(key) >= 0) {
       try { (_slide ? runAsync : run)('sh /data/adb/modules/AutoSystemBoost/runtime/asb_haptics_apply.sh'); } catch(e) {}
-      // Say that it applied, like every other live branch does.
-      //
-      // This one printed only "key = value" - no verdict at all - so the card promised
-      // immediate and the popup confirmed nothing. Not a contradiction, but the one
-      // place a user cannot tell a working setting from a silently ignored one.
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (typeof CAMX_KEYS !== 'undefined' && CAMX_KEYS.indexOf(key) >= 0 && camxLiveRoute()) {
       /* Plan K2: the owner swaps the table now; its verdict arrives as a second toast. */
@@ -24665,13 +24692,14 @@ async function cfgSet(key, val, ctl) {
           (ds === 'restore_failed' ? T('t_cfg_restore_failed', 'original value could not be restored') :
            T('t_cfg_write_rejected', 'the ROM did not confirm the setting')), 'err');
       }
-    } else if (/^smart_/.test(key) && applyModeOf(key) === APPLY_LIVE && typeof SL_CLASSES !== 'undefined') {
-      /* 14.12: no reboot, no DSP label for value 3 */
+    } else if (typeof SL_CLASSES !== 'undefined' && (key === 'smart_trust' || SL_CLASSES.some(function (x) { return x[1] === key; }))) {
+      /* 14.12: no reboot, no DSP label for value 3. Only the desk's own switches: any other
+       * smart_ key would be reported here under the name of Full trust. */
       const c = SL_CLASSES.filter(function (x) { return x[1] === key; })[0], lv = SL_LEVELS[Number(val)];
       toast('\u2713 ' + (c ? T(c[2], c[3]) + ': ' + (lv ? T(lv[0], lv[1]) : val) : T('sl_trust', 'Full trust') + ': ' + (val === '1' ? T('cfg_sw_on', 'On') : T('cfg_sw_off', 'Off'))) + T('t_cfg_live', ' \u00b7 applied'), 'good');
     } else if (BLUR_KEYS.indexOf(key) >= 0) {
       try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_blur_apply.sh >/dev/null 2>&1'); } catch(e) {}
-      toast('\u2713 ' + key + ' = ' + val + T('t_cfg_blur', ' \u00b7 shade now, rest after reboot'), cfgToastType(key));
+      toast(cfgToastText(key, val) + T('t_cfg_blur', ' \u00b7 shade now, rest after reboot'), cfgToastType(key));
     } else if (AUDIO_OVERLAY_KEYS.indexOf(key) >= 0) {
       if (AUDIO_REBUILD_KEYS.indexOf(key) >= 0) {
         const _rb = key === 'audio_dac_hifi' ? 'asb_dac_apply.sh build' : 'asb_media_apply.sh';
@@ -24679,16 +24707,18 @@ async function cfgSet(key, val, ctl) {
       }
       toast(cfgToastText(key, val) + T('t_cfg_audio_reboot', ' \u00b7 reboot to apply'), cfgToastType(key));
     } else {
-      toast(cfgToastText(key, val) + T('t_cfg_saved', ' \u00b7 reboot to apply'), cfgToastType(key));
+      /* The card and the toast answer from one table. A setting that waits for the next
+       * screen-off says that instead: with the page open nothing has changed yet. */
+      const waits = (key === 'net_screen_off_lte' && String(val) === '1') || (key === 'wifi_powersave' && String(val) === 'screen_off');
+      const how = applyModeOf(key);
+      toast(cfgToastText(key, val) + (waits ? T('t_cfg_screenoff', ' \u00b7 acts while the screen is off')
+        : how === APPLY_LIVE ? T('t_cfg_live', ' \u00b7 applied')
+        : how === APPLY_NEXT ? T('t_cfg_next', ' \u00b7 restart the app')
+        : T('t_cfg_saved', ' \u00b7 reboot to apply')), cfgToastType(key));
     }
   } else {
-    /* Show the reason, not just the fact.
-     *
-     * asb_config_safe.sh already explains every refusal on stderr - "sustained_temp_ceiling
-     * must be enter..70", "invalid auto battery thresholds". This threw all of it away and
-     * printed one generic line, so an Ace5 user hit a red toast on the throttle slider with
-     * no way to learn the value conflicted with another key. A message that says only "it
-     * failed" turns a fixable config into a bug report. */
+    /* Show the reason, not just the fact: asb_config_safe.sh explains every refusal on stderr
+     * ("invalid auto battery thresholds"), and "it failed" alone is not something to act on. */
     let _why = '';
     try {
       _why = String((r && (r.stderr || r.stdout)) || '')
@@ -25064,6 +25094,11 @@ async function cfgSmartReset() {
     toast(T('t_smart_reset_done', 'Learning reset \u00b7 Smart starts fresh'), 'good'); return true;
   } catch (e) { toast(T('t_smart_reset_fail', 'Could not reset learning'), 'bad'); return false; }
 }
+/* These writes go past the per-setting apply scripts, so part of them waits for the next boot. */
+function cfgBulkDoneToast(text) {
+  /* Two sentences: the usual 2.2 s are too short to read them. */
+  toast(text + ' \u00b7 ' + T('cfg_res_reboot_note', 'Reboot the phone so every restored setting takes effect.'), 'good', 5000);
+}
 async function cfgResetSettings() {
   /* Importing the shipped config through the sole writer preserves locks, validation,
    * atomic replacement and transaction diagnostics. SNAP_KEYS is the complete WebUI schema. */
@@ -25074,8 +25109,12 @@ async function cfgResetSettings() {
   if (!r || r.errno !== 0) { toast(cfgResultText(r) || T('cfg_reset_all_fail', 'Could not reset category settings'), 'bad'); return false; }
   /* A deliberate reset: the config guard must never undo it at the next boot. */
   try { await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' mark-reset'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-  await cfgLoad(true); cfgRender();
-  toast(T('cfg_reset_all_done', 'Category settings reset to ASB defaults'), 'good'); return true;
+  const was = SNAP_KEYS.map(cfgCurVal).join('\n');
+  await cfgLoad(true); cfgPendingRebuild(); cfgRender();
+  const said = T('cfg_reset_all_done', 'Category settings reset to ASB defaults');
+  if (SNAP_KEYS.map(cfgCurVal).join('\n') === was) toast(said, 'good');   /* nothing moved, nothing waits */
+  else cfgBulkDoneToast(said);
+  return true;
 }
 /* Config guard (test39): the newest pre-update backup or the durable snapshot, through the
  * same validated writer. The guard restores a reset nobody asked for at boot by itself; this
@@ -25088,8 +25127,8 @@ async function cfgRestoreSettings() {
     if (!r || r.errno !== 0 || !m || m[1] === '0') {
       toast(T('cfg_restore_none', 'No saved settings to restore'), 'bad'); return false;
     }
-    await cfgLoad(true); cfgRender();
-    toast(T('cfg_restore_done', 'Settings restored: %s').replace('%s', m[1]), 'good'); return true;
+    await cfgLoad(true); cfgPendingRebuild(); cfgRender();
+    cfgBulkDoneToast(T('cfg_restore_done', 'Settings restored: %s').replace('%s', m[1])); return true;
   } catch (e) { toast(T('cfg_restore_none', 'No saved settings to restore'), 'bad'); return false; }
 }
 async function cfgResetDialogRun(kind) {
@@ -26988,7 +27027,7 @@ async function cfgProfileApply() {
              T('cfg_res_apply_failed_body', 'Nothing was changed: the current settings are kept.')] });
     return;
   }
-  _cfgProfile.busy = false; await cfgLoad(true); cfgRender();
+  _cfgProfile.busy = false; await cfgLoad(true); cfgPendingRebuild(); cfgRender();
   const keys = cfgProfileKV(detail, 'keys'); const changed = cfgProfileKV(detail, 'changed');
   const smartState = cfgProfileKV(detail, 'smart_learning');
   const warn = r.errno !== 0 || /^(skipped_invalid|restore_failed)/.test(smartState);

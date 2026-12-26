@@ -199,6 +199,14 @@ out="$(run smart 65 0)"
 printf '%s\n' "$out" | grep '\[FAIL\] *throttle point below live CPU sensor with the screen off want=point >= 71C live=65C' >/dev/null || fail "a hot phone at rest is no longer a FAIL: $out"
 out="$(run manual 65 1)"
 printf '%s\n' "$out" | grep '\[WARN\] throttle point below live CPU sensor (manual 65C, live 71C)' >/dev/null || fail "manual point: $out"
+# Stock says whether this phone gives it anything to apply.
+sed -n '/^if \[ "\$(cfg sustained_temp_mode)" = stock \]; then$/,/^fi$/p' "$D" > "$T/s.sh"; [ -s "$T/s.sh" ] || fail "Stock block not found"
+stock() { printf 'SOURCE=%s\n' "$2" > "$T/ts"
+  printf 'sustained_temp_mode=%s\nsustained_temp_enter=65\nbalanced_sustained_temp_enter=54\nperf_sustained_temp_enter=65\n' "$1" > "$T/conf"
+  { echo 'NOTE() { echo "(i) $1"; }'; echo "cfg() { sed -n \"s/^\$1=//p\" '$T/conf'; }; _rget() { sed -n \"s/^\$1=//p\" \"\$2\"; }; _stock_thermal='$T/ts'"; cat "$T/s.sh"; } > "$T/r2.sh"; sh "$T/r2.sh"; }
+stock stock none | grep 'Stock changes nothing here.*Balanced/Smart 54°C, Performance 65°C, Battery 65°C' >/dev/null || fail "Stock without a trip point: $(stock stock none)"
+stock stock passive_trip_point | grep 'caps every profile' >/dev/null || fail "Stock with a trip point: $(stock stock passive_trip_point)"
+[ -z "$(stock smart none)" ] || fail "Smart gets the Stock note: $(stock smart none)"
 out="$(run smart 75 1)"
 printf '%s\n' "$out" | grep 'headroom ok' >/dev/null || fail "headroom: $out"
 printf '%s\n' "$out" | grep '95C' >/dev/null && fail "a hardware trip point was read as a sensor: $out"
@@ -767,6 +775,7 @@ exports.open = async function (webroot, o) {
     } };
   }, o.lang || 'en');
   /* webui-perf tests: an extra init script (a string) may replace the bridge stub before the page runs. */
+  for (const k in o.expose || {}) await p.exposeFunction(k, o.expose[k]);
   if (o.init) await p.addInitScript({ content: o.init });
   await p.goto('http://127.0.0.1:' + srv.address().port + '/index.html');
   await p.waitForFunction(() => typeof cfgShowGroup === 'function' && typeof I18N === 'object');
@@ -794,6 +803,46 @@ exports.brokenWords = function (el) {
     }
   }
   return out;
+};
+JS
+}
+
+# The real page with the REAL config writer behind it: a throw-away module directory holds the
+# shipped governor.conf, every asb_config_safe.sh call of the page runs there, the Settings read
+# returns that file, and every other root call answers empty. window.__refuse makes the writer
+# refuse with that reason. Needs rp.js (_ui_realpage_js) in the same directory.
+_ui_realwriter_js() {
+  cat <<'JS'
+const rp = require('./rp.js'), fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
+exports.open = async function (webroot, root, dir, o) {
+  const mod = path.join(dir, 'mod'), st = path.join(dir, 'state'), conf = path.join(mod, 'config/governor.conf');
+  fs.rmSync(mod, { recursive: true, force: true }); fs.rmSync(st, { recursive: true, force: true });
+  fs.mkdirSync(path.join(mod, 'config'), { recursive: true }); fs.mkdirSync(path.join(mod, 'runtime'), { recursive: true }); fs.mkdirSync(st);
+  fs.copyFileSync(path.join(root, 'config/governor.conf.shipped'), conf + '.shipped');
+  fs.copyFileSync(path.join(root, 'runtime/asb_config_safe.sh'), path.join(mod, 'runtime/asb_config_safe.sh'));
+  let text = fs.readFileSync(path.join(root, 'config/governor.conf'), 'utf8');
+  for (const k in (o && o.conf) || {}) text = text.replace(new RegExp('^' + k + '=.*$', 'm'), k + '=' + o.conf[k]);
+  fs.writeFileSync(conf, text);
+  const s = await rp.open(webroot, Object.assign({}, o, { init: `(function(){var ex=window.ksu.exec;window.__refuse='';window.__toasts=[];
+    window.ksu.exec=function(cmd,opt,cb){var ans=function(r){window[cb]&&window[cb](r[0],r[1],r[2]);};
+      if(/'@@asb-part:[a-z0-9]+:conf'/.test(cmd)){window.__cmds.push(cmd);window.__conf().then(function(t){ans([0,t+'\\n\\n'+/'(@@asb-part:[a-z0-9]+:conf)'/.exec(cmd)[1]+'\\n','']);});return;}
+      if(/^grep -E '\\^[^']*' \\S*governor\\.conf$/.test(cmd)){window.__cmds.push(cmd);window.__conf().then(function(t){var re=new RegExp(/'([^']*)'/.exec(cmd)[1]);ans([0,t.split('\\n').filter(function(l){return re.test(l);}).join('\\n'),'']);});return;}
+      if(/asb_config_safe\\.sh/.test(cmd)){window.__cmds.push(cmd);if(window.__refuse){setTimeout(ans,2,[1,'','asb_config_safe: '+window.__refuse]);return;}window.__writer(cmd).then(ans);return;}
+      return ex.call(this,cmd,opt,cb);};
+    document.addEventListener('DOMContentLoaded',function(){var t=window.toast;window.toast=function(m){window.__toasts.push(String(m));return t.apply(this,arguments);};});})();`,
+    expose: { __conf: () => fs.readFileSync(conf, 'utf8'), __writer: cmd => {
+      const r = spawnSync('sh', ['-c', cmd.split('/data/adb/modules/AutoSystemBoost').join(mod).split('/data/adb/asb').join(st)], { encoding: 'utf8', env: Object.assign({}, process.env, { MODDIR: mod, ASB_CONFIG_STATE: st }) });
+      return [r.status, r.stdout, r.stderr]; } } }));
+  await s.p.evaluate(async () => { await cfgLoad(true); });
+  s.val = k => (new RegExp('^' + k + '=([^#\\s]*)', 'm').exec(fs.readFileSync(conf, 'utf8')) || [])[1];
+  /* One save; returns the root commands and the toasts it caused (the notice comes 2.3 s later). */
+  s.set = async (k, v, wait) => {
+    const n = await s.p.evaluate(() => { __toasts.length = 0; return __cmds.length; });
+    await s.p.evaluate(a => cfgSet(a[0], a[1], null), [k, v]);
+    if (wait) await s.p.waitForTimeout(wait);
+    return s.p.evaluate(n => ({ cmds: __cmds.slice(n), toasts: __toasts.slice() }), n);
+  };
+  return s;
 };
 JS
 }
@@ -13833,7 +13882,7 @@ for k in ("['conf', 'cat ' + CFG_FILE]", "['ledger', CFG_LEDGER_CMD]", "['trials
           "['mmfeed', mmfeedStatusCmd()]", "['pkg', packageTweakStatusCmd()]", "['devclass',"):
     assert k in parts, 'Settings batch lost ' + k
 assert 'const CFG_FRESH_MS = 30000;' in h and 'function cfgLoad(force) {' in h
-assert h.count('await cfgLoad(true); cfgRender();') == 3, 'reset/import/restore must force a fresh read'
+assert h.count('await cfgLoad(true); cfgPendingRebuild(); cfgRender();') == 3, 'reset/import/restore must force a fresh read'
 poll = body('async function pollLive(visible, prefetch) {')
 assert poll.count('runBatch(') == 1, 'Monitor poll is not one batch'
 for old in ("await run('cat /dev/.asb/learner_state.json", "await run('/data/adb/modules/AutoSystemBoost/bin/asb status", "await run('cat /dev/.asb/recovery.json"):
@@ -21028,7 +21077,7 @@ assert '.dsp-eq-console > * { min-width:0; max-width:100%; box-sizing:border-box
 assert '#fb5f4f' not in h[h.index('/* buildfix39:'):h.index('</style>',h.index('/* buildfix39:'))]
 # Combined outputs are editing groups: cfgSet must fan out through the existing atomic writer.
 a=h.index('async function cfgSet(');b=h.index('\nfunction ',a+10);c=h[a:b]
-for token in ("const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key)","const _eqRoutes = _eqGroup === 'all' ? ['speaker','wired','bt'] : _eqGroup.split('+')",'_fix.push({key:other,val:val})'):
+for token in ("const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key)","const _eqRoutes = _eqGroup === 'all' ? ['speaker','wired','bt'] : _eqGroup.split('+')",'_mirror.push({key:other,val:val})'):
  assert token in c,token
 print('EQ console: ASB-native unclipped surface, seven editing outputs, primary-route controls, atomic group fan-out and draft-only SVG preview')
 PY
@@ -22751,6 +22800,310 @@ let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; 
 JS
 node "$T/dac.js" "$T/rp.js" "$WEB" || fail "see above"
 echo "PASS webui audio dac class: Hi-Fi DAC is one choice off / amp H / amp AB in RU and EN, the chosen variant is marked, taps write audio_dac_hifi=1 and 0, the option table names CLS_H_HIFI and CLS_AB_HIFI, no overflow at 320 px"
+)
+
+t_webui_eq_group_save_runtime() (
+# A band slider with several EQ outputs selected stores the same value for every selected route
+# in one transaction, and it is still an ordinary EQ edit: the live DSP path (no audioserver
+# restart), no "conflicts with" notice and no repaint of the list. A settled conflict
+# (audio_profile=eq_compat against loudness) keeps the full pass and its notice. The REAL page
+# with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui eq group save: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui eq group save: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, { conf: { dsp_eq_target: 'all', dsp_loudness: '5' } });
+  await s.p.evaluate(() => { window.__renders = 0; const r = cfgRender; cfgRender = function () { if (/cfgSet/.test(new Error().stack)) window.__renders++; return r.apply(this, arguments); }; });
+  let r = await s.set('dsp_eq_speaker_b0_f', '8000', 2600);
+  const w = r.cmds.filter(c => /asb_config_safe/.test(c)), a = r.cmds.filter(c => /asb_audio_apply/.test(c));
+  chk(w.length === 1 && /set-many/.test(w[0]), 'not one transaction: ' + w.join(' ; '));
+  for (const o of ['speaker', 'wired', 'bt']) chk(s.val('dsp_eq_' + o + '_b0_f') === '8000', o + ' was not stored: ' + s.val('dsp_eq_' + o + '_b0_f'));
+  chk(await s.p.evaluate(() => ['wired', 'bt'].every(o => _cfgVals['dsp_eq_' + o + '_b0_f'] === '8000')), 'the page kept the old value of a copied route');
+  chk(a.length === 1 && /asb_audio_apply\.sh dsp /.test(a[0]), 'a grouped edit left the live DSP path: ' + a.join(' ; '));
+  chk(r.toasts.length === 1 && !/dsp_eq_/.test(r.toasts[1] || ''), 'a grouped edit raised a conflict notice: ' + r.toasts.join(' | '));
+  chk(await s.p.evaluate(() => __renders) === 0, 'a grouped edit repainted the list');
+  r = await s.set('audio_profile', 'eq_compat', 2600);
+  const f = r.cmds.filter(c => /asb_audio_apply/.test(c));
+  chk(s.val('audio_profile') === 'eq_compat' && s.val('dsp_loudness') === '0', 'the conflict was not settled');
+  chk(f.length === 1 && !/ dsp /.test(f[0]), 'a settled conflict lost the full audio pass: ' + f.join(' ; '));
+  chk(r.toasts.length === 2, 'a settled conflict lost its notice: ' + r.toasts.join(' | '));
+  await s.p.waitForTimeout(2700);
+  chk(await s.p.evaluate(() => document.getElementById('toast').classList.contains('show')), 'the conflict notice is gone before two names and a reason can be read');
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui eq group save: one transaction for every selected route, live DSP path, no conflict notice, no repaint; a settled conflict keeps its full pass and notice'
+)
+
+t_webui_refused_save_pending_runtime() (
+# "Changes await a reboot" counts stored values only. A save the writer refuses (a held lock)
+# leaves the bar as it was, a stored one shows it, a refused way back keeps it, a stored way
+# back to the booted value clears it. The REAL page with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui refused save: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui refused save: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, { conf: { audio_dac_hifi: '0' } });
+  const bar = () => s.p.evaluate(() => { const b = document.getElementById('cfgPendingBar'); return (b.style.display === 'none' ? 'hidden' : b.textContent) + ' ' + Object.keys(_pendingReboot).join(); });
+  const refuse = w => s.p.evaluate(w => { __refuse = w; }, w);
+  const start = await bar(); chk(/^hidden $/.test(start), 'the bar is up before any change: ' + start);
+  await refuse('config lock timeout');
+  let r = await s.set('audio_dac_hifi', '1');
+  chk(r.toasts.some(t => /config lock timeout/.test(t)) && s.val('audio_dac_hifi') === '0', 'the save was not refused: ' + r.toasts);
+  chk(await bar() === start, 'a refused save asks for a reboot: ' + await bar());
+  await refuse(''); await s.set('audio_dac_hifi', '1');
+  chk(/ 1 audio_dac_hifi$/.test(await bar()), 'a stored change does not show the bar: ' + await bar());
+  await refuse('config lock timeout'); await s.set('audio_dac_hifi', '0');
+  chk(/ 1 audio_dac_hifi$/.test(await bar()), 'a refused way back cleared the bar: ' + await bar());
+  await refuse(''); await s.set('audio_dac_hifi', '0');
+  chk(await bar() === start || /^hidden /.test(await bar()), 'back at the booted value the bar stays: ' + await bar());
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui refused save: only a stored reboot-type value raises or clears the pending bar'
+)
+
+t_webui_throttle_owner_runtime() (
+# The mode card and the slider name the same owner of the throttling point. A slider move makes
+# the mode Manual on the card at once; Smart or Stock hands the point back to the profile (the
+# shipped numbers, no override, nothing left that keeps the boot resolver away); Manual brings
+# the chosen number back. The REAL page with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui throttle owner: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui throttle owner: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const K = ['mode', 'enter', 'ceiling', 'user_override'];
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, {});
+  await s.p.evaluate(async () => { openConfigPage(); await new Promise(r => setTimeout(r, 400)); cfgShowGroup('battery'); await new Promise(r => setTimeout(r, 300)); });
+  const st = async () => ({ file: K.map(k => s.val('sustained_temp_' + k)).join(' '), page: await s.p.evaluate(K => K.map(k => _cfgVals['sustained_temp_' + k]).join(' '), K),
+    on: await s.p.evaluate(() => { const row = document.querySelector('.cfg-row[data-key=sustained_temp_mode]'), b = row ? [...row.querySelectorAll('.cfg-seg button')] : []; return ['stock', 'smart', 'manual'][b.findIndex(x => x.classList.contains('on'))]; }) });
+  const cmds = [];
+  for (const [k, v, want] of [['enter', '60', 'manual 60 60 1'], ['mode', 'smart', 'smart 65 68 0'], ['mode', 'manual', 'manual 60 60 1'], ['mode', 'stock', 'stock 65 65 0']]) {
+    const r = await s.set('sustained_temp_' + k, v, 400), q = await st(); cmds.push(...r.cmds);
+    chk(q.file === want, k + '=' + v + ' stored ' + q.file + ', wanted ' + want);
+    chk(q.page === want, k + '=' + v + ' left the page at ' + q.page + ', wanted ' + want);
+    chk(q.on === want.split(' ')[0], k + '=' + v + ' highlights ' + q.on);
+  }
+  /* "All to stock" from Manual: any save of the number means Manual, so the set hands it back
+   * with the mode instead of writing it afterwards. In Stock the number is nobody's choice. */
+  await s.set('sustained_temp_enter', '60', 100);
+  const set = await s.p.evaluate(async () => {
+    const all = x1Rows('goals', 'stock').map(r => r.key).filter(k => /^sustained_temp_/.test(k)), keep = CFG_ITEMS.slice();
+    CFG_ITEMS.splice(0, CFG_ITEMS.length, ...keep.filter(x => /^sustained_temp_/.test(x.key)));
+    _x1.incl = true; try { await x1Apply('goals', 'stock'); } finally { CFG_ITEMS.splice(0, CFG_ITEMS.length, ...keep); _x1.incl = false; }
+    return all.join();
+  });
+  chk(set === 'sustained_temp_mode', 'All to stock would write ' + set);
+  chk((await st()).file === 'stock 65 65 0', 'All to stock ended at ' + (await st()).file);
+  chk(await s.p.evaluate(() => { _cfgVals.sustained_temp_enter = '60'; const r = x3Items().every(x => x.key !== 'sustained_temp_enter'); _cfgVals.sustained_temp_enter = '65'; return r; }), "the phone's own point is listed as a changed setting");
+  /* Stock on a phone that publishes no trip point: the save and the card say so; with one, or
+   * before the read, nothing is claimed. */
+  const badge = () => s.p.evaluate(() => { cfgRender(); return document.querySelector('.cfg-row[data-key=sustained_temp_mode]').textContent; });
+  for (const [src, idle] of [['none', true], ['active_fallback', true], ['passive_trip_point', false], ['', false]]) {
+    await s.p.evaluate(v => { _thermalStockSource = v; }, src);
+    const r = await s.set('sustained_temp_mode', 'stock', 100);
+    chk(r.toasts.some(t => /no trip point on this phone/.test(t)) === idle, 'trip source "' + src + '" toast: ' + r.toasts.join(' | '));
+    chk(/no trip point on this phone/.test(await badge()) === idle, 'trip source "' + src + '" card is wrong');
+  }
+  const part = await s.p.evaluate(() => (cfgLoadParts().filter(p => p[0] === 'tstock')[0] || [])[1] || '');
+  chk(/SOURCE=.*thermal_stock/.test(part), 'the trip source is not read with the settings');
+  chk(!cmds.some(c => /thermal_user_set/.test(c)), 'the page still leaves a marker that nothing removes');
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui throttle owner: slider, mode card and stored keys agree after every change, Smart and Stock hand the point back, Manual returns the chosen number, All to stock ends in Stock'
+)
+
+t_webui_bulk_reset_pending_runtime() (
+# "Reset all category settings" hands the throttling point back with everything else (no manual
+# override left for Smart to run on), says that a reboot is due, and recounts the pending bar
+# from the stored values: a setting the reset moved off its booted value is counted, one it put
+# back is not. "Restore my settings" recounts it too. The REAL page with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui bulk reset: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bulk reset: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  /* Booted with the DAC on; the blur setting is at its default. */
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, { conf: { audio_dac_hifi: '2', disable_blur: '0' } });
+  const bar = () => s.p.evaluate(() => { const b = document.getElementById('cfgPendingBar'); return (b.style.display === 'none' ? 'hidden' : 'shown') + ' ' + Object.keys(_pendingReboot).sort().join(); });
+  await s.set('sustained_temp_enter', '60'); await s.set('disable_blur', '1');
+  chk(await bar() === 'shown disable_blur', 'before the reset: ' + await bar());
+  const ok = await s.p.evaluate(async () => { __toasts.length = 0; return cfgResetSettings(); });
+  chk(ok === true, 'the reset failed: ' + await s.p.evaluate(() => __toasts.join(' | ')));
+  const own = ['mode', 'enter', 'ceiling', 'user_override'].map(k => s.val('sustained_temp_' + k)).join(' ');
+  chk(own === 'smart 65 68 0', 'the reset left the throttling point at ' + own);
+  chk(await bar() === 'shown audio_dac_hifi', 'after the reset: ' + await bar());
+  const t = await s.p.evaluate(() => __toasts.join(' | '));
+  chk(/reset to ASB defaults/.test(t) && /Reboot the phone/.test(t), 'the reset does not mention the reboot: ' + t);
+  await s.p.waitForTimeout(3000);
+  chk(await s.p.evaluate(() => document.getElementById('toast').classList.contains('show')), 'the two sentences are gone after 3 s');
+  /* Again with everything at its default: nothing moved, so nothing waits for a reboot. */
+  await s.p.evaluate(async () => { __toasts.length = 0; await cfgResetSettings(); });
+  const again = await s.p.evaluate(() => __toasts.join(' | '));
+  chk(/reset to ASB defaults/.test(again) && !/Reboot/.test(again), 'a reset that changed nothing asks for a reboot: ' + again);
+  /* The guard restores through the same file: here it puts the booted value back. */
+  await s.p.evaluate(() => { const ex = ksu.exec; ksu.exec = function (c, o, cb) { if (/asb_config_guard\.sh' restore/.test(c)) return __writer("sh '/data/adb/modules/AutoSystemBoost/runtime/asb_config_safe.sh' set audio_dac_hifi 2").then(() => window[cb](0, 'restored=1 source=x', '')); return ex.call(this, c, o, cb); }; });
+  await s.p.evaluate(async () => { __toasts.length = 0; await cfgRestoreSettings(); });
+  chk(await bar() === 'hidden ', 'after the restore: ' + await bar());
+  chk(/Settings restored: 1.*Reboot the phone/.test(await s.p.evaluate(() => __toasts.join(' | '))), 'the restore does not mention the reboot');
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui bulk reset: no manual override survives, the pending bar follows the stored values, the reboot is mentioned after a reset and a restore'
+)
+
+t_webui_slider_ends_accepted_runtime() (
+# Both ends of every slider on the Settings page are values the config writer accepts: the
+# throttling slider used to start one degree below what the writer takes, so dragging it fully
+# down always ended in a red error. The REAL page saves each end through the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui slider ends: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui slider ends: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); const bad = [];
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, {});
+  const items = await s.p.evaluate(() => CFG_ITEMS.filter(x => x.type === 'range').map(x => ({ key: x.key, ends: [x.min, x.max].map(v => x.stockAt !== undefined && v <= x.stockAt ? x.stock : String(v)) })));
+  for (const it of items) for (const v of it.ends) {
+    const r = await s.set(it.key, v);
+    const e = r.toasts.filter(t => /Failed to write config/.test(t))[0];
+    if (e || s.val(it.key) !== v) bad.push(it.key + '=' + v + ': ' + (e || 'stored ' + s.val(it.key)));
+  }
+  if (items.length < 20) bad.push('only ' + items.length + ' sliders were found');
+  if (s.errs.length) bad.push('page errors ' + s.errs.join(' | '));
+  await s.close(); if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+  console.log(items.length + ' sliders');
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+out="$(node "$T/t.js" "$WEB" "$ROOT")" || fail "$out"
+echo "PASS webui slider ends: the writer accepts the lowest and the highest position of every slider ($out)"
+)
+
+t_webui_save_toast_truth_runtime() (
+# The confirmation answers like the card. Every setting of the REAL page is saved with every
+# value it offers (root calls answer empty and accepted): one the card calls immediate never
+# asks for a reboot, one that waits for the screen to go off says that, and the Full trust
+# label belongs to Full trust alone. Trimming background apps is left out: its safe and
+# aggressive steps have a boot part of their own.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui save toast: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui save toast: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/t.js" <<'JS'
+const rp = require('./rp.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rp.open(process.argv[2], {});
+  const r = await s.p.evaluate(async () => {
+    const out = []; let got = [];
+    const real = window.toast; window.toast = m => { got.push(String(m)); };
+    window.cfgRender = () => {}; window.cfgRuleNotice = () => {};
+    /* A stored value the card cannot offer is not a save this page can make. */
+    const offers = it => it.type === 'bool' ? ['1', '0'] : it.opts ? it.opts.map(x => String(Array.isArray(x) ? x[0] : x)) : it.min != null ? [String(it.min)] : [];
+    const todo = CFG_ITEMS.map(it => [it.key, offers(it)]).concat([['smart_trust', ['1', '0']], ['smart_ws_pins', ['com.example.app', 'none']], ['smart_last_until', ['22:30', 'off']]], SL_CLASSES.map(c => [c[1], ['0', '3']]));
+    let saves = 0;
+    for (const [key, vals] of todo) for (const v of vals) {
+      if (key === 'BG_TRIM_LEVEL' && /safe|aggressive/.test(v)) continue;
+      got = []; saves++;
+      await Promise.race([cfgSet(key, v, null), new Promise(r => setTimeout(r, 4000))]);
+      out.push({ key, v, live: applyModeOf(key) === APPLY_LIVE, t: got.join(' | ') });
+    }
+    window.toast = real;
+    return { out, saves };
+  });
+  chk(r.saves > 250, 'only ' + r.saves + ' saves were made');
+  for (const x of r.out) {
+    if (x.live) chk(!/reboot/i.test(x.t), x.key + '=' + x.v + ' is immediate on its card and says: ' + x.t);
+    chk(/Full trust/.test(x.t) === (x.key === 'smart_trust'), x.key + '=' + x.v + ' says: ' + x.t);
+  }
+  const say = (k, v) => (r.out.filter(x => x.key === k && x.v === v)[0] || {}).t || '';
+  for (const [k, v, re] of [['net_screen_off_lte', '1', /while the screen is off/], ['net_screen_off_lte', '0', /applied/], ['wifi_powersave', 'screen_off', /while the screen is off/],
+    ['smart_lab', '0', /applied/], ['profile_class_auto', '1', /applied/], ['smart_ws_pins', 'none', /applied/], ['smart_last_until', 'off', /applied/], ['audio_dac_hifi', '1', /reboot/]])
+    chk(re.test(say(k, v)), k + '=' + v + ' says: ' + say(k, v));
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" || fail 'see above'
+echo 'PASS webui save toast: a setting its card calls immediate never asks for a reboot, a screen-off setting says so, Full trust names only itself'
+)
+
+t_webui_setting_names_runtime() (
+# Confirmations, rule notices, the to-do list and the report call a setting by its card name.
+# English names mostly live in the page itself, not in en.json, and the raw config key was
+# printed instead. The REAL page in en, ru and zh: every card, equaliser band and card-less
+# key has a name, and a real save of the blur switch and of a band shows it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui setting names: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui setting names: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/t.js" <<'JS'
+const rp = require('./rp.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  for (const lang of ['en', 'ru', 'zh']) {
+    const s = await rp.open(process.argv[2], { lang });
+    const r = await s.p.evaluate(async () => {
+      const raw = [], keys = CFG_ITEMS.map(it => it.key).concat(['smart_ws_pins', 'smart_last_until']);
+      for (const o of ['speaker', 'wired', 'bt']) for (const b of [0, 1, 2]) for (const f of 'fqg') keys.push('dsp_eq_' + o + '_b' + b + '_' + f);
+      for (const k of keys) for (const t of [cfgToastText(k, '1'), cfgShortName(k), Tcfg(k, 'name', k)])
+        if (!t || t.indexOf(k) >= 0 || /[a-z]_[a-z]/.test(t) || /^\u2713 :/.test(t)) raw.push(k + ' -> ' + t);
+      const said = []; const real = window.toast; window.toast = m => { said.push(String(m)); };
+      await cfgSet('disable_blur', '1', null); await cfgSet('dsp_eq_wired_b1_g', '30', null); await new Promise(r => setTimeout(r, 300));
+      window.toast = real;
+      return { n: keys.length, raw, said };
+    });
+    chk(r.n > 170, lang + ': only ' + r.n + ' keys checked');
+    chk(r.raw.length === 0, lang + ': ' + r.raw.length + ' raw names, first ' + r.raw.slice(0, 4).join(' ; '));
+    chk(r.said.length >= 2 && !r.said.some(t => /disable_blur|dsp_eq_/.test(t)), lang + ' says ' + r.said.join(' | '));
+    chk(s.errs.length === 0, lang + ' page errors ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" || fail 'see above'
+echo 'PASS webui setting names: every setting is named by its card title in toasts, notices and lists (en, ru, zh)'
 )
 
 t_webui_hidden_attribute_contract() (

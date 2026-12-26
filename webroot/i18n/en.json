@@ -3941,6 +3941,7 @@
   "st_ltpo_vid_low": "now",
   "st_mmfeed_oem": "already off by OEM",
   "st_mostly_on": "mostly on",
+  "st_no_trip_point": "no trip point on this phone · each profile keeps its own",
   "st_not_accepted": "device did not accept it",
   "st_not_running": "not running",
   "st_off": "Disabled",

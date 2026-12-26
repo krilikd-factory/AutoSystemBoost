@@ -48,6 +48,7 @@ typedef struct {
     int   sustained_temp_enter_user;   /* normalized ceiling consumed by self-tuning */
     int   sustained_temp_ceiling;      /* raw configured ceiling; independent of line order */
     int   sustained_temp_user_override;/* 1 = slider beats the per-profile presets */
+    int   sustained_temp_stock;        /* 1 = mode "stock": the point caps every preset */
     int   sustained_temp_exit;
     float sustained_level;
     /* Set when governor.conf actually contained sustained_level.
@@ -327,6 +328,7 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->sustained_temp_enter_user = 65;
     c->sustained_temp_ceiling = 65;
     c->sustained_temp_user_override = 0;
+    c->sustained_temp_stock = 0;
     c->sustained_temp_exit = 55;
     c->perf_sustained_temp_enter = 0;
     c->perf_sustained_temp_exit  = 0;
@@ -563,6 +565,7 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
     else if (!strcmp(k, "sustained_load_min")) c->sustained_load_min = (float)atof(v);
     else if (!strcmp(k, "sustained_temp_enter")) c->sustained_temp_enter = atoi(v);
     else if (!strcmp(k, "sustained_temp_user_override")) c->sustained_temp_user_override = atoi(v);
+    else if (!strcmp(k, "sustained_temp_mode"))  c->sustained_temp_stock = !strcmp(v, "stock");
     else if (!strcmp(k, "sustained_temp_ceiling")) {
         /* Keep the raw request independent of line order. It is normalized only after
          * the complete file has been parsed, together with the runtime thermal floor. */
@@ -1118,6 +1121,11 @@ static inline int asb_config_profile_sustained_temp_enter(const asb_runtime_conf
      * with thermal envelope hotter than balanced. */
     else if (profile_idx == 3 && c->balanced_sustained_temp_enter > 0) t = c->balanced_sustained_temp_enter;
     else t = c->sustained_temp_enter;
+    /* Stock: the trip point this phone publishes holds on every profile, not on Battery alone.
+     * As a cap only - a trip above the preset must not make the profile run hotter - and before
+     * the norms shift, so a phone without a trip (the point stays at its default) is unchanged. */
+    if (c->sustained_temp_stock && c->sustained_temp_enter > 0 && c->sustained_temp_enter < t)
+        t = c->sustained_temp_enter;
     if (g_asb_heat_shift > 0 && t > 0) {
         t += g_asb_heat_shift;
         if (t > ASB_HEAT_NORM_ENTER_CAP) t = ASB_HEAT_NORM_ENTER_CAP;
@@ -1136,6 +1144,8 @@ static inline int asb_config_profile_sustained_temp_exit(const asb_runtime_confi
         /* The exit must release under the shifted enter, whatever the two configs say. */
         int enter = asb_config_profile_sustained_temp_enter(c, profile_idx);
         if (enter > 0 && t > enter - 4) t = enter - 4;
+    } else if (c->sustained_temp_stock && !c->sustained_temp_user_override && t > c->sustained_temp_enter - 4) {
+        t = c->sustained_temp_enter - 4;   /* released under the capped point */
     }
     return t;
 }

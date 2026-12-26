@@ -1472,47 +1472,34 @@ asb_thermal_mode_apply() {
   # user had set.
   # Reported exactly that way: "I set 55 and after a reboot it is 90 again".
   case "$_tm" in ''|manual) return 0 ;; esac
-  # Smart resolves the device trip point, but not over a number the user chose.
-  #
-  # Reported as: set 55, reboot, it is 70. Both halves of this file rewrite
-  # sustained_temp_enter on every boot - the sanity check raises it and this resolver
-  # replaces it - so a deliberate choice survived exactly until the next restart. The
-  # WebUI writes the slider and nothing recorded that it had been touched, so there
-  # was no way to tell a user value from a leftover default.
-  if [ -f /data/adb/asb/thermal_user_set ]; then
-    asb_log "thermal mode=$_tm: user set the point by hand, leaving it alone"
-    return 0
-  fi
+  # A number the user chose is guarded by the mode itself: every slider move makes it manual.
+  # The marker file older builds also wrote was never taken back, so after a return to Smart or
+  # Stock it still kept the resolver away for good.
+  [ -f /data/adb/asb/thermal_user_set ] && rm -f /data/adb/asb/thermal_user_set 2>/dev/null
   _ts_source="$(grep -E '^SOURCE=' /data/adb/asb/thermal_stock 2>/dev/null \
                | head -1 | sed 's/.*=//' | tr -d ' \r')"
   if [ "$_ts_source" != "passive_trip_point" ]; then
+    # Stock caps every profile at the stored point. A number an older build left behind when
+    # Manual was given up is not this phone's trip, and must not hold Performance down.
+    if [ "$_tm" = stock ] && [ -f "$MODDIR/runtime/asb_config_safe.sh" ]; then
+      _tm_pt="$(sed -n 's/^[[:space:]]*sustained_temp_enter=\([0-9]*\).*/\1/p' "$MODDIR/config/governor.conf" 2>/dev/null | head -n 1)"
+      _tm_def="$(sed -n 's/^[[:space:]]*sustained_temp_enter=\([0-9]*\).*/\1/p' "$MODDIR/config/governor.conf.shipped" 2>/dev/null | head -n 1)"
+      if [ -n "$_tm_def" ] && [ "$_tm_pt" != "$_tm_def" ]; then
+        _tm_res="$(sh "$MODDIR/runtime/asb_config_safe.sh" thermal-point 2>&1)"
+        asb_log "thermal mode=stock: a leftover point ${_tm_pt:-?}C handed back to the profiles (${_tm_res:-?})"
+        return 0
+      fi
+    fi
     asb_log "thermal mode=$_tm: no passive stock trip (${_ts_source:-unknown}); leaving configured point unchanged"
     return 0
   fi
-  _tsv="$(grep -E '^STOCK_THERMAL=' /data/adb/asb/thermal_stock 2>/dev/null \
-          | head -1 | sed 's/.*=//' | tr -d ' \r')"
-  case "$_tsv" in ''|*[!0-9]*) return 0 ;; esac
-  # Keep the written value inside the range the slider can express, or the card shows a
-  # number its own control cannot reach - a slider capped at 70 displaying 90.
-  [ "$_tsv" -lt 40 ] 2>/dev/null && _tsv=40
-  [ "$_tsv" -gt 70 ] 2>/dev/null && _tsv=70
-  _cur="$(grep -E '^[[:space:]]*sustained_temp_enter=' "$MODDIR/config/governor.conf" 2>/dev/null \
-          | head -1 | sed 's/.*=//' | tr -d ' \r')"
-  [ "$_cur" = "$_tsv" ] && return 0
+  # The writer turns the trip into enter, exit and ceiling in one transaction. Written one by
+  # one from here, most trips were refused: enter above the old ceiling, or not above the exit.
   if [ -f "$MODDIR/runtime/asb_config_safe.sh" ]; then
-    sh "$MODDIR/runtime/asb_config_safe.sh" set sustained_temp_enter "$_tsv" >/dev/null 2>&1 || \
-      { asb_log "config: rejected resolved sustained_temp_enter=$_tsv"; return 0; }
+    _tm_res="$(sh "$MODDIR/runtime/asb_config_safe.sh" thermal-point 2>&1)" || \
+      { asb_log "config: rejected the resolved throttling point ($_tm_res)"; return 0; }
+    asb_log "thermal mode=$_tm: device trip settled (${_tm_res:-?})"
   fi
-  # Smart lets the governor walk the point up from there; stock pins it.
-  case "$_tm" in
-    smart) _tceil=68 ;;
-    *)     _tceil="$_tsv" ;;
-  esac
-  if [ -f "$MODDIR/runtime/asb_config_safe.sh" ]; then
-    sh "$MODDIR/runtime/asb_config_safe.sh" set sustained_temp_ceiling "$_tceil" >/dev/null 2>&1 || \
-      asb_log "config: could not atomically publish sustained_temp_ceiling=$_tceil"
-  fi
-  asb_log "thermal mode=$_tm -> enter=$_tsv ceiling=$_tceil (device trip point)"
 }
 asb_thermal_mode_apply
 asb_thermal_sanity
