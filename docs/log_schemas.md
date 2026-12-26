@@ -447,7 +447,11 @@ readable; the holder rankings still leave the recorder's own lock out.
 `sampled_current_distribution.txt` maps each positive raw `battery_trace.txt` discharge-current sample to a concrete ledger interval, then groups the mapped samples by phase. It reports the number of samples, the mean sampled mA, and the **median sampled mA**. The median is intentionally resistant to brief outliers; neither figure is a physical whole-phase current average because suspend and gaps between recorder wake-ups are under-sampled. Charging/zero/invalid samples are excluded, and `current_now` values at or above 100000 are normalized from µA to mA for this derived report.
 
 `jank_trace.tsv` (fix121) - UI smoothness, one row per interval between two consecutive
-screen-on polls (a screen-off poll or a gap over 180 s starts a new baseline):
+screen-on polls (a screen-off poll or a gap over 180 s starts a new baseline). A poll is
+screen-on when Android is awake and its display state (`debug.tracing.screen_state`) is not
+off or dozing: with the proximity sensor covered Android stays awake while the display is
+off, and that poll is a screen-off one (`screen=0` in `display_trace.txt`), like the
+governor's own screen-off state. An empty or unknown display state leaves wakefulness to decide.
 
 ```
 1  epoch            end of the interval
@@ -474,7 +478,12 @@ screen-on polls (a screen-off poll or a gap over 180 s starts a new baseline):
 The counters are cumulative per package and day, so a delta is what was rendered in the
 interval; a negative step (an old day pruned) writes no row. Games drawing on their own
 GL/Vulkan surface are not HWUI frames. The report section "UI SMOOTHNESS" aggregates janky%
-by phase, by ASB state and by whether a cluster sat at the ASB ceiling.
+by phase, by ASB state and by the share of each interval a cluster spent at the ASB ceiling
+(columns 14/15); the yes/no lines from columns 6/7 are one reading at the end of an interval.
+The digest's `jcap_main` / `jcap_prime` rows split the frames the same way (at the ceiling =
+a fifth of the interval or more), carry the interval count of each side (`yes_n`, `no_n`)
+and name the measure: `src=tis` for the time share, `src=snap` for the end-of-interval
+reading of a capture without it.
 
 `throttle_trace.txt` - one row per recorder poll where a ceiling sat below ASB's profile
 rail (`desired_*`):
