@@ -7138,6 +7138,137 @@ out="$("$T/t")" || fail "$out"
 echo "PASS sustained repeat: quick SUSTAINED re-entries hold longer (24/48/96/180 s), re-entry and gaming-retry cooldowns armed on every exit"
 )
 
+t_hot_ceiling_steady_runtime() (
+# A phone that stays hot keeps ONE ceiling. SUSTAINED takes 6 % off the remembered rail per 4 C
+# over the trip point, 24 % at most; when the stepped value was itself remembered, the next pass
+# stepped it again and a steady hot phone fell to the hardware minimum in a few passes and to 0
+# ("not managed") after that. The REAL governor translation unit runs hundreds of passes at a
+# steady heat in Smart, Balanced and Performance: the ceiling holds, a rising die deepens the cut
+# once and no further, a cooling die does not hand it back while the phone is still throttled, a
+# drop out of SUSTAINED does not either, and the cool value returns when the throttle clears.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL hot ceiling: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP hot ceiling: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { if (bad < 20) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); } bad++; } } while (0)
+static void prof(int p) {
+    fsm_profile_is_battery = (p == PROFILE_BATTERY);
+    fsm_profile_is_balanced = (p == PROFILE_BALANCED);
+    fsm_profile_is_smart = (p == PROFILE_SMART);
+    fsm_profile_is_performance = (p == PROFILE_PERFORMANCE);
+}
+static asb_metrics_t at(int die_c, int skin_c, int throttling) {
+    asb_metrics_t m;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1;
+    m.cpu.load1 = 24.0f;
+    m.cpu.awake_tick_pct = 100;
+    m.gpu.load_pct = 10;
+    m.gpu.load_valid = 1;
+    m.bat.current_ma = 900;
+    m.therm.cpu_max_c = die_c;
+    m.therm.temp_valid = 1;
+    m.therm.skin_temp_c = skin_c;
+    m.therm.throttling = throttling;
+    m.therm.source_confidence = 2;
+    return m;
+}
+static void start(asb_fsm_t *f, int p, asb_state_t s) {
+    fsm_init(f, p);
+    prof(p);
+    fsm_screen_is_on = 1;
+    f->state = f->pending = s;
+    f->pending_ticks = 0;
+    clock_gettime(CLOCK_MONOTONIC, &f->last_transition);
+    f->last_transition.tv_sec -= 600;
+    g_screen_on_since = time(NULL) - 600;
+}
+int main(void) {
+    static const int profs[3] = { PROFILE_SMART, PROFILE_BALANCED, PROFILE_PERFORMANCE };
+    static const char *const names[3] = { "Smart", "Balanced", "Performance" };
+    static const int dies[3] = { 60, 66, 72 };
+    asb_config_defaults(&g_asb_cfg);
+    CHECK(asb_config_load_file(ASB_T_CONF, &g_asb_cfg) == 0, "the shipped governor.conf does not load");
+    g_asb_cfg.perf_hot_guard_temp = 0;   /* Performance's own fixed ceiling, a separate mechanism */
+    g_cpu_slot_hwmax[0] = 3600000; g_cpu_slot_hwmax[1] = 4600000; g_cpu_slot_hwmax[2] = 0;
+    for (int k = 0; k < 3; k++) {
+        asb_profile_caps_t rail;
+        prof(profs[k]); fsm_screen_is_on = 1;
+        fsm_interpolate_caps(asb_profile_bounds_for(profs[k]), profs[k], ASB_STATE_SUSTAINED, 0, 24.0f, &rail);
+        for (int d = 0; d < 3; d++) {
+            asb_fsm_t f;
+            asb_metrics_t m = at(50, 40, 0);
+            start(&f, profs[k], ASB_STATE_HEAVY);
+            fsm_update(&f, &m);
+            asb_profile_caps_t cool = f.current_caps;
+            CHECK(!f.thermal_cap && cool.cpu_max[0] > 0 && cool.cpu_max[1] > 0, "%s: no cool ceiling", names[k]);
+            m = at(dies[d], 51, 1);
+            int first[2] = { 0, 0 }, prev[2] = { cool.cpu_max[0], cool.cpu_max[1] };
+            for (int i = 0; i < 400; i++) {
+                fsm_update(&f, &m);
+                CHECK(f.thermal_cap, "%s %d C: not thermally capped", names[k], dies[d]);
+                for (int s = 0; s < 2; s++) {
+                    int c = f.current_caps.cpu_max[s];
+                    int pre = rail.cpu_max[s] < cool.cpu_max[s] ? rail.cpu_max[s] : cool.cpu_max[s];
+                    /* The passes before SUSTAINED carry the flat overlay; the ladder starts here. */
+                    if (f.state == ASB_STATE_SUSTAINED && !first[s]) first[s] = prev[s] = c;
+                    CHECK(c <= prev[s], "%s %d C slot %d pass %d: rose %d -> %d", names[k], dies[d], s, i, prev[s], c);
+                    CHECK(!first[s] || c == first[s], "%s %d C slot %d pass %d: %d, first %d", names[k], dies[d], s, i, c, first[s]);
+                    CHECK((long)c >= (long)pre * 76 / 100 - 1, "%s %d C slot %d pass %d: %d under 76 %% of %d", names[k], dies[d], s, i, c, pre);
+                    prev[s] = c;
+                }
+            }
+            CHECK(f.state == ASB_STATE_SUSTAINED, "%s %d C: %s", names[k], dies[d], asb_state_names[f.state]);
+            /* Still heating: one deeper cut, to the 24 % the ladder allows, and then flat. */
+            m = at(90, 51, 1);
+            fsm_update(&f, &m);
+            int deep[2] = { f.current_caps.cpu_max[0], f.current_caps.cpu_max[1] };
+            for (int s = 0; s < 2; s++) {
+                int steps0 = (dies[d] - (profs[k] == PROFILE_PERFORMANCE ? 65 : 54)) / 4;
+                if (steps0 < 4) CHECK(deep[s] < first[s], "%s %d -> 90 C slot %d: not stepped down (%d)", names[k], dies[d], s, deep[s]);
+                else CHECK(deep[s] == first[s], "%s %d -> 90 C slot %d: %d, was %d", names[k], dies[d], s, deep[s], first[s]);
+            }
+            for (int i = 0; i < 100; i++) fsm_update(&f, &m);
+            CHECK(f.current_caps.cpu_max[0] == deep[0] && f.current_caps.cpu_max[1] == deep[1], "%s: the deep cut is not steady", names[k]);
+            /* The die cools under a body that is still hot: held, not handed back. */
+            m = at(56, 51, 1);
+            for (int i = 0; i < 5; i++) fsm_update(&f, &m);
+            CHECK(f.current_caps.cpu_max[0] == deep[0] && f.current_caps.cpu_max[1] == deep[1],
+                  "%s: %d/%d after the die cooled, was %d/%d", names[k], f.current_caps.cpu_max[0], f.current_caps.cpu_max[1], deep[0], deep[1]);
+            /* Out of SUSTAINED while still throttled. */
+            f.state = f.pending = ASB_STATE_HEAVY; f.pending_ticks = 0;
+            fsm_update(&f, &m);
+            CHECK(f.current_caps.cpu_max[0] <= deep[0] && f.current_caps.cpu_max[1] <= deep[1],
+                  "%s: %d/%d in %s after SUSTAINED, was %d/%d", names[k], f.current_caps.cpu_max[0], f.current_caps.cpu_max[1],
+                  asb_state_names[f.state], deep[0], deep[1]);
+            /* The throttle clears: the cool ceiling is back. */
+            start(&f, profs[k], ASB_STATE_HEAVY);
+            m = at(50, 40, 0);
+            fsm_update(&f, &m);
+            CHECK(!f.thermal_cap && f.current_caps.cpu_max[0] == cool.cpu_max[0] && f.current_caps.cpu_max[1] == cool.cpu_max[1],
+                  "%s: %d/%d after cooling, was %d/%d", names[k], f.current_caps.cpu_max[0], f.current_caps.cpu_max[1], cool.cpu_max[0], cool.cpu_max[1]);
+        }
+    }
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -DASB_T_CONF="\"$ROOT/config/governor.conf\"" \
+  -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS hot ceiling: 400 passes at a steady 60, 66 and 72 C hold one ceiling in Smart, Balanced and Performance; more heat cuts once to 24 % at most, a cooler die or a state change does not hand it back while throttled, cooling restores it"
+)
+
 t_shell_cap_owner_runtime() (
 # Runtime (fix182/fix183): in a manual profile the governor judges the live ceiling against the
 # one the shell wrote, holds a thermal cap or cooldown at or under it, and hands its own writes

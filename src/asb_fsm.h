@@ -3048,8 +3048,8 @@ if (!can_leave &&
      * One step of the rail per 4 degC above the trip point, no more than four steps. Small
      * on purpose: SUSTAINED is a state a phone can sit in for an hour of gaming, so the
      * response has to be gradual enough that nobody notices a cliff, and bounded so it can
-     * never collapse the clock to something unusable. It also unwinds by itself - the cap
-     * follows the temperature back down as the phone cools.
+     * never collapse the clock to something unusable. The CPU step holds its deepest value
+     * until thermal_cap clears (see _hot_steps); the GPU one unwinds with the temperature.
      */
     /* While hot, the cap may fall but never rise.
      *
@@ -3076,8 +3076,12 @@ if (!can_leave &&
      * the trip point can now only lower the ceiling, never raise it. */
     static int _hot_cap_p0 = 0, _hot_cap_p1 = 0;
     static int _cool_cap_p0 = 0, _cool_cap_p1 = 0;
+    /* The deepest proportional step of this hot spell: the ceiling's other half of "may fall
+     * but never rise". Applied once per pass to the remembered rail, so it is a cut of at
+     * most 24 % however long the spell lasts. */
+    static int _hot_steps = 0;
     if (!fsm->thermal_cap) {
-        _hot_cap_p0 = 0; _hot_cap_p1 = 0;
+        _hot_cap_p0 = 0; _hot_cap_p1 = 0; _hot_steps = 0;
         if (new_caps.cpu_max[0] > 0) _cool_cap_p0 = new_caps.cpu_max[0];
         if (new_caps.cpu_max[1] > 0) _cool_cap_p1 = new_caps.cpu_max[1];
     }
@@ -3100,6 +3104,18 @@ if (!can_leave &&
             new_caps.cpu_max[0] = _hot_cap_p0;
         if (_hot_cap_p1 > 0 && new_caps.cpu_max[1] > _hot_cap_p1)
             new_caps.cpu_max[1] = _hot_cap_p1;
+        /* Recorded BEFORE the proportional step below, and only ever downwards.
+         *
+         * Only downwards: a rail change mid-spell must not raise the ceiling for every tick
+         * that follows. Before the step: the next pass clamps to this memory and then applies
+         * the step again, so remembering the stepped value multiplied the reduction by itself
+         * on every pass - a steady hot phone was at the hardware minimum within a minute, and
+         * at zero (which the writer reads as "not managed", i.e. full clock) after that. The
+         * step has its own memory, _hot_steps. */
+        if (_hot_cap_p0 <= 0 || new_caps.cpu_max[0] < _hot_cap_p0)
+            _hot_cap_p0 = new_caps.cpu_max[0];
+        if (_hot_cap_p1 <= 0 || new_caps.cpu_max[1] < _hot_cap_p1)
+            _hot_cap_p1 = new_caps.cpu_max[1];
     }
 
     if (fsm->thermal_cap && fsm->state == ASB_STATE_SUSTAINED) {
@@ -3110,36 +3126,26 @@ if (!can_leave &&
         int trip = asb_config_profile_sustained_temp_enter(&g_asb_cfg,
                        fsm->profile_idx == PROFILE_PERFORMANCE ? PROFILE_PERFORMANCE : PROFILE_BALANCED);
         int over = (trip > 0) ? (m->therm.cpu_max_c - trip) : 0;
-        if (over > 0) {
-            int steps = over / 4;
-            if (steps > 4) steps = 4;
-            /* 6% per step: roughly one frequency step on the tables these chips ship,
-               applied as a ratio so it lands sanely whatever the rail happens to be. */
-            int keep_pct = 100 - steps * 6;
-            for (int i = 0; i < 3; i++)
-                new_caps.cpu_max[i] = (int)((long)new_caps.cpu_max[i] * keep_pct / 100);
-            if (new_caps.gpu_max_pct > 0) {
-                int g = new_caps.gpu_max_pct - steps * 5;
-                new_caps.gpu_max_pct = (g < 30) ? 30 : g;
-            }
+        int steps = (over > 0) ? over / 4 : 0;
+        if (steps > 4) steps = 4;
+        if (steps > _hot_steps) _hot_steps = steps;
+        /* 6% per step: roughly one frequency step on the tables these chips ship,
+           applied as a ratio so it lands sanely whatever the rail happens to be. */
+        int keep_pct = 100 - _hot_steps * 6;
+        for (int i = 0; i < 3; i++)
+            new_caps.cpu_max[i] = (int)((long)new_caps.cpu_max[i] * keep_pct / 100);
+        /* The GPU has no ratchet: its ceiling follows the temperature back down. */
+        if (steps > 0 && new_caps.gpu_max_pct > 0) {
+            int g = new_caps.gpu_max_pct - steps * 5;
+            new_caps.gpu_max_pct = (g < 30) ? 30 : g;
         }
-    }
-    if (fsm->thermal_cap) {
-        /* Recorded after the proportional step, and only ever downwards.
-         *
-         * An unconditional assignment here was the second half of the same defect: even
-         * with the clamp fixed above, any path that produced a higher number - the
-         * proportional step on a rising trip point, a rail change mid-spell - would have
-         * written it straight back into the memory and raised the ceiling for every tick
-         * that followed. The memory is a ratchet; it must only tighten. */
-        if (_hot_cap_p0 <= 0 || new_caps.cpu_max[0] < _hot_cap_p0)
-            _hot_cap_p0 = new_caps.cpu_max[0];
-        if (_hot_cap_p1 <= 0 || new_caps.cpu_max[1] < _hot_cap_p1)
-            _hot_cap_p1 = new_caps.cpu_max[1];
     }
 
     if (fsm->thermal_cap && fsm->state != ASB_STATE_SUSTAINED) {
         float keep = (100 - g_asb_cfg.thermal_overlay_pct) / 100.0f;
+        /* Leaving SUSTAINED while still hot must not hand back what its step took. */
+        if (_hot_steps * 6 > g_asb_cfg.thermal_overlay_pct)
+            keep = (100 - _hot_steps * 6) / 100.0f;
         for (int i = 0; i < 3; i++)
             new_caps.cpu_max[i] = (int)(new_caps.cpu_max[i] * keep);
         int gpu_drop = g_asb_cfg.thermal_overlay_pct;

@@ -5189,7 +5189,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     int _cap_eff = -1;
     if (fsm->ses_gaming_entries > 0 && fsm->ses_gap_samples > 0) {
         int _avg_gap = (int)(fsm->ses_gap_p0_sum / fsm->ses_gap_samples);
-        int _target = (fsm->current_caps.cpu_max[0] > 0) ? fsm->current_caps.cpu_max[0] / 10 : 1;
+        int _target = (fsm->current_caps.cpu_max[0] >= 10) ? fsm->current_caps.cpu_max[0] / 10 : 1;
         _cap_eff = (int)((_target - _avg_gap) * 100 / _target);
         if (_cap_eff < 0) _cap_eff = 0;
         if (_cap_eff > 100) _cap_eff = 100;
@@ -6511,7 +6511,7 @@ static void build_status_json(const asb_fsm_t *fsm, const asb_metrics_t *m,
         int _ce = -1;
         if (fsm->ses_gaming_entries > 0 && fsm->ses_gap_samples > 0) {
             int _ag = (int)(fsm->ses_gap_p0_sum / fsm->ses_gap_samples);
-            int _tg = fsm->current_caps.cpu_max[0] > 0 ? fsm->current_caps.cpu_max[0] / 10 : 1;
+            int _tg = fsm->current_caps.cpu_max[0] >= 10 ? fsm->current_caps.cpu_max[0] / 10 : 1;
             _ce = (int)((_tg - _ag) * 100 / _tg);
             if (_ce < 0) _ce = 0;
             if (_ce > 100) _ce = 100;
