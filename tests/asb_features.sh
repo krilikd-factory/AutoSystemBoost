@@ -16318,6 +16318,47 @@ grep -Fq "' ghost-restrict ' : ' ghost-release ') + shQuote(p)" "$H" || fail "th
 echo "PASS zygisk guard screen-on: background restart loops held 30 min while unseen, lifted on use or expiry and not by screen edges; cross-boot history, never-opened idle apps suggested, one-tap restriction released on open, release, off or uninstall"
 )
 
+t_zygisk_ticks_process_budget_runtime() (
+# The guard and the compile helper run on the service's five-minute pass, and most passes find
+# nothing to do. Such a pass reads its small files with the shell itself and the ledger with one
+# awk: the number of programs it starts is capped here, the history and the count it writes are
+# checked against the sums of the ledger, and only as many apps are kept as before (96 and 64).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL zygisk ticks: $*" >&2; exit 1; }
+T="$(mktemp -d)"; _gov=""; trap '[ -z "$_gov" ] || kill $_gov 2>/dev/null; rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/run" "$T/pw" "$T/mod/runtime"; cp "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+for b in pm dumpsys settings appops am; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$b"; done
+printf '#!/bin/sh\necho x >> "%s/logcat.calls"\n' "$T" > "$T/bin/logcat"; chmod +x "$T/bin/"*
+echo Discharging > "$T/pw/status"; echo 300 > "$T/pw/temp"; echo boot-1 > "$T/bootid"
+sleep 600 & _gov=$!; echo "$_gov" > "$T/govpid"
+# $1 rounds, so many apps: app N was started N * rounds times in all, half of it in each file.
+led() { awk -v r="$1" 'BEGIN { for (i = 1; i <= 100; i++) printf "L\tcom.example.app%d\t%d\t%d\t%d\t1\n", i, i * r, i * r, i * r; print "L\tcom.example.app1_zygote\t900\t900\t900\t1" }' > "$T/run/state.arm64-v8a.tsv"; cp "$T/run/state.arm64-v8a.tsv" "$T/run/state.armeabi-v7a.tsv"; }
+run() { _s="$1"; shift; "$@" env PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_ZG_MIN_STARTS=9999 ASB_ZG_DIR="$T/d" ASB_ZG_TMP="$T/tmp" ASB_ZG_STATE="$T/state" ASB_ZG_GOVPID="$T/govpid" ASB_ZG_BOOTID="$T/bootid" \
+  ASB_ZA_DIR="$T/d" ASB_ZA_POWER="$T/pw" ASB_ZA_BOOTID="$T/bootid" ASB_ZA_STATE="$T/state" ASB_ZA_GOVPID="$T/govpid" ASB_ZA_SYNC=1 ASB_ZYGISK_RUN_DIR="$T/run" "$sh" "$ROOT/runtime/$_s" tick; }
+TR=""; strace -f -qq -e trace=execve -o "$T/tr" true >/dev/null 2>&1 && TR="strace -f -qq -e trace=execve -o $T/tr"
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do for scr in 1 0; do
+  rm -rf "$T/d" "$T/tmp"; mkdir -p "$T/d" "$T/tmp"; echo loops > "$T/d/zygisk_guard"; : > "$T/d/zygisk_aot"; echo "screen=$scr" > "$T/state"
+  led 1; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; led 2
+  run asb_zygisk_guard.sh $TR || fail "$sh: guard tick"
+  if [ -n "$TR" ]; then _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -le 14 ] || fail "$sh: a guard tick with screen=$scr starts $_n programs"; fi
+  : > "$T/logcat.calls"
+  run asb_zygisk_aot.sh $TR || fail "$sh: aot tick"
+  if [ -n "$TR" ]; then _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -le 18 ] || fail "$sh: a compile tick with screen=$scr starts $_n programs"; fi
+  [ "$scr" = 1 ] || [ ! -s "$T/logcat.calls" ] || fail "$sh: the launch log is read with the screen off right after a scan"
+  h="$T/d/zygisk_guard_hist"; c="$T/d/zygisk_aot_count"
+  [ "$(grep -c '^com\.' "$h")" = 96 ] && grep -qx 'com.example.app100 400 400 400 400 400 400' "$h" && ! grep -q '^com.example.app[1-4] ' "$h" || fail "$sh: history: $(head -n 5 "$h")"
+  [ "$(grep -c '^com\.' "$c")" = 64 ] && grep -qx 'com.example.app100 400 400' "$c" && ! grep -q '^com.example.app36 ' "$c" || fail "$sh: count: $(head -n 5 "$c")"
+  grep -q '_zygote' "$h" "$c" && fail "$sh: an app zygote was counted"
+  head -n 1 "$h" | grep -qE '^b boot-1 [0-9]+$' && [ "$(head -n 1 "$c")" = 'b boot-1' ] || fail "$sh: boot lines"
+  # After a restart the ledger starts again, and its starts are added to what is stored.
+  echo boot-2 > "$T/bootid"; led 1; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; echo boot-1 > "$T/bootid"
+  grep -qx 'com.example.app100 600 600 600 200 200 200' "$h" && grep -qx 'com.example.app100 600 200' "$c" || fail "$sh: after a restart: $(grep app100 "$h" "$c")"
+done; done
+echo "PASS zygisk ticks: an ordinary five-minute tick of the guard and of the compile helper starts a handful of programs, and the history and count kept over restarts add up"
+)
+
 t_zygisk_aot_runtime() (
 # Runtime (fix281): faster app starts from the Zygisk start ledger. The REAL script ranks the
 # apps the user opens (top-app starts in the ledger, summed across boots; launches from
