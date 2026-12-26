@@ -348,6 +348,21 @@ lk_stabilize_charging_phase() {
   fi
 }
 
+# One row of wake_gpu_trace.tsv: seconds since the wake, max_pwrlevel, GPU load, ASB state,
+# thermal cool-down, devfreq max_freq in MHz. A phone caps its GPU through one of the two
+# ceiling nodes and leaves the other at the top, so both are kept. $1 = seconds, $2 = load.
+lk_wake_gpu_row() {
+  _wg="${ASB_LK_KGSL:-/sys/class/kgsl/kgsl-3d0}"
+  _wl=""; { read -r _wl < "$_wg/max_pwrlevel"; } 2>/dev/null
+  _wf=""; { read -r _wf < "$_wg/devfreq/max_freq"; } 2>/dev/null
+  case "$_wf" in ''|*[!0-9]*) _wf="" ;; *) _wf=$((_wf / 1000000)) ;; esac
+  _wst=""; _wtc=""
+  while IFS='=' read -r _wk _wv; do
+    case "$_wk" in state) _wst="$_wv" ;; thermal_cooldown) _wtc="$_wv" ;; esac
+  done 2>/dev/null < "${ASB_LK_STATE_FILE:-/dev/.asb/state}"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$_wl" "$2" "$_wst" "$_wtc" "$_wf" >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+}
+
 lk_sample_gpu_busy() {
   LK_GPU_NOW=$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')
   [ -z "$LK_GPU_NOW" ] && LK_GPU_NOW=0
@@ -361,16 +376,12 @@ lk_sample_gpu_busy() {
   #
   # That is a reconstruction from the code, not a measurement. The capture records GPU
   # LOAD, which stays low either way, so it cannot tell a clamped GPU from an idle one.
-  # max_pwrlevel is the number that separates them: higher means more restricted.
-  LK_GPU_CAP=$(cat /sys/class/kgsl/kgsl-3d0/max_pwrlevel 2>/dev/null | tr -dc '0-9')
-  [ -z "$LK_GPU_CAP" ] && LK_GPU_CAP=-1
+  # The ceiling separates them: max_pwrlevel (higher means more restricted) on the phones that
+  # are capped through it, devfreq max_freq on the others, where the level stays 0 for good.
   if [ -n "${LK_WAKE_AT:-}" ]; then
     _wa=$(( $(date +%s 2>/dev/null) - LK_WAKE_AT ))
     if [ "$_wa" -ge 0 ] && [ "$_wa" -le 20 ]; then
-      printf '%s\t%s\t%s\t%s\t%s\n' "$_wa" "$LK_GPU_CAP" "$LK_GPU_NOW" \
-        "$(cat /dev/.asb/state 2>/dev/null | sed -n 's/^state=//p' | head -1)" \
-        "$(cat /dev/.asb/state 2>/dev/null | sed -n 's/^thermal_cooldown=//p' | head -1)" \
-        >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+      lk_wake_gpu_row "$_wa" "$LK_GPU_NOW"
     else
       LK_WAKE_AT=""
     fi
@@ -446,15 +457,11 @@ lk_detect_phase() {
         # The main loop runs about every 47 s, so the 20-second window below caught
         # exactly one sample - and one sample cannot show a ceiling that lifts a few
         # seconds after wake, which is the whole question being asked. Twenty reads of
-        # two sysfs files cost nothing and only happen on a screen-on transition.
+        # three sysfs files cost nothing and only happen on a screen-on transition.
         LK_WAKE_AT="$(date +%s 2>/dev/null)"
         _wt=0
         while [ "$_wt" -lt 20 ]; do
-          printf '%s\t%s\t%s\t%s\n' "$_wt" \
-            "$(cat /sys/class/kgsl/kgsl-3d0/max_pwrlevel 2>/dev/null | tr -dc '0-9')" \
-            "$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')" \
-            "$(sed -n 's/^state=//p' /dev/.asb/state 2>/dev/null | head -1)" \
-            >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+          lk_wake_gpu_row "$_wt" "$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')"
           _wt=$(( _wt + 1 ))
           sleep 1
         done

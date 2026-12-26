@@ -13699,6 +13699,37 @@ LK_OUT_DIR="$T/old" ASB_LK_CPUFREQ_ROOT="$T/cpufreq" ASB_LK_STATE_FILE="$T/st" s
   : > "$LK_OUT_DIR/jank_trace.tsv"
   for n in 1 2; do ASB_LK_GFXSTATS_DUMP="$1/g$n" lk_capture_jank_row active 1; done' "$C" "$T" 2>/dev/null
 [ -e "$T/old/jank_detail.tsv" ] && f "a capture started by an older recorder grew a detail file"
+# Two ceiling nodes, one in use: where devfreq max_freq is the lower one the level stays 0 and
+# the MHz says it all. Its Hz is taken down to the table step the clock can really reach.
+mkdir -p "$T/k2/devfreq"
+echo '900000000 600000000 450000000 230000000' > "$T/k2/gpu_available_frequencies"
+cap() { # $1 pwrlevel, $2 devfreq max_freq
+  echo "$1" > "$T/k2/max_pwrlevel"; echo "$2" > "$T/k2/devfreq/max_freq"
+  for _sh in sh mksh; do command -v $_sh >/dev/null 2>&1 && ASB_LK_KGSL="$T/k2" $_sh -c '. "$0" >/dev/null 2>&1; lk_gpu_cap_now' "$C"; done | sort -u
+}
+[ "$(cap 0 455000000)" = "- 450" ] || f "a devfreq ceiling: $(cap 0 455000000)"
+[ "$(cap 0 135000000)" = "- 230" ] || f "a devfreq ceiling under the table: $(cap 0 135000000)"
+[ "$(cap 0 900000000)" = "0 900" ] || f "no ceiling: $(cap 0 900000000)"
+[ "$(cap 2 900000000)" = "2 450" ] || f "a pwrlevel ceiling with devfreq at the top: $(cap 2 900000000)"
+rm -f "$T/k2/devfreq/max_freq"
+[ "$(ASB_LK_KGSL="$T/k2" sh -c '. "$0" >/dev/null 2>&1; lk_gpu_cap_now' "$C")" = "2 450" ] || f "no devfreq node"
+[ "$(ASB_LK_KGSL="$T/none" sh -c '. "$0" >/dev/null 2>&1; lk_gpu_cap_now' "$C")" = "- -" ] || f "no GPU node"
+mkdir -p "$T/df"
+{ echo '# h'
+  echo '1|MODERATE|com.example.reader|1000|100|10|10|0|100|5|20|30|4|18|25|1000|60|30|-|450'
+  echo '2|LIGHT_IDLE|com.example.reader|1000|100|10|10|0|100|5|20|30|4|18|25|1000|60|30|-|230'
+} > "$T/df/jank_detail.tsv"
+dw="$(LK_OUT_DIR="$T/df" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$dw" | grep -E '^  com.example.reader +MODERATE .*  450 MHz$' >/dev/null || f "devfreq ceiling in the table: $dw"
+printf '%s\n' "$dw" | grep -F 'MODERATE 3% of its frames (ceiling 450 MHz), LIGHT_IDLE 3% of its frames (ceiling 230 MHz)' >/dev/null || f "devfreq ceilings by state: $dw"
+touch "$T/df/_full_day_report.txt"
+sh "$DG" "$T/df" 2>/dev/null | grep '^jwhy' | grep -q 'state=LIGHT_IDLE	.*	lvl=-	mhz=230	' || f "devfreq ceiling in the digest: $(sh "$DG" "$T/df" 2>/dev/null | grep '^jwhy')"
+# The wake trace carries both nodes in every row, the 1 Hz ones and the ordinary tick's.
+sed -n '/^lk_wake_gpu_row() {/,/^}/p' "$ROOT/tools/logkit/asb_log_full_day.sh" > "$T/wg.sh"
+echo 0 > "$T/k2/max_pwrlevel"; echo 450000000 > "$T/k2/devfreq/max_freq"; printf 'state=MODERATE\nthermal_cooldown=0\n' > "$T/wst"
+LK_OUT_DIR="$T/df" ASB_LK_KGSL="$T/k2" ASB_LK_STATE_FILE="$T/wst" sh -c '. "$0"; lk_wake_gpu_row 3 41' "$T/wg.sh"
+[ "$(cat "$T/df/wake_gpu_trace.tsv" 2>/dev/null)" = "3	0	41	MODERATE	0	450" ] || f "wake row: $(cat "$T/df/wake_gpu_trace.tsv" 2>/dev/null)"
+[ "$(grep -c '^ *lk_wake_gpu_row "' "$ROOT/tools/logkit/asb_log_full_day.sh")" = 2 ] || f "a wake row is written another way"
 # Like with like in cause(): GPU timing for 200 of 1000 frames, 30 of them over 16 ms (15%),
 # 100 late frames. Scaled to the frames drawn that is ~150 GPU-bound frames, enough for the
 # 100 late ones: "gpu" - in the report and in the digest. The old rule compared the raw 30

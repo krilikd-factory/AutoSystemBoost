@@ -377,6 +377,12 @@ Pipe-delimited CSV. First non-comment line is the header (also starts with `#`).
 
 ---
 
+### `wake_gpu_trace.tsv` — the GPU ceiling in the first 20 s after a wake
+
+No header, one row a second: `seconds since the wake | max_pwrlevel | GPU load % | ASB state | thermal_cooldown | devfreq max_freq in MHz` (tab-separated). A phone is capped through one of the two ceiling nodes and leaves the other at the top, so both are kept: a level of 0 beside 450 MHz is a capped GPU. Older captures have four or five columns and only the level.
+
+---
+
 ## `battery_trace.txt` — logkit 5s battery telemetry
 
 Pipe-delimited CSV. 29 columns, sampled by `asb_log_battery_sleep.sh` and `asb_log_battery_mixed.sh`.

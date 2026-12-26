@@ -1260,12 +1260,30 @@ lk_gfx_totals() {
     }'
 }
 
+# The GPU ceiling in force, "<level> <MHz>". It has two holders: max_pwrlevel (an index into the
+# frequency table) and devfreq/max_freq (Hz). ASB writes only one of them, whichever the phone
+# takes, and the other stays at the top - reading the level alone said "level 0, no ceiling" on
+# every devfreq phone while the GPU was held far lower. The lower of the two is printed; the level
+# is "-" when it is the devfreq one, as the table step at or below its Hz, which is where the
+# clock really stops. The vendor's thermal code writes both nodes too: this is the ceiling, not
+# who set it.
 lk_gpu_cap_now() {
   _gk="${ASB_LK_KGSL:-/sys/class/kgsl/kgsl-3d0}"
-  _gl="$(cat "$_gk/max_pwrlevel" 2>/dev/null | tr -dc '0-9')"
-  [ -n "$_gl" ] || { echo "- -"; return 0; }
-  _gm="$(awk -v l="$_gl" '{ if (l + 1 <= NF && $(l + 1) ~ /^[0-9]+$/) printf "%d", $(l + 1) / 1000000 }' "$_gk/gpu_available_frequencies" 2>/dev/null)"
-  echo "$_gl ${_gm:--}"
+  _gl=""; { read -r _gl < "$_gk/max_pwrlevel"; } 2>/dev/null
+  _gq=""; { read -r _gq < "$_gk/devfreq/max_freq"; } 2>/dev/null
+  case "$_gl" in *[!0-9]*) _gl="" ;; esac
+  case "$_gq" in *[!0-9]*) _gq="" ;; esac
+  cat "$_gk/gpu_available_frequencies" 2>/dev/null | awk -v l="$_gl" -v q="$_gq" '
+    { for (i = 1; i <= NF && ++n; i++) f[n] = $i + 0 }
+    END {
+      if (l != "" && (l + 1) in f) m = f[l + 1]
+      if (q + 0 > 0) {
+        for (i = 1; i <= n; i++) { if (f[i] <= q + 0 && f[i] > s) s = f[i]; if (!lo || f[i] < lo) lo = f[i] }
+        q = s ? s : lo ? lo : q + 0
+        if (l == "" || (m ? q < m : l + 0 == 0)) { printf "- %d\n", q / 1000000; exit }
+      }
+      printf "%s %s\n", (l == "" ? "-" : l), (m ? sprintf("%d", m / 1000000) : "-")
+    }'
 }
 
 lk_gfx_detail() {
@@ -1937,6 +1955,7 @@ lk_emit_jank_why() {
       if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
       if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
       if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
+      else if ($20 ~ /^[0-9]+$/) lv[k SUBSEP $20 " MHz"] += $4   # held by devfreq: no level to name
     }
     # Like with like (field log 16729). slow UI / slow draw are counted on the late frames, so
     # they are compared with the late count. The GPU histogram covers EVERY frame with GPU
@@ -1988,6 +2007,7 @@ lk_emit_jank_why() {
       if (best == "") return "-"
       return (best in mz) ? best " (" mz[best] " MHz)" : best
     }
+    function held(k,   v) { v = level(k); return (v ~ / MHz$/) ? "ceiling " v : "ceiling level " v }
     END {
       if (n == 0) exit
       for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (jk[ord[j]] > jk[ord[i]]) { t = ord[i]; ord[i] = ord[j]; ord[j] = t }
@@ -2018,7 +2038,7 @@ lk_emit_jank_why() {
         for (j = 1; j <= n; j++) {
           split(ord[j], y, SUBSEP)
           if (y[1] != a || fr[ord[j]] < 300 || gn[ord[j]] <= 0 || y[2] == "mixed") continue
-          cl = cl (cl == "" ? "" : ", ") sprintf("%s %s of its frames (ceiling level %s)", y[2], share(g16[ord[j]], gn[ord[j]]), level(ord[j]))
+          cl = cl (cl == "" ? "" : ", ") sprintf("%s %s of its frames (%s)", y[2], share(g16[ord[j]], gn[ord[j]]), held(ord[j]))
           cn++
         }
         if (cn >= 2) printf "  %s, GPU work over a 60 Hz frame by ASB state: %s\n", a, cl

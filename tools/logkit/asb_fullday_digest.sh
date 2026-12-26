@@ -1995,6 +1995,7 @@ if [ -f "$_RPT" ]; then
         if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
         if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
         if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
+        else if ($20 ~ /^[0-9]+$/) { lv[k SUBSEP "-" $20] += $4; mz["-" $20] = $20 }
       }
       # Same rule as lk_emit_jank_why: the GPU histogram counts all frames (gn), the
       # slow-UI/draw counters only the late ones - scale the GPU share to the frames drawn.
@@ -2034,7 +2035,7 @@ if [ -f "$_RPT" ]; then
           printf "jwhy\tpkg=%s\tstate=%s\tframes=%d\tjanky=%d\tui=%d\tdraw=%d\tgn=%d\tg8=%d\tg16=%d\tgp90=%s\tfp90=%s\tlvl=%s\tmhz=%s\tcause=%s\n", \
             z[1], z[2], fr[k], jk[k], ui[k], dr[k], gn[k], g8[k], g16[k], \
             (gw[k] > 0 ? sprintf("%d", gp[k] / gw[k] + 0.5) : "-"), (fw[k] > 0 ? sprintf("%d", fp[k] / fw[k] + 0.5) : "-"), \
-            best, ((best in mz) ? mz[best] : "-"), cause(k)
+            (best ~ /^-/ ? "-" : best), ((best in mz) ? mz[best] : "-"), cause(k)
           shown++
         }
       }' "$_DIR/jank_detail.tsv" 2>/dev/null
