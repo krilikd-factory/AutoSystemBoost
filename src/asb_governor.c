@@ -12300,7 +12300,15 @@ int main(int argc, char **argv) {
                     _bi.wall = _sw;
                     asb_bg_tick(&_ci, &_bi);
                     if (g_bw_changed) { g_bw_changed = 0; force_write = 1; }
-                    int _hv = metrics.misc.screen_on && (g_smart_rt.app_hint >= ASB_APP_GAMING || metrics.misc.camera_active);
+                    /* The camera is seen by its provider's CPU load alone, and face unlock drives
+                     * the same provider: every unlock read as a camera start, and T4 paged apps
+                     * out on the tick the screen came on. Inside the unlock window the camera
+                     * is not a heavy start; a real session, one opened from the lock screen
+                     * included, keeps the provider busy and gets its edge when the window ends. */
+                    int _cam_unlock = g_cam_scr_on_since > 0 && _sw >= (long)g_cam_scr_on_since &&
+                                      _sw - (long)g_cam_scr_on_since < ASB_CAM_UNLOCK_WINDOW_S;
+                    int _hv = metrics.misc.screen_on && (g_smart_rt.app_hint >= ASB_APP_GAMING ||
+                                                         (metrics.misc.camera_active && !_cam_unlock));
                     if (!_psi_ts || _sw - _psi_ts >= 30 || _sw < _psi_ts) { _psi_ts = _sw; _psi = asb_read_mem_psi_x100(); }
                     asb_mem_in_t _mi;
                     memset(&_mi, 0, sizeof(_mi));

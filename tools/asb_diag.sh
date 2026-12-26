@@ -4840,7 +4840,7 @@ if [ -r "$_mmf" ]; then
   NOTE "the working set in force (your pins always; Smart's picks once it acts) is in /data/adb/asb/smart_working_set: background trimming and the restart guard leave it alone, R5 asks before it"
   if [ "$(_mmv "$_mc" krilikd)" = 1 ]; then
     P "  compress cold apps   : $(_mmv "$_mc" gate) · $(_mmv "$_mc" passes) screen-off pass(es): would page out $(_mmv "$_mc" would_apps) app(s), $(( $(_mmv "$_mc" would_kb) / 1024 )) MiB · paged out $(_mmv "$_mc" apps) app(s), $(( $(_mmv "$_mc" kb) / 1024 )) MiB ($(( $(_mmv "$_mc" swap_kb) / 1024 )) MiB more in zram) · guard $(_mmv "$_mc" guard)$([ "$(_mmv "$_mc" hold_until)" != 0 ] && echo " (held until $(_mmv "$_mc" hold_until))")"
-    P "  room before heavy    : $(_mmv "$_mh" events) game/camera start(s), $(_mmv "$_mh" passes) pass(es), would page out $(_mmv "$_mh" would_apps) app(s), $(( $(_mmv "$_mh" would_kb) / 1024 )) MiB$(_mhk="$(_mmv "$_mh" kb)"; [ -n "$_mhk" ] && echo " · paged out $(_mmv "$_mh" apps) app(s), $(( _mhk / 1024 )) MiB ($(( $(_mmv "$_mh" swap_kb) / 1024 )) MiB more in zram)")"
+    P "  room before heavy    : $(_mmv "$_mh" events) game/camera start(s), $(_mmv "$_mh" passes) pass(es), would page out $(_mmv "$_mh" would_apps) app(s), $(( $(_mmv "$_mh" would_kb) / 1024 )) MiB$(_mhk="$(_mmv "$_mh" kb)"; [ -n "$_mhk" ] && echo " · paged out $(_mmv "$_mh" apps) app(s), $(( _mhk / 1024 )) MiB ($(( $(_mmv "$_mh" swap_kb) / 1024 )) MiB more in zram)")$(_mhs="$(_mmv "$_mh" skip_room)"; [ -n "$_mhs" ] && echo " · skipped ${_mhs} (room already free: a quarter of the RAM available)")"
     _mcl="$(_mml cmplast)"; [ -n "$_mcl" ] && NOTE "last pass: $(printf '%s' "$_mcl" | tr '|' ' ')"
   else
     NOTE "compress instead of kill: hidden - KRILIKD kernel only (stock kernel)"

@@ -13344,6 +13344,26 @@ static void t_cmp(void) {
     in.heavy_start = 0; asb_mem_heavy_ahead("game"); in.wall = hv + ASB_HEAVY_GAP_S; asb_mem_tick(&in);
     CHK(g_mem.heavy_passes == 2 && g_mem.heavy_events == 3, "the habit hook did not ask");
     CHK(g_mem.heavy_apps == 6 && g_mem.cmp_apps == 4, "the habit pass: counted as a screen-off page-out");
+    /* T4 makes room: with a quarter of the RAM already available there is none to make. The
+     * start is counted, nothing is selected or advised, the skip is counted. Every pass above
+     * ran on a meminfo without MemAvailable - no evidence of room, so no skip. */
+    CHK(g_mem.heavy_skip_room == 0 && !asb_heavy_room_free(), "a meminfo without MemAvailable read as room");
+    long hr = hv + 2 * ASB_HEAVY_GAP_S;
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemFree:  1000 kB\nMemAvailable:   6000000 kB\n");
+    f_reset(); in.heavy_start = 1; in.wall = hr; asb_mem_tick(&in);
+    CHK(g_mem.heavy_events == 4 && g_mem.heavy_passes == 2 && f_calls == 0 && g_mem.heavy_skip_room == 1,
+        "heavy start with half the RAM available: a pass was made or the skip not counted");
+    CHK(g_mem.heavy_last_ts == (uint32_t)(hv + ASB_HEAVY_GAP_S), "a skipped pass moved the 15-minute gap");
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemAvailable:   2936013 kB\n");
+    CHK(asb_heavy_room_free(), "a quarter of the RAM available is not room");
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemAvailable:   2936012 kB\n");
+    CHK(!asb_heavy_room_free(), "under a quarter of the RAM available read as room");
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemFree:  1000 kB\nMemAvailable:   1500000 kB\n");
+    f_reset(); in.wall = hr + 10; asb_mem_tick(&in);
+    CHK(g_mem.heavy_events == 5 && g_mem.heavy_passes == 3 && f_bytes == ASB_HEAVY_KB * 1024 && g_mem.heavy_skip_room == 1,
+        "heavy start with memory short: the pass was not made");
+    in.heavy_start = 0;
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\n");
     /* 12 processes at most */
     for (int i = 0; i < 14; i++) { char c[64]; snprintf(c, sizeof(c), "com.many:p%d", i); mkproc(200 + i, 10200, 950, c, 20000); }
     CHK(asb_cmp_select(ASB_CMP_APPS, NULL, hv + 5000) == 1 && g_cmp_sel_n == ASB_CMP_PROCS, "the process bound");
@@ -13357,9 +13377,10 @@ static void t_cmp(void) {
     in.wall = hv + 6000 + 3 * ASB_CMP_GAP_S; asb_mem_tick(&in);
     CHK(g_mem.cmp_passes == p, "a pass while held");
     asb_mem_summary_write(in.wall);
-    CHK(has(ASB_MEM_SUMMARY, "cmp|gate=ok|krilikd=1|syscall=1|") && has(ASB_MEM_SUMMARY, "|guard=warm_returns|") && has(ASB_MEM_SUMMARY, "heavy|events=3|passes=2|"),
+    CHK(has(ASB_MEM_SUMMARY, "cmp|gate=ok|krilikd=1|syscall=1|") && has(ASB_MEM_SUMMARY, "|guard=warm_returns|") && has(ASB_MEM_SUMMARY, "heavy|events=5|passes=3|") &&
+        has(ASB_MEM_SUMMARY, "|skip_room=1\n"),
         "summary cmp lines");
-    CHK(has(ASB_MEM_SUMMARY, "|would_apps=8|would_kb=524288|apps=4|kb=262144|") && has(ASB_MEM_SUMMARY, "heavy|events=3|passes=2|would_apps=0|would_kb=0|apps=6|kb="),
+    CHK(has(ASB_MEM_SUMMARY, "|would_apps=8|would_kb=524288|apps=4|kb=262144|") && has(ASB_MEM_SUMMARY, "heavy|events=5|passes=3|would_apps=0|would_kb=0|apps=9|kb="),
         "summary: the screen-off and the heavy-start page-outs are not apart");
     in.wall = hv + 6000 + ASB_MEM_HOLD_S + 10; asb_mem_tick(&in);
     CHK(g_mem.cmp_hold_until == 0 && g_mem.cmp_passes == p + 1 && g_mem.cmp_base.warm == g_mt.warm[0], "the hold did not end with a fresh comparison");
@@ -13585,6 +13606,14 @@ X
   G="$ROOT/src/asb_governor.c"
   grep -q 'g_mt_return_cb = asb_mem_return;' "$G" && grep -q 'asb_mem_tick(&_mi);' "$G" && grep -q 'asb_mem_state(f);' "$G" || fail "the governor does not run the memory levers"
   grep -q 'if (g_mem_choice_changed) { g_mem_choice_changed = 0; g_smart_last_tune_sig = -1; }' "$G" || fail "the owner is not re-run on a new choice"
+  # T4: face unlock drives the camera provider too - inside the unlock window the camera is not
+  # a heavy start; a pass not made because the room was already free is said in the report.
+  grep -qF '_sw - (long)g_cam_scr_on_since < ASB_CAM_UNLOCK_WINDOW_S;' "$G" &&
+    grep -qF '(metrics.misc.camera_active && !_cam_unlock));' "$G" || fail "a face-unlock burst still counts as a heavy start"
+  grep -A3 -F 'int _cam_unlock = g_cam_scr_on_since > 0' "$G" | grep -qF 'int _hv = metrics.misc.screen_on && (g_smart_rt.app_hint >= ASB_APP_GAMING ||' ||
+    fail "the unlock window does not reach the heavy-start edge"
+  grep -qF 'skipped ${_mhs} (room already free' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show the heavy passes skipped for free room"
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is stale"
   for c in config/governor.conf config/governor.conf.shipped; do
     grep -qx 'smart_memory=1' "$ROOT/$c" && grep -qx 'smart_ws_pins=none' "$ROOT/$c" || fail "$c lacks the stage 3 keys"
   done

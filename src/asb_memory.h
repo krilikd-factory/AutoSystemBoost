@@ -20,7 +20,8 @@
  *    four apps, twelve processes, 256 MiB, at most every 30 minutes. Never kills anything.
  *  - T4 ROOM BEFORE A HEAVY LAUNCH: when a game or the camera starts (and later when U4's
  *    habit says a game is due: asb_mem_heavy_ahead()), the same pass, three apps and 128 MiB,
- *    at most every 15 minutes, never the working set.
+ *    at most every 15 minutes, never the working set. Not while a quarter of the RAM is
+ *    already available: the room is there, and the pass would only cost the start its time.
  *  - T5 MEMORY POLICY BY RAM SIZE: swappiness, the screen-on watermark_scale_factor and the
  *    MGLRU min_ttl generation protection become trials with a winner per phone - one knob at a
  *    time, day-long blocks alternating the owner's value (A) and the candidate for this RAM size
@@ -133,6 +134,7 @@
 #define ASB_HEAVY_GAP_S      900          /* T4 */
 #define ASB_HEAVY_APPS       3
 #define ASB_HEAVY_KB         (128L * 1024)
+#define ASB_HEAVY_ROOM_PCT   25           /* T4: MemAvailable at this share of the RAM is room enough */
 #define ASB_MEM_HOLD_S       (14L * 86400)   /* a guard breach stops the lever this long */
 #define ASB_T5_BLOCK_S       86400L
 #define ASB_T5_MIN_BLOCKS    3
@@ -177,7 +179,8 @@ typedef struct {
     uint32_t ws_builds, cmp_passes, cmp_would_apps, cmp_apps, cmp_errors, heavy_events, heavy_passes, heavy_would_apps;
     uint64_t cmp_would_kb, cmp_kb, cmp_swap_kb, heavy_would_kb;
     uint32_t cmp_last_ts, heavy_last_ts, cmp_hold_until, cmp_guard_ts;
-    int32_t  cmp_guard, t5_cur, t5_arm, pad0;
+    int32_t  cmp_guard, t5_cur, t5_arm;
+    int32_t  heavy_skip_room;                 /* T4 passes not made: the room was already free (was padding, 0 in older stores) */
     asb_mem_cnt_t cmp_base;                   /* T1 counters when T3/T4 began to act */
     asb_t5_knob_t knob[T5K_N];
     uint32_t t5_block_ts, pad1;
@@ -748,6 +751,17 @@ static void asb_cmp_pass(int heavy, int act, const char *front, long wall) {
     g_mem_dirty = 1; g_mem_sum_dirty = 1;
 }
 
+/* T4 makes room for a heavy start. With a quarter of the RAM already available there is none
+ * to make: the pass would walk /proc, read every cached process and push up to 128 MiB to zram
+ * inside the governor's tick, at the moment the game or the camera opens, and the apps it
+ * compressed fault back in when the user returns to them. A meminfo without MemAvailable is
+ * no evidence of room: the pass runs as before. */
+static int asb_heavy_room_free(void) {
+    long avail = asb_mem_kb(ASB_MEM_MEMINFO, "MemAvailable");
+    long total = asb_mem_total_kb();
+    return avail > 0 && total > 0 && (long long)avail * 100 >= (long long)total * ASB_HEAVY_ROOM_PCT;
+}
+
 /* T4: a heavy start is here or due. reason: "game", "camera", or "habit" - Smart V8 stage 5 (U4):
  * the heavy-session habit says a game starts within minutes, so the room is made before it. The
  * same pass, the same bounds, the same report-first mode and guard as at the start itself. */
@@ -956,9 +970,10 @@ static void asb_mem_tick(const asb_mem_in_t *in) {
     if (in->cfg > 0 && in->smart && !in->thermal && !held) {
         int act = mode == MM_ACT;
         if (heavy && (!g_mem.heavy_last_ts || wall - (long)g_mem.heavy_last_ts >= ASB_HEAVY_GAP_S || wall < (long)g_mem.heavy_last_ts) &&
-            asb_cmp_gate())
-            asb_cmp_pass(1, act, in->front_pkg, wall);
-        else if (!in->screen_on && in->idle && !in->morning && g_mem_off_since && wall - g_mem_off_since >= ASB_CMP_OFF_S &&
+            asb_cmp_gate()) {
+            if (!asb_heavy_room_free()) asb_cmp_pass(1, act, in->front_pkg, wall);
+            else { g_mem.heavy_skip_room++; g_mem_dirty = 1; g_mem_sum_dirty = 1; }
+        } else if (!in->screen_on && in->idle && !in->morning && g_mem_off_since && wall - g_mem_off_since >= ASB_CMP_OFF_S &&
                  (!g_mem.cmp_last_ts || wall - (long)g_mem.cmp_last_ts >= ASB_CMP_GAP_S || wall < (long)g_mem.cmp_last_ts) &&
                  asb_cmp_gate())
             asb_cmp_pass(0, act, NULL, wall);
@@ -1040,9 +1055,9 @@ static void asb_mem_summary_write(long wall) {
             gate ? g_cmp_why : "stock_kernel", gate, g_cmp_sup, g_mem.cmp_passes, g_mem.cmp_would_apps, (unsigned long long)g_mem.cmp_would_kb,
             g_mem.cmp_apps, (unsigned long long)g_mem.cmp_kb, (unsigned long long)g_mem.cmp_swap_kb, g_mem.cmp_errors,
             g_mem.cmp_guard >= 0 && g_mem.cmp_guard < G3_N ? g_g3_names[g_mem.cmp_guard] : "-", g_mem.cmp_guard_ts, g_mem.cmp_hold_until);
-    fprintf(f, "heavy|events=%u|passes=%u|would_apps=%u|would_kb=%llu|apps=%u|kb=%llu|swap_kb=%llu\n", g_mem.heavy_events, g_mem.heavy_passes,
+    fprintf(f, "heavy|events=%u|passes=%u|would_apps=%u|would_kb=%llu|apps=%u|kb=%llu|swap_kb=%llu|skip_room=%d\n", g_mem.heavy_events, g_mem.heavy_passes,
             g_mem.heavy_would_apps, (unsigned long long)g_mem.heavy_would_kb,
-            g_mem.heavy_apps, (unsigned long long)g_mem.heavy_kb, (unsigned long long)g_mem.heavy_swap_kb);
+            g_mem.heavy_apps, (unsigned long long)g_mem.heavy_kb, (unsigned long long)g_mem.heavy_swap_kb, g_mem.heavy_skip_room);
     if (g_cmp_last[0]) fprintf(f, "cmplast|%s\n", g_cmp_last);
     for (int k = 0; k < T5K_N; k++) {
         const asb_t5_knob_t *x = &g_mem.knob[k];
