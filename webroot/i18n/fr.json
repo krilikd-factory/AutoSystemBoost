@@ -5870,6 +5870,7 @@
   "evon_v_lost_dearer": "plus cher : ancienne valeur gardée",
   "evon_v_no_clear_saving": "pas d’économie nette",
   "evon_v_unmeasurable": "nuits trop irrégulières pour mesurer 3 %",
+  "evon_v_already_on": "déjà actif de lui-même : rien à comparer",
   "evon_v_awaiting_confirmation": "moins cher : attend votre réponse",
   "evon_v_await_write_failed": "moins cher, mais écriture impossible : en attente",
   "evon_v_canary_passed": "gardé après le canary",

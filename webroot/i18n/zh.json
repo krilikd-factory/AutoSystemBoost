@@ -5870,6 +5870,7 @@
   "evon_v_lost_dearer": "更耗电：保留旧值",
   "evon_v_no_clear_saving": "无明显节省",
   "evon_v_unmeasurable": "夜晚波动太大，无法测出 3 %",
+  "evon_v_already_on": "本来就已开启：没有可比较的",
   "evon_v_awaiting_confirmation": "更省电：等待您的答复",
   "evon_v_await_write_failed": "更省电，但无法写入：等待中",
   "evon_v_canary_passed": "canary 观察后保留",

@@ -27,6 +27,8 @@
 #   (5 %, same t) ends it at once. Where the phone's own night-to-night noise would need more
 #   than 7 pairs to show 3 %, the setting is "unmeasurable" here and not tried - and an
 #   experiment that began before enough nights were known ends as soon as they say so.
+# - where Wi-Fi power save is on without ASB, its two settings are the same night: "already_on",
+#   not tried.
 # - the LTE switch acts only while mobile data moves, so a night without any tells nothing
 #   about it and does not count for that knob.
 # - a win changes governor.conf only in the autopilot mode (asb_config_safe.sh, the one writer),
@@ -152,7 +154,7 @@ _order() {
   _clock
   for _k in $KNOBS; do
     _knob "$_k" || continue
-    _last="$(grep "|knob=$_k|" "$VERD" 2>/dev/null | grep -E '[|]verdict=(no_clear_saving|lost_dearer|unmeasurable|canary_passed|canary_rolled_back|denied|too_few_nights)[|]' | tail -n 1)"
+    _last="$(grep "|knob=$_k|" "$VERD" 2>/dev/null | grep -E '[|]verdict=(no_clear_saving|lost_dearer|unmeasurable|already_on|canary_passed|canary_rolled_back|denied|too_few_nights)[|]' | tail -n 1)"
     _lts="$(_f "$_last" ts)"
     if [ -n "$_lts" ] && [ $((NOW - _lts)) -lt $((RECHECK_DAYS * 86400)) ] 2>/dev/null; then continue; fi
     _score="$(awk -F'|' -v k="$_k" -v a="$_st" -v m="$_mo/*/*/*" '
@@ -239,10 +241,22 @@ _apply() {
   sh "$CFGW" set "$1" "$2" >/dev/null 2>&1
 }
 
+# "screen_off" turns the radio's power save on when it is off, and "off" leaves it alone: with
+# it on already both arms are one setting.
+_same_arms() {
+  [ "$1" = night_wifi_ps ] || return 1
+  case "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" state 2>/dev/null)" in *" effect=none") return 0 ;; esac
+  return 1
+}
 _begin() {
   _k="$1"
   _knob "$_k" || return 1
   _clock
+  if _same_arms "$_k"; then
+    printf 'nplan1|exp=n%s|knob=%s|key=%s|champ=%s|chal=%s|idx=0|started=%s|state=done|last_date=0\n' "$NOW" "$_k" "$K_KEY" "$K_A" "$K_B" "$NOW" > "$PLAN"
+    _verdict already_on
+    return 2
+  fi
   _need_n="$(_need)"
   if [ "${_need_n:-0}" -gt "$MAX_PAIRS" ] 2>/dev/null; then
     printf 'nplan1|exp=n%s|knob=%s|key=%s|champ=%s|chal=%s|idx=0|started=%s|state=done|last_date=0\n' "$NOW" "$_k" "$K_KEY" "$K_A" "$K_B" "$NOW" > "$PLAN"

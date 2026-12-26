@@ -309,9 +309,12 @@ if [ "$_cam_guard" = "0" ]; then
     if [ "$_wpm" != "off" ] && command -v iw >/dev/null 2>&1; then
       _pm_now="$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -1)"
       # What the ROM shipped, written once and never overwritten - the reference for the
-      # marker-less restore above.
-      [ -s /data/adb/asb/wifipm_baseline ] || \
-        printf '%s\n' "$_pm_now" > /data/adb/asb/wifipm_baseline 2>/dev/null
+      # marker-less restore above. Only an answer counts: with Wi-Fi off the radio gave none,
+      # and the empty line written then stood for good as the state the ROM shipped.
+      case "$_pm_now" in on|off)
+        [ -f /data/adb/asb/wifipm_restore ] || grep -qxE 'on|off' /data/adb/asb/wifipm_baseline 2>/dev/null || \
+          printf '%s\n' "$_pm_now" > /data/adb/asb/wifipm_baseline 2>/dev/null ;;
+      esac
       if [ "$_pm_now" = "off" ]; then
         printf 'off\n' > /data/adb/asb/wifipm_restore 2>/dev/null
         iw dev wlan0 set power_save on >/dev/null 2>&1 || true

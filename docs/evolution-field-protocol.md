@@ -213,7 +213,9 @@ never subtracted. A decision needs 4-7 pairs: a win is a median and mean 3 % or 
 t beyond the 97.5 % point; plainly dearer (5 %) stops after 3 pairs; where the phone's own
 night-to-night noise (median absolute deviation of consecutive champion nights of one run) would
 need more than 7 pairs, the knob is `unmeasurable`: not started, and ended when a running
-experiment's own nights show it before a verdict. A win is written by `asb_config_safe.sh` only
+experiment's own nights show it before a verdict. `night_wifi_ps` is `already_on` and not tried
+where the radio saves power without ASB (`asb_wifi_ps.sh state` says `effect=none`): both of its
+settings are the same there. A win is written by `asb_config_safe.sh` only
 in the autopilot mode; in "ask" it waits for "Apply the winner", in "reports only" it is shown and
 never applied (one mode, `asb_evolution.sh mode report|ask|auto`). Four canary nights follow; 3 %
 dearer than the old setting rolls it back. The tuner applies the night's value only with the

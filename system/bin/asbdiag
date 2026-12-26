@@ -6957,7 +6957,12 @@ NOTE "KRILIKD features (Y2): $(if [ -r /sys/kernel/krilikd/caps ]; then sed -n '
 # Plan stage 5: the new live keys, the goal and memory preset records, own tweaks and the
 # research-only readouts (K4, K7, I3, E1, E6 have no switch; their verdict is in the s5 lines).
 # Only reads here: no probe or test is run, the network rows carry no network id.
-NOTE "Wi-Fi power save Live (N4): mode=$(cfg wifi_powersave) · $(_s3h asb_wifi_ps.sh want)"
+# What Live wants is a verdict only in Live: in the other modes it read as the radio's state.
+_wpsm="$(cfg wifi_powersave)"; _wpss="$(_s3h asb_wifi_ps.sh state)"
+NOTE "Wi-Fi power save (N4): mode=${_wpsm:-off} · radio ${_wpss}$([ "$_wpsm" = live ] && printf '· Live wants %s' "$(_s3h asb_wifi_ps.sh want)")"
+case "$_wpsm:$_wpss" in
+  screen_off:*effect=none*) NOTE "Wi-Fi power save: the radio already saves power without ASB, so \"screen off\" changes nothing here" ;;
+esac
 NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(printf '%s' "$_s3ls" | tr ' ' '\n' | grep '^line|pick|' | tr '\n' ' ')"
 # Plan N7: the last best-chain search per link kind (button only): epoch|verdict|reason|ramp|queue|
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.

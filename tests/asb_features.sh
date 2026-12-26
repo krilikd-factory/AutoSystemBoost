@@ -14405,7 +14405,12 @@ setst no_experiment call; NOW=$((NOW + 600)); run tick
 printf '%s\n' "$(st)" | grep -q '^r8|days=[0-9]*|screen_off_wifi_passes=[1-9][0-9]*|.*blocked_call=[1-9]' || fail "$SH: the R8 report: $(printf '%s\n' "$(st)" | grep '^r8')"
 [ ! -f "$T/desk/radio_wifi" ] || fail "$SH: Wi-Fi power save granted during a call"
 # 16.12: radio may act - screen off on Wi-Fi with the user's power save off grants it (autopilot)
-setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2)); run tick
+# - unless the radio saves power without ASB: then there is nothing to count or to act on
+setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2))
+mkdir -p "$T/mod/runtime"; echo 'echo "now=on first=- asb_on=0 effect=none"' > "$T/mod/runtime/asb_wifi_ps.sh"; run tick
+grep -q '^radio|' "$T/desk/granted" && fail "$SH: radio acted on a radio that already saves power"
+[ "$(awk -F'|' -v d=$((NOW / 86400)) '$1 == d { print $2 "|" $3 }' "$T/desk/r8")" = '1|0' ] || fail "$SH: R8 counted a pass with nothing to save: $(cat "$T/desk/r8")"
+echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"; run tick
 grep -q '^radio|screen_off|wifi_ps|smart|' "$T/desk/granted" || fail "$SH: radio did not act: $(cat "$T/desk/granted")"
 [ -f "$T/desk/radio_wifi" ] || fail "$SH: no radio grant file"
 setst no_experiment tethering; NOW=$((NOW + 600)); run tick
@@ -24467,9 +24472,19 @@ if W probe >/dev/null; then fail 'probe passed while the driver gives no answer'
 echo on > "$T/ps"
 [ "$(W probe)" = 'ok|power_save_readable' ] || fail 'probe with an answering driver'
 [ "$(W tick)" = 'wps|idle|not_live' ] && [ "$(cat "$T/ps")" = on ] || fail 'tick outside Live'
+# state: on without ASB = the screen-off switch changes nothing; off, or on because ASB switched
+# it, = it does; no answer from the radio leaves it open.
+st() { [ "$(W state)" = "$1" ] || fail "state: $(W state), not $1"; }
+st 'now=on first=- asb_on=0 effect=none'
+echo off > "$T/ps"; st 'now=off first=- asb_on=0 effect=some'
+echo on > "$T/ps"; echo off > "$T/d/wifipm_baseline"; echo off > "$T/d/wifipm_restore"; st 'now=on first=off asb_on=1 effect=some'
+rm -f "$T/ps" "$T/d/wifipm_restore"; st 'now=- first=off asb_on=0 effect=unknown'
+echo on > "$T/ps"; echo > "$T/d/wifipm_baseline"   # an empty line from a time with Wi-Fi off
+grep -q 'case "$_wpsm:$_wpss" in' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag does not say when the screen-off switch changes nothing'
+grep -q '"$_wpsm" = live .*asb_wifi_ps.sh want' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag shows what Live wants in the other modes'
 printf 'wifi_powersave=live\n' > "$T/conf"
 [ "$(W tick)" = 'wps|kept|on|idle' ] || fail 'idle Live must keep power save on'
-[ "$(cat "$T/d/wifipm_baseline")" = on ] || fail 'first state not kept'
+[ "$(cat "$T/d/wifipm_baseline")" = on ] || fail 'first state not kept, or an empty line taken for one'
 printf 'smart_app_hint=4\n' > "$T/state"
 [ "$(W tick)" = 'wps|set|off|game' ] && [ "$(cat "$T/ps")" = off ] && [ -f "$T/d/wifipm_live" ] || fail 'a game did not switch power save off'
 [ "$(ASB_WPS_HINT=1 W want)" = 'on|idle' ] || fail 'the tuner hint must win over the state file'
@@ -25469,7 +25484,7 @@ process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'preset logic'
 cmp -s "$ROOT/system/bin/asbdiag" "$ROOT/tools/asb_diag.sh" || fail 'the two asbdiag copies differ'
-for w in 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh status' 'asb_goal_presets.sh status goals' 'asb_goal_presets.sh status mem' 'asb_readouts.sh stage5' 'asb_readouts.sh mem-status'; do
+for w in 'asb_wifi_ps.sh state' 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh status' 'asb_goal_presets.sh status goals' 'asb_goal_presets.sh status mem' 'asb_readouts.sh stage5' 'asb_readouts.sh mem-status'; do
   grep -Fq "_s3h $w" "$ROOT/system/bin/asbdiag" || fail "asbdiag does not read: $w"
 done
 ! sed -n '/^# Plan stage 5: the new live keys/,/^SEC /p' "$ROOT/system/bin/asbdiag" | grep -Eq 'probe-|test-|[^_]tick|netid|ssid' || fail 'asbdiag stage 5 rows must only read'

@@ -5870,6 +5870,7 @@
   "evon_v_lost_dearer": "ավելի թանկ՝ թողնված է հինը",
   "evon_v_no_clear_saving": "հստակ խնայողություն չկա",
   "evon_v_unmeasurable": "գիշերները չափազանց անհավասար են 3 % չափելու համար",
+  "evon_v_already_on": "առանց այդ էլ միացված է. համեմատելու բան չկա",
   "evon_v_awaiting_confirmation": "ավելի էժան՝ սպասում է ձեր պատասխանին",
   "evon_v_await_write_failed": "ավելի էժան, բայց չհաջողվեց գրել՝ սպասում է",
   "evon_v_canary_passed": "թողնված է canary-ից հետո",

@@ -5871,6 +5871,7 @@
   "evon_v_lost_dearer": "дороже: оставлено старое",
   "evon_v_no_clear_saving": "явной экономии нет",
   "evon_v_unmeasurable": "ночи слишком неровные, чтобы измерить 3 %",
+  "evon_v_already_on": "и так включено: сравнивать нечего",
   "evon_v_awaiting_confirmation": "дешевле: ждёт вашего ответа",
   "evon_v_await_write_failed": "дешевле, но записать не удалось: ждёт",
   "evon_v_canary_passed": "оставлено после канарейки",

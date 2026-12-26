@@ -5870,6 +5870,7 @@
   "evon_v_lost_dearer": "daha pahalı: eski değer korundu",
   "evon_v_no_clear_saving": "belirgin tasarruf yok",
   "evon_v_unmeasurable": "geceler 3 % ölçmek için fazla düzensiz",
+  "evon_v_already_on": "zaten kendiliğinden açık: karşılaştıracak bir şey yok",
   "evon_v_awaiting_confirmation": "daha ucuz: yanıtınızı bekliyor",
   "evon_v_await_write_failed": "daha ucuz ama yazılamadı: bekliyor",
   "evon_v_canary_passed": "canary sonrası korundu",

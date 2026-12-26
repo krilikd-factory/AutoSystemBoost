@@ -5870,6 +5870,7 @@
   "evon_v_lost_dearer": "più costoso: mantenuto il valore precedente",
   "evon_v_no_clear_saving": "nessun risparmio netto",
   "evon_v_unmeasurable": "notti troppo irregolari per misurare il 3 %",
+  "evon_v_already_on": "già attivo di suo: niente da confrontare",
   "evon_v_awaiting_confirmation": "più economico: in attesa della tua risposta",
   "evon_v_await_write_failed": "più economico, ma non scrivibile: in attesa",
   "evon_v_canary_passed": "mantenuto dopo il canary",

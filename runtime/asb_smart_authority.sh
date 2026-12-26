@@ -862,6 +862,8 @@ _r8() {
   _ne="$(_st no_experiment)"
   _day=$(( $(_now) / 86400 ))
   _ps=0; [ "$(_cfg wifi_powersave off)" = off ] && _ps=1
+  # Where the radio saves power without ASB there is nothing to count or to offer.
+  if [ "$_ps" = 1 ]; then case "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" state 2>/dev/null)" in *" effect=none") _ps=0 ;; esac; fi
   _lt=0; [ "$(_cfg net_screen_off_lte 0)" = 0 ] && _lt=1
   _bc=0; [ "$_ne" = call ] && _bc=1
   _bt=0; [ "$_ne" = tethering ] && _bt=1

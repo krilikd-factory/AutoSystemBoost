@@ -5870,6 +5870,7 @@
   "evon_v_lost_dearer": "lebih boros: nilai lama dipertahankan",
   "evon_v_no_clear_saving": "tidak ada penghematan jelas",
   "evon_v_unmeasurable": "malam terlalu tidak rata untuk mengukur 3 %",
+  "evon_v_already_on": "sudah aktif dengan sendirinya: tidak ada yang dibandingkan",
   "evon_v_awaiting_confirmation": "lebih hemat: menunggu jawaban Anda",
   "evon_v_await_write_failed": "lebih hemat, tetapi gagal ditulis: menunggu",
   "evon_v_canary_passed": "dipertahankan setelah canary",

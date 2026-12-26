@@ -11873,6 +11873,16 @@ fresh; run start night_lte >/dev/null; KB=0; night 1000 900; night 1000 900
 KB=5; night 1000 900; [ "$(pf idx)" = 1 ] || fail "a night with mobile data did not count"
 fresh; run start night_wifi_ps >/dev/null; KB=0; night 1000 900; KB=5
 [ "$(pf idx)" = 1 ] || fail "Wi-Fi power save asks for mobile data"
+# 6d. Wi-Fi power save on without ASB: both settings are the same night, so it is not tried and
+# the next knob runs; where the screen-off switch would change the radio it is tried as before.
+mkdir -p "$T/mod/runtime"; echo 'echo "now=on first=- asb_on=0 effect=none"' > "$T/mod/runtime/asb_wifi_ps.sh"
+fresh; out="$(run start night_wifi_ps)" || true; [ "$out" = result=not_started ] && [ ! -f "$T/d/night_arm" ] || fail "two equal settings were compared: $out"
+[ "$(verd)" = already_on ] || fail "no already_on verdict: $(verd)"
+run status | grep -q '^nknob|night_wifi_ps|.*|verdict=already_on$' || fail "status hides already_on: $(run status | grep nknob)"
+out="$(run start)"; echo "$out" | grep -qx knob=night_lte || fail "the next knob did not follow already_on: $out"
+echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"
+fresh; run start night_wifi_ps | grep -qx result=started || fail "a radio the switch would change was not tried"
+rm -f "$T/mod/runtime/asb_wifi_ps.sh"
 # 7. The tuner's head: the override with the screen off inside the window, never otherwise.
 sed -n '1,/^_evn_set$/p' "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/tune.sh"
 echo 'echo "lte=$(_cfg net_screen_off_lte) wifi=$(_cfg wifi_powersave)"' >> "$T/tune.sh"
