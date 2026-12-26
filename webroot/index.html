@@ -35835,8 +35835,9 @@ function* logReportRenderSteps(d, body) {
   if (btc && (+btc.rows || 0) > 0) {
     const s = logReportSec(T('lr_sec_btcodec', '🎚️ Bluetooth: codec and sample rate')); s.id = 'lgr-btcodec';
     const mins = function (sec) { return logReportDur(Math.round((+sec || 0) / 60)); };
-    s.appendChild(logReportRow(T('lr_btc_now', 'Codec at the last change'),
-      String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' ' + T('lr_hz_unit', 'Hz') + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
+    s.appendChild(logReportRow(T('lr_btc_now', 'Main codec'),
+      String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' ' + T('lr_hz_unit', 'Hz') + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')
+        + ((+btc.codecs || 0) > 1 ? ' \u00b7 ' + logReportT('lr_btc_more', '{n} codecs in the recording', { n: String(+btc.codecs) }) : '')));
     s.appendChild(logReportRow(T('lr_btc_play', 'Playback over Bluetooth'), mins(btc.bt_s)));
     s.appendChild(logReportRow(T('lr_btc_low', 'Below the link maximum'),
       logReportT('lr_btc_low_fmt', '{t} in {n} sampled episode(s)', { t: mins(btc.low_s), n: String(+btc.low_eps || 0) }),

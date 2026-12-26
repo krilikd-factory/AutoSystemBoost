@@ -18968,6 +18968,28 @@ mkdir -p "$T/off"
 rep_off="$(LK_OUT_DIR="$T/off"; lk_emit_codec_report)"
 printf '%s\n' "$rep_off" | grep -qx 'Bluetooth playback: not tracked (the codec helper is off, so no row says whether audio played; 600s on a Bluetooth route)' || f "helper off: $rep_off"
 printf '%s\n' "$rep_off" | grep -q 'Bluetooth playback observed: 0s' && f "helper off still reads as 0 s of playback: $rep_off"
+# The helper off: the recorder's own poll fills the playback column (pb_src=recorder), the codec
+# is the stack's, and a start or stop on the same route repeats that readout without a dump.
+mkdir -p "$T/rec"; ds0="$(wc -l < "$DS_COUNT")"
+( LK_OUT_DIR="$T/rec"; LKS_BT_STATE="$T/none"; LKS_BT_PID="$T/none"; LKS_CODEC_SIG=""; LKS_CODEC_REST=""; LKS_STACK_LAST=""; LKS_STACK_AT=0
+  export DS_RATE=48000
+  LK_AUDIO_ROUTE=bt; LK_AUDIO_PLAY=0; lk_codec_observe 1000; LK_AUDIO_PLAY=1; lk_codec_observe 1100; LK_AUDIO_PLAY=0; lk_codec_observe 1700
+  LK_AUDIO_ROUTE=bt_sco; LK_AUDIO_PLAY=1; lk_codec_observe 1800; LK_AUDIO_ROUTE=speaker; LK_AUDIO_PLAY=0; lk_codec_observe 2000 )
+[ "$(grep -v '^#' "$T/rec/codec_timeline.tsv" | cut -f5,6,17,18 | tr '\t\n' '|;')" = 'bt|0|LHDC V5 48000 24|recorder;bt|1|LHDC V5 48000 24|recorder;bt|0|LHDC V5 48000 24|recorder;bt_sco|1|LHDC V5 48000 24|recorder;speaker|0|-|recorder;' ] \
+  || f "rows with the helper off: $(cat "$T/rec/codec_timeline.tsv")"
+[ "$(( $(wc -l < "$DS_COUNT") - ds0 ))" = 2 ] || f "playback starts cost stack dumps: $(( $(wc -l < "$DS_COUNT") - ds0 ))"
+lks_digest "$T/rec" | grep -q $'\tbt_s=600\t.*\tnowatch_s=0\t.*\tcodec=LHDC V5\trate=48000\tcaps=-\t.*\tcodecs=1\tsrc=stack$' || f "digest with the helper off: $(lks_digest "$T/rec")"
+rep_rec="$(LK_OUT_DIR="$T/rec"; lk_emit_codec_report)"
+printf '%s\n' "$rep_rec" | grep -qx 'Bluetooth playback observed (recorder): 600s (to the poll; no data from the codec helper)' || f "report with the helper off: $rep_rec"
+printf '%s\n' "$rep_rec" | grep -qx 'codec played the longest: LHDC V5 at 48000 Hz (stack readout)' || f "codec with the helper off: $rep_rec"
+# Three hours on one headset and two minutes on another: the summary names the first, not the
+# last row; a finished capture ends with its last phase, not with the moment it is opened.
+mkdir -p "$T/two"
+{ printf '1000\tx\tb1\t10\tbt\t1\tLDAC/4\t909\t96000\t96000\tauto\t-\t-\t-\t1\t-\tLDAC 96000 32\thelper\n'
+  printf '11800\tx\tb1\t10810\tbt\t1\tSBC/0\t-\t44100\t44100\tauto\t-\t-\t-\t1\t-\tSBC 44100 16\thelper\n'; } > "$T/two/codec_timeline.tsv"
+printf 'audio_bt\t1000\t11920\t90\t70\n' > "$T/two/phase_ledger.tsv"
+two="$(_running=0; lks_digest "$T/two")"
+printf '%s\n' "$two" | grep -q $'\tbt_s=10920\t.*\tcodec=LDAC/4\trate=96000\tcaps=96000\t.*\tcodecs=2\tsrc=helper$' || f "two headsets: $two"
 # Stack: one snapshot at start, none while nothing changes, one on a change.
 lk_stack_snapshot start; lk_stack_observe; lk_stack_observe
 [ "$(grep -c '^===== STACK' "$T/out/stack_timeline.txt")" = 1 ] || f "an unchanged stack wrote a snapshot"

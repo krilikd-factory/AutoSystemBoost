@@ -377,6 +377,14 @@ Pipe-delimited CSV. First non-comment line is the header (also starts with `#`).
 
 ---
 
+### `codec_timeline.tsv` — Bluetooth codec, sample rate and playback
+
+`epoch  iso  boot  uptime  route  playback  codec  quality  rate  caps_max  want_rate  outcome  rearm  rearm_count  watch  last_event  stack_codec  pb_src`, one row per change. `codec` … `caps_max`, `outcome` … `last_event` come from the codec helper's state file (`none` / `-` without it); `watch` = the helper runs. `playback` (0/1) is the helper's where it has one (`pb_src=helper`), else the recorder's own poll of the audio service (`pb_src=recorder`, exact to the poll interval). `stack_codec` is the Bluetooth stack's readout, "name rate bits"; a row for a start or stop only the recorder saw repeats the readout taken on that route. Files of older builds have no `pb_src` and `-` for playback without the helper.
+
+The digest's `btcodec` row: `bt_s` seconds of playback over Bluetooth (calls not counted), `codec`, `rate`, `caps` of the codec that played the longest (without playback the last one seen), `codecs` how many played, `src` = `helper` or `stack`; `nowatch_s` counts only playback the helper was tracking and then stopped.
+
+---
+
 ### `doze_trace.tsv` — time in light and deep Doze per screen-off stretch
 
 `epoch  phase  dur_s  light_ms  deep_ms  light_n  deep_n`, one row when a screen-off phase closes. The figures are the steps of Android's own totals ("Idle mode light time" / "Idle mode full time" and their counts) in the `dumpsys batterystats` the recorder takes at that moment anyway for the wakelock holders. `-` = no figure for this stretch: the first one of the capture, totals that went back (Android resets them on a full charge) or a step longer than the stretch. Android prints no line for a total of zero, so 0 is "not reached" - or a ROM that never reports it. Maintenance windows are not counted.
