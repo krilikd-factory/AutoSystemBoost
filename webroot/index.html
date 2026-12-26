@@ -14608,7 +14608,10 @@ function x1Rows(set, id) {
     if (cur === to || set === 'goals' && x1Further(id, it.key, cur, to)) return;
     out.push({ key:it.key, it:it, from:cur, to:to, manual:cur !== String(it.def) && !(lr[it.key] && lr[it.key].to === cur) });
   });
-  return out;
+  /* Any save of the throttling number means Manual. A set that leaves Manual hands the number
+   * back with the mode, and writing it afterwards would switch Manual on again. */
+  const tm = out.filter(function (r) { return r.key === 'sustained_temp_mode' && !r.hidden; })[0];
+  return tm && tm.to !== 'manual' ? out.filter(function (r) { return r.key !== 'sustained_temp_enter'; }) : out;
 }
 function x1ValText(it, v) { return typeof x3Val === 'function' ? x3Val(it, v) : String(v); }
 function x1Parse(o) {
@@ -15275,6 +15278,7 @@ function x3Items() {
   CFG_GROUPS.forEach(function (g) { hid = hid.concat(cfgGroupHiddenKeys(g.id)); });
   return CFG_ITEMS.filter(function (it) {
     const cur = _cfgVals[it.key] !== undefined ? _cfgVals[it.key] : it.def;
+    if (it.key === 'sustained_temp_enter' && String(cfgCurVal('sustained_temp_mode')) !== 'manual') return false;   /* the phone's own point, nobody's choice */
     return cfgGroupOf(it.key) && hid.indexOf(it.key) < 0 && String(cur) !== String(x3Base(it)) && (it.type === 'bool' || cfgIsActive(it, cur));
   });
 }
@@ -22326,7 +22330,7 @@ function cfgStatus(it, cur) {
     return { cls:'good', text: String(cur).toUpperCase() };
   }
   if (it.key === 'sustained_temp_mode' && cur === 'stock' && thermalStockIdle())
-    return { cls:'warn', text:T('st_no_trip_point', 'no trip point on this phone \u00b7 each profile keeps its own') };
+    return { cls:'neutral', text:T('st_no_trip_point', 'no trip point on this phone \u00b7 each profile keeps its own') };
   if (it.key === 'sustained_temp_enter') {
     const t = parseInt(cur, 10);
     // Idle sits at 40-44 C on this class of device, so a threshold at or below that is
@@ -25138,8 +25142,12 @@ async function cfgResetSettings() {
   if (!r || r.errno !== 0) { toast(cfgResultText(r) || T('cfg_reset_all_fail', 'Could not reset category settings'), 'bad'); return false; }
   /* A deliberate reset: the config guard must never undo it at the next boot. */
   try { await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' mark-reset'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  const was = SNAP_KEYS.map(cfgCurVal).join('\n');
   await cfgLoad(true); cfgPendingRebuild(); cfgRender();
-  cfgBulkDoneToast(T('cfg_reset_all_done', 'Category settings reset to ASB defaults')); return true;
+  const said = T('cfg_reset_all_done', 'Category settings reset to ASB defaults');
+  if (SNAP_KEYS.map(cfgCurVal).join('\n') === was) toast(said, 'good');   /* nothing moved, nothing waits */
+  else cfgBulkDoneToast(said);
+  return true;
 }
 /* Config guard (test39): the newest pre-update backup or the durable snapshot, through the
  * same validated writer. The guard restores a reset nobody asked for at boot by itself; this

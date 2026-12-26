@@ -22904,6 +22904,18 @@ const K = ['mode', 'enter', 'ceiling', 'user_override'];
     chk(q.page === want, k + '=' + v + ' left the page at ' + q.page + ', wanted ' + want);
     chk(q.on === want.split(' ')[0], k + '=' + v + ' highlights ' + q.on);
   }
+  /* "All to stock" from Manual: any save of the number means Manual, so the set hands it back
+   * with the mode instead of writing it afterwards. In Stock the number is nobody's choice. */
+  await s.set('sustained_temp_enter', '60', 100);
+  const set = await s.p.evaluate(async () => {
+    const all = x1Rows('goals', 'stock').map(r => r.key).filter(k => /^sustained_temp_/.test(k)), keep = CFG_ITEMS.slice();
+    CFG_ITEMS.splice(0, CFG_ITEMS.length, ...keep.filter(x => /^sustained_temp_/.test(x.key)));
+    _x1.incl = true; try { await x1Apply('goals', 'stock'); } finally { CFG_ITEMS.splice(0, CFG_ITEMS.length, ...keep); _x1.incl = false; }
+    return all.join();
+  });
+  chk(set === 'sustained_temp_mode', 'All to stock would write ' + set);
+  chk((await st()).file === 'stock 65 65 0', 'All to stock ended at ' + (await st()).file);
+  chk(await s.p.evaluate(() => { _cfgVals.sustained_temp_enter = '60'; const r = x3Items().every(x => x.key !== 'sustained_temp_enter'); _cfgVals.sustained_temp_enter = '65'; return r; }), "the phone's own point is listed as a changed setting");
   /* Stock on a phone that publishes no trip point: the save and the card say so; with one, or
    * before the read, nothing is claimed. */
   const badge = () => s.p.evaluate(() => { cfgRender(); return document.querySelector('.cfg-row[data-key=sustained_temp_mode]').textContent; });
@@ -22921,7 +22933,7 @@ const K = ['mode', 'enter', 'ceiling', 'user_override'];
 })().catch(e => { console.log('FAIL ' + e); process.exit(1); });
 JS
 node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
-echo 'PASS webui throttle owner: slider, mode card and stored keys agree after every change, Smart and Stock hand the point back, Manual returns the chosen number'
+echo 'PASS webui throttle owner: slider, mode card and stored keys agree after every change, Smart and Stock hand the point back, Manual returns the chosen number, All to stock ends in Stock'
 )
 
 t_webui_bulk_reset_pending_runtime() (
@@ -22953,6 +22965,10 @@ const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { co
   chk(/reset to ASB defaults/.test(t) && /Reboot the phone/.test(t), 'the reset does not mention the reboot: ' + t);
   await s.p.waitForTimeout(3000);
   chk(await s.p.evaluate(() => document.getElementById('toast').classList.contains('show')), 'the two sentences are gone after 3 s');
+  /* Again with everything at its default: nothing moved, so nothing waits for a reboot. */
+  await s.p.evaluate(async () => { __toasts.length = 0; await cfgResetSettings(); });
+  const again = await s.p.evaluate(() => __toasts.join(' | '));
+  chk(/reset to ASB defaults/.test(again) && !/Reboot/.test(again), 'a reset that changed nothing asks for a reboot: ' + again);
   /* The guard restores through the same file: here it puts the booted value back. */
   await s.p.evaluate(() => { const ex = ksu.exec; ksu.exec = function (c, o, cb) { if (/asb_config_guard\.sh' restore/.test(c)) return __writer("sh '/data/adb/modules/AutoSystemBoost/runtime/asb_config_safe.sh' set audio_dac_hifi 2").then(() => window[cb](0, 'restored=1 source=x', '')); return ex.call(this, c, o, cb); }; });
   await s.p.evaluate(async () => { __toasts.length = 0; await cfgRestoreSettings(); });
