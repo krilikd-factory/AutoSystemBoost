@@ -175,7 +175,7 @@ _digest_post() {
   $1 == "jank" { jpct = g("pct") }
   $1 == "cfgrec" { k = g("key"); if (k != "") { if (!(k in RV)) RK[++nrk] = k; RV[k] = g("value") } }
   $1 == "hcur" { hevo = g("evo"); hfin = g("final") }
-  $1 == "hist" && index($0, "\tcfg=") { nh++; HN[nh] = g("night"); HD[nh] = g("drain"); HJ[nh] = g("jank"); HC[nh] = g("cpu"); HE[nh] = g("evo"); HG[nh] = "," g("cfg") "," }
+  $1 == "hist" && index($0, "\tcfg=") { nh++; HN[nh] = g("night"); HD[nh] = g("drain"); HJ[nh] = g("jank"); HC[nh] = g("cpu"); HE[nh] = g("evo"); HG[nh] = "," g("cfg") ","; HO[nh] = g("on_pct"); HL[nh] = g("elapsed") }
   END {
     # C2: the signal passport, then C3: the capacity and voltage the units are converted with.
     f = dir "/signal_passport.tsv"
@@ -335,13 +335,21 @@ _digest_post() {
     # with an Evolution window are left out. Medians, lower is better; a difference inside the
     # noise (15 % of "before", at least the floor of that figure) is "same", fewer than two
     # captures on a side is "few". No percentage is printed, only the two medians.
+    # Whole-capture drain, jank and peak temperature follow how much the screen was on far more
+    # than they follow a setting, so those three compare only captures of the same kind as this
+    # one (screen on for half the time or more is a day, less is a night) that ran two hours or
+    # longer. The night figure is a screen-off window already and keeps every capture. A row
+    # without a screen share or a length stays in, as before.
     split("night drain jank cpu", KN, " "); FL["night"] = 0.1; FL["drain"] = 0.3; FL["jank"] = 0.5; FL["cpu"] = 2
     CU["night"] = np; CU["drain"] = dp; CU["jank"] = jpct; CU["cpu"] = tcpu
+    curc = (con + coff > 0) ? (con * 100 / (con + coff) >= 50 ? "day" : "night") : ""
     for (i = 1; i <= nrk; i++) { k = RK[i]; cv = RV[k]
       for (x = 1; x <= 4; x++) { m = KN[x]; na = 0; nb = 0
-        if (hfin == 1 && hevo != 1 && num(CU[m])) A[++na] = CU[m] + 0
+        if (hfin == 1 && hevo != 1 && num(CU[m]) && (m == "night" || !(el + 0 > 0) || el + 0 >= 120)) A[++na] = CU[m] + 0
         for (j = 1; j <= nh; j++) { if (HE[j] == 1) continue
           v = (m == "night" ? HN[j] : m == "drain" ? HD[j] : m == "jank" ? HJ[j] : HC[j]); if (!num(v)) continue
+          if (m != "night") { if (HL[j] + 0 > 0 && HL[j] + 0 < 120) continue
+            if (curc != "" && num(HO[j]) && (HO[j] + 0 >= 50 ? "day" : "night") != curc) continue }
           if (!match(HG[j], "," k ":[^,]*,")) continue
           hv = substr(HG[j], RSTART + length(k) + 2, RLENGTH - length(k) - 3)
           if (hv == cv) A[++na] = v + 0; else B[++nb] = v + 0 }

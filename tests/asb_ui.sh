@@ -24270,6 +24270,34 @@ has '^setverdict	key=doze_level	kpi=cpu	value=extreme	before=40	after=40	nb=3	na
 { h 2026-11-28_22:00 2.0 3.0 40 light 0; } > "$T/state/report_history.tsv"
 OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/gov.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$CAP")"
 has '^setverdict	key=doze_level	kpi=night	value=extreme	before=2	after=1.60	nb=1	na=1	verdict=few$'
+# Whole-capture drain, jank and temperature are compared between captures of one kind only.
+# A day capture (screen on five hours of six) with ltpo_video=1; two earlier days ran it with 0,
+# one day and two nights with 1. The nights must not make the day's setting look "better", and a
+# capture under two hours counts on neither side.
+DAY="$T/asb_log_full_day_779"; mkdir -p "$DAY"
+{ echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|x|cpu'
+  i=0; while [ $i -lt 72 ]; do
+    t=$((B + i * 300)); scr=1; [ $i -ge 60 ] && scr=0
+    echo "$t|d|IDLE|smart|$scr|$((90 - i / 2))|-400|4100000|0|45"; i=$((i + 1)); done; } > "$DAY/battery_trace.txt"
+printf 'active\t%s\t%s\t90\t60\t41\t35\t2100\t55\t0\t0\t-1\t420\t0\t0\t0\n' "$B" "$((B + 18000))" > "$DAY/phase_ledger.tsv"
+printf 'idle\t%s\t%s\t60\t54\t31\t29\t400\t0\t0\t0\t10\t45\t0\t0\t0\n' "$((B + 18000))" "$((B + 21600))" >> "$DAY/phase_ledger.tsv"
+printf '# file\tkey\tvalue\tstock\ngovernor\tltpo_video\t1\t0\n' > "$DAY/settings_snapshot.tsv"
+printf 'ltpo_video=1\n' > "$T/day.conf"
+hd() { printf '%s\t-\t%s\t-\t%s\t0\tdev\trom\tV66\t%s\t%s\t100\t3\tltpo_video:%s\t-\t0\t0\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+{ hd 2026-11-20_08:00 9.0 50 240 80 0; hd 2026-11-21_08:00 7.0 50 240 85 0; hd 2026-11-22_08:00 30.0 50 60 90 0
+  hd 2026-11-23_22:00 1.0 50 500 5 1; hd 2026-11-24_22:00 3.0 50 500 20 1; hd 2026-11-25_08:00 8.0 50 250 60 1; } > "$T/state/report_history.tsv"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/day.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$DAY")"
+has '^cover	on_min=[0-9]+	off_min=[0-9]+	on_pct=8[0-9]$'
+# before = the two long days (9, 7) -> 8; after = this capture (6) + the day row (8) -> 7: inside the noise.
+has '^setverdict	key=ltpo_video	kpi=drain	value=1	before=8	after=7	nb=2	na=2	verdict=same$'
+has '^setverdict	key=ltpo_video	kpi=cpu	value=1	before=50	after=[0-9.]+	nb=2	na=2	verdict='
+! printf '%s\n' "$OUT" | grep -q '^setverdict	.*kpi=drain	.*verdict=better' || fail "night captures made a day setting look better"
+# The same history read by a night capture keeps only the night rows: one side is empty, no line.
+NIGHT="$T/asb_log_full_day_780"; cp -R "$CAP" "$NIGHT"; cp "$DAY/settings_snapshot.tsv" "$NIGHT/settings_snapshot.tsv"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/day.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$NIGHT")"
+has '^cfgrec	key=ltpo_video	value=1$'
+! printf '%s\n' "$OUT" | grep -q '^setverdict	key=ltpo_video	kpi=drain' || fail "day captures were compared with a night capture"
+{ h 2026-11-28_22:00 2.0 3.0 40 light 0; } > "$T/state/report_history.tsv"
 # A running capture is not counted on the "after" side.
 # A script file of that name: "sh -c 'sleep 60' name" lets mksh exec sleep, losing the name.
 printf 'while :; do sleep 1; done\n' > "$T/asb_log_full_day.sh"
