@@ -24234,6 +24234,13 @@ for SH in sh mksh; do
     [ "$(get touch_stepless_vibration_intensity)" = 700 ] || fail "$SH/$from: an old baseline came back: $(get touch_stepless_vibration_intensity)"
   done
 done
+# Every baseline is taken before the first write: a second run started meanwhile (a slider moved
+# twice) finds all keys listed and never takes a level just set here for the user's own.
+rm -rf "$T/state"; put haptic_feedback_intensity 2; put touch_stepless_vibration_intensity 900; tcfg 5
+mkdir -p "$T/spy"; printf '#!/bin/sh\n[ "$1" != put ] || [ -f "%s/first" ] || cp "%s" "%s/first"\nexec "%s/bin/settings" "$@"\n' "$T" "$own" "$T" "$T" > "$T/spy/settings"; chmod +x "$T/spy/settings"
+PATH="$T/spy:$PATH" sh "$M/runtime/asb_haptics_apply.sh" >/dev/null
+[ "$(sort "$T/first" 2>/dev/null | tr '\n' ' ')" = 'haptic_feedback_intensity touch_stepless_vibration_intensity ' ] || fail "written before every baseline was taken: $(cat "$T/first" 2>&1)"
+[ "$(sort "$T/state/haptics_baseline.conf" | tr '\n' ' ')" = 'haptic_feedback_intensity|2 touch_stepless_vibration_intensity|900 ' ] || fail "baselines: $(cat "$T/state/haptics_baseline.conf")"
 # At boot each of the five levels is enough to re-assert; the defaults are not.
 awk '/^if \[ -f "\$MODDIR\/runtime\/asb_haptics_apply.sh" \]; then$/ { f = 1 } f { print } f && /^fi$/ { exit }' "$ROOT/service.sh" > "$T/gate.sh"
 grep -q asb_haptics_apply "$T/gate.sh" || fail 'the boot gate moved'

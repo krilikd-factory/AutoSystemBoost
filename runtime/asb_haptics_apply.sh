@@ -41,6 +41,10 @@ _cfg() {
   grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null \
     | head -1 | sed 's/.*=//' | tr -d ' \r' | tr '[:upper:]' '[:lower:]'
 }
+_asb_setting_put() {
+  if command -v asb_settings_put >/dev/null 2>&1; then asb_settings_put "$@"; else settings put "$@" >/dev/null 2>&1; fi
+}
+
 _lvl="$(_cfg haptic_strength)"
 _lvl_touch="$(_cfg haptic_touch_strength)"
 # Plan E3: ring, notifications and alarm each may leave the alert group (-1 = as alerts).
@@ -129,9 +133,8 @@ _hap_row_drop() {
   { grep -v "^$1|" "$BASE" 2>/dev/null; true; } > "$BASE.tmp.$$" 2>/dev/null && mv -f "$BASE.tmp.$$" "$BASE" 2>/dev/null
 }
 _hap_own() {
-  case " $_keys " in *" $1 "*) ;; *) return 0 ;; esac
   _owned "$1" && return 0
-  _hap_row_drop "$1"
+  grep -q "^$1|" "$BASE" 2>/dev/null && _hap_row_drop "$1"
   echo "$1|$(settings get system "$1" 2>/dev/null)" >> "$BASE" 2>/dev/null
   echo "$1" >> "$OWNED" 2>/dev/null
 }
@@ -146,10 +149,9 @@ if [ ! -f "$OWNED" ]; then
     else _hap_row_drop "$_k"; fi
   done
 fi
-_asb_setting_put() {
-  _hap_own "$2"
-  if command -v asb_settings_put >/dev/null 2>&1; then asb_settings_put "$@"; else settings put "$@" >/dev/null 2>&1; fi
-}
+# All of them before the first write: a slider moved twice starts a second run beside this one, and
+# key by key that run would meet values just set here and keep them as the user's own.
+for _k in $_keys; do [ -z "$(_want_of "$_k")" ] || _hap_own "$_k"; done
 
 # Hand a key back to its baseline, once, if it is ASB's.
 _hap_restore_key() {
