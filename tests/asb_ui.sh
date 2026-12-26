@@ -13568,6 +13568,52 @@ grep -q '^    lk_emit_jank_why$' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "
 exit "$fail"
 )
 
+t_logkit_display_row_follows_display_state() (
+# With the proximity sensor covered (a call or a voice message held to the ear) Android stays
+# awake while the display is off, and the governor drops to its screen-off state. The recorder
+# followed wakefulness alone and scored those polls as screen-on, so frames nobody saw were
+# filed under that state's smoothness. The REAL row functions: awake with the display reported
+# off or dozing is a screen-off row, no ordinary smoothness row is written for it and the next
+# real screen-on poll writes a "wake" row; an empty or unknown display state keeps the old rule.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"
+F="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL display row: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/cpufreq"
+g() { printf '\nPackage: com.example.app\nVersion: 1\nStats since: 1000ns\nStats end: 2000ns\nTotal frames rendered: %s\nJanky frames: %s (1.00%%)\nNumber Missed Vsync: 0\nNumber High input latency: 0\nNumber Slow UI thread: 0\nNumber Slow bitmap uploads: 0\nNumber Slow issue draw commands: 0\nNumber Frame deadline missed: %s\n' "$2" "$3" "$3" > "$T/g$1"; }
+g 1 1000 10; g 2 2000 30; g 3 3000 80; g 4 3500 90; g 5 4000 100; g 6 5000 110; g 7 6000 120
+printf 'state=MODERATE\ntouch_starts=10\n' > "$T/st"
+out="$(LK_OUT_DIR="$T/out" ASB_LK_CPUFREQ_ROOT="$T/cpufreq" ASB_LK_STATE_FILE="$T/st" sh -c '
+  . "$0" >/dev/null 2>&1
+  T="$1"
+  getprop() { [ "$1" = debug.tracing.screen_state ] && printf "%s\n" "$DST"; }
+  dumpsys() { :; }
+  lk_display_trace_header; lk_jank_trace_header
+  LK_TICK_POWER_OK=1
+  poll() { LK_TICK_WAKEFULNESS="$1"; DST="$2"; lk_capture_display_trace_row active; ASB_LK_GFXSTATS_DUMP="$T/g$3" lk_capture_jank_row active "${_dscr:-0}"; }
+  poll Awake 2 1; poll Awake 2 2      # screen on: one ordinary interval
+  poll Awake 1 3; poll Awake 3 4      # awake, display off / dozing
+  poll Awake 2 5                      # the screen is back: a wake row
+  poll Awake "" 6; poll Awake 7 7     # no or an unknown display state: wakefulness decides
+  poll Dozing 2 7                     # not awake is screen off whatever the property says
+' "$C" "$T" 2>&1)"
+[ -z "$out" ] || f "the row functions printed: $out"
+[ "$(awk -F'|' 'NR > 1 { printf "%s:%s:%s ", $4, $10, $11 }' "$T/out/display_trace.txt")" = "1:Awake:2 1:Awake:2 0:Awake:1 0:Awake:3 1:Awake:2 1:Awake: 1:Awake:7 0:Dozing:2 " ] \
+  || f "screen column: $(cat "$T/out/display_trace.txt")"
+# frames|janky|wake of every smoothness row: 2000-1000, then the wake row from the last
+# screen-on poll (2000) to the first after the stretch (4000), then two ordinary intervals.
+[ "$(grep -v '^#' "$T/out/jank_trace.tsv" | awk -F'|' '{ printf "%s|%s|%s ", $9, $10, $18 }')" = "1000|20| 2000|70|wake 1000|10| 1000|10| " ] \
+  || f "smoothness rows: $(grep -v '^#' "$T/out/jank_trace.tsv")"
+# The report names those samples beside the always-on display line.
+sed -n '/^lk_emit_display_summary() {/,/^}/p' "$F" > "$T/sum.sh"
+sum="$(LK_OUT_DIR="$T/out" sh -c '. "$0"; lk_emit_display_summary' "$T/sum.sh" 2>/dev/null)"
+printf '%s\n' "$sum" | grep -qx 'display off while Android was awake (proximity sensor or a held screen-off): 2 of 3 screen-off samples' || f "summary: $sum"
+[ "$fail" = 0 ] && echo "PASS logkit display row: awake with the display off or dozing is a screen-off row with no ordinary smoothness row, the next screen-on poll writes a wake row, an empty or unknown display state keeps the wakefulness rule"
+exit "$fail"
+)
+
 t_webui_fix289_zygisk_pulse() (
 # fix289: the green Zygisk dot breathes. The header pill's dot and the link card's dot pulse
 # slowly in the green states only (connected, confirmed, quiet), with opacity and scale (no

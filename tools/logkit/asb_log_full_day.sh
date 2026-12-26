@@ -2140,10 +2140,15 @@ lk_emit_display_summary() {
   awk -F'|' '
     NR == 1 { next }
     $4 != 0 { next }
-    { n++; if ($5 + 0 > 0) { lit++; if ($11 == 3 || $11 == 4) doze++ } }
+    { n++; if ($5 + 0 > 0) { lit++; if ($11 == 3 || $11 == 4) doze++ }
+      # Android awake with the display off: counted as screen-off above, named here so a
+      # screen-off stretch inside a call or a voice message is not taken for sleep.
+      if ($10 == "Awake" && ($11 == 1 || $11 == 3 || $11 == 4)) px++ }
     END {
-      if (n == 0 || lit == 0) exit
-      printf "always-on display: %d of %d screen-off samples had the panel lit (%d with Android display state doze)\n", lit, n, doze
+      if (n > 0 && lit > 0)
+        printf "always-on display: %d of %d screen-off samples had the panel lit (%d with Android display state doze)\n", lit, n, doze
+      if (px > 0)
+        printf "display off while Android was awake (proximity sensor or a held screen-off): %d of %d screen-off samples\n", px, n
     }' "$_dt"
   # What the video-refresh watcher did over its lifetime (counters: lowers|touch|seconds).
   # Lifetime, not this capture: the counters are the watcher's own and are never reset here.

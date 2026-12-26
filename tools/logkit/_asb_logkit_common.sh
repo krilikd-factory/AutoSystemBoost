@@ -1011,6 +1011,9 @@ lk_display_trace_header() {
   # wake / disp_state (fix115): PowerManager wakefulness and Android's display state
   # (debug.tracing.screen_state: 1 off, 2 on, 3/4 doze) - a lit backlight with "Dozing" and
   # 3/4 is the always-on display, which the governor must count as screen-off.
+  # screen is 1 only when Android is awake and the display is not reported off or dozing: with
+  # the proximity sensor covered (a call or a voice message held to the ear) wake stays "Awake"
+  # while disp_state is 1, and that row reads screen=0.
   echo "epoch|datetime|phase|screen|bl_raw|bl_max|bl_pct|refresh_hz|bat_mA|wake|disp_state" > "$LK_OUT_DIR/display_trace.txt"
 }
 # Once per capture: everything that decides the refresh rate, so a phase stuck at 90 Hz
@@ -1077,10 +1080,16 @@ lk_capture_display_trace_row() {
     _dwk="$(dumpsys power 2>/dev/null | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
   fi
   [ -n "$_dwk" ] || _dwk="$(lk_wake_from_prop)"
-  case "$_dwk" in
-    Awake) _dscr=1 ;;
-  esac
   _dst="$(getprop debug.tracing.screen_state 2>/dev/null)"
+  case "$_dwk" in
+    Awake) _dscr=1
+      # Awake with the display off: the proximity sensor is covered (a call or a voice message
+      # held to the ear). The governor follows the display and drops to its screen-off state;
+      # scoring these polls as screen-on filed frames nobody saw under that state's smoothness.
+      # Only the display states Android names off or dozing count; an empty or unknown value
+      # keeps the wakefulness rule.
+      case "$_dst" in 1|3|4) _dscr=0 ;; esac ;;
+  esac
   _blr=""; _blm=""
   for _bld in /sys/class/backlight/*; do
     [ -r "$_bld/brightness" ] || continue
