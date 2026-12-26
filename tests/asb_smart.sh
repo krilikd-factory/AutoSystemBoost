@@ -3218,6 +3218,13 @@ static void setp(const char *v) {
     pthread_mutex_lock(&g_mx); strcpy(g_val, v); g_serial++; pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mx);
     usleep(30000);
 }
+/* The parent is preempted right after the thread is created: the thread runs first. */
+static int slow_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
+    int rc = pthread_create(t, a, f, arg);
+    usleep(200000);
+    return rc;
+}
+#define pthread_create slow_create
 #include "r.c"
 #include "w.c"
 static int fired(int fd) {
@@ -3251,6 +3258,10 @@ int main(void) {
     /* SIGTERM must land on the main thread: blocked on the waiter */
     sigset_t cur; pthread_sigmask(SIG_BLOCK, NULL, &cur);
     CHECK(!sigismember(&cur, SIGTERM), "the main thread was left with signals blocked");
+    /* A governor restarted later finds the property already there: the thread reports "live"
+     * before the start function returns, and that must not be taken back. */
+    g_disp_waiter_up = 0;
+    CHECK(asb_disp_waiter_start() >= 0 && g_disp_waiter_up == 2, "a live waiter was marked as still waiting for the property");
     return bad;
 }
 X

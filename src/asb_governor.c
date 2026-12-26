@@ -2908,11 +2908,13 @@ static int asb_disp_waiter_start(void) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, 64 * 1024);
     pthread_t th;
+    /* Before the thread exists: from then on the flag is the thread's. Set after the create, it
+     * could overwrite the thread's own "live" and leave the uevent socket unparked for good. */
+    g_disp_waiter_up = 1;
     int rc = pthread_create(&th, &at, asb_disp_waiter, NULL);
     pthread_attr_destroy(&at);
     pthread_sigmask(SIG_SETMASK, &old, NULL);
     if (rc != 0) { close(efd); g_disp_prop_evfd = -1; g_disp_waiter_up = -1; return -1; }
-    g_disp_waiter_up = 1;
     return efd;
 #else
     g_disp_waiter_up = -1;
