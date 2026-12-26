@@ -34752,9 +34752,11 @@ function logReportKpiSec(d) {
   /* The digest takes mA from the charge counter only when the counter agrees with the capacity.
      When it does not, the figures above are percent times the nominal capacity, and a reader
      comparing them with a current measured elsewhere in the report should know by how much
-     the two rulers differ. Thirty percent points make the ratio steady enough to quote. */
+     the two rulers differ. Thirty percent points make the ratio steady enough to quote. A
+     counter more than twice off the capacity is itself the suspect, and no figure is quoted. */
   const cc = d.sections.cccheck || null;
-  if (cc && cc.ok === '0' && cc.note === 'counter_disagrees' && +cc.pts >= 30 && +cc.mah_per_pt > 0 && +cc.nominal > 0) {
+  if (cc && cc.ok === '0' && cc.note === 'counter_disagrees' && +cc.pts >= 30 && +cc.mah_per_pt > 0 && +cc.nominal > 0 &&
+      +cc.mah_per_pt >= cc.nominal / 2 && +cc.mah_per_pt <= cc.nominal * 2) {
     const low = +cc.mah_per_pt > +cc.nominal, off = low ? 1 - cc.nominal / cc.mah_per_pt : cc.nominal / cc.mah_per_pt - 1;
     s.appendChild(logReportNote(low
       ? logReportT('lr_kpi_cc_note_low', 'The charge counter measured {mah} mAh per 1% against {nominal} mAh from the capacity, so mA and mW worked out from percent may be about {pct}% too low.',

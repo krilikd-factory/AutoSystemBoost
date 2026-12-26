@@ -8630,6 +8630,8 @@ chk(ccLow.length === 2 && ccLow[1] === logReportT('lr_kpi_cc_note_low', '', { ma
 chk(ccNotes('cccheck\tok=1\tmah_per_pt=49.0\tnominal=50.0\tpts=40\tnote=percent_lags_screen_off').length === 1, 'a counter that agrees adds no note');
 chk(ccNotes('cccheck\tok=0\tmah_per_pt=41.0\tnominal=50.0\tpts=20\tnote=counter_disagrees').length === 1, 'twenty points are too few to quote a ratio');
 chk(ccNotes('cccheck\tok=0\tmah_per_pt=0.0\tnominal=50.0\tpts=10\tnote=few_points').length === 1, 'a counter without enough points adds no note');
+chk(ccNotes('cccheck\tok=0\tmah_per_pt=5.0\tnominal=50.0\tpts=40\tnote=counter_disagrees').length === 1 &&
+  ccNotes('cccheck\tok=0\tmah_per_pt=120.0\tnominal=50.0\tpts=40\tnote=counter_disagrees').length === 1, 'a counter more than twice off the capacity is not quoted as a correction');
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
 function toast(msg, kind) { exportToasts.push({msg:msg, kind:kind}); }
 globalThis.MD = '/md';
