@@ -4635,7 +4635,29 @@ printf 'STOCK_THERMAL=60\nSOURCE=passive_trip_point\n' > "$T/st/thermal_stock"
 cp "$T/mod/config/governor.conf.shipped" "$T/mod/config/governor.conf"
 MODDIR="$T/mod" ASB_CONFIG_STATE="$T/st" sh "$T/mod/runtime/asb_config_safe.sh" set sustained_temp_mode stock >/dev/null
 [ "$(val sustained_temp_enter) $(val sustained_temp_ceiling)" = '60 60' ] || fail "choosing Stock did not take the trip at once"
-echo 'PASS thermal stock point: Stock caps every profile at the phone trip and never raises one, Smart gives it to Battery, no trip or Manual changes nothing, one accepted write per boot at most'
+# The release temperature that went down with a low trip comes back with a manual number, or
+# Battery would hold it down to the trip's own release.
+w() { MODDIR="$T/mod" ASB_CONFIG_STATE="$T/st" sh "$T/mod/runtime/asb_config_safe.sh" "$@" >/dev/null || fail "refused: $*"; }
+own() { echo "$(val sustained_temp_mode) $(val sustained_temp_enter)/$(val sustained_temp_exit) $(val sustained_temp_ceiling) $(val sustained_temp_user_override)"; }
+printf 'STOCK_THERMAL=48\nSOURCE=passive_trip_point\n' > "$T/st/thermal_stock"
+cp "$T/mod/config/governor.conf.shipped" "$T/mod/config/governor.conf"; rm -f "$T/st/thermal_manual_point"
+w set sustained_temp_mode stock; [ "$(own)" = 'stock 48/44 48 0' ] || fail "Stock at a low trip: $(own)"
+w set-many sustained_temp_enter 60 sustained_temp_ceiling 60 sustained_temp_mode manual sustained_temp_user_override 1
+[ "$(own)" = 'manual 60/52 60 1' ] || fail "a manual number after a low trip: $(own)"
+w set sustained_temp_mode smart; w set sustained_temp_mode manual
+[ "$(own)" = 'manual 60/52 60 1' ] || fail "back to Manual after a low trip: $(own)"
+rm -f "$T/st/thermal_manual_point"; w set sustained_temp_mode stock; rm -f "$T/st/thermal_manual_point"; w set sustained_temp_mode manual
+[ "$(own)" = 'manual 48/44 48 1' ] || fail "Manual at the trip itself must stay a valid pair: $(own)"
+# A number an older build left behind with Stock is not a trip point: it must not cap Balanced
+# or Performance on a phone without one. It is handed back at boot and kept for Manual.
+printf 'STOCK_THERMAL=65\nSOURCE=none\n' > "$T/st/thermal_stock"; rm -f "$T/st/thermal_manual_point"
+sed 's/^sustained_temp_mode=.*/sustained_temp_mode=stock/; s/^sustained_temp_enter=.*/sustained_temp_enter=53/; s/^sustained_temp_ceiling=.*/sustained_temp_ceiling=53/' "$T/mod/config/governor.conf.shipped" > "$T/mod/config/governor.conf"
+boot
+[ "$("$T/t" "$T/mod/config/governor.conf" 0)" = '65/52 54/48 65/52 54/48' ] || fail "a leftover number still caps the profiles in Stock: $("$T/t" "$T/mod/config/governor.conf" 0)"
+touch -d '2001-01-01' "$T/mod/config/governor.conf"; boot
+[ "$(stat -c %Y "$T/mod/config/governor.conf")" -lt 1000000000 ] || fail "the leftover number is handed back on every boot"
+w set sustained_temp_mode manual; [ "$(own)" = 'manual 53/52 53 1' ] || fail "the leftover number is lost for Manual: $(own)"
+echo 'PASS thermal stock point: Stock caps every profile at the phone trip and never raises one, Smart gives it to Battery, no trip or Manual changes nothing, one accepted write per boot at most; a leftover number caps nothing, Manual gets its release temperature back'
 )
 
 t_smart_night_awake_runtime() (

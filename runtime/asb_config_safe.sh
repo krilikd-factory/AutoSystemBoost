@@ -518,6 +518,15 @@ _stage_one() {  # staged-file key value: one derived key of this transaction
   _changed="$_changed $2"
 }
 
+# A low trip point takes the release temperature down with it (_settle_thermal_owner). That was
+# never part of the number the user chose: left there under Manual, Battery would go on
+# throttling until the phone is as cool as at rest.
+_release_after_trip() {  # the manual point
+  [ -n "$_to_trip" ] && [ "$_to_x" = "$((_to_trip - 4))" ] || return 0
+  _to_n="$(_cfg_val sustained_temp_exit "$SHIPPED" 2>/dev/null)"
+  if _between "$_to_n" "$_to_x" "$(($1 - 1))"; then _stage_one "$_to_f" sustained_temp_exit "$_to_n"; fi
+}
+
 # Who owns the throttling point follows from the mode, so it is settled here, in the same
 # transaction, for every caller (a tap, a reset, a restored file) instead of by each of them.
 # Manual: the chosen number outranks the profile presets and nothing walks it up. Stock and
@@ -531,6 +540,12 @@ _settle_thermal_owner() {
   _to_file="$STATE/thermal_manual_point"
   _to_mode="$(_cfg_val sustained_temp_mode "$_to_f")"
   _to_was="$(_cfg_val sustained_temp_mode "$CONF")"
+  # The trip point the phone itself publishes, read at boot; empty when it has none.
+  _to_trip=""
+  if grep -q '^SOURCE=passive_trip_point$' "$STATE/thermal_stock" 2>/dev/null; then
+    _to_trip="$(sed -n 's/^STOCK_THERMAL=//p' "$STATE/thermal_stock" 2>/dev/null | head -n 1 | tr -dc '0-9')"
+  fi
+  _to_x="$(_cfg_val sustained_temp_exit "$_to_f")"
   case " $_changed " in
     *" sustained_temp_user_override "*) ;;
     *) _to_ovr=0; [ "$_to_mode" = manual ] && _to_ovr=1
@@ -539,30 +554,32 @@ _settle_thermal_owner() {
   case " $_changed " in
     *" sustained_temp_enter "*)
       # A named number is the new truth: kept for Manual, forgotten after a reset.
-      if [ "$_to_mode" = manual ]; then _to_keep="$(_cfg_val sustained_temp_enter "$_to_f")"; else _to_keep=none; fi
+      if [ "$_to_mode" = manual ]; then _to_keep="$(_cfg_val sustained_temp_enter "$_to_f")"; _release_after_trip "$_to_keep"; else _to_keep=none; fi
       return 0 ;;
   esac
   if [ "$_to_mode" = manual ]; then
     _to_enter="$(_cfg_val sustained_temp_enter "$_to_f")"
     if [ "$_to_was" != manual ] && [ -r "$_to_file" ]; then
       _to_n="$(head -n 1 "$_to_file" 2>/dev/null | tr -dc '0-9')"
-      _to_x="$(_cfg_val sustained_temp_exit "$_to_f")"
       _between "$_to_n" "$((${_to_x:-52} + 1))" 70 && _to_enter="$_to_n"
     fi
     _to_ceil="$_to_enter"
     _to_keep="$_to_enter"
+    _release_after_trip "$_to_enter"
   else
-    [ "$_to_was" = manual ] && _to_keep="$(_cfg_val sustained_temp_enter "$CONF")"
     _to_enter="$(_cfg_val sustained_temp_enter "$SHIPPED" 2>/dev/null)"
     _to_ceil="$(_cfg_val sustained_temp_ceiling "$SHIPPED" 2>/dev/null)"
     [ -n "$_to_enter" ] || _to_enter=65
     [ -n "$_to_ceil" ] || _to_ceil=68
-    # A trip point the phone itself publishes (read at boot) can only lower the preset. The
-    # release temperature moves with it, or the pair would be refused as a whole.
-    if grep -q '^SOURCE=passive_trip_point$' "$STATE/thermal_stock" 2>/dev/null; then
-      _to_n="$(sed -n 's/^STOCK_THERMAL=//p' "$STATE/thermal_stock" 2>/dev/null | head -n 1 | tr -dc '0-9')"
-      _between "$_to_n" 40 "$_to_enter" && _to_enter="$_to_n"
-      _to_x="$(_cfg_val sustained_temp_exit "$_to_f")"
+    # Older builds left the number in place when Manual was given up: that one is kept too.
+    _to_n="$(_cfg_val sustained_temp_enter "$CONF")"
+    if [ "$_to_was" = manual ] || { [ -z "$_to_trip" ] && [ "$_to_n" != "$_to_enter" ] && [ ! -e "$_to_file" ]; }; then
+      _to_keep="$_to_n"
+    fi
+    # The phone's own trip point can only lower the preset. The release temperature moves with
+    # it, or the pair would be refused as a whole.
+    if [ -n "$_to_trip" ]; then
+      _between "$_to_trip" 40 "$_to_enter" && _to_enter="$_to_trip"
       if [ "${_to_x:-0}" -gt "$((_to_enter - 4))" ] 2>/dev/null; then
         _stage_one "$_to_f" sustained_temp_exit "$((_to_enter - 4))"
       fi

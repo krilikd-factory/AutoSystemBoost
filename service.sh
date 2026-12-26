@@ -1469,6 +1469,17 @@ asb_thermal_mode_apply() {
   _ts_source="$(grep -E '^SOURCE=' /data/adb/asb/thermal_stock 2>/dev/null \
                | head -1 | sed 's/.*=//' | tr -d ' \r')"
   if [ "$_ts_source" != "passive_trip_point" ]; then
+    # Stock caps every profile at the stored point. A number an older build left behind when
+    # Manual was given up is not this phone's trip, and must not hold Performance down.
+    if [ "$_tm" = stock ] && [ -f "$MODDIR/runtime/asb_config_safe.sh" ]; then
+      _tm_pt="$(sed -n 's/^[[:space:]]*sustained_temp_enter=\([0-9]*\).*/\1/p' "$MODDIR/config/governor.conf" 2>/dev/null | head -n 1)"
+      _tm_def="$(sed -n 's/^[[:space:]]*sustained_temp_enter=\([0-9]*\).*/\1/p' "$MODDIR/config/governor.conf.shipped" 2>/dev/null | head -n 1)"
+      if [ -n "$_tm_def" ] && [ "$_tm_pt" != "$_tm_def" ]; then
+        _tm_res="$(sh "$MODDIR/runtime/asb_config_safe.sh" thermal-point 2>&1)"
+        asb_log "thermal mode=stock: a leftover point ${_tm_pt:-?}C handed back to the profiles (${_tm_res:-?})"
+        return 0
+      fi
+    fi
     asb_log "thermal mode=$_tm: no passive stock trip (${_ts_source:-unknown}); leaving configured point unchanged"
     return 0
   fi
