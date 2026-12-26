@@ -7493,13 +7493,13 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportScreenOffSleep logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
-    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
+    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportPhaseCoarse logReportChargeHealth logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
-    logReportKpiName logReportKpiValue logReportKpiQuality logReportKpiSec logReportGoalRow logReportBlindNote logReportSettingsSec logReportEpochWhen logReportEpochBar logReportTevSec logReportTimelineSec logReportSummaryText lrPrivacyOn; do
+    logReportKpiName logReportKpiValue logReportKpiQuality logReportKpiSec logReportGoalRow logReportBlindNote logReportSettingsSec logReportEpochWhen logReportEpochBar logReportTevSec logReportTimelineText logReportTimelineSec logReportSummaryText lrPrivacyOn; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   # eternal log plan VL2-VL5: the KPI table, the epoch bar and the settings verdicts.
@@ -8482,6 +8482,50 @@ chk(cap && cap.owner === 'asb' && cap.send && cap.state === 'problem' && cap.cv.
 chk(cdx.some(x => x.cause === 'lr_dx_screen_unknown' && x.owner === 'asb' && x.send), 'unexplained screen-on drain asks for the log');
 chk(!cdx.some(x => x.cause === 'lr_dx_smooth_ok'), 'a 7.5% day is never called smooth because the ceilings explain it');
 chk(cdx.some(x => x.cause === 'lr_dx_idle_good' && x.state === 'good'), 'a good idle says so');
+/* Idle is judged by the pieces of half an hour and longer when the digest rated them: the
+   percent steps over every screen-off minute book the minutes after each screen-off as idle. */
+{
+  const idleDay = function (rows) { return parseLogReport(['meta\telapsed_min=700\ttarget_h=24\trunning=0\tprofile=smart',
+    'scr\ton_pctph=8.0\toff_pctph=1.8\ton_min=200\toff_min=360\tidle_pctph=1.8\tidle_min=360\tmusic_min=0',
+    'night\tdur_min=280\tdrop=4\tpctph=0.8\tawake=12'].concat(rows).join('\n')); };
+  const lead = function (d) { return logReportBrief(d, logReportAnalyze(d), true).map(l => l.text).join('\n'); };
+  const badText = I18N[ASB_LANG].lr_brief_idle_bad.split('{pct}')[1].replace(/%\//g, '%/\u2060');
+  const idle = function (d) { return logReportDiagnose(d).find(x => x.area === 'idle'); };
+  const quiet = ['idleq\tmin=240\tdrop=2.40\tpieces=1\tlongest_min=240\tcc_s=14400\tcc_mah=160.0',
+    'ccsum\tall_s=30000\tall_mah=2000.0\tall_pts=40\tuse_s=9000\tuse_mah=1500.0\tmedia_s=0\tmedia_mah=0.0\tidle_s=21600\tidle_mah=460.0',
+    'kpi\tid=idle\tv=0.6\tunit=pctph\twin_min=240\tq=ok\twhy=-\tma=40\tmw=160\tsrc=counter\tn=1\tpct_v=0.6',
+    'kpinorm\tid=idle\tn=10\tlo=1.0\tmed=1.4\thi=2.2'];
+  const dq = idleDay(quiet), iq = idle(dq);
+  chk(lead(dq).indexOf(badText) < 0 && lead(dq).indexOf(logReportT('lr_brief_idle_split', '', iq.cv).replace(/%\//g, '%/\u2060')) >= 0, 'a phone that rests at 0.6 %/h is not told its idle is a lot: ' + lead(dq));
+  chk(iq.state === 'normal' && iq.cause === 'lr_brief_idle_split' && iq.cv.pct === '0.6' && iq.cv.dur === logReportDur(240) && iq.cv.tdur === logReportDur(120) && iq.cv.rate === '150 ' + T('lr_unit_ma', 'mA'),
+    'the split names the long rest and the current of the rest of the screen-off time: ' + JSON.stringify(iq));
+  chk(!logReportWinWarn(dq, 'idle', { rate: 1.8, min: 360 }), 'the all-minutes window carries a mark the verdict does not share');
+  dq.diagnosis = logReportDiagnose(dq);
+  chk(!logReportWatch(dq, logReportAnalyze(dq)).some(w => w.rule === 'idle_verdict_vs_kpi'), 'the watchdog sees no idle contradiction');
+  dq.diagnosis = [{ area: 'idle', state: 'problem' }];
+  chk(logReportWatch(dq, logReportAnalyze(dq)).some(w => w.rule === 'idle_verdict_vs_kpi'), 'an idle problem beside a good key figure is caught');
+  const steps = idle(idleDay([quiet[0], quiet[2].replace('src=counter', 'src=phases')]));
+  chk(steps.cause === 'lr_brief_idle_split' && steps.cv.rate === '4.2' + T('lr_per_hour', '%/h'), 'without the charge counter the split is in percent: ' + JSON.stringify(steps));
+  /* A long rest that is bad itself stays flagged, over the model's range or over a low one. */
+  const dbad = idleDay(quiet.map(r => r.replace('v=0.6', 'v=2.8')));
+  chk(idle(dbad).state === 'problem' && idle(dbad).cv.pct === '2.8' && lead(dbad).indexOf(badText) >= 0, 'a bad long rest is still a problem: ' + lead(dbad));
+  const dlow = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.2').replace(/lo=.*/, 'lo=0.3\tmed=0.5\thi=0.7')));
+  chk(idle(dlow).state === 'problem' && lead(dlow).indexOf(badText) >= 0, 'twice the usual idle of the model is still a problem');
+  const dmid = idleDay(quiet.map(r => r.replace('v=0.6', 'v=1.7')));
+  chk(idle(dmid).state === 'normal' && lead(dmid).indexOf(badText) < 0, 'an idle rate usual for the model is no problem: ' + JSON.stringify(idle(dmid)));
+  /* Two hours of rest without one percent step read 0.0: that is no reason to fall back on the
+     steps of the short pauses; without a contradiction the old figure stays. */
+  const zero = quiet[2].replace('v=0.6', 'v=0.0').replace('src=counter', 'src=phases'), dz = idleDay([quiet[0], zero]);
+  chk(idle(dz).cause === 'lr_brief_idle_split' && idle(dz).state === 'normal' && idle(dz).cv.rate === '5.4' + T('lr_per_hour', '%/h') && lead(dz).indexOf(badText) < 0 &&
+    lead(dz).indexOf(logReportT('lr_brief_idle_split', '', idle(dz).cv).replace(/%\//g, '%/\u2060')) >= 0, 'a long rest without a percent step is not a bad idle: ' + lead(dz));
+  dz.diagnosis = [{ area: 'idle', state: 'problem' }];
+  chk(logReportWatch(dz, logReportAnalyze(dz)).some(w => w.rule === 'idle_verdict_vs_kpi'), 'the watchdog reads a key figure of 0.0 too');
+  const dz2 = idleDay([quiet[0], zero, 'scr\ton_pctph=8.0\toff_pctph=0.8\ton_min=200\toff_min=360\tidle_pctph=0.8\tidle_min=360\tmusic_min=0']);
+  chk(idle(dz2).cause === 'lr_dx_idle_good' && idle(dz2).cv.pct === '0.8', 'a rest of 0.0 in a quiet day keeps the measured figure: ' + JSON.stringify(idle(dz2)));
+  /* No piece of half an hour: the old figure, as before. */
+  const dold = idleDay(['kpi\tid=idle\tv=-\tunit=pctph\twin_min=360\tq=none\twhy=idle_pieces_short\tma=-\tmw=-\tsrc=-\tn=0']);
+  chk(idle(dold).state === 'problem' && idle(dold).cv.pct === '1.8' && lead(dold).indexOf(badText) >= 0, 'without a rated piece the old figure stays');
+}
 chk(cdx[0].state === 'problem' && cdx[cdx.length - 1].state === 'good', 'problems first, healthy last');
 capDay.sections.nightd = { cpu_t:'45', skin_t:'38' };
 capDay.sections.doze = { night_min:'300', night_light:'23', night_deep:'61' };
@@ -8813,6 +8857,74 @@ const costTile = function (dc) {
 };
 chk(costTile(dcostN(busyCost, usualCost)) === 'mid', 'the tile of a governor cost above the model norm is amber');
 chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same cost keeps a green tile');
+/* Sleep without a two-hour quiet chain is rated by the kernel's time asleep over the screen-off
+   minutes on battery; a quiet chain keeps the verdict, and a short window gives none. */
+{
+  const sleepDay = function (rows) { return parseLogReport(['meta\telapsed_min=600\ttarget_h=24\trunning=0\tprofile=smart',
+    'cover\ton_min=300\toff_min=300\ton_pct=50'].concat(rows).join('\n')); };
+  const pair = function (awake, wakes, win, q) { return ['kpi\tid=sleep_wakes\tv=' + wakes + '\tunit=per_h_off\twin_min=' + win + '\tq=' + q + '\twhy=-\tma=-\tmw=-\tsrc=kstate\tn=900',
+    'kpi\tid=sleep_awake\tv=' + awake + '\tunit=pct\twin_min=' + win + '\tq=' + q + '\twhy=-\tma=-\tmw=-\tsrc=kstate\tn=-']; };
+  const vd = function (d) { return logReportAnalyze(d).verdicts.find(function (v) { return v.domain === 'deep_sleep'; }); };
+  const chain = function (min, awake) { return 'night\tdur_min=' + min + '\tdrop=2\tpctph=0.8\tawake=' + awake; };
+  const sA = sleepDay([chain(80, 20)].concat(pair(35, 260, 220, 'ok'))), vA = vd(sA);
+  chk(vA.state === 'normal' && vA.metric === '65%' && vA.reason === 'screen_off_kernel_time', 'an ordinary day of pauses rates the sleep as usual: ' + JSON.stringify(vA));
+  const tA = logReportAnalysisT(vA.detail_key, vA.vars);
+  chk(tA.indexOf('35') >= 0 && tA.indexOf('260') >= 0 && tA.indexOf(logReportDur(220)) >= 0 && !/\{[a-z]+\}/.test(tA), 'the sleep rating names its window and wake-ups: ' + tA);
+  chk(vd(sleepDay(pair(85, 40, 220, 'ok'))).state === 'problem', 'a phone awake 85 % of the screen-off time is a problem');
+  chk(vd(sleepDay(pair(15, 40, 220, 'ok'))).state === 'good', 'a phone asleep 85 % of the screen-off time is good');
+  chk(vd(sleepDay(['scr\ton_pctph=8.0\toff_pctph=2.0\ton_min=300\toff_min=300\tidle_pctph=1.0\tidle_min=200\tmusic_min=100'].concat(pair(67, 90, 300, 'ok')))).state === 'normal',
+    'music with the screen off keeps the CPU awake on purpose and is no sleep problem');
+  const vM = vd(sleepDay(['scr\ton_pctph=8.0\toff_pctph=2.0\ton_min=300\toff_min=300\tidle_pctph=1.0\tidle_min=100\tmusic_min=200'].concat(pair(70, 90, 300, 'ok')))),
+    tM = logReportAnalysisT(vM.detail_key, vM.vars);
+  chk(vM.state === 'good' && vM.metric === '90%' && tM.indexOf('70') < 0 && tM.indexOf(logReportDur(200)) >= 0 && tM.indexOf(logReportDur(100)) >= 0 && !/\{[a-z]+\}/.test(tM),
+    'a rating without the playback shows the figures it was made from: ' + JSON.stringify(vM) + ' ' + tM);
+  chk(vd(sleepDay([chain(450, 5)].concat(pair(25, 90, 700, 'ok')))).reason === 'longest_idle_chain', 'a two-hour quiet chain keeps the verdict');
+  chk(vd(sleepDay(pair(85, 40, 20, 'short'))).state === 'unknown' && vd(sleepDay(pair(85, 40, 45, 'ok'))).state === 'unknown', 'under an hour of screen-off time gives no rating');
+  const keep = window._asbLogReportNowKpis;
+  const rowsOf = function (d) { return logReportKpiSec(d).children.find(function (c) { return c.className === 'lgr-kfs'; }).children.map(allText).join('\n'); };
+  const rA = rowsOf(sA);
+  chk(rA.indexOf(T('lr_kpin_sleep_wakes')) >= 0 && rA.indexOf('260/' + (ASB_LANG === 'ru' ? 'ч' : 'h')) >= 0 && rA.indexOf(T('lr_kpin_sleep_awake')) >= 0 && /35%/.test(rA), 'both sleep figures are rows with units: ' + rA);
+  chk(rowsOf(sleepDay([pair(35, 260, 220, 'ok')[0], 'kpi\tid=sleep_awake\tv=-\tunit=pct\twin_min=220\tq=none\twhy=no_sleep_time\tma=-\tmw=-\tsrc=-\tn=-'])).indexOf(T('lr_kpin_sleep_awake')) < 0, 'a phone without the kernel sleep time gets no empty awake row');
+  window._asbLogReportNowKpis = keep;
+  const mwRow = 'mwake\tn=80\tnights=20\tper_night=4\ttypical_s=40';
+  chk(!dashTiles([mwRow, 'scr\ton_pctph=8.0\toff_pctph=0\ton_min=350\toff_min=6']).by.wake, 'a day with six minutes of screen off shows no night wake-ups');
+  const mwT = dashTiles([mwRow, 'scr\ton_pctph=8.0\toff_pctph=1.0\ton_min=200\toff_min=300']).by.wake;
+  chk(mwT && mwT._kpiSub.indexOf(logReportT('lr_kpi_wake_n', '', { n: '20' })) >= 0, 'the learned night wake-ups are named as a long-term average: ' + (mwT && mwT._kpiSub));
+}
+/* A phase of a few minutes is one percent step, 0 or 30 %/h at random: the bar and the table show
+   the counter's current instead of a rate, and minutes left out of the phases stay in the total. */
+{
+  const phDay = function (ma) { return parseLogReport(['meta\telapsed_min=200', 'drain\tpctph=5.4\ttotal_drop=18\thours=3.3\tma=300\tsegments=1',
+    'scr\ton_pctph=6.0\toff_pctph=2.0\ton_min=150\toff_min=48', 'phase\tname=active\tmin=140\tdrop=16\tpctph=6.9' + (ma ? '\tma=350' : ''),
+    'phase\tname=idle\tmin=6\tdrop=1\tpctph=10.0' + (ma ? '\tma=260' : ''), 'phase\tname=post_wake\tmin=9\tdrop=0\tpctph=0.0' + (ma ? '\tma=400' : ''), ''].join('\n')); };
+  const perH = T('lr_per_hour', '%/h'), mA = T('lr_unit_ma', 'mA');
+  const bar = function (d) { const f = function (e) { if (e._bar && e._bar.title === T('lr_dash_where')) return e; for (const c of e.children) { const h = f(c); if (h) return h; } return null; };
+    return asbPageBarText(f(logReportDashboard(d))._bar); };
+  const withMa = bar(phDay(true)), noMa = bar(phDay(false));
+  chk(withMa[0].indexOf('−18%') > 0 && withMa.length === 4 && withMa[3].indexOf(T('lr_dash_other')) >= 0 && /−1%$/.test(withMa[3]), 'the parts add up to the capture total: ' + withMa.join(' | '));
+  chk(/−16% · .* · 350 /.test(withMa[1]) && withMa[2].endsWith(' · 260 ' + mA), 'phases carry their current: ' + withMa.join(' | '));
+  chk(withMa.concat(noMa).join('\n').indexOf('10' + perH) < 0 && noMa[1].endsWith('6.9' + perH) && noMa[2].endsWith('−1% · ' + logReportDur(6)), 'a six-minute phase shows no percent rate: ' + noMa.join(' | '));
+  chk(logReportKpiDetail('drain', phDay(true)).list.length === 1, 'the fastest phases leave out a phase of one step');
+  const cellOf = function (d) { logReportRender(d); const f = function (e) { if (e.id === 'lgr-phases') return e; for (const c of e.children) { const h = f(c); if (h) return h; } return null; };
+    return allText(f(reportBody)).replace(/\u00a0/g, ' '); };
+  const tb = cellOf(phDay(true));
+  chk(tb.indexOf('−1% · 260 ' + mA) >= 0 && tb.indexOf('0% · 400 ' + mA) >= 0 && tb.indexOf('10.0%/') < 0, 'the phase table names the currents: ' + tb);
+  chk(cellOf(phDay(false)).indexOf(mA) < 0, 'a digest without currents keeps the percent cells');
+}
+/* Time on the charger: minutes at 100 %, temperature and cycles replace the recorder's raw types;
+   the night limit is named only for a long stretch at full in a capture that ran without it. */
+{
+  const chg = function (run, limit, extra) { return logReportChargeHealth(parseLogReport('meta\telapsed_min=600\nchgh\tmin=570\tfull_min=' + run + '\trun_min=' + run +
+    (extra || '\tpeak_c=42.0\thot_min=12\tcycles=300') + '\tlimit=' + limit + '\n').sections.chgh); };
+  const set = Tcfg('night_charge_enable', 'name', 'Night Charge Limit'), long = chg(300, '0');
+  chk(long.length === 2 && allText(long[1]).indexOf(set) >= 0 && allText(long[1]).indexOf(logReportDur(300)) >= 0, 'hours at 100 % without the limit name the switch: ' + long.map(allText).join(' | '));
+  chk(allText(long[0]).indexOf('42.0 °C') > 0 && allText(long[0]).indexOf('300') > 0 && allText(long[0]).indexOf(logReportDur(12)) > 0 && !/\{[a-z]+\}/.test(long.map(allText).join('')), 'temperature, hot minutes and cycles are one row: ' + allText(long[0]));
+  chk(allText(chg(300, '1')[0]).split(logReportDur(300)).length === 2 && allText(logReportChargeHealth({ full_min: '90', run_min: '50' })[0]).indexOf(logReportDur(50)) > 0, 'the longest stretch is named only when it is not all of it');
+  chk(chg(300, '1').length === 1 && chg(300, '-').length === 1 && chg(40, '0').length === 1, 'the limit on, not recorded or a short stretch gives no note');
+  chk(!/°C|\d+ *\/|lr_/.test(allText(chg(300, '1', '\tpeak_c=-\thot_min=-\tcycles=-')[0])), 'readings the phone does not give are left out');
+  const page = function (rows) { logReportRender(parseLogReport(['meta\telapsed_min=600', 'drain\tpctph=5.0\ttotal_drop=20\thours=4', 'charge\ttypes=Fast(17) N/A(197)', 'chg\tmin=570\tgain=60\tsess=2'].concat(rows, '').join('\n'))); return allText(reportBody); };
+  chk(page(['chgh\tmin=570\tfull_min=90\trun_min=90\tpeak_c=36.0\thot_min=0\tcycles=100\tlimit=0']).indexOf('N/A(197)') < 0 && page([]).indexOf('N/A(197)') >= 0, 'the raw charge types stay only in a digest without the health row');
+}
 /* A charge counter that disagrees with the capacity is said under the key figures, with the
    size and the direction of the gap; a counter that agrees, or too few points, says nothing. */
 const ccNotes = function (cc) {
@@ -8892,7 +9004,7 @@ root = pathlib.Path(sys.argv[1])
 KEYS = ['lr_menu','lr_refresh','lr_loading','lr_none_title','lr_none_body','lr_failed',
         'lr_running','lr_running_open','lr_done','lr_early','lr_sec_drain','lr_overall','lr_temp_surf',
         'lr_screen_on','lr_screen_off','lr_night','lr_idle','lr_radio','lr_sec_wake',
-        'lr_wake_none','lr_sec_crash','lr_crash_none','lr_crash_n','lr_crash_latest',
+        'lr_wake_none','lr_wake_none_short','lr_sec_crash','lr_crash_none','lr_crash_n','lr_crash_latest',
         'lr_crash_asb','lr_sysui','lr_sec_thermal','lr_clamp_none',
         'lr_clamp_some','lr_sec_tips','lr_tip_ok','lr_tip_night','lr_tip_awake',
         'lr_tip_crash','lr_tip_crashes','lr_tip_app','lr_tip_app_kept','lr_min','lr_secs','lr_h','lr_per_hour',
@@ -8934,7 +9046,7 @@ KEYS += ['lr_sec_summary','lr_sec_causes','lr_sec_actions','lr_sec_observations'
          'lr_scenario_screen_on_light','lr_scenario_mixed','lr_kind_fact','lr_kind_hypothesis',
          'lr_sum_drain_on','lr_sum_drain_night','lr_sum_drain_off','lr_sum_need_time',
          'lr_sum_thermal_detail','lr_sum_thermal_detail_skin','lr_sum_no_sensor','lr_sum_smooth_detail','lr_sum_need_frames',
-         'lr_sum_sleep_detail','lr_sum_need_night','lr_sum_asb_crash','lr_sum_asb_cost',
+         'lr_sum_sleep_detail','lr_sum_sleep_off_detail','lr_sum_sleep_off_music','lr_sum_need_night','lr_sum_asb_crash','lr_sum_asb_cost',
          'lr_sum_asb_unknown','lr_quality_short','lr_quality_full',
          'lr_chain_asb_crash','lr_chain_heat','lr_chain_aod','lr_chain_radio','lr_chain_holder',
          'lr_chain_alarm','lr_chain_hold','lr_chain_wakegap','lr_chain_wake','lr_chain_audio',
@@ -8978,7 +9090,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_tip_awake_aod': ['{awake}', '{dur}', '{lit}', '{of}'], 'lr_tip_sradio': ['{mib}', '{set}'], 'zy_auto_current': ['%s']}
 PH.update({'lr_sum_drain_on':['{min}'], 'lr_sum_drain_night':['{min}','{deep}'],
       'lr_sum_drain_off':['{min}'], 'lr_sum_thermal_detail':['{warm}','{clamps}'], 'lr_sum_thermal_detail_skin':['{warm}','{skin}','{clamps}'],
-      'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'],
+      'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'], 'lr_sum_sleep_off_detail':['{awake}','{min}','{wakes}'], 'lr_sum_sleep_off_music':['{awake}','{min}','{music}','{wakes}'],
       'lr_sum_asb_cost':['{ms}','{per}'], 'lr_quality_short':['{min}'],
       'lr_chain_asb_crash':['{n}'], 'lr_chain_heat':['{min}','{clamps}','{owner}','{phase}'],
       'lr_chain_aod':['{awake}','{lit}','{of}'], 'lr_chain_radio':['{awake}','{mib}'],
@@ -9022,13 +9134,13 @@ PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], '
       'lr_dx_fix_heat_set':['{set}'], 'lr_dx_heat_some':['{min}','{cpu}'], 'lr_dx_heat_ok':['{cpu}'], 'lr_dx_also_clamps':['{n}'],
       'lr_dx_asb_crash':['{n}'], 'lr_dx_asb_cost':['{ms}','{per}'], 'lr_dx_asb_ok':['{ms}','{per}'], 'lr_dx_asb_norm':['{ms}','{lo}','{hi}','{per}','{wakes}'], 'lr_dx_sysui_inj':['{n}','{m}','{pkg}'],
       'lr_dx_fix_inj':['{pkg}'], 'lr_dx_crashes':['{n}'], 'lr_dx_gauge':['{x}'], 'lr_dx_short':['{min}']})
-KEYS += ['lr_sec_brief','lr_brief_drain','lr_brief_drain_short','lr_brief_split','lr_brief_idle_bad','lr_brief_idle_ok',
+KEYS += ['lr_sec_brief','lr_brief_drain','lr_brief_drain_short','lr_brief_split','lr_brief_idle_bad','lr_brief_idle_ok','lr_brief_idle_split',
          'lr_brief_cause','lr_brief_cause_radio','lr_brief_cause_none','lr_brief_night_hot','lr_brief_smooth_ok',
          'lr_brief_smooth_mid','lr_brief_smooth_bad','lr_brief_sysui_net','lr_brief_heat','lr_brief_heat_ok','lr_brief_next',
          'lr_auth_contacts','lr_auth_calendar','lr_hold_sync','lr_hold_worker','lr_hold_job','lr_hold_alarm','lr_wl_live_note',
          'lr_tip_awake_sync','lr_tip_awake_worker','lr_tip_sync_loop','lr_tip_worker','lr_chain_sync']
 PH.update({'lr_brief_drain':['{drop}','{h}','{pct}','{est}'], 'lr_brief_drain_short':['{drop}','{h}','{pct}'],
-      'lr_brief_split':['{on}','{onr}','{off}','{offr}'], 'lr_brief_idle_bad':['{pct}'],
+      'lr_brief_split':['{on}','{onr}','{off}','{offr}'], 'lr_brief_idle_bad':['{pct}'], 'lr_brief_idle_split':['{dur}','{pct}','{tdur}','{rate}'],
       'lr_brief_cause':['{awake}','{who}','{pct}'], 'lr_brief_cause_radio':['{awake}','{mib}'], 'lr_brief_cause_none':['{awake}'],
       'lr_brief_night_hot':['{cpu}'], 'lr_brief_smooth_ok':['{pct}'], 'lr_brief_smooth_mid':['{pct}'], 'lr_brief_smooth_bad':['{pct}'],
       'lr_brief_heat':['{min}','{cpu}'], 'lr_brief_heat_ok':['{cpu}'], 'lr_hold_sync':['{what}'], 'lr_hold_worker':['{name}'],
@@ -9528,6 +9640,11 @@ for AWKN in mawk original-awk busybox; do
     # pieces and the charger do not. 25 mA = 0.5 %/h by the counter, 0.0 by percent steps.
     [ "$(line idleq)" = "$(printf 'idleq\tmin=80\tdrop=0.00\tpieces=1\tlongest_min=80\tcc_s=4800\tcc_mah=33.3')" ] || fail "$AWKN/$SHL: idle pieces: $(line idleq)"
     case "$(kp idle)" in *"$(printf '\tv=0.5\tunit=pctph\twin_min=80\tq=ok\twhy=-\tma=25\tmw=100\tsrc=counter\tn=1\tpct_v=0.0')") ;; *) fail "$AWKN/$SHL: idle by the counter: $(kp idle)" ;; esac
+    # The phases carry the counter's current: 900 mAh in 2 h of use, 100 mAh in 100 min of idle;
+    # the charger has none.
+    printf '%s\n' "$out" | grep -q "^phase	name=active	min=120	drop=18	pctph=9.0	ma=450$" || fail "$AWKN/$SHL: current of a phase: $(line phase)"
+    printf '%s\n' "$out" | grep -q "^phase	name=idle	min=100	drop=2	pctph=1.2	ma=60$" || fail "$AWKN/$SHL: current of the idle phase: $(line phase)"
+    printf '%s\n' "$out" | grep "^phase	name=charging_idle	" | grep -q 'ma=' && fail "$AWKN/$SHL: the charger got a drain current: $(line phase)"
     # 6. Sleep: the charger hour is left out - 120 suspends in 3600 s, 600 of 3600 s awake.
     [ "$(line sleepb)" = "$(printf 'sleepb\toff_s=3600\tok=120\tsleep_s=3000\tawake_s=600\tchg_s=3600')" ] || fail "$AWKN/$SHL: screen-off rows on battery: $(line sleepb)"
     case "$(kp sleep_wakes)" in *"$(printf '\tv=120\tunit=per_h_off\twin_min=60\tq=ok\twhy=-\t')"*"$(printf '\tsrc=kstate\tn=120')") ;; *) fail "$AWKN/$SHL: sleep wakes: $(kp sleep_wakes)" ;; esac
@@ -9548,6 +9665,35 @@ for AWKN in mawk original-awk busybox; do
   done
 done
 [ "$n" -ge 2 ] || fail "fewer than two awk/shell pairs ran"
+# A six-minute phase of one percent step still has its current; one whose current came from the
+# samples, whose counter covers half of it, or that ended higher than it began, has none.
+CAP2="$T/asb_log_full_day_2"; mkdir -p "$CAP2"
+{ printf '#phase\tstart\tend\tstart_pct\tend_pct\n'
+  row active $((S0)) $((S0 + 3600)) 90 84 100 300 sampled
+  row idle $((S0 + 3600)) $((S0 + 3960)) 84 83 90 260 cc
+  row post_wake $((S0 + 3960)) $((S0 + 4560)) 83 83 100 400 cc
+  row post_wake $((S0 + 4560)) $((S0 + 5160)) 83 82 100 400 soc
+  row gap $((S0 + 5160)) $((S0 + 5400)) 82 85 100 500 cc; } > "$CAP2/phase_ledger.tsv"
+out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP2" 2>&1 | grep '^phase	')"
+[ "$out" = "$(printf 'phase\tname=active\tmin=60\tdrop=6\tpctph=6.0\nphase\tname=post_wake\tmin=20\tdrop=1\tpctph=3.0\nphase\tname=idle\tmin=6\tdrop=1\tpctph=10.0\tma=260\nphase\tname=gap\tmin=4\tdrop=-3\tpctph=0.0')" ] || fail "phase currents of a short capture: $out"
+# Charge health: 10 minutes to 100 %, half an hour full at 42.0 C at the peak, and after a hole of
+# two hours another 5 minutes. The last row before the hole opens no interval.
+ct() { printf '%s|d|%s|%s|x|1|?|%s|0|4000000|%s|1|5000000|?|?|?|Good|%s|?|S|smart\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+mkct() { # $1 = temperature column of every full row, $2 = cycle column
+  echo 'epoch|datetime|status|charge_type|usb_type|online_usb|online_wl|bat_pct|bat_mA|bat_uV|bat_dC|chg_counter_uAh|chg_full_uAh|icl_uA|ccc_max_uA|vbus_uV|health|cycles|skin_c|fsm_state|profile'
+  i=0; while [ $i -lt 10 ]; do ct $((S0 + i * 60)) Charging Fast $((80 + i)) "$1" "$2"; i=$((i + 1)); done
+  while [ $i -le 40 ]; do ct $((S0 + i * 60)) Full N/A 100 "$1" "$2"; i=$((i + 1)); done
+  ct $((S0 + 9600)) Charging Fast 60 "$1" "$2"; ct $((S0 + 9900)) Charging Fast 70 "$1" "$2"; }
+dgh() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP2" 2>&1 | grep '^chgh	' || true; }
+mkct 420 300 > "$CAP2/charge_trace.txt"
+[ "$(dgh)" = "$(printf 'chgh\tmin=45\tfull_min=30\trun_min=30\tpeak_c=42.0\thot_min=45\tcycles=300\tlimit=-')" ] || fail "charge health: $(dgh)"
+printf 'governor\tdoze_level\tnight\n' > "$CAP2/settings_snapshot.tsv"
+mkct '?' '?' > "$CAP2/charge_trace.txt"
+[ "$(dgh)" = "$(printf 'chgh\tmin=45\tfull_min=30\trun_min=30\tpeak_c=-\thot_min=-\tcycles=-\tlimit=0')" ] || fail "charge health without a temperature: $(dgh)"
+printf 'governor\tnight_charge_enable\t1\n' >> "$CAP2/settings_snapshot.tsv"
+case "$(dgh)" in *"$(printf '\tlimit=1')") ;; *) fail "the night limit of the capture: $(dgh)" ;; esac
+head -n 1 "$CAP2/charge_trace.txt" > "$CAP2/ct"; mv "$CAP2/ct" "$CAP2/charge_trace.txt"
+[ -z "$(dgh)" ] || fail "a charge row without a charger: $(dgh)"
 # No snapshot pair reproduces the report's rate: no window, and no per-screen-on-hour figure
 # made of the whole capture's ratio. A report without "this capture" keeps the old figure.
 sed -i 's/^governor_cpu_ms=2050$/governor_cpu_ms=3050/' "$CAP/snapshot_$((S0 + 3600)).txt"
@@ -22612,7 +22758,7 @@ for (let i = 0; i < body.length; i++) {
   let j = i;
   const fn = /^(async )?function/.test(l), open = /[\[{(]\s*$/.test(l);
   if (fn || open) while (j < body.length && !/^[}\])]/.test(body[j])) j++;
-  else if (!/;\s*$/.test(l)) continue;
+  else while (j < body.length - 1 && !/;\s*(?:\/\/.*|\/\*.*\*\/\s*)?$/.test(body[j])) j++;
   try { vm.runInContext(body.slice(i, j + 1).join('\n').replace(/^(const|let) /, 'var '), ctx); } catch (e) {}
   i = j;
 }
@@ -22638,7 +22784,7 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
     const r = await render('ru', raw);
     chk(r.d.ok && r.saved.length > 5000, n + ' renders and saves');
     chk(!r.d._watch.length, n + ': the watchdog found ' + JSON.stringify(r.d._watch));
-    chk(/\nrwatch\tschema=1\trules=5\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
+    chk(/\nrwatch\tschema=1\trules=6\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
     chk(/\nrfired\treport_schema=1\tverdicts=([a-z_]+:[a-z]+,?)+\tactions=[a-z0-9_,]*\n/.test(r.saved), n + ': the fired verdicts and actions are appended (I13)');
     if (MODE === 'update') fs.writeFileSync(ref, r.saved);
     else if (!fs.existsSync(ref)) chk(false, 'no reference file for ' + n);
@@ -22657,6 +22803,35 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
       chk(!wide.length, n + ' ' + lang + ': a page line over 100 characters: ' + wide[0]);
     }
   }
+  /* A digest of the current format (synthetic): every key figure is one line of the file with the
+     mark of a figure above the model's range, the strip leaves numbers, no raw token of the
+     recorder is printed and a codec section without playback is not opened. */
+  const kp = (id, v, unit, q, x) => 'kpi\tid=' + id + '\tv=' + v + '\tunit=' + unit + '\twin_min=300\tq=' + q + '\twhy=-\tma=' + (x || '-') + '\tmw=-\tsrc=-\tn=-';
+  const t0 = Date.UTC(2026, 11, 5, 6, 0, 0) / 1000;
+  const cur0 = ['meta\telapsed_min=600\ttarget_h=24\trunning=0\tstarted=2026-12-05 08:00\tprofile=smart', 'meta2\tmodel=TEST1\tsoc=SM8850\trom=TESTBUILD\tmod=V67-test1',
+    'cover\ton_min=580\toff_min=20\ton_pct=97', 'scr\ton_pctph=6.0\toff_pctph=1.0\ton_min=580\toff_min=20\tidle_pctph=1.0\tidle_min=20\tmusic_min=0',
+    'drain\tpctph=5.0\ttotal_drop=50\thours=10\tma=300\tsegments=1', kp('night', '-', 'pctph', 'none'), kp('idle', '0.8', 'pctph', 'short', '50'), kp('screen_use', '6.0', 'pctph', 'ok', '350'),
+    kp('sleep_awake', '40', 'pct', 'ok'), kp('heat', '70', 'c', 'ok'), kp('asb_cost', '5000', 'ms_per_h', 'ok'), 'kpinorm\tid=asb_cost\tn=9\tlo=1000\tmed=2000\thi=3000', 'kpinorm\tid=screen_use\tn=9\tlo=5\tmed=7\thi=9',
+    'btcodec\trows=10\tboots=1\tbt_s=0\tlow_s=0\tlow_eps=0\tnowatch_s=0\tmism=0\tcodec=none\trate=-\tcaps=-\trearm_ok=0\trearm_wait=0\trearm_fail=0',
+    'stackx\tsnaps=4\tboots=1\tkrilikd=yes\tgate=4\tmode=unknown\tkz=absent\tnoinj=0\tcrash=0\tsafe=0\tsusp=0\tsid=k-1', 'zygisk\tcoverage=full\tstate=connected\tlaunch_events_delta=3']
+    .concat(Array.from({ length: 41 }, (_, i) => 'tl\tt=' + (t0 + i * 900) + '\ton=' + (i < 20 ? 100 : 50) + '\tpct=' + (90 - i) + '\tcpu=40\tchg=0\tph=active'), '');
+  for (const lang of Object.keys(I18N)) {
+    const x = await render(lang, cur0.join('\n')), L = I18N[lang], ls = pagePart(x.saved, lang).split('\n'), all = ls.join('\n'), txt = all.replace(/\n    +/g, ' ');
+    const kAt = txt.indexOf('== ' + L.lr_sec_kpi + ' =='), kSec = txt.slice(kAt, txt.indexOf('\n== ', kAt));
+    const line = id => kSec.split('\n').filter(l => l.indexOf('  ' + L['lr_kpin_' + id] + ': ') === 0);
+    ['night', 'idle', 'screen_use', 'sleep_awake', 'heat', 'asb_cost'].forEach(id => chk(line(id).length === 1, lang + ': the key figure ' + id + ' is not one line: ' + JSON.stringify(line(id))));
+    chk(/5000/.test(line('asb_cost')[0]) && /\(!\)$/.test(line('asb_cost')[0]) && !/\(!\)/.test(line('screen_use')[0] + line('idle')[0]), lang + ': only a figure above the range is marked: ' + line('asb_cost')[0] + ' / ' + line('idle')[0]);
+    const raw = ls.filter(l => /\babsent\b/.test(l) || (l.indexOf(L.lr_hdr_stack) === 0 || l.indexOf('  ' + L.lr_stx_mode) === 0) && /\bunknown\b/.test(l));
+    chk(!raw.length && all.indexOf('KriZygisk: ' + L.lr_stx_no) > 0, lang + ': a raw token of the recorder in the saved page: ' + raw.join(' | '));
+    chk(all.indexOf(L.lr_btc_play) < 0, lang + ': a codec section without playback');
+    const st = txt.slice(txt.indexOf('== ' + L.lr_sec_timeline + ' ==')).split('\n').slice(1, 4);
+    chk((st[0].match(/\d+%/g) || []).length === 6 && st[0].indexOf('90%') > 0 && st[0].indexOf('50%') > 0 && /100%/.test(st[1]) && st[2] === '', lang + ': the strip in the file: ' + st.join(' | '));
+    chk(all.indexOf(L.lr_wake_none) < 0 && txt.indexOf(L.lr_wake_none_short) > 0, lang + ': twenty minutes of screen off are called excellent');
+    const wide = ls.filter(l => Array.from(l).length > 100), left = /\{[a-z_]+\}|undefined|NaN/.exec(all);
+    chk(!wide.length && !left, lang + ': the current format breaks the page rules: ' + wide[0] + ' ' + left);
+  }
+  const played = pagePart((await render('ru', cur0.join('\n').replace('bt_s=0\t', 'bt_s=600\t'))).saved, 'ru');
+  chk(played.indexOf(I18N.ru.lr_btc_play) > 0 && played.indexOf(I18N.ru.lr_btc_now) < 0, 'ten minutes of playback keep the codec section, without a codec name nobody read');
   /* Stage 0 acceptance on the 04.12 night. */
   const night = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8')), np = pagePart(night.saved, 'ru'), R = I18N.ru;
   ['lr_kpi_drain', 'lr_kpi_on', 'lr_kpi_off', 'lr_kpi_night', 'lr_kpi_jank', 'lr_kpi_heat', 'lr_kpi_evo', 'lr_kpi_data', 'lr_kpi_asb', 'lr_kpi_wake'].forEach(k =>

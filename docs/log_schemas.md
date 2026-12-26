@@ -605,6 +605,10 @@ zygov    coverage and Governor counters as *_start, *_latest, *_delta (from the 
          blocks of before.txt / after.txt; no additional device read)
 cover    on_min, off_min, on_pct          (only with >= 10 min of battery_trace)
 drain    pctph, total_drop, hours, ma     (discharging phases only)
+phase    name, min, drop (signed), pctph, ma   (phases of 2 min or more, longest first; `ma` = the
+                                           phase's current by the charge counter, only when the
+                                           counter covered four fifths of it and the level did
+                                           not rise in it)
 night    dur_min, drop, pctph, awake      (longest idle/sleep chain >= 15 min)
 doze     off_min, light, deep (% of off_min), n, deep_n (stretches that reached deep Doze);
          night_min, night_light, night_deep over the night above (from doze_trace.tsv)
@@ -631,6 +635,10 @@ audio    spk_min, pctph, ma               (speaker playback, from the phase tabl
                                            header carries pct/h - never the sampled-
                                            current table, which reuses the column for mA)
 charge   types                            (e.g. "Fast(17) N/A(197)")
+chgh     min, full_min, run_min,          (from charge_trace.txt: minutes on the charger, at 100 %
+         peak_c, hot_min, cycles, limit    and the longest of them in one go; peak battery
+                                           temperature, minutes at 40 C or more, cycle count, the
+                                           night charge limit during the capture; `-` = not given)
 wifileave releases, out_of_range, no_internet, returned, failed, recovered
                                            (Wi-Fi Leave action counters from the report)
 smart    watching, testing, helped, nothelped, ctxlearn   (smooth| line of
@@ -649,7 +657,7 @@ error    no_capture                       (nothing found - the only failure line
 
 | Line | Keys | Meaning |
 |:--|:--|:--|
-| `rwatch` | `schema`, `rules`, `violations` | the contradiction watchdog (report plan I3) |
+| `rwatch` | `schema`, `rules`, `violations` | the contradiction watchdog (report plan I3): `good_vs_action`, `attention_count`, `trend_margin`, `phase_sum`, `screen_off_rate`, `idle_verdict_vs_kpi` |
 | `rwatchv` | `rule`, `detail` | one line per violation |
 | `rfired` | `report_schema`, `verdicts`, `actions` | report plan I13: the page's schema (1) and every verdict (`domain:state`, comma-separated) and priority action key it showed |
 | `applabel` | `pkg`, `label` | the app labels the manager gave, so a re-render off the phone names apps the same way |
@@ -758,7 +766,7 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | Tag | Keys | Meaning |
 |---|---|---|
 | `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates. |
-| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
+| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, sleep_wakes (successful suspends per screen-off hour on battery), sleep_awake (share of that time the CPU was awake, %), smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
 | `asbcoston` | `cpu_ms_onh on_min` | V67-test6: the governor's CPU time per screen-on hour. The clock-hour figure (`asb_cost`) also falls when the phone simply sleeps longer. |
 | `reccost` | `held_msh off_held_msh off_min ticks_h deferred` | The recorder's own wakelock in ms per hour of the capture, and with the screen off in ms per recorded screen-off hour (`off_min` is that window; `-` without one), samples per hour. |
 | `phys`, `physsum` | `rule a b`; `n rules` | Consistency checks between counters: drain_window, cover_sum, screen_counters, sleep_gt_off, phase_sum, temp_zero, current_zero. |

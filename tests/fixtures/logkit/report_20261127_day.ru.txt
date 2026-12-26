@@ -31,14 +31,14 @@ AutoSystemBoost - Отчёт вечного лога
   Пик CPU             60°C       15 мин выше 45 °C
   Мобильный интернет  1.1 ГБ     498 МБ при выключенном экране
   Регулятор ASB       1094 мс/ч  0.03% одного ядра
-  Ночные пробуждения  5.0 /ночь  обычно 22 с
+  Ночные пробуждения  5.0 /ночь  обычно 22 с · среднее за всё время, ночей: 1
 
   Куда ушёл заряд (−35%)
     Простой                           ████████████  −10% · 3 ч 44 мин · 2.7%/ч
     Сразу после пробуждения           ████████████  −10% · 1 ч 32 мин · 6.5%/ч
     Сон                               ███████       −6% · 6 ч 44 мин · 0.9%/ч
     Активное использование            ███████       −6% · 51 мин · 7%/ч
-    Музыка через динамик, экран вкл.  ██            −2% · 15 мин · 7.8%/ч
+    Музыка через динамик, экран вкл.  ██            −2% · 15 мин
     Прочее                            █             −1%
 
   Частота экрана:  120 Гц 28% · 263 мА   90 Гц 34% · 341 мА   60 Гц 38% · 207 мА
@@ -506,5 +506,5 @@ cfg	key=perf_ceiling_pct	value=100
 hist	started=2026-11-27 00:00	night=-	drain=14.5	jank=-	cpu=53	clamps=-	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test27	elapsed=31	on_pct=100	off_min=0	dm=3
 hist	started=2026-11-26 10:36	night=3.8	drain=8.4	jank=3.6	cpu=74	clamps=-	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test27	elapsed=217	on_pct=88	off_min=24	dm=3
 hist	started=2026-11-25 12:11	night=-	drain=36.5	jank=-	cpu=43	clamps=-	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test27	elapsed=15	on_pct=-	off_min=-	dm=3
-rwatch	schema=1	rules=5	violations=0
+rwatch	schema=1	rules=6	violations=0
 rfired	report_schema=1	verdicts=drain:good,thermal:normal,smoothness:normal,deep_sleep:good,asb:normal	actions=
