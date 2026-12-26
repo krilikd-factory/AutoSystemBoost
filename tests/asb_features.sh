@@ -8698,6 +8698,15 @@ grep -q '^global|settings_enable_monitor_phantom_procs|true$' "$T/set" || f "sto
 : > "$T/set"; rm -f "$T/baseline.txt"
 run strict; run stock
 grep -q 'settings_enable_monitor_phantom_procs' "$T/set" && f "stock left a key that was unset before ASB"
+# The report under Stock: a property another module set decides then, and the line says so.
+D="$ROOT/tools/asb_diag.sh"; cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+ph() {   # $1 setting, $2 property
+  { echo "NOTE() { echo \"\$1\"; }; cfg() { echo stock; }; settings() { echo '$1'; }; getprop() { echo '$2'; }"
+    sed -n '/^_phl="/,/^fi$/p' "$D"; } | sh
+}
+[ "$(ph null '')" = 'phantom_procs = stock  ·  live: not set' ] || f "report without an override: $(ph null '')"
+ph null false | grep -q 'override decides instead: monitor=false' || f "an override under Stock is not named: $(ph null false)"
+ph true false | grep -q 'the live setting above wins' || f "override next to a live setting: $(ph true false)"
 [ "$fail" = 0 ] && echo "PASS phantom stock restore"
 exit "$fail"
 )

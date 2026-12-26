@@ -6957,7 +6957,15 @@ if [ -r "$MODDIR/runtime/asb_display_ui_apply.sh" ]; then
 else
   NOTE "display/ui diagnostics: helper not exposed"
 fi
-NOTE "phantom_procs = $(cfg phantom_procs)  ·  live: $(settings get global settings_enable_monitor_phantom_procs 2>/dev/null)"
+# Android reads the setting first and the property only without it, so under Stock a property from
+# another module decides while the setting says nothing.
+_phl="$(settings get global settings_enable_monitor_phantom_procs 2>/dev/null)"; [ "$_phl" = null ] && _phl=''
+_php="$(getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs 2>/dev/null)"
+NOTE "phantom_procs = $(cfg phantom_procs)  ·  live: ${_phl:-not set}"
+if [ -n "$_php" ]; then
+  if [ -n "$_phl" ]; then NOTE "  a property override is also present ($_php); the live setting above wins"
+  else NOTE "  a property override decides instead: monitor=$_php (persist.sys.fflag.override, not written by ASB)"; fi
+fi
 _fz_live="$(settings get global cached_apps_freezer 2>/dev/null)"
 # test52 printed "frozen now: 0 of 0": the per-app cgroups are not always at the cgroup v2
 # root. Try the layouts Android uses (v2 root, v2 under apps/, the v1 freezer) and say which
