@@ -282,7 +282,7 @@ ASB работает и без остальных, а свойства атте�
   </a>
 </p>
 
-Ставите весь стек? Порядок: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md) (один раз загрузиться), [KriZygisk](https://github.com/krilikd-factory/KriZygisk/blob/main/docs/README.ru.md), ASB, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) и последним — [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY), затем перезагрузка.
+Ставите весь стек? Порядок снизу вверх, по слоям: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md) (один раз загрузиться), [KriSUFS](https://github.com/krilikd-factory/KriSUFS), [KriZygisk](https://github.com/krilikd-factory/KriZygisk/blob/main/docs/README.ru.md), [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) и ASB, затем перезагрузка. Первым важно поставить только ядро, порядок модулей между собой не критичен: они находят друг друга при загрузке.
 
 > Не устанавливайте одновременно несколько сборок ASB. Для тестирования новой сборки используйте обычное обновление модуля.
 

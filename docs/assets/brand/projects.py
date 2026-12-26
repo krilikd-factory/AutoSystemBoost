@@ -4,11 +4,11 @@ One place for the order, the names, the one-line descriptions, the role labels, 
 and the links, so the organization banner, the profile header, the stack diagram, the README
 link rows and the Social previews all repeat the same words.
 
-The order is the order of the layers on the phone, bottom to top:
+The order is the order of the layers on the phone, bottom to top, and the install order too, 1 to 5:
 KRILIKD Kernel -> KriSUFS -> KriZygisk -> KRINTEGRITY -> AutoSystemBoost.
-The install order is another thing and comes from the README of KRINTEGRITY:
-kernel, KriZygisk, AutoSystemBoost, KriSUFS, KRINTEGRITY last (the owner of the attestation
-properties settles over a finished base).
+Only the kernel has to be first (it ships the SUSFS KriSUFS needs, and is booted once). The four modules
+look for each other at boot, not at install, so between them any order works: one order everywhere is the
+one people can remember.
 
 Accents: AutoSystemBoost keeps the brand emerald, KriZygisk amber, the kernel coral red.
 KRINTEGRITY takes the pale gold of its own rim and hairlines (--gold in its WebUI); KriSUFS
@@ -26,7 +26,7 @@ ORDER = ("kernel", "krisufs", "krizygisk", "krintegrity", "asb")
 PROJECTS = {
     "kernel": {
         "name": "KRILIKD Kernel", "short": "Kernel", "repo": ORG + "/KRILIKD-KERNEL", "icon": "icon_kernel.png",
-        "role": "KERNEL SPACE", "word": "KERNEL", "install": 1,
+        "role": "KERNEL SPACE", "word": "KERNEL",
         "en": "Custom GKI kernels for OnePlus: KernelSU-Next, SUSFS, BORE + ADIOS, the exec gate",
         "ru": "Кастомные GKI-ядра для OnePlus: KernelSU-Next, SUSFS, BORE + ADIOS, exec gate",
         "sub": "GKI · KernelSU-Next · SUSFS", "pill": "GKI · KernelSU-Next",
@@ -34,7 +34,7 @@ PROJECTS = {
     },
     "krisufs": {
         "name": "KriSUFS", "short": "KriSUFS", "repo": ORG + "/KriSUFS", "icon": "icon_krisufs.png",
-        "role": "ROOT HIDING", "word": "SUSFS", "install": 4,
+        "role": "ROOT HIDING", "word": "SUSFS",
         "en": "Lean SUSFS root hiding for KernelSU: mounts, paths, maps, uname",
         "ru": "Лёгкое скрытие root на SUSFS для KernelSU: монтирования, пути, maps, uname",
         "sub": "SUSFS root hiding", "pill": "SUSFS root hiding",
@@ -42,7 +42,7 @@ PROJECTS = {
     },
     "krizygisk": {
         "name": "KriZygisk", "short": "KriZygisk", "repo": ORG + "/KriZygisk", "icon": "icon_krizygisk.png",
-        "role": "ZYGOTE RUNTIME", "word": "ZYGISK", "install": 2,
+        "role": "ZYGOTE RUNTIME", "word": "ZYGISK",
         "en": "One Zygisk for both module APIs on every root manager",
         "ru": "Один Zygisk для обоих API модулей на любом root-менеджере",
         "sub": "Zygisk API v5 + ZN v4", "pill": "Zygisk for every root",
@@ -50,7 +50,7 @@ PROJECTS = {
     },
     "krintegrity": {
         "name": "KRINTEGRITY", "short": "KRINTEGRITY", "repo": ORG + "/KRINTEGRITY", "icon": "icon_krintegrity.png",
-        "role": "ATTESTATION", "word": "INTEGRITY", "install": 5,
+        "role": "ATTESTATION", "word": "INTEGRITY",
         "en": "Play Integrity, keystore attestation and root hiding in one module",
         "ru": "Play Integrity, аттестация keystore и скрытие root одним модулем",
         "sub": "Play Integrity · TEE", "pill": "Play Integrity · TEE",
@@ -58,7 +58,7 @@ PROJECTS = {
     },
     "asb": {
         "name": "AutoSystemBoost", "short": "ASB", "repo": ORG + "/AutoSystemBoost", "icon": "icon_asb.png",
-        "role": "SYSTEM SERVICE", "word": "ASB", "install": 3,
+        "role": "SYSTEM SERVICE", "word": "ASB",
         "en": "Adaptive tuning for OnePlus: Smart mode that learns your day",
         "ru": "Адаптивная настройка OnePlus: режим «Смарт», который учится на вашем дне",
         "sub": "Smart mode · DSP · thermal", "pill": "learns how you use it",
@@ -69,7 +69,6 @@ PROJECTS = {
 EYEBROW = " ✶ ".join(PROJECTS[k]["word"] for k in ORDER)          # KERNEL ✶ SUSFS ✶ ZYGISK ✶ INTEGRITY ✶ ASB
 NAMES = [PROJECTS[k]["name"] for k in ORDER]
 NAMES_EN = ", ".join(NAMES[:-1]) + " and " + NAMES[-1]
-INSTALL_ORDER = sorted(ORDER, key=lambda k: PROJECTS[k]["install"])
 
 
 def icon_path(key):

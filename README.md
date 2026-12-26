@@ -282,7 +282,7 @@ ASB works without the others and changes neither the attestation properties nor 
   </a>
 </p>
 
-Installing the whole stack? The order is [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) (boot once), [KriZygisk](https://github.com/krilikd-factory/KriZygisk), ASB, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) and [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) last, then a reboot.
+Installing the whole stack? Go from the bottom layer up: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) (boot once), [KriSUFS](https://github.com/krilikd-factory/KriSUFS), [KriZygisk](https://github.com/krilikd-factory/KriZygisk), [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) and ASB, then a reboot. Only the kernel has to come first; the modules find each other at boot, so their order is not critical.
 
 > Do not install multiple ASB builds at the same time. Use the normal module-update path when testing another build.
 

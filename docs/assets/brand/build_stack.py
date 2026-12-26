@@ -17,9 +17,8 @@ from the repositories:
                           (KRINTEGRITY krintegrity_backends/pif/zygisk)
   KriZygisk -> ASB        the Zygisk API carries ASB's in-app features
   ASB -> kernel           ASB steers the kernel's power features (kernel docs/asb-integration.md)
-The install order the README of KRINTEGRITY gives is not the order of the layers,
-so the cards carry no numbers (top to bottom they read 3, 5, 2, 4, 1): it has a line of its own
-under the cards, from 1 to 5. Icons are the brand PNGs, downscaled and embedded so the SVG works from a raw URL.
+The install order is the order of the layers, from the bottom up: each card carries its number, and
+the line under the cards repeats them from 1 to 5. Icons are the brand PNGs, downscaled and embedded so the SVG works from a raw URL.
 
     python3 docs/assets/brand/build_stack.py
 """
@@ -29,7 +28,7 @@ import os
 
 from PIL import Image
 
-from projects import INSTALL_ORDER, ORDER, ORG, PROJECTS, RAW
+from projects import ORDER, ORG, PROJECTS, RAW
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 W = 960
@@ -95,14 +94,14 @@ LAYERS = [
         'TCP · qdisc per network', 'Evolution: measured tuning']),
     ('krintegrity', '1.8s', [
         'Play Integrity: BASIC · DEVICE · STRONG', 'software TEE: TEESimulator', 'TrickyStoreOSS keystore',
-        'keybox management', 'PIF device profile', 'target manager', 'Widevine L1', 'WebUI: RU / EN']),
+        'keybox management', 'PIF device profile', 'auto targets', 'Widevine L1 · Qualcomm', 'WebUI: RU / EN']),
     ('krizygisk', '1.2s', [
         'Zygisk API v5 + ZN API v4', 'PLT: YukiPLT · LSPlt · ByteHook',
         'hiding: mounts · maps · sockets', 'crash + boot guard', 'modules by app',
         'root settings at once', 'KernelSU · APatch · Magisk', '≈770 KB']),
     ('krisufs', '.6s', [
-        'sus-path · sus-path-loop', 'sus mounts hidden', 'sus-map for Zygisk libraries', 'uname spoof',
-        'AVC-log spoof', 'su_compat · selinux_hide', '/sdcard hygiene', 'inotify, no polling', 'WebUI: RU / EN']),
+        'sus-path · sus-path-loop', 'sus mounts hidden', 'sus-map: libraries on disk', 'uname spoof',
+        'AVC-log spoof', 'su_compat · selinux_hide', '/sdcard hygiene', 'inotify, no idle polling', 'WebUI: RU / EN']),
     ('kernel', '0s', [
         'KernelSU-Next + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
         'calmer sleep', 'exec gate', 'Re-Kernel', 'wakeup blocker', 'boot check in every build']),
@@ -144,8 +143,10 @@ def build():
   <g>
     <rect class="lit" x="{X0}" y="{y}" width="{X1 - X0}" height="{h}" rx="18" fill="url(#card_{key})" stroke="{th["tone"]}" stroke-width="1.3" style="animation-delay:{delay}"/>
     <g transform="translate({X0 + 20},{y + (h - 68) / 2:.0f})"><image width="68" height="68" clip-path="url(#ic)" href="{icons[key]}"/></g>
-    <circle class="dot" cx="{X0 + 110}" cy="{y + 30}" r="5" fill="{th["tone"]}" filter="url(#glow)" style="animation-delay:{delay}"/>
-    <text class="t h" x="{X0 + 124}" y="{y + 38}">{esc(title)}<tspan class="m r" dx="14" style="fill:{th["tone"]}">{esc(role)}</tspan></text>
+    <circle class="dot" cx="{X0 + 117}" cy="{y + 30}" r="12" fill="{th["tone"]}" filter="url(#glow)" style="animation-delay:{delay}"/>
+    <circle cx="{X0 + 117}" cy="{y + 30}" r="12" fill="{th["tone"]}"/>
+    <text class="t" x="{X0 + 117}" y="{y + 35}" text-anchor="middle" style="font-size:14px;font-weight:800;fill:#07131a">{ORDER.index(key) + 1}</text>
+    <text class="t h" x="{X0 + 139}" y="{y + 38}">{esc(title)}<tspan class="m r" dx="14" style="fill:{th["tone"]}">{esc(role)}</tspan></text>
     {chip_svg}
   </g>""")
         y += h + GAP
@@ -158,7 +159,7 @@ def build():
     gap_under = lambda k: bot_of(k) + GAP / 2       # the middle of the gap under card k
 
     p = []
-    p.append(f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUFS drives and hands Zygote to KriZygisk through the exec gate. KriSUFS hides mounts, paths and traces, hides the stack's Zygisk libraries and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order: KRILIKD Kernel, KriZygisk, AutoSystemBoost, KriSUFS, KRINTEGRITY.">
+    p.append(f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="One system, the full stack of five. KRILIKD Kernel in kernel space ships the SUSFS that KriSUFS drives and hands Zygote to KriZygisk through the exec gate. KriSUFS hides mounts, paths and traces, hides module libraries on disk and leaves the attestation properties to KRINTEGRITY. KriZygisk loads KRINTEGRITY's Play Integrity part and carries AutoSystemBoost's in-app features. AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone. Install order, from the bottom up: KRILIKD Kernel, KriSUFS, KriZygisk, KRINTEGRITY, AutoSystemBoost.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#03100c"/><stop offset=".55" stop-color="#07131a"/><stop offset="1" stop-color="#0d0a0a"/>
@@ -207,8 +208,8 @@ def build():
     gap = 20
     sw = (X1 - X0 - gap * (len(ORDER) - 1)) / len(ORDER)
     p.append(f'<text class="t" x="{cx}" y="{in_y + 16}" text-anchor="middle" style="font-size:13px;font-weight:700;fill:#aab6c3">'
-             'install in this order · порядок установки</text>')
-    for i, k in enumerate(INSTALL_ORDER):
+             'install from the bottom up · ставьте снизу вверх</text>')
+    for i, k in enumerate(ORDER):
         th, x = THEMES[k], X0 + i * (sw + gap)
         if i:
             p.append(f'<path d="M{x - gap + 4:.1f} {in_y + 50} H{x - 5:.1f} m-5 -4.5 l5 4.5 l-5 4.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
@@ -231,7 +232,7 @@ def build():
     p.append(left('krizygisk', 'kernel', 'exec gate hands Zygote to KriZygisk'))
     # KriSUFS -> KriZygisk, next to each other, on the right
     p.append(up_arrow(bx, top_of('krisufs'), bot_of('krizygisk'), tone('krisufs')))
-    p.append(right('krizygisk', 'krisufs', "sus-map hides the stack's Zygisk libraries"))
+    p.append(right('krizygisk', 'krisufs', "sus-map hides module libraries on disk"))
     # KriZygisk -> KRINTEGRITY, next to each other
     p.append(up_arrow(ax, top_of('krizygisk'), bot_of('krintegrity'), tone('krizygisk')))
     p.append(left('krintegrity', 'krizygisk', "Zygisk loads KRINTEGRITY's Play Integrity part"))
