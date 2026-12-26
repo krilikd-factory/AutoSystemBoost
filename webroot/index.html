@@ -27396,6 +27396,12 @@ function logReportScreenSplit(S) {
   if (cv && (+cv.on_min || 0) + (+cv.off_min || 0) > 0) return { on_min: +cv.on_min || 0, off_min: +cv.off_min || 0, on_pct: +cv.on_pct || 0, src: 'cover' };
   return null;
 }
+/* The drain budget of a day of mixed use, in %/h: the screen-on and the screen-off budgets
+ * blended by the day's own screen-on share. One rule for the verdict and the tile above it. */
+function logReportMixedBudget(onPct) {
+  const share = Math.max(0, Math.min(100, +onPct || 0)) / 100;
+  return { good: share * 8 + (1 - share), bad: share * 15 + (1 - share) * 1.5 };
+}
 function logReportT(key, fb, vars) {
   let s = T(key, fb);
   const v = vars || {};
@@ -28100,9 +28106,8 @@ function logReportAnalyze(d) {
      screen-on and screen-off budgets blended by the day's own screen-on share. */
   if (!drainDone && scenario === 'mixed' && drain && cover && (+drain.hours || 0) >= 1 && (+drain.total_drop || 0) >= 3) {
     const split = logReportScreenSplit(s) || { on_pct: +cover.on_pct || 0 };
-    const share = Math.max(0, Math.min(100, split.on_pct)) / 100;
     const v = +drain.pctph || 0;
-    const good = share * 8 + (1 - share), bad = share * 15 + (1 - share) * 1.5;
+    const budget = logReportMixedBudget(split.on_pct), good = budget.good, bad = budget.bad;
     const segments = Math.max(1, +drain.segments || 1);
     const vars = { h: logReportDur(Math.round((+drain.hours || 0) * 60)), on: String(split.on_pct),
       est: logReportFullCharge(v), segments: String(segments) };
@@ -34425,17 +34430,27 @@ function logReportDashboard(d) {
   const band = function (v, a, b) { return v <= a ? 'good' : v <= b ? 'mid' : 'bad'; };
   if (drain && (+drain.pctph || 0) > 0) {
     const sub = (+drain.hours || 0) >= 1 && (+drain.total_drop || 0) >= 3 ? logReportT('lr_drain_est', '≈{h} from 100%', { h: logReportFullCharge(drain.pctph) }) : '';
+    /* The average is judged against the day's own screen-on share, like the drain verdict: a
+       day spent with the screen on is not red at a rate its verdict calls good. The fixed
+       band stays only for a capture that carries no screen split. */
+    const split = logReportScreenSplit(S), budget = split ? logReportMixedBudget(split.on_pct) : null;
     logReportKpi(g, T('lr_kpi_drain', 'Average drain'), String(drain.pctph), T('lr_per_hour', '%/h'),
-      sub + (sub ? ' · ' : '') + '−' + String(drain.total_drop || 0) + '% · ' + logReportDur(Math.round((+drain.hours || 0) * 60)), band(+drain.pctph, 2.5, 5), Math.min(100, (+drain.pctph) * 10), 'drain');
+      sub + (sub ? ' · ' : '') + '−' + String(drain.total_drop || 0) + '% · ' + logReportDur(Math.round((+drain.hours || 0) * 60)),
+      budget ? band(+drain.pctph, budget.good, budget.bad) : band(+drain.pctph, 2.5, 5), Math.min(100, (+drain.pctph) * 10), 'drain');
   }
   if (scr && (+scr.on_min || 0) > 0) logReportKpi(g, T('lr_kpi_on', 'Screen on'), String(scr.on_pctph), T('lr_per_hour', '%/h'),
     logReportDur(+scr.on_min || 0), band(+scr.on_pctph || 0, 8, 13), Math.min(100, (+scr.on_pctph || 0) * 5), 'on');
   if (scr && (+scr.off_min || 0) > 0) {
     /* L12: the share of the whole screen-off time, like the rate beside it (not the night's). */
     const oa = S.offawk || night, deep = oa && oa.awake !== undefined ? Math.max(0, 100 - (+oa.awake || 0)) : null;
+    /* Under half an hour of screen off one whole-percent step reads as several %/h. The
+       verdict and the battery card refuse such a window; the tile shows the figure without a
+       colour and says why. */
+    const offShort = (+scr.off_min || 0) < 30;
     logReportKpi(g, T('lr_kpi_off', 'Screen off'), String(scr.off_pctph), T('lr_per_hour', '%/h'),
-      logReportDur(+scr.off_min || 0) + (deep !== null ? ' · ' + logReportT('lr_kpi_deep', 'deep sleep {n}%', { n: String(deep) }) : ''),
-      band(+scr.off_pctph || 0, 1, 2), deep, 'off');
+      logReportDur(+scr.off_min || 0) + (offShort ? ' · ' + T('lr_kpi_q_short', 'too little data') : '') +
+        (deep !== null ? ' · ' + logReportT('lr_kpi_deep', 'deep sleep {n}%', { n: String(deep) }) : ''),
+      offShort ? '' : band(+scr.off_pctph || 0, 1, 2), deep, 'off');
   }
   if (night && (+night.dur_min || 0) >= 60 && (+night.pctph || 0) > 0) logReportKpi(g, T('lr_kpi_night', 'Night'), String(night.pctph), T('lr_per_hour', '%/h'),
     logReportT('lr_kpi_night_s', '{dur} · −{drop}% · awake {n}%', { dur: logReportDur(+night.dur_min || 0), drop: String(+night.drop || 0), n: String(+night.awake || 0) }),

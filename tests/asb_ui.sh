@@ -7337,7 +7337,7 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -8550,6 +8550,29 @@ kpiGrid._kpiTiles.forEach(function (t, i) {
 });
 const lastKpi = kpiGrid._kpiTiles[7]; lastKpi.onclick();
 chk(kpiCount() === 0 && !kpiGrid._kpiPanel && lastKpi.attrs['aria-expanded'] === 'false', 'a second tap on the same tile closes its panel');
+/* The headline tiles keep the evidence floors of the verdicts: a few minutes of screen off
+   carry no colour, and the average is judged against the day's own screen-on share. */
+const dashTiles = function (rows) {
+  const sec = logReportDashboard(parseLogReport(['meta\telapsed_min=360'].concat(rows, '').join('\n')));
+  const grid = (function find(e) { if (e._kpiTiles) return e; for (const c of e.children) { const h = find(c); if (h) return h; } return null; })(sec);
+  const by = {}; grid._kpiTiles.forEach(function (t) { by[t._kpiId] = t; });
+  return { by: by, text: asbPageKpiText(grid).join('\n') };
+};
+const dashShort = dashTiles(['scr\ton_pctph=7.0\toff_pctph=10.0\ton_min=350\toff_min=6', 'drain\tpctph=7.0\thours=6\ttotal_drop=42',
+  'cover\ton_pct=98\ton_min=350\toff_min=6']);
+chk(dashShort.by.off._kpiState === '' && dashShort.by.off.className === 'lgr-kpi', 'six minutes of screen off colour no tile: ' + dashShort.by.off.className);
+chk(dashShort.by.off._kpiSub.indexOf(T('lr_kpi_q_short', 'too little data')) > 0, 'the short screen-off tile says why: ' + dashShort.by.off._kpiSub);
+chk(dashShort.by.drain._kpiState === 'good', 'a screen-on day inside its own budget is not red: ' + dashShort.by.drain._kpiState);
+chk(dashShort.text.indexOf('(!)') < 0, 'the saved text marks neither tile: ' + dashShort.text);
+const dashLong = dashTiles(['scr\ton_pctph=12.0\toff_pctph=3.0\ton_min=100\toff_min=200', 'drain\tpctph=6.5\thours=5\ttotal_drop=32',
+  'cover\ton_pct=33\ton_min=100\toff_min=200']);
+chk(dashLong.by.off._kpiState === 'bad' && dashLong.by.off._kpiSub.indexOf(T('lr_kpi_q_short', 'too little data')) < 0,
+  'a long screen-off window keeps its band: ' + dashLong.by.off._kpiState + ' / ' + dashLong.by.off._kpiSub);
+chk(dashLong.by.drain._kpiState === 'bad' && (dashLong.text.match(/\(!\)/g) || []).length === 2, 'a third of the day on screen does not excuse 6.5 %/h: ' + dashLong.text);
+chk(dashTiles(['scr\ton_pctph=9.0\toff_pctph=0.6\ton_min=120\toff_min=360', 'drain\tpctph=3.2\thours=8\ttotal_drop=26']).by.drain._kpiState === 'mid',
+  'the share comes from the phase ledger when the coverage row is missing');
+chk(dashTiles(['drain\tpctph=4.0\thours=6\ttotal_drop=24']).by.drain._kpiState === 'mid' &&
+  dashTiles(['drain\tpctph=6.0\thours=6\ttotal_drop=36']).by.drain._kpiState === 'bad', 'a capture without a screen split keeps the fixed band');
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
 function toast(msg, kind) { exportToasts.push({msg:msg, kind:kind}); }
 globalThis.MD = '/md';
@@ -24217,7 +24240,15 @@ has() { printf '%s\n' "$OUT" | grep -Eq "$1" || fail "missing digest line: $1"; 
 has '^units	cap_mah=5000	cap_src=passport'
 # L12: the awake share over the whole screen-off time, time-weighted (one 5 h idle phase, 10%).
 has '^offawk	awake=10	min=300$'
-has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	'
+has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	q=ok	why=-	'
+# Seven minutes of screen off are a handful of suspend attempts: the ratio is marked short,
+# like the two sleep figures that share the window.
+KS="$T/asb_log_full_day_778"; cp -r "$CAP" "$KS"
+for r in "$B - 10 0" "$((B + 600)) on 10 10" "$((B + 1200)) on 10 10" "$((B + 1620)) off 19 11"; do
+  set -- $r; printf '%s\tbbbbbbbb\t%s\t-\t-\t-\t-\t-\t%s\t%s\t0\t0\t-\t-\t-\t-\t-\t-\n' "$1" "$2" "$3" "$4"
+done > "$KS/kstate_trace.tsv"
+run sh "$D" "$KS" | grep -q '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=7	q=short	why=screen_off_under_30m	' ||
+  fail "a kernel sleep ratio from 7 minutes of screen off reads as enough data: $(run sh "$D" "$KS" | grep '^kpi	id=kernel_sleep')"
 for id in night idle screen_use screen_media kernel_sleep smooth smooth_wake heat throttle asb_cost stability bt; do has "^kpi	id=$id	"; done
 has '^kpi	id=idle	v=[0-9.]+	unit=pctph	win_min=[0-9]+	q=(ok|short)'
 has '^throttle	clamps=4	owner=asb	by=asb:3,vendor:1	on_batt=[0-9]*$'
