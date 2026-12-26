@@ -14234,7 +14234,33 @@ printf '%s\n' "$o" | grep -q 'kernel counters (second source): 2 suspend(s), 6 f
 printf '%s\n' "$o" | grep -q ' 0 h uptime' && fail "0 h uptime printed: $o"
 echo '36000.00 1.00' > "$T/uptime"; printf 'now at 18000000000000 nsecs\n' > "$T/timer_list"
 printf '%s\n' "$(run ss.sh)" | grep -q 'suspended 50% of 10 h uptime' || fail "hours uptime: $(run ss.sh)"
-echo "PASS asbdiag sleep attempts honest: few attempts get no verdict, 'mostly succeed' only under 1 in 10 failed, a higher share is said as it is, an empty back-off counter is not printed, and a short uptime is given in minutes"
+# 5. The kernel keeps the last failed step, errno and device apart, and writes the device only
+# when a device callback refuses. A failure at the freeze step beside a device kept from an
+# earlier attempt was printed as one event: "alarmtimer at freeze, the device was busy".
+echo 100 > "$T/ss/success"; echo 60 > "$T/ss/fail"
+echo alarmtimer.0.auto > "$T/ss/last_failed_dev"; echo freeze > "$T/ss/last_failed_step"; echo -16 > "$T/ss/last_failed_errno"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep 'alarmtimer.0.auto' | grep -q 'at freeze\|freeze (' && fail "the device of an earlier attempt is blamed for a freeze failure: $o"
+printf '%s\n' "$o" | grep -q 'the device was busy' && fail "a freeze failure is explained as a busy device: $o"
+printf '%s\n' "$o" | grep -q '(i) last failed step: freeze (-16, usually a wake-up source pending while tasks were being frozen) - no device refused at this step$' || fail "freeze step line: $o"
+printf '%s\n' "$o" | grep -q '(i) last device that refused to suspend (an earlier attempt): alarmtimer.0.auto$' || fail "earlier device line: $o"
+printf '%s\n' "$o" | grep -q 'alarmtimer -16: an alarm was due within 2 s, so the kernel did not suspend - not a driver fault' || fail "alarm timer note: $o"
+# No device on record: the freeze line stands alone.
+: > "$T/ss/last_failed_dev"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep -q 'last failed step: freeze' || fail "freeze step line without a device: $o"
+printf '%s\n' "$o" | grep -q 'an earlier attempt\|alarm was due\|no device named' && fail "a device line without a device: $o"
+# Another device after a freeze failure gets no alarm note.
+echo 1c00000.example > "$T/ss/last_failed_dev"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep -q 'an earlier attempt): 1c00000.example$' || fail "earlier device line for a driver: $o"
+printf '%s\n' "$o" | grep -q 'alarm was due' && fail "the alarm note on another device: $o"
+# A device step is one event, and reads as before.
+echo suspend > "$T/ss/last_failed_step"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep -q '(i) last failed suspend: 1c00000.example at suspend (-16, the device was busy)$' || fail "device step line changed: $o"
+printf '%s\n' "$o" | grep -q 'last failed step\|an earlier attempt' && fail "a device step was split: $o"
+echo "PASS asbdiag sleep attempts honest: few attempts get no verdict, 'mostly succeed' only under 1 in 10 failed, a higher share is said as it is, an empty back-off counter is not printed, a short uptime is given in minutes, and a failure at the freeze step is not pinned on the device left from an earlier attempt"
 )
 
 t_asbdiag_zygisk_ack_lsposed_honest_runtime() (

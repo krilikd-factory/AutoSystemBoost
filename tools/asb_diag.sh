@@ -5276,8 +5276,24 @@ if [ -r "$_ss/success" ]; then
       [ -n "$_ss_dev" ] && [ -e "$_ss_p/driver" ] && { _ss_drv="$(basename "$(readlink "$_ss_p/driver")")"; break; }
     done
     case "$_ss_drv" in *cnss*|*ath1*|*wlan*) _ss_drv="$_ss_drv - the Wi-Fi chip" ;; *mhi*) _ss_drv="$_ss_drv - the modem link" ;; esac
-    case "$_ss_err" in -16) _ss_err="-16, the device was busy" ;; esac
-    NOTE "last failed suspend: ${_ss_dev:-no device named}${_ss_drv:+ (driver $_ss_drv)}${_ss_step:+ at $_ss_step}${_ss_err:+ ($_ss_err)}"
+    # The kernel keeps the three values apart: the step and the errno are written on every
+    # failure, the device only when a device callback refuses. A failure while tasks are being
+    # frozen names no device, so the one on record is from an earlier attempt and is not the
+    # cause of this one - printed as one event it blamed a driver for a pending wake-up source.
+    case "$_ss_step" in
+      freeze)
+        case "$_ss_err" in -16) _ss_err="-16, usually a wake-up source pending while tasks were being frozen" ;; esac
+        NOTE "last failed step: freeze${_ss_err:+ ($_ss_err)} - no device refused at this step"
+        if [ -n "$_ss_dev" ]; then
+          NOTE "last device that refused to suspend (an earlier attempt): ${_ss_dev}${_ss_drv:+ (driver $_ss_drv)}"
+          # The alarm timer refuses with -16 when the next alarm is about to fire: going down
+          # only to be woken at once costs more than staying up.
+          case "$_ss_dev" in alarmtimer*) NOTE "  (alarmtimer -16: an alarm was due within 2 s, so the kernel did not suspend - not a driver fault)" ;; esac
+        fi ;;
+      *)
+        case "$_ss_err" in -16) _ss_err="-16, the device was busy" ;; esac
+        NOTE "last failed suspend: ${_ss_dev:-no device named}${_ss_drv:+ (driver $_ss_drv)}${_ss_step:+ at $_ss_step}${_ss_err:+ ($_ss_err)}" ;;
+    esac
   fi
 else
   NOTE "kernel suspend counters: not exposed (/sys/power/suspend_stats)"
