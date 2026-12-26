@@ -8647,6 +8647,8 @@ grep -q 'lk_tick_power_read' "$T/loop.sh" || f "tick loop not found"
 cat > "$T/stubs.sh" <<'EOS'
 up() { awk -v d="$1" '{ printf "%.2f 0\n", $1 + d }' "$T/uptime" > "$T/u2" && mv "$T/u2" "$T/uptime"; }
 lg() { echo "$_lk_tick $1 wl=$LK_HAVE_WAKELOCK" >> "$T/calls"; }
+# One clock: the wall time moves with the uptime these ticks run on.
+date() { case "$1" in +%s) read -r _du _dr < "$T/uptime"; echo $(( 1700000000 + ${_du%%.*} )) ;; *) command date "$@" ;; esac; }
 for _s in lk_stage lk_sample_gpu_busy lk_codec_observe lk_stack_observe lk_phase_ledger_accumulate lk_phase_ledger_flush \
           lk_wakelock_kernel_snapshot lk_snapshot_audio lk_bt_reconnect_snapshot lk_phase_ledger_open lk_io_scheduler_capture \
           lk_capture_jank_row lk_smart_feedback_observe lk_capture_screenoff_class_row lk_capture_fsm_media_trace_row \
@@ -8784,6 +8786,73 @@ grep -qx '2 wake_live_row wl=1' "$T/calls" || f "the light screen-on rows stoppe
 pw_run charging_active
 grep -qx '2 report wl=1' "$T/calls" || f "on a charger the report should not wait: $(grep -E 'report|batterystats' "$T/calls")"
 grep -qx '3 batterystats wl=1' "$T/calls" || f "on a charger the snapshot should not wait: $(grep -E 'report|batterystats' "$T/calls")"
+# The phone sleeps inside a screen-off tick (after the lock is let go) and wakes with the screen
+# on: the phase, the moment of the wake and the kernel-state row carry the time after the sleep,
+# so the report still waits its two minutes. On the screen-on ticks the time is the tick's own.
+cat > "$T/stubs3.sh" <<'EOS'
+lk_tick_power_read() { [ "$_lk_tick" = 2 ] && up 300; LK_TICK_POWER_OK=1; }
+lk_sample_audio() { :; }
+lk_oem_toggle_row() { :; }
+lk_capture_battery_trace_row() { :; }
+lk_kstate_tick() { echo "$_lk_tick $(( $1 - LK_START_EPOCH ))" >> "$T/ktimes"; }
+lk_detect_phase() {
+  _ns="$(sed -n "${_lk_tick}p" "$T/screens")"
+  case "$LK_LAST_SCREEN:$_ns" in Asleep:Awake) LK_WOKE_AT="$1" ;; esac
+  LK_LAST_SCREEN="$_ns"
+  case "$_ns" in Awake) LK_PHASE_OUT=active ;; *) LK_PHASE_OUT=idle ;; esac
+}
+lk_tick_plan() { echo "$_lk_tick plan $(( $1 - LK_START_EPOCH ))" >> "$T/ktimes"; }
+EOS
+cp "$T/stubs2.sh" "$T/stubs2.keep"; cat "$T/stubs3.sh" >> "$T/stubs2.sh"; : > "$T/ktimes"
+sed 's/ 4 5; do/ 4; do/' "$T/loop.sh" > "$T/loop4.sh"; cp "$T/loop.sh" "$T/loop.keep"; cp "$T/loop4.sh" "$T/loop.sh"
+read -r up0 _ < "$T/uptime"; up0="${up0%%.*}"
+pw_run active
+cp "$T/loop.keep" "$T/loop.sh"; cp "$T/stubs2.keep" "$T/stubs2.sh"
+grep -qE '^[0-9] (report|batterystats)' "$T/calls" && f "the report ran right after an unlock that ended a sleep inside the tick: $(cat "$T/calls")"
+awk '$2 == "plan" { p[$1] = $3; next } { k[$1] = $2 } END { exit !(k[1] == 0 && p[2] == 0 && k[2] == 300 && k[3] == 300 && p[3] == 300) }' "$T/ktimes" ||
+  f "times inside a tick that slept 300 s: $(tr '\n' ';' < "$T/ktimes")"
+e="$(sed -n 's/^\([0-9]*\)|.*|active|from:idle$/\1/p' "$T/out2/phase_timeline.txt" | head -n 1)"
+[ $(( ${e:-0} - 1700000000 - ${up0:-0} )) -ge 300 ] || f "the phase change is dated before the sleep: $(cat "$T/out2/phase_timeline.txt")"
+# Screen off and nothing playing: `dumpsys audio` runs once, not on every tick; a running stream,
+# an audio wakelock, an unreadable lock list, a player in the last dump or ten minutes bring it
+# back on that very tick. `dumpsys power` runs on every tick. Both are counted, with the CPU.
+cat > "$T/stubs4.sh" <<'EOS'
+. "$ROOT/runtime/asb_audio_activity.sh"
+ASB_AUDIO_ASOUND="$T/asound"; ASB_AUDIO_PROC="$T/noproc"; ASB_LK_SELF_STAT="$T/stat"; LK_WL_NS=1
+st() { echo "$2" > "$T/asound/card0/pcm$1p/sub0/status"; }
+lk_capture_battery_trace_row() { read -r _x < "$T/cpu"; _x=$((_x + 25)); echo "$_x" > "$T/cpu"; echo "9 (sh) S 1 9 9 0 -1 0 0 0 0 0 $_x 0 0 0 20 0 1 0 1 0 0" > "$T/stat"; }
+lk_tick_power_read() {
+  lg dumpsys_power; LK_TICK_POWER_OK=1; LK_TICK_WL_OK=1; LK_TICK_WAKEFULNESS=Asleep; LK_TICK_WAKELOCKS='Wake Locks: size=0'
+  case "$_lk_tick" in
+    4) st 1 'state: RUNNING' ;;
+    5) st 1 closed ;;
+    6) LK_TICK_WAKELOCKS="  PARTIAL_WAKE_LOCK 'AudioMix' ACQ=-1s (uid=1041)" ;;
+    7) LK_TICK_WL_OK=0 ;;
+    9) up 601 ;;
+    11) LK_TICK_WAKEFULNESS=Awake ;;
+  esac
+}
+lk_sample_audio() { lg dumpsys_audio; LK_AUDIO_PLAY=0; [ "$_lk_tick" != 9 ] || LK_AUDIO_PLAY=1; LK_AUDIO_DUMP_OK=1; }
+lk_detect_phase() { LK_LAST_SCREEN=Asleep; [ "$_lk_tick" != 11 ] || LK_LAST_SCREEN=Awake; LK_PHASE_OUT=idle; }
+EOS
+mkdir -p "$T/asound/card0/pcm0p/sub0" "$T/asound/card0/pcm1p/sub0"; echo closed | tee "$T/asound/card0/pcm0p/sub0/status" > "$T/asound/card0/pcm1p/sub0/status"
+echo 100 > "$T/cpu"; echo '9 (sh) S 1 9 9 0 -1 0 0 0 0 0 100 0 0 0 20 0 1 0 1 0 0' > "$T/stat"
+cat "$T/stubs4.sh" >> "$T/stubs2.sh"; sed 's/ 4 5; do/ 4 5 6 7 8 9 10 11; do/' "$T/loop.sh" > "$T/loop4.sh"; cp "$T/loop4.sh" "$T/loop.sh"
+ROOT="$ROOT" pw_run active
+cp "$T/loop.keep" "$T/loop.sh"; cp "$T/stubs2.keep" "$T/stubs2.sh"
+got="$(sed -n 's/ dumpsys_audio .*//p' "$T/calls" | tr '\n' ' ')"
+# 1 the first; 4 a stream runs; 6 an audio lock; 7 no lock list; 9 ten minutes; 10 a player at 9; 11 awake.
+[ "$got" = '1 4 6 7 9 10 11 ' ] || f "audio dumps on ticks '$got' of a quiet screen-off stretch"
+[ "$(grep -c dumpsys_power "$T/calls")" = 11 ] || f "dumpsys power was left out: $(cat "$T/calls")"
+env="$(cat "$T/out2/recorder_overhead.env")"
+printf '%s\n' "$env" | grep -qx 'screen_off_ticks=11' && printf '%s\n' "$env" | grep -qx 'off_dumps=18' && printf '%s\n' "$env" | grep -qx 'off_cpu_cs=275' ||
+  f "the CPU (11 x 0.25 s) or the dumps (11 + 7) of the screen-off ticks: $env"
+line="$(LK_OUT_DIR="$T/out2" LK_WAKEUP_CLASS="$T/none" sh -c '. "$0" >/dev/null 2>&1; lk_recorder_overhead_line' "$C")"
+printf '%s\n' "$line" | grep -q '(screen off: 11 ticks, .* held, 2.7 s of CPU, 18 power/audio dumps made; [0-9]* settings rows, reports and snapshots left for screen-on)$' || f "screen-off cost line: $line"
+sed -i '/^off_/d' "$T/out2/recorder_overhead.env"
+line="$(LK_OUT_DIR="$T/out2" LK_WAKEUP_CLASS="$T/none" sh -c '. "$0" >/dev/null 2>&1; lk_recorder_overhead_line' "$C")"
+printf '%s\n' "$line" | grep -q 'held, CPU and dumps not counted; ' || f "a capture without the counters shows made-up ones: $line"
+grep -q '^\[ -r "$LK_SCRIPT_DIR/../../runtime/asb_audio_activity.sh" \] && \. ' "$FD" || f "the recorder does not load the stream reader"
 # The screen state falls back to the governor's display state when dumpsys and the property
 # are both empty, instead of keeping the last answer (a night in Doze read as "active").
 printf '#!/bin/sh\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
@@ -12998,6 +13067,8 @@ FULL="$ROOT/tools/logkit/asb_log_full_day.sh"; COM="$ROOT/tools/logkit/_asb_logk
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL logkit shell cap reference: $*" >&2; exit 1; }
 {
+  sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$COM" | sed '$d'
+  sed -n '/^lk_state_fields() {/,/^}/p' "$COM"
   sed -n '/^lk_state_kv() {/,/^}/p' "$COM"
   sed -n '/^lk_cap_cause() {/,/^}/p' "$COM"
   sed -n '/^lk_throttle_row() {/,/^}/p' "$FULL" | sed "s#/sys/devices/system/cpu/cpufreq/policy0#$T/policy0#g"

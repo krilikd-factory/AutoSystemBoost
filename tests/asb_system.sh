@@ -11153,19 +11153,24 @@ hb_sleep "$T/timer" sleep | grep -x 'awake=700' >/dev/null || fail 'the sleep st
 ! hb_sleep "$T/timer" sampling | grep '^awake=' >/dev/null || fail 'a sampling stage reads the awake clock'
 ! hb_sleep "$T/absent" sleep | grep '^awake=' >/dev/null || fail 'an unreadable awake clock was invented'
 # The heartbeat runs about a dozen times per poll, so its own cost is pinned: after the first
-# stage of a recorder only `date` and the atomic `mv` start a process. The boot identity is
+# stage of a recorder only `date` and the atomic `mv` start a process, and once the loop has
+# read the clock (lk_clock_set) only `mv`; the epoch then follows the uptime, suspend included. The boot identity is
 # read once, the uptime is read by the shell, and an odd stage name is still sanitized.
 mkdir -p "$T/count" "$T/hb"
-for x in date mv cat tr cut awk rm; do
+for x in date mv cat tr cut awk rm printf; do
   printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' "$x" "$T/count/log" "$(command -v "$x")" > "$T/count/$x"
   chmod +x "$T/count/$x"
 done
 printf 'boot-one\n' > "$T/boot_id"; printf '1234.75 99.00' > "$T/uptime.nonl"
 out="$(PATH="$T/count" /bin/sh -c '. "$1"; LK_OUT_DIR="$2"; ASB_LK_UPTIME_FILE="$3"; ASB_LK_BOOT_ID_FILE="$4"
   lk_stage init; : > "$5"; lk_stage sampling; lk_stage dumpsys:media.audio_flinger; lk_stage wake
+  lk_clock_set 50000; echo "1300.10 5.0" > "$3"; lk_stage sampling; while IFS= read -r l; do case "$l" in epoch=*) echo "ticked=${l#epoch=}" ;; esac; done < "$2/recorder_heartbeat.env"
+  printf "1234.75 99.00" > "$3"; lk_clock_set ""
   printf "boot-two\n" > "$4"; lk_stage "bad|stage	x"; cat "$2/recorder_heartbeat.env"' x "$T/heartbeat.sh" "$T/hb" "$T/uptime.nonl" "$T/boot_id" "$T/count/log")"
-[ "$(sed -n 1,6p "$T/count/log" | sort | uniq -c | awk '{printf "%s:%s ", $2, $1}')" = 'date:3 mv:3 ' ] \
-  || fail "a heartbeat stage starts more than date and mv: $(sed -n 1,6p "$T/count/log" | tr '\n' ' ')"
+[ "$(sed -n 1,7p "$T/count/log" | sort | uniq -c | awk '{printf "%s:%s ", $2, $1}')" = 'date:3 mv:4 ' ] \
+  || fail "a heartbeat stage starts more than date and mv: $(sed -n 1,7p "$T/count/log" | tr '\n' ' ')"
+printf '%s\n' "$out" | grep -x 'ticked=50066' >/dev/null || fail "the heartbeat's epoch does not follow the uptime: $out"
+grep -q '^  lk_clock_set "\$_now"$' "$F" || fail 'the loop does not give the heartbeat its clock read'
 printf '%s\n' "$out" | grep -x 'mono=1234' >/dev/null || fail "uptime without a trailing newline: $out"
 printf '%s\n' "$out" | grep -x 'boot_id=boot-one' >/dev/null || fail "boot identity re-read inside one recorder: $out"
 printf '%s\n' "$out" | grep -x 'stage=badstagex' >/dev/null || fail "unsafe stage text reached the heartbeat: $out"
@@ -11218,6 +11223,239 @@ grep -Fq 'full_day_progress_fields "$_pid"' "$D" || fail 'process status has no 
 echo 'PASS logkit recorder freshness: atomic monotonic stage heartbeat at two process starts per stage, bounded dumpsys with/without timeout, 200-row gap evidence and loop stages'
 )
 
+
+t_logkit_tick_cost_runtime() (
+# The infinite log's rows were built from one `cat`, `grep | sed` or `awk | awk` per value: a
+# tick cost hundreds of processes and the recorder was the largest CPU user of the module, under
+# its own wakelock with the screen off. The rows are read with shell built-ins now. This runs the
+# real functions on a fixture tree and pins the rows byte for byte and the programs they start.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL logkit tick cost: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+C="$T/c.sh"
+sed "s#/sys/class/#$T/sys/class/#g; s#/sys/devices/#$T/sys/devices/#g; s#/proc/\(loadavg\|meminfo\|sys\)#$T/proc/\1#g; s#/dev/\(\.asb\|cpuctl\|cpuset\)#$T/dev/\1#g" \
+  "$ROOT/tools/logkit/_asb_logkit_common.sh" > "$C"
+p() { mkdir -p "$T/$(dirname "$1")"; printf '%s\n' "$2" > "$T/$1"; }
+i=0; for v in 41200 42900 40100 33100 34000 32000 31000 30000 29500; do p "sys/class/thermal/thermal_zone$i/temp" "$v"; i=$((i+1)); done
+p sys/class/thermal/thermal_zone9/temp 22
+for q in 0 6; do p "sys/devices/system/cpu/cpufreq/policy$q/scaling_cur_freq" 1000000; p "sys/devices/system/cpu/cpufreq/policy$q/scaling_max_freq" 200000$q; done
+G=sys/class/kgsl/kgsl-3d0; p $G/gpu_busy_percentage '13 %'; p $G/gpuclk 300000000; p $G/devfreq/max_freq 900000000; p $G/min_pwrlevel 17; p $G/max_pwrlevel 3
+B=sys/class/power_supply/battery; p $B/capacity 70; p $B/current_now 400000; p $B/voltage_now 4000000; p $B/temp 300; p $B/status Charging
+p $B/charge_type Fast; p $B/charge_counter 4000000; p $B/charge_full 6000000; p $B/health Good; p $B/cycle_count 50
+U=sys/class/power_supply/usb; p $U/online 1; p $U/usb_type 'Unknown [SDP] DCP'; p $U/voltage_now 9000000
+for n in 0 1 2 3; do p "sys/class/net/rmnet_data$n/statistics/rx_bytes" "$((n * 1000000000))"; p "sys/class/net/rmnet_data$n/statistics/tx_bytes" "$((n * 1000))"; done
+rm -f "$T/sys/class/net/rmnet_data1/statistics/rx_bytes"
+p sys/class/net/wlan0/statistics/rx_bytes 5000000000; p sys/class/net/wlan0/statistics/tx_bytes 600
+p proc/loadavg '3.40 2.10 1.90 2/900 1234'
+p proc/meminfo 'MemTotal: 15000000 kB
+MemAvailable:    6000000 kB
+SwapTotal:       8000000 kB
+SwapFree:        3000000 kB
+Dirty: 1 kB'
+p dev/.asb/state 'state=MODERATE
+profile=smart
+gpu_pct=12
+load1=3.40
+smart_app_hint=2
+smart_app_hint_inferred=0
+smart_pkg_detect_ok=1
+smart_media_guard_reason=none
+camera_hold=0
+smart_thermal_veto=1
+state=LATER'
+p dev/.asb/lpm_mode 'normal|handover=1|active=1'; p proc/sys/vm/swappiness 100
+# A real number of /proc/sys: the kernel gives it out in the first read only, which a plain file
+# does not show and a shell reading byte by byte trips over.
+[ ! -r /proc/sys/kernel/pid_max ] || ln -sf /proc/sys/kernel/pid_max "$T/proc/sys/vm/swappiness"
+SWP="$(cat "$T/proc/sys/vm/swappiness")"
+p dev/cpuctl/foreground/cpu.uclamp.max max; p dev/cpuset/foreground/cpus 0-7
+J='{"state":"MODERATE","profile":"smart","cpu_max":[1000000,1200000],"temp":52,"temp_valid":1,"temp_age_s":3,"temp_read_epoch":1000,"temp_invalid_reason":"ok, really {yes}","skin_temp":36,"surface_hotspot":38,"board_temp":0,"thermal_cpu_zone":1,"thermal_cpu_type":"cpu-1","freq_table_n":"18,32","thermal_skin_zone":4,"thermal_surface_zone":-1,"headroom_pct":100,"headroom_valid":1,"headroom_invalid_reason":"ok","thermal_cpu_fallback_type":"none","screen":0,"dwell_sec":91,"ses_max_temp":86,"ses_max_surface_temp":39,"bat_deep_idle":5,"bat_light_idle":2,"bat_wake_cycles":1,"cap_owner":"asb","perf_cap_p0":2000000,"perf_cap_p6":2100000,"idle_q":-1,"last":7}'
+mkdir -p "$T/bin" "$T/out"
+for x in cat awk sed grep tr head cut mv rm printf basename sort; do
+  printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' "$x" "$T/count" "$(PATH=/usr/bin:/bin command -v "$x" | grep / || echo "/usr/bin/$x")" > "$T/bin/$x"
+done
+printf '#!/bin/sh\necho date >> "%s"\ncase "$1" in +%%s) echo 1000 ;; *"|"*T*) echo "1000|2026-01-02T03:04:05" ;; *"|"*) echo "1000|2026-01-02 03:04:05" ;; *T*) echo "2026-01-02T03:04:05" ;; *) echo "2026-01-02 03:04:05" ;; esac\n' "$T/count" > "$T/bin/date"
+chmod +x "$T/bin/"*
+cat > "$T/run.sh" <<'X'
+set -u
+LK_SCRIPT_DIR="$2"; . "$1" >/dev/null 2>&1
+LK_OUT_DIR="$T/out"; LK_GPU_NOW=13; LK_NET_WLAN_IF=wlan0; MODDIR="$T/mod"
+TZ_CPU_PRIME=0; TZ_CPU_PERF=1; TZ_CPULLC=2; TZ_SHELL_FRONT=3; TZ_SHELL_FRAME=4; TZ_SHELL_BACK=5
+TZ_SYSTHERM6=6; TZ_BOARD=7; TZ_BATTERY=8; TZ_SOCD=9
+LK_TICK_STATUS_JSON="$J"; LK_TICK_STATUS_OK=1
+PATH="$T/bin:$PATH"; : > "$T/count"
+lk_capture_perf_trace_row; lk_capture_battery_trace_row
+cp "$T/count" "$T/count.rows" 2>/dev/null || :
+lk_charge_trace_row
+ASB_LK_STATE_FILE="$T/dev/.asb/state"; LK_WAKELOCK_NAME=asb_logkit_1; LK_WAKEUP_SOURCES="$T/none"
+LK_TICK_POWER_OK=1; LK_TICK_WL_OK=1; LK_TICK_OFF=1; LK_DSP_LIVE_LAST=0; getprop() { echo 0; }
+LK_TICK_WAKELOCKS='Wake Locks: size=5
+  PARTIAL_WAKE_LOCK "asb_logkit_1" ACQ=-1s
+  PARTIAL_WAKE_LOCK "job/com.example.app/x" ACQ=-1s (uid=10100)
+  SCREEN_BRIGHT_WAKE_LOCK "x" ACQ=-1s
+	FULL_WAKE_LOCK "b" *
+  PARTIAL_WAKE_LOCK "c"
+  PARTIAL_WAKE_LOCK "d"'
+: > "$T/count"
+lk_capture_fsm_media_trace_row idle; lk_wakelock_live_row; lk_asb_feature_row
+cp "$T/count" "$T/count.state"
+X
+PERF='1000|2026-01-02 03:04:05||41|42|40|33|34|32|31|30|29|1000000|2000000|1000000|2000006|13|300000000|900000000|lvl:17|pwrlevel|400000|4000000|3.40|2.10|1.90|52|1|3|ok, really {yes}|cpu-1|1|4|-1|36|38|86|39|0|1|ok|none'
+BATT='1000|2026-01-02 03:04:05|MODERATE|smart|0|70|400000|4000000|300|52|36|38|0|-1|5|2||1|100|1|ok|cpu-1|none|5000000000|600|5000000000|6000|3.40|91|6000000|3000000|5000000|0|13'
+CHG='1000|2026-01-02 03:04:05|Charging|Fast|Unknown [SDP] DCP|1|?|70|400000|4000000|300|4000000|6000000|?|?|9000000|Good|50|?|MODERATE|smart'
+FSM='1000|2026-01-02T03:04:05|idle|MODERATE|smart|12|3.40|1|-|2|-|-|-|-|none|0'
+LIVE='1000|kactive=?|ktop=|plocks=PARTIAL_WAKE_LOCK "job/com.example.app/x" ACQ=-1s (uid=10100);FULL_WAKE_LOCK "b" *;PARTIAL_WAKE_LOCK "c";'
+FEAT="1000|2026-01-02 03:04:05|0|normal,handover=1,active=1|0|0|?|1||$SWP|max|0-7"
+for sh in sh mksh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  rm -f "$T/out/"*
+  T="$T" J="$J" "$sh" "$T/run.sh" "$C" "$ROOT/tools/logkit" 2>"$T/err" || fail "$sh: rows failed: $(cat "$T/err")"
+  [ "$(cat "$T/out/perf_trace.txt")" = "$PERF" ] || fail "$sh: perf row changed: $(cat "$T/out/perf_trace.txt")"
+  [ "$(cat "$T/out/battery_trace.txt")" = "$BATT" ] || fail "$sh: battery row changed: $(cat "$T/out/battery_trace.txt")"
+  [ "$(cat "$T/out/charge_trace.txt")" = "$CHG" ] || fail "$sh: charge row changed: $(cat "$T/out/charge_trace.txt")"
+  n="$(wc -l < "$T/count.rows")"
+  [ "$n" -le 6 ] || fail "$sh: the two screen-off rows start $n programs: $(sort "$T/count.rows" | uniq -c | tr '\n' ' ')"
+  [ "$(cat "$T/out/fsm_media_trace.tsv")" = "$FSM" ] || fail "$sh: governor row changed: $(cat "$T/out/fsm_media_trace.tsv")"
+  [ "$(cat "$T/out/wake_live.txt")" = "$LIVE" ] || fail "$sh: wakelock row changed: $(cat "$T/out/wake_live.txt")"
+  [ "$(cat "$T/out/asb_features.txt")" = "$FEAT" ] || fail "$sh: feature row changed: $(cat "$T/out/asb_features.txt")"
+  n="$(wc -l < "$T/count.state")"
+  [ "$n" -le 6 ] || fail "$sh: the governor, wakelock and feature rows start $n programs: $(sort "$T/count.state" | uniq -c | tr '\n' ' ')"
+done
+# Every field against the `awk | awk` pair it replaced: present, missing, negative, and last.
+J2='{"state":"","temp":7,"screen":1,"profile":"a b","dwell_sec":12}'
+for j in "$J" "$J2" '{}' ''; do
+  T="$T" J="$j" sh -c '. "$1" >/dev/null 2>&1; LK_TICK_STATUS_OK=1; LK_TICK_STATUS_JSON="$J"; lk_status_fields
+    n() { echo "$J" | awk -F"\"$1\":" "{print \$2}" | awk -F, "{print \$1}" | tr -d "}"; }
+    s() { echo "$J" | awk -F"\"$1\":\"" "{print \$2}" | awk -F"\"" "{print \$1}"; }
+    for k in temp temp_valid temp_age_s temp_read_epoch thermal_cpu_zone thermal_skin_zone thermal_surface_zone skin_temp surface_hotspot \
+             ses_max_temp ses_max_surface_temp board_temp headroom_valid headroom_pct screen idle_q bat_deep_idle bat_light_idle \
+             bat_wake_cycles dwell_sec perf_cap_p0 perf_cap_p6 skin_c; do
+      eval "v=\$LKJ_$k"; [ "$v" = "$(n $k)" ] || echo "$k: [$v] not [$(n $k)]"; done
+    for k in state profile cap_owner temp_invalid_reason thermal_cpu_type thermal_cpu_fallback_type headroom_invalid_reason; do
+      eval "v=\$LKJ_$k"; [ "$v" = "$(s $k)" ] || echo "$k: [$v] not [$(s $k)]"; done' x "$C" > "$T/fields"
+  [ ! -s "$T/fields" ] || fail "status fields: $(cat "$T/fields")"
+done
+echo 'PASS logkit tick cost: the rows of a tick are unchanged byte for byte, at most six programs for the two screen-off rows and six for the governor, wakelock and feature rows'
+)
+
+t_logkit_tick_dumps_runtime() (
+# What a tick takes from the power dump, the audio dump, the codec state and the stack state is
+# compared, on a set of dumps, with the plain one-value-at-a-time readers it replaced, and the
+# number of programs it takes is bounded.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; F="$ROOT/tools/logkit/asb_log_full_day.sh"; K="$ROOT/tools/logkit/asb_log_stack.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL logkit tick dumps: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/d" "$T/kz"
+for b in awk grep sed tr cut head cat; do
+  printf '#!/bin/sh\necho %s >> "$COUNT"\nexec %s "$@"\n' "$b" "$(command -v "$b")" > "$T/bin/$b"; chmod 755 "$T/bin/$b"
+done
+sed -n '/^lk_sample_audio() {/,/^}/p' "$C" > "$T/fn.sh"
+sed -n '/^lk_tick_power_read() {/,/^}/p;/^lk_uptime_s() {/,/^}/p;/^lk_awake_read() {/,/^}/p;/^lk_mono_s() {/,/^}/p' "$F" >> "$T/fn.sh"
+sed -n '/^lks_kv() {/,/^lks_boot() {/p;/^lks_stack_sig() {/,/^}/p' "$K" | sed '/^lks_boot/d' >> "$T/fn.sh"
+
+printf 'POWER MANAGER\n  mWakefulness=Dozing (x)\n  mWakefulness=Awake\n\nWake Locks: size=2\n  PARTIAL_WAKE_LOCK "a"\n  FULL_WAKE_LOCK "b  c"\n\nSuspend Blockers: size=1\n' > "$T/d/p1"
+{ echo ' mWakefulness=Asleep'; echo 'Wake Locks: size=500'; i=0; while [ "$i" -lt 500 ]; do echo "  PARTIAL_WAKE_LOCK \"$i\""; i=$((i + 1)); done; } > "$T/d/p2"
+printf 'POWER MANAGER\n  mWakefulness=Asleep\n' > "$T/d/p3"
+printf 'Wake Locks: size=0\n\n  mWakefulness=Asleep\nWake Locks: again\n x\n\ny\n' > "$T/d/p4"
+printf 'nothing here\n' > "$T/d/p5"
+printf -- '- STREAM_RING:\n   Devices: speaker(2)\n- STREAM_MUSIC:\n   Muted: false\n   Devices: BT_A2DP(80)\n- STREAM_ALARM:\n   Devices: speaker(2)\n  AudioPlaybackConfiguration piid:1 state:started\n- Actual mode = MODE_NORMAL\n- Mode owner:\n\n   None\n' > "$T/d/a1"
+printf 'player piid:63 state:started\n- STREAM_MUSIC:\n   Muted: false\n- STREAM_ALARM:\n   Devices: usb_headset(4)\nmode (internal) = x\n mMode = MODE_IN_CALL MODE_X\nMode owner: pid 1 com.example.app %0150d\nMode owner: other\n' 7 > "$T/d/a2"
+printf '  AudioPlaybackConfiguration piid:1 state:paused\n WIRED headset only\n mode (external) MODE_IN_COMMUNICATION MODE_RINGTONE\n' > "$T/d/a3"
+printf -- '- STREAM_MUSIC:\n   Devices: a\n- STREAM_MUSIC:\n   Devices: speaker\n- Mode owner:\n' > "$T/d/a4"
+printf '   Devices: speaker(2)\n  AudioPlaybackConfiguration piid:1 state:started\n' > "$T/d/a5"
+printf 'codec=LDAC\nquality=\nrate=96000\ncodec=AAC\ncaps_rates_list=44100,96000\nplayback_active=1\noutcome=a=b $(x) `y`\nrearm_count=3\nlast_event_action=last' > "$T/d/codec"
+printf 'id=x\nmonitor_status=on\nzygote_64_status=ok\ndaemon_64_status=run\nmonitor_status=late\n' > "$T/kz/module.prop"
+echo strict > "$T/kz/monitor_mode"; printf 'suspended=com.example.app\nx=1\nsuspended=b' > "$T/kz/crash_protection.status"
+printf '1234.56 9\n' > "$T/up"; printf 'Timer List Version: v0.10\nHRTIMER_MAX_CLOCK_BASES: 9\nnow at 6543210987654 nsecs\n' > "$T/timers"
+
+cat > "$T/run.sh" <<'X'
+set -u
+T="$1"; . "$T/fn.sh"
+lk_tmp_dir() { echo "$T"; }; lk_dumpsys() { while IFS= read -r l; do echo "$l"; done < "$T/d/$D"; }
+lk_dumpsys_file() { cp "$T/d/$D" "$T/dump"; echo "$T/dump"; }; lk_wake_from_prop() { echo prop; }; LK_WAKE_FALLBACKS=0
+for D in p1 p2 p3 p4 p5; do lk_tick_power_read; echo "$D $LK_TICK_POWER_OK $LK_TICK_WL_OK [$LK_TICK_WAKEFULNESS] $LK_WAKE_FALLBACKS"; echo "$LK_TICK_WAKELOCKS"; done
+for D in a1 a2 a3 a4 a5; do lk_sample_audio; echo "$D $LK_AUDIO_PLAY $LK_AUDIO_ROUTE [$LK_AUDIO_MODE] [$LK_AUDIO_MODE_OWNER]"; done
+ASB_LK_UPTIME_FILE="$T/up"; ASB_LK_TIMER_FILE="$T/timers"; echo "$(lk_uptime_s) $(lk_mono_s)"
+ASB_LK_UPTIME_FILE="$T/none"; ASB_LK_TIMER_FILE="$T/none"; echo "$(lk_uptime_s) $(lk_mono_s)"
+lks_kvs "$T/d/codec" codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action
+echo "$LKV_codec|$LKV_quality|$LKV_rate|$LKV_caps_rates_list|$LKV_playback_active|$LKV_outcome|$LKV_rearm_state|$LKV_rearm_count|$LKV_last_event_action"
+X
+cat > "$T/oracle.sh" <<'X'
+T="$1"; fb=0
+for D in p1 p2 p3 p4 p5; do p="$T/d/$D"
+  w="$(grep -m1 'mWakefulness=' "$p" | sed 's/.*mWakefulness=//;s/ .*//')"; l="$(sed -n '/Wake Locks:/,/^$/p' "$p" | head -n 400)"
+  ok=0; grep -q 'Wake Locks:' "$p" && ok=1; [ -n "$w" ] || { w=prop; fb=$((fb + 1)); }
+  echo "$D 1 $ok [$w] $fb"; echo "$l"; done
+for D in a1 a2 a3 a4 a5; do p="$T/d/$D"; pl=0; r=none
+  grep -qE 'AudioPlaybackConfiguration .*state:started' "$p" && pl=1
+  rl=$(awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' "$p" | tr 'A-Z' 'a-z')
+  [ -z "$rl" ] && rl=$(grep -iE '^[[:space:]]*Devices:' "$p" | tr 'A-Z' 'a-z'); [ -z "$rl" ] && rl=$(tr 'A-Z' 'a-z' < "$p")
+  case "$rl" in *bt_a2dp*) r=bt ;; *usb_headset*) r=usb ;; *headset*) r=wired ;; *speaker*) r=speaker ;; esac
+  m="$(grep -m1 -E 'Actual mode =|mode \(internal\)|mode \(external\)|mMode' "$p" | grep -oE 'MODE_[A-Z_]+' | head -1)"
+  o="$(awk '/[Mm]ode owner/ { sub(/.*[Mm]ode owner:?[ \t]*/, ""); if ($0 != "") { print; exit } own = 1; next }
+      own && NF { sub(/^[ \t]+/, ""); print; exit }' "$p" | cut -c1-120)"
+  echo "$D $pl $r [$m] [$o]"; done
+echo "1234 6543"; echo "0 -1"
+o=""; for k in codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action; do o="$o|$(sed -n "s/^$k=//p" "$T/d/codec" | head -n 1)"; done; echo "${o#|}"
+X
+sh "$T/oracle.sh" "$T" > "$T/want"
+export COUNT="$T/count"
+for sh in sh mksh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  : > "$COUNT"; PATH="$T/bin:$PATH" "$sh" "$T/run.sh" "$T" > "$T/got" 2> "$T/err" || fail "$sh: $(cat "$T/err")"
+  cmp -s "$T/want" "$T/got" || fail "$sh: a value changed: $(diff "$T/want" "$T/got" | head -20)"
+  # 5 power dumps, one awk each; 5 audio dumps, one awk each and at most three for a dump with no
+  # STREAM_MUSIC route.
+  n="$(wc -l < "$COUNT")"; [ "$n" -le 17 ] || fail "$sh: ten dumps and the codec state take $n programs: $(sort "$COUNT" | uniq -c | tr '\n' ' ')"
+  : > "$COUNT"
+  sig="$(LKS_KZ_WORK="$T/kz" LKS_KZ_DIAG="$T/kz" LKS_GATE="$T/none" LKS_SYSCTL="$T/none" LKS_BLOCK="$T/none" PATH="$T/bin:$PATH" "$sh" -c '. "$1"; lks_stack_sig' x "$T/fn.sh")"
+  case "$sig" in *'|nogate|strict|on|ok||run|com.example.app,b,|normal') ;; *) fail "$sh: stack signature: $sig" ;; esac
+  [ ! -s "$COUNT" ] || fail "$sh: the stack signature starts $(tr '\n' ' ' < "$COUNT")"
+done
+echo "PASS logkit tick dumps: power, audio, codec and stack values equal the plain readers', one program per dump"
+)
+
+t_logkit_wake_gpu_trace_runtime() (
+# A screen-on does not hold the tick back: the 20-second trace of the GPU ceiling is opt-in, and
+# with it on the rows come from the background while phase detection returns at once.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; F="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL logkit wake trace: $*" >&2; exit 1; }
+mkdir -p "$T/kgsl"; echo 3 > "$T/kgsl/max_pwrlevel"; echo '27 %' > "$T/kgsl/gpu_busy_percentage"; printf 'state=MODERATE\nstate=x\n' > "$T/state"
+{ sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d'; sed -n '/^lk_state_fields() {/,/^}/p' "$C"
+  sed -n '/^lk_detect_phase() {/,/^}/p' "$F" | sed "s#/sys/class/kgsl/kgsl-3d0#$T/kgsl#g"; } > "$T/fn.sh"
+cat > "$T/run.sh" <<'X'
+set -u
+. "$T/fn.sh"; LK_OUT_DIR="$T/$OUT"; mkdir -p "$LK_OUT_DIR"; ASB_LK_STATE_FILE="$T/state"
+sleep() { echo x >> "$T/sleeps"; command sleep 0.02; }
+lk_power_state() { echo discharging; }; lk_audio_phase_name() { echo audio; }; lk_game_hint_confirmed() { return 1; }
+LK_TICK_POWER_OK=1; LK_LAST_SCREEN=Asleep; LK_SCR_PREV=Asleep; LK_SCREEN_OFF_SINCE=100; LK_SCREENOFF_LONGEST_S=0; LK_WOKE_AT=0
+LK_GPU_NOW=0; LK_GPU_HI=50; LK_GPU_LO=20; LK_GPU_HI_STREAK=0; LK_GPU_LO_STREAK=0; LK_IN_GAMING=0; LK_GPU_ENTER=3; LK_GPU_EXIT=3; LK_AUDIO_PLAY=0
+LK_TICK_WAKEFULNESS=Awake; lk_detect_phase 1000; echo "$LK_PHASE_OUT"
+[ -s "$T/sleeps" ] && n="$(wc -l < "$T/sleeps")" || n=0
+[ "$n" -lt 20 ] && echo returned || echo blocked
+lk_detect_phase 1001; wait
+X
+for sh in sh mksh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  : > "$T/sleeps"; rm -rf "$T/off" "$T/on"
+  out="$(T="$T" OUT=off "$sh" "$T/run.sh" 2>&1)" || fail "$sh: $out"
+  [ "$out" = 'post_wake
+returned' ] || fail "$sh: phase after a wake: $out"
+  [ ! -s "$T/sleeps" ] && [ ! -e "$T/off/wake_gpu_trace.tsv" ] || fail "$sh: a wake without the option slept $(wc -l < "$T/sleeps") times"
+  out="$(T="$T" OUT=on ASB_LK_WAKE_GPU_TRACE=1 "$sh" "$T/run.sh" 2>&1)" || fail "$sh: $out"
+  [ "$out" = 'post_wake
+returned' ] || fail "$sh: the trace holds the tick back: $out"
+  awk -F'\t' '$1 != NR - 1 || $2 != 3 || $3 != 27 || $4 != "MODERATE" || NF != 4 { bad = 1 } END { exit bad || NR != 20 }' "$T/on/wake_gpu_trace.tsv" || fail "$sh: rows: $(cat "$T/on/wake_gpu_trace.tsv")"
+done
+grep -q '^`wake_gpu_trace.tsv`' "$ROOT/docs/log_schemas.md" || fail "the option is not documented"
+echo "PASS logkit wake trace: no wait at a screen-on, 20 rows from the background on request"
+)
 
 t_mglru_ttl_update_migration_dev55() (
 # dev55: Hold and Aggressive came from the retired mglru_hold writer. An update carries that

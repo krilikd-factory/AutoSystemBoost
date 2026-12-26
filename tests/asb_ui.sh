@@ -9294,19 +9294,21 @@ printf '%s\n' "$out3" | grep -q '^thermal	cpu=44	surf=41$' || fail "ledger peak 
 out4="$(sh "$D" "$CAP" 2>/dev/null)"
 printf '%s\n' "$out4" | grep '^heat	peak_phase=active	peak_c=44	warm_min=5	skin_min=0	warm_episodes=2	warm_run_min=3$' >/dev/null || fail "warm episodes/longest run: $(printf '%s\n' "$out4" | grep '^heat')"
 
-Z="$T/tz"; for z in 26 15 74 83 76; do mkdir -p "$Z/thermal_zone$z"; done
+Z="$T/tz"; for z in 26 15 74 83 76 1; do mkdir -p "$Z/thermal_zone$z"; done
+echo 90000 > "$Z/thermal_zone1/temp"
 echo 34000 > "$Z/thermal_zone26/temp"; echo 33000 > "$Z/thermal_zone15/temp"
 echo 40000 > "$Z/thermal_zone74/temp"; echo 33000 > "$Z/thermal_zone83/temp"; echo 32500 > "$Z/thermal_zone76/temp"
 f="$(sed -n '/^lk_direct_temps() {/,/^}/p' "$C")"
 [ -n "$f" ] || fail "lk_direct_temps is gone"
 r="$(sh -c "$f
 LK_THERMAL_BASE='$Z' TZ_CPU_PRIME=26 TZ_CPU_PERF=15 TZ_SYSTHERM6=74 TZ_BOARD=83
-lk_direct_temps 76; lk_direct_temps ''; lk_direct_temps 99")"
+lk_direct_temps 76; lk_direct_temps ''; lk_direct_temps 99; lk_direct_temps -1")"
 [ "$r" = "34|32
 34|40
-34|40" ] || fail "direct temps must read the governor's surface zone first: $r"
-grep -q 'lk_direct_temps "$(echo "$_j" | awk -F'"'"'"thermal_surface_zone":'"'"'' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "the phase ledger does not pass the governor's surface zone"
-grep -q 'lk_direct_temps "$(echo "$_j" | awk -F'"'"'"thermal_surface_zone":'"'"'' "$C" || fail "the battery trace does not pass the governor's surface zone"
+34|40
+34|40" ] || fail "direct temps must read the governor's surface zone first, and none for -1: $r"
+grep -q 'lk_direct_temps "$LKJ_thermal_surface_zone"' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "the phase ledger does not pass the governor's surface zone"
+grep -q 'lk_direct_temps "$LKJ_thermal_surface_zone"' "$C" || fail "the battery trace does not pass the governor's surface zone"
 echo "PASS digest trace truth: sync/worker/alarm holders named and deduped, peaks and hot minutes from the trace, night peaks inside the chain, ledger fallback, surface zone first"
 )
 
@@ -18786,7 +18788,13 @@ printf '2000|kactive=0|ktop=|plocks=?\n2020|kactive=0|ktop=|plocks=?\n2040|kacti
 live="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_live_wakelock_holders' "$C" "$T/u" 2>&1)"
 printf '%s\n' "$live" | grep -q '^unreadable power dumps: 2 (not counted as samples)$' &&
   printf '%s\n' "$live" | grep -q '^screen-off samples: 1$' || fail "unreadable dumps counted as empty samples: $live"
-grep -qF '_plock="?"' "$C" && grep -qF 'LK_TICK_WL_OK=0; grep -q '"'"'Wake Locks:'"'"' "$_tpf" && LK_TICK_WL_OK=1' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "an unreadable dump still writes an empty plocks="
+sed -n '/^lk_tick_power_read() {/,/^}/p' "$ROOT/tools/logkit/asb_log_full_day.sh" > "$T/u/power.sh"
+for d in 'mWakefulness=Asleep' 'Wake Locks: size=0'; do
+  sh -c '. "$1" >/dev/null 2>&1; . "$2"; LK_OUT_DIR="$3"; rm -f "$3/wake_live.txt"; LK_WAKELOCK_NAME=own; LK_WAKE_FALLBACKS=0
+    lk_wake_from_prop() { echo Asleep; }; lk_dumpsys() { printf "POWER MANAGER\n  %s\n\n" "$D"; }; D="$4"; lk_tick_power_read; lk_wakelock_live_row' x "$C" "$T/u/power.sh" "$T/u" "$d" >/dev/null 2>&1 || :
+  sed 's/.*|//' "$T/u/wake_live.txt"
+done > "$T/u/plocks"
+[ "$(tr '\n' ' ' < "$T/u/plocks")" = 'plocks=? plocks= ' ] || fail "an unreadable dump still writes an empty plocks=: $(cat "$T/u/plocks")"
 echo "PASS logkit batterystats stall: a stalled batterystats is named and checked against the live samples"
 )
 
@@ -18864,9 +18872,10 @@ lk_emit_smart_energy_rows "$TMP/energy.txt" | grep -F 'not gameplay detection' >
 # Provenance is appended, so every old fsm_media_trace column keeps its index.
 COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
 need "$COMMON" '|guard_reason|app_hint_inferred'
-{ sed -n '/^lk_fsm_media_trace_header() {/,/^}/p' "$COMMON"; sed -n '/^lk_capture_fsm_media_trace_row() {/,/^}/p' "$COMMON"; } > "$TMP/fsm.sh"
+{ sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$COMMON" | sed '$d'; sed -n '/^lk_state_fields() {/,/^}/p' "$COMMON"
+  sed -n '/^lk_fsm_media_trace_header() {/,/^}/p' "$COMMON"; sed -n '/^lk_capture_fsm_media_trace_row() {/,/^}/p' "$COMMON"; } > "$TMP/fsm.sh"
 . "$TMP/fsm.sh"
-lk_state_kv() { case "$1" in smart_app_hint) echo 4 ;; smart_app_hint_inferred) echo 1 ;; esac; }
+printf 'smart_app_hint=4\nsmart_app_hint_inferred=1\n' > "$TMP/fsm_state"; ASB_LK_STATE_FILE="$TMP/fsm_state"
 LK_OUT_DIR="$TMP/fsm"; mkdir -p "$LK_OUT_DIR"
 lk_fsm_media_trace_header
 lk_capture_fsm_media_trace_row active
@@ -19481,7 +19490,7 @@ guard_run() {
  LK_MODDIR="$T/mod" LK_CAPTURE_IDENTITY=old IDS="$1" sh -c '
   . "$1"
   for v in $IDS; do
-   ID_NOW="$v"; lk_epoch_identity() { printf "%s\n" "$ID_NOW"; }
+   ID_NOW="$v"; [ "$v" = old ] || LK_EPOCH_SIG=""; lk_epoch_identity() { printf "%s\n" "$ID_NOW"; }
    lk_epoch_runtime_guard; echo "rc=$?"
   done' sh "$T/guard.sh"
 }
@@ -19493,6 +19502,31 @@ rm -f "$T/mod/module.prop"
 out="$(guard_run 'new new new')"
 printf '%s\n' "$out" | grep -q ROTATE && fail "rotated while module.prop was missing: $out"
 printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
+# The hash runs only when one of its files changed (inode, size, mtime, ctime), and always while a
+# new identity waits for its second read: an installer that keeps old file times is still seen.
+n=0; for rel in $(sed -n '/^lk_epoch_identity() {$/,/^}$/p' "$FD" | sed -n '/for _ei_rel in module.prop/,/do$/p' | tr -s ' \\;' '\n' | grep -E '^[a-z][A-Za-z0-9_/-]*(\.(prop|json|sh)|/asb)$'); do
+ sed -n '/^lk_epoch_runtime_guard() {$/,/^}$/p' "$FD" | grep -Fq "\$_erg_mod/$rel\"" || fail "the guard does not watch $rel"
+ n=$((n + 1))
+done
+[ "$n" -ge 7 ] || fail "only $n identity files found"
+out="$(cd "$T" && cat epoch.sh > g2.sh && sed '/^lk_epoch_identity() {/,$d' guard.sh >> g2.sh &&
+ LK_MODDIR="$T/mod" ASB_LK_KERNEL_VERSION_FILE="$T/kernel_version" ASB_LK_KERNEL_RELEASE=6.12-test LOG="$T/hashes" sh -c '
+  . "$1"; sha256sum() { echo x >> "$LOG"; command sha256sum "$@"; }
+  LK_CAPTURE_IDENTITY="$(lk_epoch_identity)"
+  t() { : > "$LOG"; r="$(lk_epoch_runtime_guard; echo "rc=$?"; echo "sig=$LK_EPOCH_SIG" > "$LOG.sig"; echo "pend=${LK_EPOCH_PENDING:-}" >> "$LOG.sig")"
+        LK_EPOCH_SIG="$(sed -n "s/^sig=//p" "$LOG.sig")"; LK_EPOCH_PENDING="$(sed -n "s/^pend=//p" "$LOG.sig")"
+        echo "$1 $([ -s "$LOG" ] && echo hashed || echo still) $(echo $r)"; }
+  stat() { command stat "$@" | tr "\n" ";"; }
+  t first; t same; t same
+  printf "version=V66-test1\nversionCode=1\ndescription=on\n" > "$LK_MODDIR/module.prop"; t status; t same
+  echo binary-c > "$LK_MODDIR/bin/new"; touch -d "2001-01-01" "$LK_MODDIR/bin/new"; mv -f "$LK_MODDIR/bin/new" "$LK_MODDIR/bin/asb"; t new1; t new2' sh "$T/g2.sh")"
+[ "$out" = 'first hashed rc=1
+same still rc=1
+same still rc=1
+status hashed rc=1
+same still rc=1
+new1 hashed rc=1
+new2 hashed ROTATE' ] || fail "the module is hashed on the wrong ticks: $out"
 # Resume decides on two reads too: a different identity read once (a module being replaced) keeps
 # the resumed epoch and its identity; the same new identity read twice rotates; no identity keeps.
 sed -n '/^lk_epoch_prepare_resume() {$/,/^}$/p' "$FD" > "$T/resume.sh"
@@ -19707,7 +19741,7 @@ r="$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_lo
        LK_THERMAL_BASE="$T/tz" TZ_CPU_PRIME= TZ_CPU_PERF= TZ_SYSTHERM6=79 TZ_BOARD= lk_direct_temps) )"
 [ "$r" = "|27" ] || fail "missing CPU zones must leave the field empty, not shift the surface into it: $r"
 F="$ROOT/tools/logkit/asb_log_full_day.sh"
-grep -q '"temp_read_epoch":' "$F" || fail "phase accumulation ignores the reading's age"
+grep -q 'lk_digits "$LKJ_temp_read_epoch"; _tre="$LK_RV"' "$F" || fail "phase accumulation ignores the reading's age"
 # V67-test15: assigned from the command's output, not read through a here-document.
 grep -q '_temp="${_dtp%%\\|\*}"; _surf=""' "$F" || fail "stale reading not replaced by the zones"
 grep -q 'temp_read_epoch' "$ROOT/src/asb_governor.c" || fail "governor no longer publishes the read time"
@@ -25224,7 +25258,7 @@ t_gpu_cap_hw_max_test38() (
   [ "$(asb_gpu_pick_pct 44)" = 484000000 ] || { echo "FAIL gpu cap: the share shrank with the previous cap" >&2; exit 1; }
   rm "$D/available_frequencies"; echo 1100000000 > "$D/max_freq"
   [ "$(asb_gpu_pick_pct 50)" = 550000000 ] || { echo "FAIL gpu cap: no table, max_freq fallback broken" >&2; exit 1; }
-  grep -qF '_gmax=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/max_freq)' tools/logkit/_asb_logkit_common.sh || { echo "FAIL gpu cap: perf_trace gpu_max does not read the cap in force" >&2; exit 1; }
+  grep -qF 'lk_rd /sys/class/kgsl/kgsl-3d0/devfreq/max_freq; _gmax="$LK_RV"' tools/logkit/_asb_logkit_common.sh || { echo "FAIL gpu cap: perf_trace gpu_max does not read the cap in force" >&2; exit 1; }
   grep -qF '{ "carx",         ASB_APP_GAMING }' src/asb_smart.h || { echo "FAIL gpu cap: CarX is not a game" >&2; exit 1; }
   grep -qF 'if (state == ASB_STATE_GAMING && !fsm_profile_is_battery)' src/asb_fsm.h || { echo "FAIL gpu cap: GAMING does not free the GPU" >&2; exit 1; }
   grep -qF 'caps->gpu_max_pct > 0 && fsm->state != ASB_STATE_GAMING' src/asb_governor.c || { echo "FAIL gpu cap: budget trims the GPU in GAMING" >&2; exit 1; }

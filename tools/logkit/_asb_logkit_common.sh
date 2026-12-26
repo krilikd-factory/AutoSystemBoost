@@ -80,6 +80,64 @@ lk_status_json() {
   echo "{}"
 }
 
+# Readers for the rows written on every tick. A tick used to cost several hundred processes, most
+# of them a `cat`, a `grep | sed` or an `awk | awk` for one value each; these are built-ins.
+#
+# First line of a file into LK_RV, empty when it cannot be read. For one-line sysfs/proc nodes.
+# Not for a number under /proc/sys: the shell reads a byte at a time and the kernel gives such a
+# file out in its first read only, so 100 would come back as 1.
+lk_rd() {
+  LK_RV=""; IFS= read -r LK_RV 2>/dev/null < "$1" || :
+}
+# Only the digits of $1 into LK_RV, what `tr -dc '0-9'` gives.
+lk_digits() {
+  LK_RV="$1"
+  while :; do
+    case "$LK_RV" in *[!0-9]*) _dgh="${LK_RV%%[!0-9]*}"; LK_RV="$_dgh${LK_RV#"$_dgh"?}" ;; *) return 0 ;; esac
+  done
+}
+# One clock read for a row: LK_TS_E = epoch, LK_TS_D = local time in the format of $1.
+lk_row_time() {
+  LK_TS_E="$(date "+%s|${1:-%Y-%m-%d %H:%M:%S}" 2>/dev/null)"
+  LK_TS_D="${LK_TS_E#*\|}"; LK_TS_E="${LK_TS_E%%\|*}"
+}
+# The fields of the governor's status the rows carry, as LKJ_<key>; a missing key is empty. The
+# JSON is one flat line, so it is split once at its commas and walked once: a `${j#*key}` per
+# key is as slow as a process in mksh. Parsed again only when the text changed (one status is
+# shared by all rows of a tick, lk_status_json).
+LK_SJ_SRC=""; LK_SJ_OK=0
+lk_status_fields() {
+  if [ "${LK_TICK_STATUS_OK:-0}" = 1 ]; then _sj="${LK_TICK_STATUS_JSON:-}"; else _sj="$(lk_status_json)"; fi
+  [ "$LK_SJ_OK" = 1 ] && [ "$_sj" = "$LK_SJ_SRC" ] && return 0
+  LK_SJ_SRC="$_sj"; LK_SJ_OK=1
+  LKJ_temp=""; LKJ_temp_valid=""; LKJ_temp_age_s=""; LKJ_temp_read_epoch=""; LKJ_temp_invalid_reason=""
+  LKJ_thermal_cpu_type=""; LKJ_thermal_cpu_fallback_type=""; LKJ_thermal_cpu_zone=""
+  LKJ_thermal_skin_zone=""; LKJ_thermal_surface_zone=""; LKJ_skin_temp=""; LKJ_surface_hotspot=""
+  LKJ_ses_max_temp=""; LKJ_ses_max_surface_temp=""; LKJ_board_temp=""; LKJ_headroom_valid=""
+  LKJ_headroom_invalid_reason=""; LKJ_headroom_pct=""; LKJ_state=""; LKJ_profile=""; LKJ_screen=""
+  LKJ_idle_q=""; LKJ_bat_deep_idle=""; LKJ_bat_light_idle=""; LKJ_bat_wake_cycles=""; LKJ_dwell_sec=""
+  LKJ_cap_owner=""; LKJ_perf_cap_p0=""; LKJ_perf_cap_p6=""; LKJ_skin_c=""
+  _sj_ifs="$IFS"; IFS=',{'; set -f; set -- $_sj; set +f; IFS="$_sj_ifs"
+  for _sjf in "$@"; do
+    case "$_sjf" in
+      '"state":"'*|'"profile":"'*|'"cap_owner":"'*|'"temp_invalid_reason":"'*|'"thermal_cpu_type":"'*|\
+      '"thermal_cpu_fallback_type":"'*|'"headroom_invalid_reason":"'*)
+        _sjk="${_sjf%%\":*}"; _sjk="${_sjk#\"}"; _sjv="${_sjf#*\":\"}"
+        # No closing quote: the value holds a comma or a brace itself, so take it from the line.
+        case "$_sjv" in *'"'*) ;; *) _sjv="${_sj#*\"$_sjk\":\"}" ;; esac
+        eval "LKJ_$_sjk=\${_sjv%%\\\"*}" ;;
+      '"temp":'*|'"temp_valid":'*|'"temp_age_s":'*|'"temp_read_epoch":'*|'"thermal_cpu_zone":'*|\
+      '"thermal_skin_zone":'*|'"thermal_surface_zone":'*|'"skin_temp":'*|'"surface_hotspot":'*|\
+      '"ses_max_temp":'*|'"ses_max_surface_temp":'*|'"board_temp":'*|'"headroom_valid":'*|\
+      '"headroom_pct":'*|'"screen":'*|'"idle_q":'*|'"bat_deep_idle":'*|'"bat_light_idle":'*|\
+      '"bat_wake_cycles":'*|'"dwell_sec":'*|'"perf_cap_p0":'*|'"perf_cap_p6":'*|'"skin_c":'*)
+        _sjk="${_sjf%%\":*}"; _sjk="${_sjk#\"}"; _sjv="${_sjf#*\":}"
+        eval "LKJ_$_sjk=\${_sjv%\\}}" ;;
+    esac
+  done
+  return 0
+}
+
 lk_probe_env() {
   {
     echo "===== ENVIRONMENT PROBE $(date -u '+%Y-%m-%dT%H:%M:%SZ') ====="
@@ -1075,7 +1133,7 @@ lk_capture_display_trace_row() {
   # The recorder reads `dumpsys power` once per tick (LK_TICK_POWER_OK=1, asb_log_full_day.sh);
   # this row used to read it a second time a few seconds later.
   if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
-    _dwk="$(printf '%s\n' "${LK_TICK_WAKEFULNESS:-}" | grep -m1 -oE '^[A-Za-z]+')"
+    _dwk="${LK_TICK_WAKEFULNESS:-}"; _dwk="${_dwk%%[!A-Za-z]*}"
   else
     _dwk="$(dumpsys power 2>/dev/null | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
   fi
@@ -1093,7 +1151,7 @@ lk_capture_display_trace_row() {
   _blr=""; _blm=""
   for _bld in /sys/class/backlight/*; do
     [ -r "$_bld/brightness" ] || continue
-    _blr="$(cat "$_bld/brightness" 2>/dev/null)"; _blm="$(cat "$_bld/max_brightness" 2>/dev/null)"
+    lk_rd "$_bld/brightness"; _blr="$LK_RV"; lk_rd "$_bld/max_brightness"; _blm="$LK_RV"
     break
   done
   _blp=""
@@ -1107,9 +1165,10 @@ lk_capture_display_trace_row() {
     _dd=""
     case "$_hz" in *.*) _hz="${_hz%%.*}" ;; esac
   fi
-  _dma="$(cat /sys/class/power_supply/battery/current_now 2>/dev/null)"
+  lk_rd /sys/class/power_supply/battery/current_now; _dma="$LK_RV"
   case "$_dma" in ''|*[!0-9-]*) _dma='' ;; *) { [ "$_dma" -ge 100000 ] || [ "$_dma" -le -100000 ]; } 2>/dev/null && _dma=$(( _dma / 1000 )) ;; esac
-  echo "$(date +%s)|$(date '+%Y-%m-%d %H:%M:%S')|${_dph}|${_dscr}|${_blr}|${_blm}|${_blp}|${_hz}|${_dma}|${_dwk}|${_dst}" >> "$LK_OUT_DIR/display_trace.txt"
+  lk_row_time
+  echo "$LK_TS_E|$LK_TS_D|${_dph}|${_dscr}|${_blr}|${_blm}|${_blp}|${_hz}|${_dma}|${_dwk}|${_dst}" >> "$LK_OUT_DIR/display_trace.txt"
 }
 
 # ---- UI smoothness (fix121) -------------------------------------------------------------
@@ -1420,8 +1479,8 @@ lk_capture_jank_row() {
   _jt="$(lk_gfx_totals "$LK_OUT_DIR/.jank_pkg_now" "$LK_OUT_DIR/.jank_pkgx_now" "$LK_OUT_DIR/.jank_pkgx_prev")"
   if [ -z "$_jt" ]; then LK_JANK_PREV=""; LK_JANK_OFF=""; rm -f "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_off" "$LK_OUT_DIR/.jank_pkgx_prev" "$LK_OUT_DIR/.jank_pkgx_now" 2>/dev/null; return 0; fi
   _jnow="$(date +%s)"
-  _jst="$(lk_state_kv state)"; [ -n "$_jst" ] || _jst="-"
-  _jtc="$(lk_state_kv touch_starts | tr -dc '0-9')"
+  lk_state_fields state touch_starts
+  _jst="${LKV_state:--}"; lk_digits "$LKV_touch_starts"; _jtc="$LK_RV"
   if [ -z "${LK_JANK_PREV:-}" ] && [ -n "${LK_JANK_OFF:-}" ]; then
     _jwg=$(( _jnow - ${LK_JANK_OFF_TS:-0} ))
     if [ "$_jwg" -ge 0 ] && [ "$_jwg" -le "${ASB_LK_JANK_WAKE_MAX_S:-14400}" ]; then
@@ -2037,22 +2096,23 @@ lk_emit_jank_why() {
 # is too old to stand for the moment (deep-idle economy).
 lk_direct_temps() {
   _dc=""; _ds=""
-  _dsz="$(echo "${1:-}" | tr -dc '0-9')"
+  # -1 is the governor's "no surface zone": its digits alone would name thermal_zone1.
+  case "${1:-}" in ''|*[!0-9]*) _dsz="" ;; *) _dsz="$1" ;; esac
   for _dz in "${TZ_CPU_PRIME:-}" "${TZ_CPU_PERF:-}"; do
     [ -n "$_dz" ] || continue
-    _dr="$(cat "${LK_THERMAL_BASE:-/sys/class/thermal}/thermal_zone$_dz/temp" 2>/dev/null)"
+    _dr=""; read -r _dr 2>/dev/null < "${LK_THERMAL_BASE:-/sys/class/thermal}/thermal_zone$_dz/temp" || :
     case "$_dr" in ''|*[!0-9]*) continue ;; esac
     [ "$_dr" -ge 1000 ] && _dr=$((_dr / 1000))
     [ -z "$_dc" ] || [ "$_dr" -gt "$_dc" ] && _dc="$_dr"
   done
   if [ -n "$_dsz" ]; then
-    _dr="$(cat "${LK_THERMAL_BASE:-/sys/class/thermal}/thermal_zone$_dsz/temp" 2>/dev/null)"
+    _dr=""; read -r _dr 2>/dev/null < "${LK_THERMAL_BASE:-/sys/class/thermal}/thermal_zone$_dsz/temp" || :
     case "$_dr" in ''|*[!0-9]*) _dr="" ;; *) [ "$_dr" -ge 1000 ] && _dr=$((_dr / 1000)) ;; esac
     [ -n "$_dr" ] && [ "$_dr" -gt 0 ] 2>/dev/null && { echo "${_dc}|${_dr}"; return 0; }
   fi
   for _dz in "${TZ_SYSTHERM6:-}" "${TZ_BOARD:-}"; do
     [ -n "$_dz" ] || continue
-    _dr="$(cat "${LK_THERMAL_BASE:-/sys/class/thermal}/thermal_zone$_dz/temp" 2>/dev/null)"
+    _dr=""; read -r _dr 2>/dev/null < "${LK_THERMAL_BASE:-/sys/class/thermal}/thermal_zone$_dz/temp" || :
     case "$_dr" in ''|*[!0-9]*) continue ;; esac
     [ "$_dr" -ge 1000 ] && _dr=$((_dr / 1000))
     [ -z "$_ds" ] || [ "$_dr" -gt "$_ds" ] && _ds="$_dr"
@@ -2061,30 +2121,33 @@ lk_direct_temps() {
 }
 
 lk_capture_perf_trace_row() {
-  _e=$(date +%s)
-  _d=$(date '+%Y-%m-%d %H:%M:%S')
-  _f() { cat "$1" 2>/dev/null; }
-  _tz() { _id="$1"; [ -z "$_id" ] && { echo ""; return; }; _r=$(cat "/sys/class/thermal/thermal_zone${_id}/temp" 2>/dev/null); [ -n "$_r" ] && echo $((_r / 1000)) || echo ""; }
+  lk_row_time; _e="$LK_TS_E"; _d="$LK_TS_D"
+  _tz() {
+    LK_RV=""; [ -n "$1" ] || return 0
+    lk_rd "/sys/class/thermal/thermal_zone$1/temp"
+    # Anything but a number is an empty cell: in the recorder's own shell the arithmetic error ends it.
+    case "$LK_RV" in ''|-|?*-*|*[!0-9-]*) LK_RV="" ;; *) LK_RV=$((LK_RV / 1000)) ;; esac
+  }
   # socd is a state-of-charge figure on these phones (raw 14-27), not millidegrees, so
   # the generic /1000 turned it into a column of zeros that read like a temperature.
   # Empty when the raw value is not in millidegrees.
-  _socd_raw=$(cat "/sys/class/thermal/thermal_zone${TZ_SOCD}/temp" 2>/dev/null)
+  lk_rd "/sys/class/thermal/thermal_zone${TZ_SOCD}/temp"; _socd_raw="$LK_RV"
   if [ -n "$TZ_SOCD" ] && [ -n "$_socd_raw" ] && [ "$_socd_raw" -ge 1000 ] 2>/dev/null; then
     _socd=$((_socd_raw / 1000))
   else
     _socd=""
   fi
-  _prime=$(_tz "$TZ_CPU_PRIME")
-  _perf=$(_tz "$TZ_CPU_PERF")
-  _cpullc=$(_tz "$TZ_CPULLC")
-  _sf=$(_tz "$TZ_SHELL_FRONT")
-  _sfr=$(_tz "$TZ_SHELL_FRAME")
-  _sb=$(_tz "$TZ_SHELL_BACK")
-  _st6=$(_tz "$TZ_SYSTHERM6")
-  _board=$(_tz "$TZ_BOARD")
-  _btz=$(_tz "$TZ_BATTERY")
-  _p0cur=$(_f /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq)
-  _p0max=$(_f /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq)
+  _tz "$TZ_CPU_PRIME"; _prime="$LK_RV"
+  _tz "$TZ_CPU_PERF"; _perf="$LK_RV"
+  _tz "$TZ_CPULLC"; _cpullc="$LK_RV"
+  _tz "$TZ_SHELL_FRONT"; _sf="$LK_RV"
+  _tz "$TZ_SHELL_FRAME"; _sfr="$LK_RV"
+  _tz "$TZ_SHELL_BACK"; _sb="$LK_RV"
+  _tz "$TZ_SYSTHERM6"; _st6="$LK_RV"
+  _tz "$TZ_BOARD"; _board="$LK_RV"
+  _tz "$TZ_BATTERY"; _btz="$LK_RV"
+  lk_rd /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq; _p0cur="$LK_RV"
+  lk_rd /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq; _p0max="$LK_RV"
   # The prime cluster is the LAST policy, not always policy6.
   #
   # policy6 is right on a 6+2 layout (canoe, sun) and does not exist at all on a 4-cluster
@@ -2095,16 +2158,16 @@ lk_capture_perf_trace_row() {
     [ -d "$_pp" ] && _prime_pol="$_pp"
   done
   [ -n "$_prime_pol" ] || _prime_pol=/sys/devices/system/cpu/cpufreq/policy6
-  _p6cur=$(_f "$_prime_pol/scaling_cur_freq")
-  _p6max=$(_f "$_prime_pol/scaling_max_freq")
+  lk_rd "$_prime_pol/scaling_cur_freq"; _p6cur="$LK_RV"
+  lk_rd "$_prime_pol/scaling_max_freq"; _p6max="$LK_RV"
   _gb="$LK_GPU_NOW"
-  _gclk=$(_f /sys/class/kgsl/kgsl-3d0/gpuclk)
+  lk_rd /sys/class/kgsl/kgsl-3d0/gpuclk; _gclk="$LK_RV"
   # The ceiling in force is devfreq/max_freq (where ASB and the governor write it);
   # max_gpuclk can keep the hardware top and showed 1100 MHz under a 484 MHz cap.
-  _gmax=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/max_freq)
-  [ -n "$_gmax" ] || _gmax=$(_f /sys/class/kgsl/kgsl-3d0/max_gpuclk)
-  _gmin=$(_f /sys/class/kgsl/kgsl-3d0/min_gpuclk)
-  _ggov=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/governor)
+  lk_rd /sys/class/kgsl/kgsl-3d0/devfreq/max_freq; _gmax="$LK_RV"
+  [ -n "$_gmax" ] || { lk_rd /sys/class/kgsl/kgsl-3d0/max_gpuclk; _gmax="$LK_RV"; }
+  lk_rd /sys/class/kgsl/kgsl-3d0/min_gpuclk; _gmin="$LK_RV"
+  lk_rd /sys/class/kgsl/kgsl-3d0/devfreq/governor; _ggov="$LK_RV"
   # Fall back to the pwrlevel interface where devfreq is absent.
   #
   # A capture from a pwrlevel-controlled GPU (gpu_devfreq=0 in asbdiag) left two of the
@@ -2118,30 +2181,19 @@ lk_capture_perf_trace_row() {
   # produced rows reading "min 17, max 1200000000", which invites exactly the wrong
   # conclusion. The "lvl:" prefix makes the row say which one it is.
   [ -n "$_gmin" ] || {
-    _gmin_lvl=$(_f /sys/class/kgsl/kgsl-3d0/min_pwrlevel)
+    lk_rd /sys/class/kgsl/kgsl-3d0/min_pwrlevel; _gmin_lvl="$LK_RV"
     [ -n "$_gmin_lvl" ] && _gmin="lvl:$_gmin_lvl"
   }
   [ -n "$_ggov" ] || { [ -e /sys/class/kgsl/kgsl-3d0/max_pwrlevel ] && _ggov="pwrlevel"; }
-  _bc=$(_f /sys/class/power_supply/battery/current_now)
-  _bv=$(_f /sys/class/power_supply/battery/voltage_now)
+  lk_rd /sys/class/power_supply/battery/current_now; _bc="$LK_RV"
+  lk_rd /sys/class/power_supply/battery/voltage_now; _bv="$LK_RV"
   read -r _l1 _l5 _l15 _rest < /proc/loadavg
-  _j=$(lk_status_json)
-  _temp=$(echo "$_j"    | awk -F'"temp":'                     '{print $2}' | awk -F, '{print $1}')
-  _tv=$(echo "$_j"      | awk -F'"temp_valid":'               '{print $2}' | awk -F, '{print $1}')
-  _ta=$(echo "$_j"      | awk -F'"temp_age_s":'               '{print $2}' | awk -F, '{print $1}')
-  _tr=$(echo "$_j"      | awk -F'"temp_invalid_reason":"'     '{print $2}' | awk -F'"' '{print $1}')
-  _ct=$(echo "$_j"      | awk -F'"thermal_cpu_type":"'        '{print $2}' | awk -F'"' '{print $1}')
-  _cz=$(echo "$_j"      | awk -F'"thermal_cpu_zone":'         '{print $2}' | awk -F, '{print $1}')
-  _sz=$(echo "$_j"      | awk -F'"thermal_skin_zone":'        '{print $2}' | awk -F, '{print $1}')
-  _surfz=$(echo "$_j"   | awk -F'"thermal_surface_zone":'     '{print $2}' | awk -F, '{print $1}')
-  _sk=$(echo "$_j"      | awk -F'"skin_temp":'                '{print $2}' | awk -F, '{print $1}')
-  _surf=$(echo "$_j"    | awk -F'"surface_hotspot":'          '{print $2}' | awk -F, '{print $1}')
-  _smax=$(echo "$_j"    | awk -F'"ses_max_temp":'             '{print $2}' | awk -F, '{print $1}')
-  _ssurfmax=$(echo "$_j"| awk -F'"ses_max_surface_temp":'     '{print $2}' | awk -F, '{print $1}')
-  _brd=$(echo "$_j"     | awk -F'"board_temp":'               '{print $2}' | awk -F, '{print $1}')
-  _hv=$(echo "$_j"      | awk -F'"headroom_valid":'           '{print $2}' | awk -F, '{print $1}')
-  _hir=$(echo "$_j"     | awk -F'"headroom_invalid_reason":"' '{print $2}' | awk -F'"' '{print $1}')
-  _fb=$(echo "$_j"      | awk -F'"thermal_cpu_fallback_type":"' '{print $2}' | awk -F'"' '{print $1}')
+  lk_status_fields
+  _temp="$LKJ_temp"; _tv="$LKJ_temp_valid"; _ta="$LKJ_temp_age_s"; _tr="$LKJ_temp_invalid_reason"
+  _ct="$LKJ_thermal_cpu_type"; _cz="$LKJ_thermal_cpu_zone"; _sz="$LKJ_thermal_skin_zone"
+  _surfz="$LKJ_thermal_surface_zone"; _sk="$LKJ_skin_temp"; _surf="$LKJ_surface_hotspot"
+  _smax="$LKJ_ses_max_temp"; _ssurfmax="$LKJ_ses_max_surface_temp"; _brd="$LKJ_board_temp"
+  _hv="$LKJ_headroom_valid"; _hir="$LKJ_headroom_invalid_reason"; _fb="$LKJ_thermal_cpu_fallback_type"
   echo "${_e}|${_d}|${_socd}|${_prime}|${_perf}|${_cpullc}|${_sf}|${_sfr}|${_sb}|${_st6}|${_board}|${_btz}|${_p0cur}|${_p0max}|${_p6cur}|${_p6max}|${_gb}|${_gclk}|${_gmax}|${_gmin}|${_ggov}|${_bc}|${_bv}|${_l1}|${_l5}|${_l15}|${_temp}|${_tv}|${_ta}|${_tr}|${_ct}|${_cz}|${_sz}|${_surfz}|${_sk}|${_surf}|${_smax}|${_ssurfmax}|${_brd}|${_hv}|${_hir}|${_fb}" >> "$LK_OUT_DIR/perf_trace.txt"
 }
 
@@ -2155,20 +2207,25 @@ lk_capture_perf_trace_row() {
 # for the same six hours. rmnet_ipa*/rmnet_mhi* are the parent transport and carry the same
 # bytes again, so they are left out; the sum of the children is the mobile traffic.
 lk_mobile_bytes() {
-  # Summed in awk: mksh arithmetic is 32-bit and these counters pass 2 GiB within a day.
+  # Summed in awk: mksh arithmetic is 32-bit and these counters pass 2 GiB within a day. The
+  # counters are read by the shell: with ten links two `cat` and a `printf` each were the most
+  # expensive part of the battery row. "-" keeps an unreadable one from shifting its pair.
+  _mbl=""
   for _c in /sys/class/net/rmnet_data* /sys/class/net/ccmni*; do
     [ -d "$_c" ] || continue
-    printf '%s %s\n' "$(cat "$_c/statistics/rx_bytes" 2>/dev/null)" "$(cat "$_c/statistics/tx_bytes" 2>/dev/null)"
-  done | awk '{ if ($1 ~ /^[0-9]+$/) r += $1; if ($2 ~ /^[0-9]+$/) t += $2 } END { printf "%.0f %.0f", r + 0, t + 0 }'
+    lk_rd "$_c/statistics/rx_bytes"; _mbl="$_mbl${LK_RV:--} "
+    lk_rd "$_c/statistics/tx_bytes"; _mbl="$_mbl${LK_RV:--}
+"
+  done
+  echo "$_mbl" | awk '{ if ($1 ~ /^[0-9]+$/) r += $1; if ($2 ~ /^[0-9]+$/) t += $2 } END { printf "%.0f %.0f", r + 0, t + 0 }'
 }
 
 lk_capture_battery_trace_row() {
-  _e=$(date +%s)
-  _d=$(date '+%Y-%m-%d %H:%M:%S')
-  _bpct=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)
-  _bma=$(cat /sys/class/power_supply/battery/current_now 2>/dev/null)
-  _bv=$(cat /sys/class/power_supply/battery/voltage_now 2>/dev/null)
-  _btmp=$(cat /sys/class/power_supply/battery/temp 2>/dev/null)
+  lk_row_time; _e="$LK_TS_E"; _d="$LK_TS_D"
+  lk_rd /sys/class/power_supply/battery/capacity; _bpct="$LK_RV"
+  lk_rd /sys/class/power_supply/battery/current_now; _bma="$LK_RV"
+  lk_rd /sys/class/power_supply/battery/voltage_now; _bv="$LK_RV"
+  lk_rd /sys/class/power_supply/battery/temp; _btmp="$LK_RV"
   # Follow the interface that actually carries traffic. These used to be hard-coded to
   # rmnet_data0 / wlan0, but the modem hands the default route to whichever rmnet_dataN
   # it likes (rmnet_data2 in the field logs) - so the counters tracked an idle interface
@@ -2181,13 +2238,13 @@ lk_capture_battery_trace_row() {
   # one picked interface missed most of the traffic once the modem moved the route.
   if [ -z "${LK_NET_WLAN_IF:-}" ]; then
     for _c in /sys/class/net/wlan*; do
-      [ -d "$_c" ] && { LK_NET_WLAN_IF="$(basename "$_c")"; break; }
+      [ -d "$_c" ] && { LK_NET_WLAN_IF="${_c##*/}"; break; }
     done
     [ -n "${LK_NET_WLAN_IF:-}" ] || LK_NET_WLAN_IF="wlan0"
     export LK_NET_WLAN_IF
   fi
-  _wrx=$(cat "/sys/class/net/$LK_NET_WLAN_IF/statistics/rx_bytes" 2>/dev/null)
-  _wtx=$(cat "/sys/class/net/$LK_NET_WLAN_IF/statistics/tx_bytes" 2>/dev/null)
+  lk_rd "/sys/class/net/$LK_NET_WLAN_IF/statistics/rx_bytes"; _wrx="$LK_RV"
+  lk_rd "/sys/class/net/$LK_NET_WLAN_IF/statistics/tx_bytes"; _wtx="$LK_RV"
   # V67-test15: no here-document. It needs a temp file, and in the owner's capture of 24.12 the
   # shell stopped getting one: this read kept the counters of 18:18 for two hours. Assigned
   # from the command's output every time, empty when it printed nothing.
@@ -2199,31 +2256,22 @@ lk_capture_battery_trace_row() {
     type lk_recorder_fault >/dev/null 2>&1 && lk_recorder_fault mobile_bytes_row
   fi
   read -r _l1 _rest < /proc/loadavg
-  _mfree=$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo 2>/dev/null)
-  _swfree=$(awk '/^SwapFree:/{print $2; exit}' /proc/meminfo 2>/dev/null)
-  _zram_used=$(awk 'BEGIN{u=0} /^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print t-f}' /proc/meminfo 2>/dev/null)
+  # The three lines stand among the first twenty, so the loop leaves the rest of the file alone.
+  _mfree=""; _swt=""; _swfree=""
+  while read -r _mk _mv _mr; do
+    case "$_mk" in MemAvailable:) _mfree="$_mv" ;; SwapTotal:) _swt="$_mv" ;; SwapFree:) _swfree="$_mv"; break ;; esac
+  done 2>/dev/null < /proc/meminfo || :
+  _zram_used=$(( ${_swt:-0} - ${_swfree:-0} ))
   _wakelocks=0
   if [ -r /sys/kernel/debug/wakeup_sources ]; then
     _wakelocks=$(awk 'NR>1 && $7>0 {n++} END{print n+0}' /sys/kernel/debug/wakeup_sources 2>/dev/null)
   fi
-  _j=$(lk_status_json)
-  _st=$(echo "$_j"    | awk -F'"state":"'                    '{print $2}' | awk -F'"' '{print $1}')
-  _pr=$(echo "$_j"    | awk -F'"profile":"'                  '{print $2}' | awk -F'"' '{print $1}')
-  _sc=$(echo "$_j"    | awk -F'"screen":'                    '{print $2}' | awk -F, '{print $1}')
-  _temp=$(echo "$_j"  | awk -F'"temp":'                      '{print $2}' | awk -F, '{print $1}')
-  _sk=$(echo "$_j"    | awk -F'"skin_temp":'                 '{print $2}' | awk -F, '{print $1}')
-  _surf=$(echo "$_j"  | awk -F'"surface_hotspot":'           '{print $2}' | awk -F, '{print $1}')
-  _brd=$(echo "$_j"   | awk -F'"board_temp":'                '{print $2}' | awk -F, '{print $1}')
-  _iq=$(echo "$_j"    | awk -F'"idle_q":'                    '{print $2}' | awk -F, '{print $1}')
-  _bd=$(echo "$_j"    | awk -F'"bat_deep_idle":'             '{print $2}' | awk -F, '{print $1}')
-  _bl=$(echo "$_j"    | awk -F'"bat_light_idle":'            '{print $2}' | awk -F, '{print $1}')
-  _bw=$(echo "$_j"    | awk -F'"bat_wake_cycles":'           '{print $2}' | awk -F, '{print $1}')
-  _hp=$(echo "$_j"    | awk -F'"headroom_pct":'              '{print $2}' | awk -F, '{print $1}')
-  _hv=$(echo "$_j"    | awk -F'"headroom_valid":'            '{print $2}' | awk -F, '{print $1}')
-  _hir=$(echo "$_j"   | awk -F'"headroom_invalid_reason":"'  '{print $2}' | awk -F'"' '{print $1}')
-  _ct=$(echo "$_j"    | awk -F'"thermal_cpu_type":"'         '{print $2}' | awk -F'"' '{print $1}')
-  _fb=$(echo "$_j"    | awk -F'"thermal_cpu_fallback_type":"' '{print $2}' | awk -F'"' '{print $1}')
-  _dw=$(echo "$_j"    | awk -F'"dwell_sec":'                 '{print $2}' | awk -F, '{print $1}')
+  lk_status_fields
+  _st="$LKJ_state"; _pr="$LKJ_profile"; _sc="$LKJ_screen"; _temp="$LKJ_temp"; _sk="$LKJ_skin_temp"
+  _surf="$LKJ_surface_hotspot"; _brd="$LKJ_board_temp"; _iq="$LKJ_idle_q"; _bd="$LKJ_bat_deep_idle"
+  _bl="$LKJ_bat_light_idle"; _bw="$LKJ_bat_wake_cycles"; _hp="$LKJ_headroom_pct"; _hv="$LKJ_headroom_valid"
+  _hir="$LKJ_headroom_invalid_reason"; _ct="$LKJ_thermal_cpu_type"; _fb="$LKJ_thermal_cpu_fallback_type"
+  _dw="$LKJ_dwell_sec"
   # Stock has no governor and so no status (fix177): profile, screen and both temperatures
   # came out empty, and the owner's 77-minute Stock capture reported "screen on for 0% of the
   # capture" and cpuT 0 / surfT - in every phase while the screen had been on for most of
@@ -2239,7 +2287,7 @@ lk_capture_battery_trace_row() {
     esac
   fi
   if [ -z "$_temp" ] || [ -z "$_surf" ]; then
-    _dtp="$(lk_direct_temps "$(echo "$_j" | awk -F'"thermal_surface_zone":' '{print $2}' | awk -F, '{print $1}')")"
+    _dtp="$(lk_direct_temps "$LKJ_thermal_surface_zone")"
     _dtc="${_dtp%%\|*}"; _dts=""
     case "$_dtp" in *'|'*) _dts="${_dtp#*\|}" ;; esac
     [ -n "$_temp" ] || _temp="$_dtc"
@@ -2250,7 +2298,7 @@ lk_capture_battery_trace_row() {
   # The trace had no GPU column at all, and an analysis of mine read column 18
   # (bat_wake) as GPU load and drew the wrong conclusion from it. Carrying the real
   # value removes the temptation to infer it from a neighbouring field.
-  _gpub="$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null | tr -dc '0-9')"
+  lk_rd /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage; lk_digits "$LK_RV"; _gpub="$LK_RV"
   echo "${_e}|${_d}|${_st}|${_pr}|${_sc}|${_bpct}|${_bma}|${_bv}|${_btmp}|${_temp}|${_sk}|${_surf}|${_brd}|${_iq}|${_bd}|${_bl}||${_bw}|${_hp}|${_hv}|${_hir}|${_ct}|${_fb}|${_wrx}|${_wtx}|${_rrx}|${_rtx}|${_l1}|${_dw}|${_mfree}|${_swfree}|${_zram_used}|${_wakelocks}|${_gpub:-}" >> "$LK_OUT_DIR/battery_trace.txt"
 }
 
@@ -2981,7 +3029,11 @@ lk_recorder_overhead_line() {
         printf "recorder overhead: no wakelock taken (/sys/power/wake_lock not writable) over %d ticks\n", v["ticks"] + 0
       else if (v["ticks"] != "") {
         printf "recorder overhead: own wakelock %s held %s over %d ticks", (v["wakelock"] != "" ? v["wakelock"] : "asb_logkit"), dur(v["held_cs"] + 0), v["ticks"] + 0
-        printf " (screen off: %d ticks, %s held - only around the sysfs/proc reads; %d binder-heavy collector runs (dumpsys, settings) skipped or left for screen-on / a phase change)", v["screen_off_ticks"] + 0, dur(v["screen_off_held_cs"] + 0), v["deferred"] + 0
+        printf " (screen off: %d ticks, %s held, ", v["screen_off_ticks"] + 0, dur(v["screen_off_held_cs"] + 0)
+        # A capture written before these two were counted has neither line.
+        if (v["off_cpu_cs"] != "") printf "%s of CPU, %d power/audio dumps made; ", dur(v["off_cpu_cs"] + 0), v["off_dumps"] + 0
+        else printf "CPU and dumps not counted; "
+        printf "%d settings rows, reports and snapshots left for screen-on)", v["deferred"] + 0
         print ""
       }
       if (k != "") printf "recorder overhead: kernel wakeup source asb_logkit_* total %s this boot (/sys/class/wakeup)\n", dur(k / 10)
@@ -3265,11 +3317,18 @@ lk_wakelock_live_row() {
   _plock="?"
   if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
     # This tick's `dumpsys power`, already read by the recorder (one per tick, not three).
-    [ "${LK_TICK_WL_OK:-1}" = 1 ] && \
-    _plock=$(printf '%s\n' "${LK_TICK_WAKELOCKS:-}" \
-             | grep -iE "PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK" \
-             | grep -iv "$LK_WAKELOCK_NAME" | head -3 \
-             | sed 's/^[[:space:]]*//' | tr '\n' ';')
+    if [ "${LK_TICK_WL_OK:-1}" = 1 ]; then
+      _plock=""; _pln=0; _pl_ifs="$IFS"; IFS='
+'; set -f
+      for _pll in ${LK_TICK_WAKELOCKS:-}; do
+        case "$_pll" in
+          *"$LK_WAKELOCK_NAME"*) ;;
+          *PARTIAL_WAKE_LOCK*|*FULL_WAKE_LOCK*)
+            _plock="$_plock${_pll#"${_pll%%[! 	]*}"};"; _pln=$((_pln + 1)); [ "$_pln" -lt 3 ] || break ;;
+        esac
+      done
+      set +f; IFS="$_pl_ifs"
+    fi
   elif lk_have dumpsys; then
     _pwl=$(lk_dumpsys power 2>/dev/null | sed -n '/Wake Locks:/,/^$/p' | head -n 400)
     [ -n "$_pwl" ] && \
@@ -3660,6 +3719,20 @@ lk_state_kv() {
   _k="$1"
   grep -m1 "^${_k}=" "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | sed "s/^${_k}=//"
 }
+# Several keys of the governor's state at once, one process for all of them: LKV_<key> for every
+# key named, empty when the file has none. A row calls it itself: the throttle row compares the
+# state with live nodes, so a reading from earlier in the tick would not do.
+lk_state_fields() {
+  _svp=""
+  for _svk in "$@"; do eval "LKV_$_svk="; _svp="$_svp|$_svk"; done
+  _svl="$(grep -E "^(${_svp#\|})=" "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null)"
+  _sv_ifs="$IFS"; IFS='
+'; set -f; set -- $_svl; set +f; IFS="$_sv_ifs"
+  for _svl in "$@"; do
+    _svk="${_svl%%=*}"; eval "[ -n \"\$LKV_$_svk\" ] || LKV_$_svk=\${_svl#*=}"
+  done
+  return 0
+}
 
 # Who set a ceiling that sits under ASB's profile rail (fix126).
 #   $1 live scaling_max_freq  $2 desired (the rail, before the thermal budget)
@@ -3727,22 +3800,20 @@ lk_fsm_media_trace_header() {
 
 lk_capture_fsm_media_trace_row() {
   _phase="$1"
-  _e=$(date +%s)
-  _d=$(date '+%Y-%m-%dT%H:%M:%S')
-  _state=$(lk_state_kv state); _profile=$(lk_state_kv profile)
-  _gpu=$(lk_state_kv gpu_pct); _load=$(lk_state_kv load1)
-  _pkgok=$(lk_state_kv smart_pkg_detect_ok); _pkgsrc=$(lk_state_kv smart_pkg_source)
-  _hint=$(lk_state_kv smart_app_hint); _media=$(lk_state_kv smart_media_guard_pkg_known)
-  _setting=$(lk_state_kv smart_media_guard_setting); _active=$(lk_state_kv smart_media_guard_active)
-  _age=$(lk_state_kv smart_media_guard_age_s); _reason=$(lk_state_kv smart_media_guard_reason)
+  lk_row_time '%Y-%m-%dT%H:%M:%S'; _e="$LK_TS_E"; _d="$LK_TS_D"
+  lk_state_fields state profile gpu_pct load1 smart_pkg_detect_ok smart_pkg_source smart_app_hint smart_app_hint_inferred \
+    smart_media_guard_pkg_known smart_media_guard_setting smart_media_guard_active smart_media_guard_age_s smart_media_guard_reason
+  _state="$LKV_state"; _profile="$LKV_profile"; _gpu="$LKV_gpu_pct"; _load="$LKV_load1"
+  _pkgok="$LKV_smart_pkg_detect_ok"; _pkgsrc="$LKV_smart_pkg_source"; _hint="$LKV_smart_app_hint"
+  _media="$LKV_smart_media_guard_pkg_known"; _setting="$LKV_smart_media_guard_setting"
+  _active="$LKV_smart_media_guard_active"; _age="$LKV_smart_media_guard_age_s"; _reason="$LKV_smart_media_guard_reason"
   # Appended to preserve every old column index: 1 means GPU/heat inference, 0 a package-table
   # game. The FSM state and the human report phase deliberately remain separate facts.
-  _inferred=$(lk_state_kv smart_app_hint_inferred)
+  _inferred="$LKV_smart_app_hint_inferred"
   for _v in _phase _state _profile _gpu _load _pkgok _pkgsrc _hint _media _setting _active _age _reason _inferred; do
     eval "_val=\${$_v}"; [ -n "$_val" ] || eval "$_v=-"
   done
-  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-    "$_e" "$_d" "$_phase" "$_state" "$_profile" "$_gpu" "$_load" "$_pkgok" "$_pkgsrc" "$_hint" "$_media" "$_setting" "$_active" "$_age" "$_reason" "$_inferred" \
+  echo "$_e|$_d|$_phase|$_state|$_profile|$_gpu|$_load|$_pkgok|$_pkgsrc|$_hint|$_media|$_setting|$_active|$_age|$_reason|$_inferred" \
     >> "$LK_OUT_DIR/fsm_media_trace.tsv"
 }
 
@@ -4280,8 +4351,6 @@ lk_config_watch_init() {
 
 lk_config_watch_row() {
   [ -n "$LK_CFG_SNAP" ] || return 0
-  _cwe=$(date +%s); _cwd=$(date '+%Y-%m-%d %H:%M:%S')
-
   for _cw in "$LK_CFG_MOD/config/governor.conf:governor" \
              "$LK_CFG_MOD/features.conf:features"; do
     _cwf="${_cw%%:*}"; _cwn="${_cw##*:}"
@@ -4289,6 +4358,7 @@ lk_config_watch_row() {
     _cwp="$LK_CFG_SNAP/$_cwn"
     if [ ! -f "$_cwp" ]; then cp -f "$_cwf" "$_cwp" 2>/dev/null; continue; fi
     cmp -s "$_cwf" "$_cwp" 2>/dev/null && continue
+    lk_row_time; _cwe="$LK_TS_E"; _cwd="$LK_TS_D"
     # Key-level diff, so the line says what changed rather than that something did.
     # A DNS server is written as "hostname": the time of the change matters, the name identifies.
     awk -F= -v E="$_cwe" -v D="$_cwd" -v SRC="$_cwn" '
@@ -4308,8 +4378,9 @@ lk_config_watch_row() {
     cp -f "$_cwf" "$_cwp" 2>/dev/null
   done
 
-  _cwpr="$(cat "$LK_CFG_MOD/current_profile" 2>/dev/null)"
+  lk_rd "$LK_CFG_MOD/current_profile"; _cwpr="$LK_RV"
   if [ "$_cwpr" != "$LK_CFG_PROFILE_PREV" ]; then
+    lk_row_time; _cwe="$LK_TS_E"; _cwd="$LK_TS_D"
     echo "${_cwe}|${_cwd}|profile|current_profile|${LK_CFG_PROFILE_PREV:-?}|${_cwpr:-?}" \
       >> "$LK_OUT_DIR/config_changes.txt" 2>/dev/null
     LK_CFG_PROFILE_PREV="$_cwpr"
@@ -4329,48 +4400,39 @@ lk_charge_trace_header() {
 }
 
 lk_charge_trace_row() {
-  _cg() { cat "$1" 2>/dev/null; }
-  _cst="$(_cg /sys/class/power_supply/battery/status)"
+  lk_rd /sys/class/power_supply/battery/status; _cst="$LK_RV"
   # Rows while battery protection holds the level with the cable in too (fix148): status
   # "Not charging", 0 mA - the report counts them apart.
   case "$(lk_power_state "$_cst")" in
     battery) return 0 ;;
   esac
-  _ce=$(date +%s); _cd=$(date '+%Y-%m-%d %H:%M:%S')
-  _ctype="$(_cg /sys/class/power_supply/battery/charge_type)"
+  lk_row_time; _ce="$LK_TS_E"; _cd="$LK_TS_D"
+  lk_rd /sys/class/power_supply/battery/charge_type; _ctype="$LK_RV"
   _cusb=""
   for _u in /sys/class/power_supply/usb/usb_type /sys/class/power_supply/usb/real_type; do
-    [ -f "$_u" ] && { _cusb="$(_cg "$_u")"; break; }
+    [ -f "$_u" ] && { lk_rd "$_u"; _cusb="$LK_RV"; break; }
   done
-  _conu="$(_cg /sys/class/power_supply/usb/online)"
-  _conw="$(_cg /sys/class/power_supply/wireless/online)"
+  lk_rd /sys/class/power_supply/usb/online; _conu="$LK_RV"
+  lk_rd /sys/class/power_supply/wireless/online; _conw="$LK_RV"
   _cicl=""
   for _i in /sys/class/power_supply/usb/input_current_limit \
             /sys/class/power_supply/main/input_current_limit; do
-    [ -f "$_i" ] && { _cicl="$(_cg "$_i")"; break; }
+    [ -f "$_i" ] && { lk_rd "$_i"; _cicl="$LK_RV"; break; }
   done
   _cccc=""
   for _i in /sys/class/power_supply/battery/constant_charge_current_max \
             /sys/class/power_supply/main/constant_charge_current_max; do
-    [ -f "$_i" ] && { _cccc="$(_cg "$_i")"; break; }
+    [ -f "$_i" ] && { lk_rd "$_i"; _cccc="$LK_RV"; break; }
   done
-  _cvbus="$(_cg /sys/class/power_supply/usb/voltage_now)"
-  _cj=$(lk_status_json)
-  _cskin="$(echo "$_cj" | awk -F'"skin_c":' '{print $2}' | awk -F, '{print $1}')"
-  _cfs=$(echo "$_cj" | awk -F'"state":"'   '{print $2}' | awk -F'"' '{print $1}')
-  _cpf=$(echo "$_cj" | awk -F'"profile":"' '{print $2}' | awk -F'"' '{print $1}')
-  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-    "$_ce" "$_cd" "${_cst:-?}" "${_ctype:-?}" "${_cusb:-?}" "${_conu:-?}" "${_conw:-?}" \
-    "$(_cg /sys/class/power_supply/battery/capacity)" \
-    "$(_cg /sys/class/power_supply/battery/current_now)" \
-    "$(_cg /sys/class/power_supply/battery/voltage_now)" \
-    "$(_cg /sys/class/power_supply/battery/temp)" \
-    "$(_cg /sys/class/power_supply/battery/charge_counter)" \
-    "$(_cg /sys/class/power_supply/battery/charge_full)" \
-    "${_cicl:-?}" "${_cccc:-?}" "${_cvbus:-?}" \
-    "$(_cg /sys/class/power_supply/battery/health)" \
-    "$(_cg /sys/class/power_supply/battery/cycle_count)" \
-    "${_cskin:-?}" "${_cfs:-?}" "${_cpf:-?}" \
+  lk_rd /sys/class/power_supply/usb/voltage_now; _cvbus="$LK_RV"
+  lk_status_fields; _cskin="$LKJ_skin_c"; _cfs="$LKJ_state"; _cpf="$LKJ_profile"
+  _crow=""
+  for _i in capacity current_now voltage_now temp charge_counter charge_full; do
+    lk_rd "/sys/class/power_supply/battery/$_i"; _crow="$_crow|$LK_RV"
+  done
+  lk_rd /sys/class/power_supply/battery/health; _chl="$LK_RV"
+  lk_rd /sys/class/power_supply/battery/cycle_count; _ccy="$LK_RV"
+  echo "$_ce|$_cd|${_cst:-?}|${_ctype:-?}|${_cusb:-?}|${_conu:-?}|${_conw:-?}$_crow|${_cicl:-?}|${_cccc:-?}|${_cvbus:-?}|$_chl|$_ccy|${_cskin:-?}|${_cfs:-?}|${_cpf:-?}" \
     >> "$LK_OUT_DIR/charge_trace.txt" 2>/dev/null
 }
 
@@ -4390,13 +4452,16 @@ lk_asb_feature_header() {
 # whether the interactive bonus is suppressed under heat. A silent miss, because a name
 # that matches nothing reads the same as a feature that never fires.
 lk_asb_feature_row() {
-  _fe=$(date +%s); _fd=$(date '+%Y-%m-%d %H:%M:%S')
-  _fst() { grep -m1 "^$1=" /dev/.asb/state 2>/dev/null | cut -d= -f2; }
-  _fabi="?"
-  if [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
+  lk_row_time; _fe="$LK_TS_E"; _fd="$LK_TS_D"
+  lk_state_fields camera_hold smart_thermal_veto smart_battery_lean
+  # The library is searched once per recorder: it is hundreds of KB, and it can only change with
+  # a restart.
+  if [ -n "${LK_DSP_ABI:-}" ]; then _fabi="$LK_DSP_ABI"
+  elif [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
     if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then _fabi="aidl"
     else _fabi="legacy"; fi
-  fi
+    LK_DSP_ABI="$_fabi"
+  else _fabi="?"; fi
   # Strip the field separator out of the value, do not let it split the row.
   #
   # /dev/.asb/lpm_mode holds "normal|handover=1|active=1" - three pipes inside ONE
@@ -4421,18 +4486,13 @@ lk_asb_feature_row() {
   else
     _fdsp="$(lk_dsp_live_state)"; LK_DSP_LIVE_LAST="$_fdsp"
   fi
-  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-    "$_fe" "$_fd" \
-    "$(_fst camera_hold)" \
-    "$(cat /dev/.asb/lpm_mode 2>/dev/null | tr '|' ',')" \
-    "$_fdsp" \
-    "$(getprop persist.asb.dsp.gain_mb 2>/dev/null)" \
-    "$_fabi" \
-    "$(_fst smart_thermal_veto)" \
-    "$(_fst smart_battery_lean)" \
-    "$(cat /proc/sys/vm/swappiness 2>/dev/null)" \
-    "$(cat /dev/cpuctl/foreground/cpu.uclamp.max 2>/dev/null)" \
-    "$(cat /dev/cpuset/foreground/cpus 2>/dev/null)" \
+  lk_rd /dev/.asb/lpm_mode
+  _flpm="$LK_RV"; while :; do case "$_flpm" in *'|'*) _flpm="${_flpm%%\|*},${_flpm#*\|}" ;; *) break ;; esac; done
+  _fgain="$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"
+  _fsw="$(cat /proc/sys/vm/swappiness 2>/dev/null)"   # not lk_rd: see there
+  lk_rd /dev/cpuctl/foreground/cpu.uclamp.max; _fuc="$LK_RV"
+  lk_rd /dev/cpuset/foreground/cpus; _fcp="$LK_RV"
+  echo "$_fe|$_fd|${LKV_camera_hold%%=*}|$_flpm|$_fdsp|$_fgain|$_fabi|${LKV_smart_thermal_veto%%=*}|${LKV_smart_battery_lean%%=*}|$_fsw|$_fuc|$_fcp" \
     >> "$LK_OUT_DIR/asb_features.txt" 2>/dev/null
 }
 
@@ -4443,16 +4503,40 @@ lk_sample_audio() {
   # variable printed through toybox printf read as no audio at all.
   _adf="$(lk_dumpsys_file audio)"
   if [ -z "$_adf" ]; then export LK_AUDIO_PLAY LK_AUDIO_ROUTE; return 0; fi
+  LK_AUDIO_DUMP_OK=1
   # A live player only: "AudioPlaybackConfiguration piid:.. state:started". The event history
   # further down the same dump records past starts ("player piid:63 state:started" on older
   # releases), and matching those labelled phases as audio after playback had stopped.
-  cat "$_adf" | grep -qE 'AudioPlaybackConfiguration .*state:started' && LK_AUDIO_PLAY=1
   # The media route is the "Devices:" line of the STREAM_MUSIC block, the same source the
   # DSP route watcher now uses; joining every stream's Devices line let a ring or alarm
   # route stand in for the music. The joined form stays as the fallback.
-  _rl=$(cat "$_adf" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(cat "$_adf" | grep -iE '^[[:space:]]*Devices:' | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(cat "$_adf" | tr 'A-Z' 'a-z')
+  # Audio mode and its owner: MODE_IN_COMMUNICATION / IN_CALL is what pulls a headset onto
+  # the call link, and the owner names the app that asked. audio.mode was printed in every
+  # Bluetooth snapshot and never filled in.
+  # Android 16 prints "- Actual mode = MODE_NORMAL" and the owner on the lines after
+  # "- Mode owner:" (fix178) - both read empty in every snapshot of a CPH2769 capture with 70
+  # call-link (SCO) openings, so nothing said which app pulled the headset onto the call link.
+  # All four in one pass, a line each: the dump was read seven times over on every tick.
+  _ad4="$(awk '
+      /AudioPlaybackConfiguration .*state:started/ { play = 1 }
+      !md && m && /^[[:space:]]*- STREAM_/ && !/- STREAM_MUSIC:/ { md = 1 }
+      /^[[:space:]]*- STREAM_MUSIC:/ { m = 1 }
+      !md && m && !/- STREAM_MUSIC:/ && /Devices:/ { rl = tolower($0); md = 1 }
+      !mo && /Actual mode =|mode \(internal\)|mode \(external\)|mMode/ { mo = 1; if (match($0, /MODE_[A-Z_]+/)) mode = substr($0, RSTART, RLENGTH) }
+      !od && /[Mm]ode owner/ { s = $0; sub(/.*[Mm]ode owner:?[ \t]*/, "", s); if (s != "") { o = s; od = 1 }; own = 1; next }
+      !od && own && NF { s = $0; sub(/^[ \t]+/, "", s); o = s; od = 1 }
+      END { print play + 0; print rl; print mode; print substr(o, 1, 120) }' "$_adf")"
+  [ "${_ad4%%[!0-9]*}" = 1 ] && LK_AUDIO_PLAY=1
+  _anl='
+'
+  # The substitution drops empty lines at the end: put them back before the first cut, or a dump
+  # with none of the three leaves its player flag as the route line.
+  _ad4="$_ad4$_anl$_anl$_anl$_anl"; _ad4="${_ad4#*"$_anl"}"
+  _rl="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
+  LK_AUDIO_MODE="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
+  LK_AUDIO_MODE_OWNER="${_ad4%%"$_anl"*}"
+  [ -z "$_rl" ] && _rl=$(grep -iE '^[[:space:]]*Devices:' "$_adf" | tr 'A-Z' 'a-z')
+  [ -z "$_rl" ] && _rl=$(tr 'A-Z' 'a-z' < "$_adf")
   # bt_sco is the call profile (HFP): an app opened a voice channel (VoIP call, voice note,
   # assistant) and the headset was switched from A2DP to the call link. It printed as
   # route=none, which read like a dropped headset when it was the profile switch that
@@ -4465,17 +4549,6 @@ lk_sample_audio() {
     *headset*|*headphone*|*wired*) LK_AUDIO_ROUTE="wired" ;;
     *speaker*|*earpiece*) LK_AUDIO_ROUTE="speaker" ;;
   esac
-  # Audio mode and its owner: MODE_IN_COMMUNICATION / IN_CALL is what pulls a headset onto
-  # the call link, and the owner names the app that asked. audio.mode was printed in every
-  # Bluetooth snapshot and never filled in.
-  # Android 16 prints "- Actual mode = MODE_NORMAL" and the owner on the lines after
-  # "- Mode owner:" (fix178) - both read empty in every snapshot of a CPH2769 capture with 70
-  # call-link (SCO) openings, so nothing said which app pulled the headset onto the call link.
-  LK_AUDIO_MODE="$(cat "$_adf" | grep -m1 -E 'Actual mode =|mode \(internal\)|mode \(external\)|mMode' \
-                   | grep -oE 'MODE_[A-Z_]+' | head -1)"
-  LK_AUDIO_MODE_OWNER="$(cat "$_adf" | awk '
-      /[Mm]ode owner/ { sub(/.*[Mm]ode owner:?[ \t]*/, ""); if ($0 != "") { print; exit } own = 1; next }
-      own && NF { sub(/^[ \t]+/, ""); print; exit }' | cut -c1-120)"
   export LK_AUDIO_PLAY LK_AUDIO_ROUTE LK_AUDIO_MODE LK_AUDIO_MODE_OWNER
   rm -f "$_adf" 2>/dev/null
 }

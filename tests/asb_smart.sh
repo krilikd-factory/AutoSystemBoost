@@ -5255,7 +5255,7 @@ printf '%s\n' "$v" | grep 'verdict: no foreign-owner dominance established' >/de
 printf '%s\n' "$v" | grep 'no universal frequency raise is justified' >/dev/null || f "mixed-owner verdict lost its conservative runtime boundary: $v"
 
 # The recorder and the governor.
-grep -q 'lk_state_kv desired_cpu_max_prime' "$FD" || f "prime compared with slot 1, not the prime"
+grep -q 'lk_digits "$LKV_desired_cpu_max_prime"; _dp=' "$FD" || f "prime compared with slot 1, not the prime"
 grep -q '|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}|req=' "$FD" || f "rows carry no per-cluster cause"
 grep -q 'lk_emit_cap_cause_split "$LK_OUT_DIR/throttle_trace.txt"' "$FD" || f "report does not print the split"
 grep -q 'requested_cpu_max0=%d\\nrequested_cpu_max_prime=%d' "$G" || f "governor does not publish what it wrote"
@@ -8247,11 +8247,12 @@ C
 
 # The REAL shell publisher: two rows, then dedup/reset and owner-only cleanup.
 sed -n '/^LK_SF_FILE=/,/^lk_epoch_prepare_resume$/p' "$F" | sed '$d' > "$T/publisher.sh"
+sed -n '/^lk_state_fields() {/,/^}/p' "$ROOT/tools/logkit/_asb_logkit_common.sh" >> "$T/publisher.sh"
 cat > "$T/publisher_test.sh" <<'SH'
 set -eu
 T="$1"; . "$T/publisher.sh"
 LK_SF_FILE="$T/feedback.env"; LK_SF_CAPTURE='100_20'; LK_SF_SEQ=0
-lk_state_kv() { sed -n "s/^$1=//p" "$T/state" | head -n 1; }
+ASB_LK_STATE_FILE="$T/state"
 cat > "$T/state" <<'EOF'
 profile=smart
 smart_mode=1
