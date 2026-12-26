@@ -25,7 +25,7 @@ LK_MAX_SEC=$(( LK_HOURS * 3600 ))
 LK_RESUME=0
 # The folder is this capture's root when it holds a ledger, or battery rows if the ledger is
 # gone: continue it. Between a rotation and the new ledger header there is neither for a minute
-# or more (the probes and the "before" snapshot come first), and a reboot in that window drops
+# or more (the probes and the "before" snapshot come first), and a restart in that window drops
 # ASB_LK_EPOCH_ROTATED. The epoch store or the start stamp still proves the root then: the epoch
 # has no rows yet, so it starts again in the same folder and the earlier epochs stay with it.
 case "${ASB_LK_RESUME_DIR:-}" in
@@ -2967,7 +2967,7 @@ lk_epoch_archive() {
   lk_epoch_seal "$_ea_oldid" "$_ea_now" "${1:-identity_change}"
 }
 
-# A reboot can also land inside the archive: some files of the closed epoch are in its folder,
+# A restart can also land inside the archive: some files of the closed epoch are in its folder,
 # the rest still in the root, and the history row that lists the epoch is written last. Starting
 # over the rest would truncate it, so the newest epoch folder without a row is finished first.
 # The root's own .epoch_id tells that apart from a row lost while a later epoch was running.
