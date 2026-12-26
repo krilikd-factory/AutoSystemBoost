@@ -5773,15 +5773,18 @@ grep -q 'unsigned long long _fsm = g_cost_fsm_us > _in_fsm ? g_cost_fsm_us - _in
 sed -n '/^    while (g_running) {$/,/^    }$/p' "$G" > "$T/loop.c"
 [ -s "$T/loop.c" ] || fail "main loop not found"
 # Every writer pass and every state+JSON publication of the loop's own cadence is timed.
+# A section is opened on the line before the call and handed back on the line after it: one
+# that is opened and never closed would charge the rest of the tick to itself.
 awk '
-  /writer_apply_caps\(&_effective_caps,/ { w++; if (prev !~ /asb_cost_section\(&g_cost_writer_us\)/) bad = bad " writer@" NR }
+  function closed(what) { getline; if ($0 !~ /^ *\(void\)asb_cost_section\(_cs_[a-z]+\);$/) bad = bad " " what "-end@" NR }
+  /writer_apply_caps\(&_effective_caps,/ { w++; if (prev !~ /asb_cost_section\(&g_cost_writer_us\)/) bad = bad " writer@" NR; closed("writer"); next }
   /^ *write_state\(&fsm, &metrics, cur_pred\);$/ { ws = NR; wsprev = prev }
   /^ *write_learner_state_json\(&fsm\);$/ {
     p++
     if (wsprev !~ /asb_cost_section\(&g_cost_publish_us\)/ || NR - ws > 6) bad = bad " publish@" NR
-    getline; if ($0 !~ /asb_cost_section\(_cs_/) bad = bad " publish-end@" NR
+    closed("publish"); next
   }
-  /^ *metrics_read_all\(&metrics, need_hr, need_thermal\);$/ { m++; if (prev !~ /asb_cost_section\(&g_cost_metrics_us\)/) bad = bad " metrics@" NR }
+  /^ *metrics_read_all\(&metrics, need_hr, need_thermal\);$/ { m++; if (prev !~ /asb_cost_section\(&g_cost_metrics_us\)/) bad = bad " metrics@" NR; closed("metrics"); next }
   /asb_smart_tick\(&metrics, &fsm\);/ { st++ }
   { if ($0 !~ /^[ \t]*$/) prev = $0 }
   END { if (w != 2 || p != 2 || m != 1 || st != 2) bad = bad " counts(w" w " p" p " m" m " st" st ")"; print bad }
@@ -6011,6 +6014,18 @@ int main(int argc, char **argv) {
     CHECK(put("{\"n\": 3}\n", p2, sizeof(p2), 0) == -1, "an unwritable file was reported as published");
     CHECK(put("{\"n\": 3}\n", p2, sizeof(p2), 0) == -1, "a failed publication was remembered as done");
     CHECK(g_stat_json_written == w1 && g_stat_json_skipped == s1, "a failed publication was counted");
+    /* The same when the text was written but could not be put in place: here the target is
+     * a directory, so the temp file is written whole and the rename is what fails. Nothing
+     * is remembered, nothing is counted, and the temp file does not stay behind. */
+    snprintf(g_path, sizeof(g_path), "%s/taken", g_dir);
+    snprintf(g_tmp, sizeof(g_tmp), "%s.tmp", g_path);
+    static char p3[64];
+    CHECK(mkdir(g_path, 0700) == 0, "fixture: cannot create the blocking directory");
+    CHECK(put("{\"n\": 4}\n", p3, sizeof(p3), 0) == -1, "a text that could not be put in place was reported as published");
+    CHECK(access(g_tmp, F_OK) != 0, "a failed rename left its temp file behind");
+    CHECK(p3[0] == 0, "a text that never reached the file was remembered");
+    CHECK(put("{\"n\": 4}\n", p3, sizeof(p3), 0) == -1, "a failed rename was taken for a publication on the next pass");
+    CHECK(g_stat_json_written == w1 && g_stat_json_skipped == s1, "a failed rename was counted");
     if (!bad) printf("OK\n");
     return bad;
 }
