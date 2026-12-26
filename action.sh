@@ -3388,7 +3388,7 @@ for _lck in net_lte_light net_screen_off_lte; do
   if [ -f /data/adb/asb/lte_screenoff.unsupported ]; then _lc net nosup "$_lck"
   elif [ "$_lck" = net_screen_off_lte ]; then _lc net ok
   elif [ -f /data/adb/asb/lte_light.nonr ]; then _lc net nosup "$_lck"
-  elif [ -f /data/adb/asb/lte_light.pid ] && kill -0 "$(cat /data/adb/asb/lte_light.pid 2>/dev/null)" 2>/dev/null; then _lc net ok
+  elif [ -s /data/adb/asb/lte_light.pid ] && { tr '\000' ' ' < "/proc/$(cat /data/adb/asb/lte_light.pid)/cmdline"; } 2>/dev/null | grep -q 'asb_lte_screenoff\.sh'; then _lc net ok
   else _lc net bad "$(_s "$T_LC_OFF" "$_lck")"; fi
 done
 if grep -qx 'on=1' /data/adb/asb/gnss_xtra/state 2>/dev/null; then

@@ -609,7 +609,7 @@ Budget не заменяет vendor thermal engine. Если платформа 
 | `wifi_scan_throttle` | WiFi Scan Rate | `2` | Уровень scan restraint; сильное сдерживание может задерживать обнаружение сетей и roaming. |
 | `net_wifi_leave` | Leave Bad Wi-Fi | `off` | Off/weak/unusable/aggressive fallback; может увеличить расход мобильного трафика. |
 | `net_wifi_leave_dbm` | Leave Wi-Fi Below | `-80` | Уровень сигнала −95…−60 dBm для weak/unusable/aggressive; WebUI показывает живой сигнал текущей сети. Probe-first (X4). |
-| `pdns_wifi` | Private DNS on Wi-Fi | `stock` | `stock`/`off`/`auto`/`host` для частного DNS Android в Wi-Fi; повторяется при смене маршрута по умолчанию; одну Wi-Fi можно оставить на обычном DNS (хранится хеш, не имя). Stock в обоих возвращает режим и сервер до ASB. Probe-first (X4). |
+| `pdns_wifi` | Private DNS on Wi-Fi | `stock` | `stock`/`off`/`auto`/`host` для частного DNS Android в Wi-Fi; повторяется при смене маршрута по умолчанию; одну Wi-Fi можно оставить на обычном DNS (хранится хеш, не имя). Сеть на Stock (или обе) получает режим и сервер, которые были до правила или заданы вами позже. Probe-first (X4). |
 | `pdns_wifi_host` | Wi-Fi DNS Server | `none` | Имя хоста DNS-over-TLS для `host`; не имя хоста — откат на `auto`. |
 | `pdns_mobile` | Private DNS on Mobile Data | `stock` | Те же режимы в мобильной сети. |
 | `pdns_mobile_host` | Mobile DNS Server | `none` | Имя хоста DNS-over-TLS для мобильного `host`. |

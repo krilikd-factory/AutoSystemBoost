@@ -213,6 +213,15 @@ fi
 if [ -r "$MODDIR/runtime/asb_overlay_guard.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_overlay_guard.sh" >/dev/null 2>&1 || true
 fi
+# Process numbers of the last boot: none of them runs now, and the same numbers are about to be
+# given to other processes.
+rm -f /data/adb/asb/lte_light.pid /data/adb/asb/lte_screenoff.pid /data/adb/asb/ltpo_video.pid \
+      /data/adb/asb/ltpo_video.guard /data/adb/asb/ltpo_touch.pid /data/adb/asb/wifi_fallback.pid 2>/dev/null
+rm -rf /data/adb/asb/wifi_fallback.watch.lock 2>/dev/null
+# The kernel starts every boot with the device's own MTU probing value, and the card records it
+# again before its first write. A record kept across boots may come from a build whose profiles
+# wrote the same switch: the profile's value, given back as the device's.
+rm -f /data/adb/asb/net_mtu_probing.prev 2>/dev/null
 rm -f /data/adb/asb/ltpo_video.lock/pid 2>/dev/null
 rmdir /data/adb/asb/ltpo_video.lock 2>/dev/null
 rm -rf /data/adb/asb/heytap_art_compile.lock 2>/dev/null

@@ -1876,9 +1876,17 @@ apply_wifi_pm() {
       [ -e /sys/module/wlan/parameters/wlan_pm ] && writef_retry /sys/module/wlan/parameters/wlan_pm 1 2 0.06 || true
       ;;
     *)
-      iw dev wlan0 set power_save on >/dev/null 2>&1 || true
-      writef_retry /sys/module/wlan/parameters/wlan_pm 1 2 0.06 || true
-      asb_persist_safe persist.vendor.wlan.scan_throttle 1
+      # "auto" (Smart, Balanced, Stock) leaves the radio as the ROM set it, as on a profile switch.
+      # Turning it on here overrode "Wi-Fi power saving: Off" on a phone whose ROM keeps it off, and
+      # was then recorded as the ROM's own state. Only "always" asks for it with the screen on; the
+      # notes are those of smart_dynamic_tune.sh, which otherwise acts at the first screen-off.
+      if grep -qE '^[[:space:]]*wifi_powersave=always' "$MODDIR/config/governor.conf" 2>/dev/null \
+         && [ "$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -n 1)" = off ]; then
+        _wpd="${ASB_DATA_DIR:-/data/adb/asb}"
+        grep -qxE 'on|off' "$_wpd/wifipm_baseline" 2>/dev/null || echo off > "$_wpd/wifipm_baseline" 2>/dev/null
+        echo off > "$_wpd/wifipm_restore" 2>/dev/null
+        iw dev wlan0 set power_save on >/dev/null 2>&1 || true
+      fi
       ;;
   esac
 }
@@ -1893,17 +1901,9 @@ apply_wifi_dtim() {
   writef_retry /sys/module/wlan/parameters/enable_connected_scan_result 0 2 0.06 || true
 }
 # Deferred to post-boot with the Wi-Fi power policy.
-apply_net_steering() {
-  for q in /sys/class/net/wlan0/queues/rx-* /sys/class/net/rmnet*/queues/rx-*; do
-    [ -d "$q" ] || continue
-    [ -w "$q/rps_cpus" ] && echo fc > "$q/rps_cpus" 2>/dev/null || true
-  done
-  for q in /sys/class/net/wlan0/queues/tx-* /sys/class/net/rmnet*/queues/tx-*; do
-    [ -d "$q" ] || continue
-    [ -w "$q/xps_cpus" ] && echo fc > "$q/xps_cpus" 2>/dev/null || true
-  done
-}
-# Deferred to post-boot after network links exist.
+# Receive steering has one owner, runtime/asb_net_offload.sh (net_rps). A default mask written
+# here at every boot put wlan0 and all rmnet links on cores 2-7 - the prime cores and the modem's
+# own packet path included - while the setting said Stock, and over the user's own choice.
 
 # ASB:WIFI:END
 # This retry can wait up to two minutes for a link. It is callable from the post-boot
@@ -4639,7 +4639,6 @@ esac
     fi
     if asb_feature_enabled NET; then
       apply_mobile_qdisc
-      apply_net_steering
     fi
     asb_feature_enabled GPS && apply_gps_hygiene
     asb_timeline_mark post_boot_connectivity_complete

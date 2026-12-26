@@ -4,6 +4,7 @@ CONF="${ASB_PDNS_CONF:-$MODDIR/config/governor.conf}"
 STATE="${ASB_PDNS_STATE:-/data/adb/asb}"
 OFF_LIST="$STATE/pdns_off_ssids"
 APPLIED="$STATE/pdns.applied"
+PREV="$STATE/pdns.prev"
 NET="${ASB_PDNS_NET:-/sys/class/net}"
 [ -r "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 [ -r "$MODDIR/runtime/asb_baseline.sh" ] && . "$MODDIR/runtime/asb_baseline.sh"
@@ -57,8 +58,41 @@ _put() {
   asb_settings_put global "$1" "$2" >/dev/null 2>&1
   [ "$(asb_set_get global "$1" 2>/dev/null)" = "$2" ]
 }
+_live() { asb_set_get global "$1" 2>/dev/null; }
+# 0 = the phone still holds what ASB wrote last; an unreadable mode decides nothing.
+_still_ours() {
+  [ -f "$APPLIED" ] || return 1
+  _so_m=""; _so_h=""; IFS='|' read -r _so_t _so_m _so_h < "$APPLIED"
+  _so_l="$(_live private_dns_mode)"
+  [ -n "$_so_l" ] || return 0
+  [ "$_so_l" = "$_so_m" ] || return 1
+  [ -z "$_so_h" ] || [ "$(_live private_dns_specifier)" = "$_so_h" ]
+}
+# pdns.prev is the user's own mode|server, as it was when ASB took the setting this time. The
+# first-ever value in baseline.txt is not that: a transport on Stock hands the setting back on
+# every network change, and the user may have chosen another server since. A choice made while
+# ASB held the setting becomes the one to give back.
+_keep_prev() {
+  if [ -f "$APPLIED" ]; then _still_ours && return 0
+  elif [ -f "$PREV" ]; then return 0
+  fi
+  printf '%s|%s\n' "$(_live private_dns_mode)" "$(_live private_dns_specifier)" > "$PREV.tmp" 2>/dev/null \
+    && mv -f "$PREV.tmp" "$PREV" 2>/dev/null
+}
+_back() { if [ -n "$2" ]; then asb_set_put global "$1" "$2"; else asb_set_del global "$1"; fi >/dev/null 2>&1; }
 _restore() {
-  command -v asb_baseline_restore_setting >/dev/null 2>&1 || return 0
+  if [ -f "$APPLIED" ] && ! _still_ours; then
+    rm -f "$PREV" 2>/dev/null      # changed by the user since: theirs already
+    return 0
+  fi
+  if [ -f "$PREV" ]; then
+    _pv_m=""; _pv_h=""; IFS='|' read -r _pv_m _pv_h < "$PREV"
+    _back private_dns_specifier "$_pv_h"
+    _back private_dns_mode "$_pv_m" && rm -f "$PREV" 2>/dev/null
+    return 0
+  fi
+  # A rule written by a build without pdns.prev: only the first-ever value is known.
+  [ -f "$APPLIED" ] && command -v asb_baseline_restore_setting >/dev/null 2>&1 || return 0
   asb_baseline_restore_setting global private_dns_specifier >/dev/null 2>&1
   asb_baseline_restore_setting global private_dns_mode >/dev/null 2>&1
   return 0
@@ -81,7 +115,7 @@ _apply() {
   _w="$(_mode_of pdns_wifi)"; _mb="$(_mode_of pdns_mobile)"
   if [ "$_w" = stock ] && [ "$_mb" = stock ]; then
     rm -f "$STATE/pdns.watch" 2>/dev/null
-    if [ -f "$APPLIED" ]; then _restore; rm -f "$APPLIED" 2>/dev/null; echo 'pdns|stock|restored'
+    if [ -f "$APPLIED" ] || [ -f "$PREV" ]; then _restore; rm -f "$APPLIED" 2>/dev/null; echo 'pdns|stock|restored'
     else echo 'pdns|stock|untouched'; fi
     return 0
   fi
@@ -96,16 +130,20 @@ _apply() {
   case "$_x" in
     keep) echo "pdns|kept|no_network"; return 0 ;;
     stock)
-      if [ -f "$APPLIED" ]; then _restore; rm -f "$APPLIED" 2>/dev/null; fi
+      if [ -f "$APPLIED" ] || [ -f "$PREV" ]; then _restore; rm -f "$APPLIED" 2>/dev/null; fi
       echo "pdns|stock|$_t"; return 0 ;;
   esac
   _mode="${_x%%\|*}"; _host="${_x#*\|}"
   [ "$(cat "$APPLIED" 2>/dev/null)" = "$_t|$_x" ] && [ "$(asb_set_get global private_dns_mode 2>/dev/null)" = "$_mode" ] && {
     echo "pdns|$_mode|$_t|unchanged"; return 0; }
+  _keep_prev
   if [ -n "$_host" ]; then
-    _put private_dns_specifier "$_host" || { echo "pdns|failed|specifier"; return 1; }
+    _put private_dns_specifier "$_host" || { [ -f "$APPLIED" ] || rm -f "$PREV" 2>/dev/null; echo "pdns|failed|specifier"; return 1; }
   fi
-  _put private_dns_mode "$_mode" || { _restore; echo "pdns|failed|mode"; return 1; }
+  _put private_dns_mode "$_mode" || {
+    # Half written: the mode ASB had before is no longer the one to compare with.
+    if [ -f "$PREV" ]; then rm -f "$APPLIED" 2>/dev/null; fi
+    _restore; echo "pdns|failed|mode"; return 1; }
   mkdir -p "$STATE" 2>/dev/null
   printf '%s|%s\n' "$_t" "$_x" > "$APPLIED" 2>/dev/null
   echo "pdns|$_mode|$_t|${_host:-}"
@@ -124,7 +162,6 @@ _exclude() {
       echo 'pdns|exclude|off' ;;
     *) echo 'usage: exclude-current on|off' >&2; return 2 ;;
   esac
-  rm -f "$APPLIED" 2>/dev/null
   _apply >/dev/null 2>&1
   return 0
 }

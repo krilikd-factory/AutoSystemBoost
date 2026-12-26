@@ -540,6 +540,16 @@ _pid_is_our_watcher() {
     *) return 1 ;;
   esac
 }
+# The looser identity _stop signals on: this script by name, whatever interpreter, path or
+# argument stands around it. A number left by an earlier boot does not pass.
+_pid_is_ours() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$1" != "$$" ] || return 1
+  case "$({ tr '\000' ' ' < "$PROC_ROOT/$1/cmdline"; } 2>/dev/null)" in
+    *asb_wifi_fallback.sh*) kill -0 "$1" 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
 _watcher_alive() {
   _pid="$(cat "$PID" 2>/dev/null | tr -dc '0-9')"
   if _pid_is_our_watcher "$_pid" && kill -0 "$_pid" 2>/dev/null; then
@@ -592,24 +602,20 @@ _stop() {
   # running: an orphan loop polling Wi-Fi until reboot, with nothing left on disk pointing
   # at it. That is the leak the contract test has been failing on.
   #
-  # The lock directory records the PID that took it, and only this script writes there. If
-  # that PID is alive it is ours whatever argv says, so it is safe to signal - and the
-  # identity check still gates the PID file, which is the value a user could tamper with.
+  # The lock directory records the PID that took it, so both numbers are tried. But both files
+  # survive a reboot, after which the number can belong to any process on the phone: each is
+  # signalled only while its command line still names this script (_pid_is_ours).
   _pid="$(cat "$PID" 2>/dev/null | tr -dc '0-9')"
   _lpid="$(cat "$LOCK/pid" 2>/dev/null | tr -dc '0-9')"
   for _target in "$_pid" "$_lpid"; do
-    case "$_target" in ''|*[!0-9]*) continue ;; esac
-    [ "$_target" = "$$" ] && continue
-    kill -0 "$_target" 2>/dev/null || continue
+    _pid_is_ours "$_target" || continue
     kill "$_target" 2>/dev/null || true
   done
   _wait=0
   while [ "$_wait" -lt 3 ]; do
     _still=0
     for _target in "$_pid" "$_lpid"; do
-      case "$_target" in ''|*[!0-9]*) continue ;; esac
-      [ "$_target" = "$$" ] && continue
-      kill -0 "$_target" 2>/dev/null && _still=1
+      _pid_is_ours "$_target" && _still=1
     done
     [ "$_still" = "0" ] && break
     sleep 1; _wait=$((_wait + 1))
@@ -626,6 +632,8 @@ _watch() {
   printf '%s\n' "$$" > "$PID" 2>/dev/null
   trap '_watch_cleanup; exit 0' EXIT HUP INT TERM
   _log 'watcher started'
+  # Counts left by a watcher that was killed, or by the last boot, say nothing about this link.
+  rm -f "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null
   # Arming gate: the fallback may only act on a link that has PROVEN it can validate.
   #
   # A watcher that starts at boot meets Wi-Fi mid-connect: the default route is up seconds
@@ -649,7 +657,7 @@ _watch() {
     # No Wi-Fi link at all: nothing can arm or act whatever the screen says, so neither the
     # screen nor the route is asked, and a minute is often enough to notice Wi-Fi coming back.
     if [ ! -f "$ACTION" ] && _wlan_down; then
-      [ "$_armed" = "1" ] && { _log 'fallback disarmed (Wi-Fi link gone)'; rm -f "$GW_OK" "$DEAD" 2>/dev/null; }
+      [ "$_armed" = "1" ] && { _log 'fallback disarmed (Wi-Fi link gone)'; rm -f "$GW_OK" "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null; }
       _armed=0; _arm_good=0; _fast=0
       sleep "$OFF_INTERVAL_S"
       continue
@@ -665,7 +673,8 @@ _watch() {
       if ! _wifi_default; then
         [ "$_armed" = "1" ] && _log 'fallback disarmed (Wi-Fi link gone)'
         _armed=0; _arm_good=0
-        rm -f "$GW_OK" "$DEAD" 2>/dev/null
+        # The readings counted so far belong to the link that is gone, not to the next one.
+        rm -f "$GW_OK" "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null
         # No Wi-Fi route: nothing can arm or act, so idle like screen off (mobile data, Wi-Fi off).
         _fast=0; sleep "$IDLE_INTERVAL_S"; continue
       elif [ "$_armed" = "0" ]; then

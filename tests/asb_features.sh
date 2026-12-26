@@ -7356,6 +7356,15 @@ run on >/dev/null
 [ "$(cat "$NODE")" = 0 ] || fail 'stock did not restore initial 0'
 [ ! -e "$STATE" ] || fail 'successful restore kept stale baseline'
 
+# A record of an older build may hold a profile's 1. The boot drops it before the card runs, so
+# On records, and Stock gives back, what the kernel started with.
+grep '^rm -f .*net_mtu_probing\.prev' "$ROOT/post-fs-data.sh" | sed "s#/data/adb/asb/#$T/state/#g" > "$T/boot.sh"
+echo 1 > "$STATE"; echo 0 > "$NODE"; sh "$T/boot.sh"
+[ "$(run stock)" = 'mtu_probing=stock' ] && [ "$(cat "$NODE")" = 0 ] || fail "after a reboot Stock wrote an old build's $(cat "$NODE")"
+echo 1 > "$STATE"; echo 0 > "$NODE"; sh "$T/boot.sh"
+run on >/dev/null; [ "$(cat "$NODE")/$(cat "$STATE")" = 1/0 ] || fail "after a reboot On kept the old record: $(cat "$NODE")/$(cat "$STATE")"
+run stock >/dev/null; [ "$(cat "$NODE")" = 0 ] || fail 'Stock did not give back the value the kernel started with'
+
 # 2 is a valid pre-existing kernel policy too: hand it back, never flatten it to 0.
 echo 2 > "$NODE"
 run on >/dev/null
@@ -7522,6 +7531,64 @@ run shorter
 [ "$(cat "$T/net/wlan0/tx_queue_len")" = 128 ] || fail "shorter not applied"
 run stock
 [ "$(cat "$T/net/wlan0/tx_queue_len")" = 1024 ] || fail "stock did not give the queue back: $(cat "$T/net/wlan0/tx_queue_len")"
+# While the setting is on stock the profile owns the queue of wlan0: its value stays with RPS on,
+# comes back after "short" whatever profile was active then, and uninstall still gets the first one.
+W="$T/net/wlan0/tx_queue_len"
+mkdir -p "$T/mod/profiles" "$T/net/wifi-aware0/queues/rx-0"
+for p in battery balanced performance; do cp "$ROOT/profiles/$p.sh" "$T/mod/profiles/"; done
+plen() { sed -n 's/^WIFI_TXQLEN=//p' "$ROOT/profiles/$1.sh"; }
+echo WIFI=1 > "$T/mod/features.conf"; echo 3000 > "$T/net/wifi-aware0/tx_queue_len"; echo 0 > "$T/net/wifi-aware0/queues/rx-0/rps_cpus"
+for SH in sh $(command -v mksh || true); do
+  net() {   # profile rps txq [restore]
+    echo "$1" > "$T/mod/current_profile"; printf 'net_rps=%s\nnet_txqueue=%s\n' "$2" "$3" > "$T/mod/config/governor.conf"
+    PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_NET_SYSFS="$T/net" ASB_NET_OFFLOAD_STATE="$T/prev" ASB_PROFILE_BASELINE="$T/pbase" "$SH" "$SRC" ${4:-} >/dev/null 2>&1 || true
+  }
+  rm -f "$T/prev" "$T/pbase"
+  plen battery > "$W"; net battery little stock
+  plen balanced > "$W"; net smart little stock; net smart little stock
+  [ "$(cat "$W")" = "$(plen balanced)" ] || fail "$SH: with RPS alone Battery's queue followed the user into Smart: $(cat "$W")"
+  plen performance > "$W"; net performance little stock
+  [ "$(cat "$W")" = "$(plen performance)" ] || fail "$SH: with RPS alone Performance's queue does not stay: $(cat "$W")"
+  # The file of an older build that recorded both.
+  printf 'TXQ:wlan0=32\nTXQ:wifi-aware0=3000\n' >> "$T/prev"; plen balanced > "$W"; net smart little stock
+  [ "$(cat "$W")" = "$(plen balanced)" ] && ! grep -q '^TXQ:' "$T/prev" || fail "$SH: a queue recorded by an older build came back: $(cat "$W")"
+  # short chosen on Battery, given back on Smart; the other Wi-Fi interface gets its own value.
+  for rps in little stock; do
+    plen battery > "$W"; net battery $rps short; [ "$(cat "$W")/$(cat "$T/net/wifi-aware0/tx_queue_len")" = 256/256 ] || fail "$SH: short on Battery"
+    net smart $rps stock
+    [ "$(cat "$W")" = "$(plen balanced)" ] || fail "$SH: the queue of another profile came back ($rps): $(cat "$W")"
+    [ "$(cat "$T/net/wifi-aware0/tx_queue_len")" = 3000 ] || fail "$SH: wifi-aware0 did not get its own value"
+  done
+  # On the Stock profile, and at uninstall, the recorded value counts - the device's, as the profile noted it.
+  echo 'path|/sys/class/net/wlan0/tx_queue_len|2000' > "$T/pbase"
+  plen battery > "$W"; net battery stock short; net stock stock stock; [ "$(cat "$W")" = 2000 ] || fail "$SH: Stock profile got $(cat "$W")"
+  plen battery > "$W"; net battery stock short; net smart stock short restore; [ "$(cat "$W")" = 2000 ] || fail "$SH: uninstall got $(cat "$W")"
+  # Without the Wi-Fi feature no profile writes the queue.
+  rm -f "$T/pbase"; echo WIFI=0 > "$T/mod/features.conf"
+  echo 900 > "$W"; net battery stock short; net smart stock stock; [ "$(cat "$W")" = 900 ] || fail "$SH: a profile value written with the Wi-Fi feature off: $(cat "$W")"
+  echo WIFI=1 > "$T/mod/features.conf"
+done
+# RPS has one owner too. A baseline of an older build may hold the mask it wrote at every boot:
+# that is not the device's value, so it is neither given back nor kept.
+RW="$T/net/wlan0/queues/rx-0/rps_cpus"; RM="$T/net/rmnet_data0/queues/rx-0/rps_cpus"
+old() { printf 'RFS_ENTRIES=0\nRPS:%s=fc\nRPS:%s=fc\n' "${RW%/rps_cpus}" "${RM%/rps_cpus}" > "$T/prev"; }
+for SH in sh $(command -v mksh || true); do
+  rm -f "$T/prev"; echo 03 > "$RW"; echo 0 > "$RM"; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 03/0 ] || fail "$SH: masks touched with RPS on stock: $(cat "$RW")/$(cat "$RM")"
+  net smart all stock; m="$(cat "$RW")"; [ "$m" != 03 ] && [ "$(cat "$RM")" = 0 ] || fail "$SH: all wrote $m/$(cat "$RM")"
+  net smart stock stock; [ "$(cat "$RW")" = 03 ] || fail "$SH: stock gave back $(cat "$RW"), not the device's own"
+  # After the update's reboot the interface has the device's mask again.
+  old; echo 03 > "$RW"; echo 0 > "$RM"; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 03/0 ] || fail "$SH: the old boot mask came back: $(cat "$RW")/$(cat "$RM")"
+  old; echo 03 > "$RW"; net smart all stock; net smart all stock; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 03/0 ] || fail "$SH: the old boot mask was kept as the device's: $(cat "$RW")/$(cat "$RM")"
+  # Without a reboot the live mask is ASB's as well: no steering is what the kernel starts with.
+  old; echo fc > "$RW"; echo fc > "$RM"; net smart stock stock
+  [ "$(cat "$RW")/$(cat "$RM")" = 0/0 ] || fail "$SH: the old boot mask stayed: $(cat "$RW")/$(cat "$RM")"
+  # A device whose own mask is fc keeps it: only a file from before is corrected.
+  echo fc > "$RW"; net smart little stock; net smart little stock; net smart stock stock
+  [ "$(cat "$RW")" = fc ] || fail "$SH: the device's own fc mask was dropped: $(cat "$RW")"
+done
 grep -qF '"$_tb" link set dev "$1" txqueuelen "$2"' "$SRC" || fail "no iproute2 fallback"
 grep -q '^  for _tb in /system/bin/ip /system/xbin/ip /vendor/bin/ip; do$' "$SRC" || fail "fallback takes ip from PATH"
 # test31: asbdiag resolves smart the way the script does (game phase of Smart, not safe mode)
@@ -7529,7 +7596,7 @@ grep -q '^  for _tb in /system/bin/ip /system/xbin/ip /vendor/bin/ip; do$' "$SRC
 D="$ROOT/tools/asb_diag.sh"
 grep -qF 'if [ "$_txq_pf" = smart ] && [ "$_txq_ph" = game ] && [ ! -e /dev/.asb/safe_mode ]; then' "$D" || fail "asbdiag does not resolve smart"
 grep -qF 'if [ "$_profile" = smart ] && [ "$_phase" = game ] && [ ! -e "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ]; then' "$SRC" || fail "the script's smart rule changed; update asbdiag with it"
-grep -qF '(${_txq_len:-driver default} on Wi-Fi)' "$D" || fail "asbdiag still prints ? for an unset length"
+grep -qF '(${_txq_len:-$_txq_def} on Wi-Fi)' "$D" && grep -q "stock) _txq_def='driver default' ;; \*) _txq_def='profile value'" "$D" || fail "asbdiag still prints ? for an unset length"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 echo "PASS net txqueue: Wi-Fi queue set through sysfs whatever ip is on PATH, mobile links untouched, stock restores, asbdiag resolves smart"
 )
@@ -11680,7 +11747,40 @@ grep -qx 3 "$T/sleeps" || fail "aggressive confirmation not fast: $(tr '\n' ' ' 
 # 3. unusable, strong link without internet (a captive portal, a dead router): the 8 s grace stays.
 watch_until_disable unusable -50 false || fail "unusable rung did not leave an unvalidated link"
 grep -qx 3 "$T/sleeps" && fail "unusable lost its captive-portal grace: $(tr '\n' ' ' < "$T/sleeps")"
-echo "PASS wifi leave fast confirm: 3 s between failing readings (out of range, aggressive), 8 s grace on unusable"
+# 4. The count belongs to one attachment: two weak readings of a link that then goes away, or two
+#    left in the file by an earlier watcher, must not make the first weak reading of a new link
+#    the third. The clock here is the watcher's own sleep: it moves only when the test lets it.
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+[ "$1" = route ] && [ "$2" = get ] && echo "1.1.1.1 via 192.168.1.1 dev $(cat "$ASB_DEVF") src 192.168.1.9"
+X
+cat > "$T/bin/sleep" <<X
+#!/bin/sh
+printf '%s\n' "\$1" >> "$T/sleeps"
+n="\$(wc -l < "$T/sleeps")"
+while [ "\$n" -gt "\$(cat "$T/allow" 2>/dev/null || echo 0)" ] && [ -d "$T/state" ]; do "$REAL_SLEEP" 0.02; done
+X
+export ASB_DEVF="$T/dev" ASB_NET_SYS="$T/nosys"
+step() {   # let the watcher run until it has asked for its $1-th sleep
+  echo "$(( $1 - 1 ))" > "$T/allow"
+  n=0; while [ "$(wc -l < "$T/sleeps" 2>/dev/null || echo 0)" -lt "$1" ] && [ "$n" -lt 200 ]; do "$REAL_SLEEP" 0.05; n=$((n + 1)); done
+}
+printf 'radio_policy_enable=0\nnet_wifi_leave=weak\nnet_wifi_leave_dbm=-80\n' > "$T/mod/config/governor.conf"
+printf 'mWifiInfo SSID: "home", RSSI: -81, Link speed: 6Mbps\nNetworkInfo: VALIDATED=true\n' > "$T/wifi.dump"
+rm -f "$T/svc.log" "$T/sleeps" "$T/state/"wifi_fallback.*  2>/dev/null; rm -rf "$T/state/wifi_fallback.watch.lock"
+: > "$T/sleeps"; echo wlan0 > "$T/dev"; echo 11 > "$T/state/wifi_fallback.confirm_rssi"
+MODDIR="$T/mod" sh "$T/mod/runtime/asb_wifi_fallback.sh" watch </dev/null >/dev/null 2>&1 &
+WPID=$!
+L="$T/state/wifi_fallback.log"
+step 1; [ ! -e "$T/svc.log" ] && grep -q 'pass 1/3' "$L" || fail "a count from an earlier watcher was used: $(tail -n 1 "$L")"
+step 2; grep -q 'pass 2/3' "$L" || fail "the second reading was not counted"
+echo rmnet_data0 > "$T/dev"; step 3; grep -q 'fallback disarmed (Wi-Fi link gone)' "$L" || fail "the lost link was not noticed"
+echo wlan0 > "$T/dev"; step 4
+[ ! -e "$T/svc.log" ] && [ "$(grep -c 'pass 1/3' "$L")" = 2 ] || fail "a new link inherited the old one's readings: $(tail -n 1 "$L")"
+step 6; n=0; while ! grep -qx 'wifi disable' "$T/svc.log" 2>/dev/null && [ "$n" -lt 100 ]; do "$REAL_SLEEP" 0.05; n=$((n + 1)); done
+grep -qx 'wifi disable' "$T/svc.log" 2>/dev/null || fail "three weak readings of the new link no longer leave it"
+echo 999999 > "$T/allow"; kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null || true; WPID=""
+echo "PASS wifi leave fast confirm: a new link counts from zero; 3 s between failing readings (out of range, aggressive), 8 s grace on unusable"
 )
 
 t_wifi_leave_marginal_runtime() (
@@ -24532,7 +24632,51 @@ N apply >/dev/null
 cfg stock none stock none
 [ "$(N apply)" = 'pdns|stock|restored' ] || fail 'both stock after a change'
 [ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'both stock did not restore'
-[ ! -e "$T/state/pdns.watch" ] && [ ! -e "$T/state/pdns.applied" ] || fail 'both stock kept state'
+[ ! -e "$T/state/pdns.watch" ] && [ ! -e "$T/state/pdns.applied" ] && [ ! -e "$T/state/pdns.prev" ] || fail 'both stock kept state'
+# What goes back is the value from before ASB took the setting this time, not the first one it
+# ever saw: a server the user chose on the transport left on Stock survives every network change.
+spec() { cat "$S/global.private_dns_specifier" 2>/dev/null || echo absent; }
+user() { echo "$1" > "$S/global.private_dns_mode"; echo "$2" > "$S/global.private_dns_specifier"; }
+M_() { ASB_PDNS_TRANSPORT=mobile N "$@"; }
+for SH in sh $(command -v mksh || true); do
+  N() { $SH "$M/runtime/asb_private_dns.sh" "$@"; }
+  rm -f "$T"/state/pdns.* "$S"/global.private_dns_*; echo opportunistic > "$S/global.private_dns_mode"
+  cfg off none stock none
+  N apply >/dev/null; [ "$(mode)" = off ] || fail "$SH: rule on Wi-Fi"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = opportunistic/absent ] || fail "$SH: first hand-back: $(mode)/$(spec)"
+  user hostname dns.example.org
+  M_ apply >/dev/null; N apply >/dev/null; [ "$(mode)" = off ] || fail "$SH: rule lost after a change by the user"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/dns.example.org ] || fail "$SH: the user's own server was replaced: $(mode)/$(spec)"
+  # Changed while ASB holds it: the change is the one to give back, also when the rule went on in between.
+  N apply >/dev/null; user hostname two.example.org
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/two.example.org ] || fail "$SH: a change on Wi-Fi was undone: $(mode)/$(spec)"
+  N apply >/dev/null; user hostname three.example.org; N apply >/dev/null; [ "$(mode)" = off ] || fail "$SH: the rule does not hold on its own network"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/three.example.org ] || fail "$SH: a change under the rule is lost: $(mode)/$(spec)"
+  # Only the server differs, and an excepted network in between.
+  cfg host dns.quad9.net stock none
+  N apply >/dev/null; N exclude-current on >/dev/null; N exclude-current off >/dev/null; [ "$(mode)/$(spec)" = hostname/dns.quad9.net ] || fail "$SH: rule after an exception"
+  M_ apply >/dev/null; [ "$(mode)/$(spec)" = hostname/three.example.org ] || fail "$SH: an exception lost the user's server: $(mode)/$(spec)"
+  N apply >/dev/null; user hostname four.example.org; M_ apply >/dev/null
+  [ "$(mode)/$(spec)" = hostname/four.example.org ] || fail "$SH: another server chosen under the rule was undone: $(spec)"
+  # A refused mode gives the server back too.
+  FAIL_SETTING=global/private_dns_mode; export FAIL_SETTING; cfg off none stock none
+  [ "$(N apply)" = 'pdns|failed|mode' ] || fail "$SH: refused mode"; unset FAIL_SETTING
+  [ "$(mode)/$(spec)" = hostname/four.example.org ] && [ ! -e "$T/state/pdns.applied" ] || fail "$SH: a refused mode left $(mode)/$(spec)"
+  # Uninstall: the helper gives the latest choice back, once; without a rule in force it writes nothing.
+  N apply >/dev/null; N stock >/dev/null; [ "$(mode)/$(spec)" = hostname/four.example.org ] || fail "$SH: stock gave $(mode)/$(spec)"
+  user hostname five.example.org; N stock >/dev/null; [ "$(mode)/$(spec)" = hostname/five.example.org ] || fail "$SH: stock without a rule rewrote the setting"
+  # A rule written by an older build has no such record: the first value is all there is.
+  N apply >/dev/null; rm -f "$T/state/pdns.prev"; M_ apply >/dev/null
+  [ "$(mode)/$(spec)" = opportunistic/absent ] || fail "$SH: rule of an older build: $(mode)/$(spec)"
+done
+N() { sh "$M/runtime/asb_private_dns.sh" "$@"; }
+rm -f "$T"/state/pdns.*
+# ... and the uninstall replay of baseline.txt does not run over it.
+sed -n '/^if \[ -f "\$_BL" \]; then$/,/^fi$/p' "$ROOT/uninstall.sh" > "$T/bl.sh"
+grep -q '^settings|global|private_dns_mode|' "$ASB_BASELINE" || fail 'no baseline row to test with'
+( _BL="$ASB_BASELINE"; _BL_TMP="$T/bl.tmp"; echo 'settings|global|other|1' >> "$_BL"; MODDIR="$M"; . "$T/bl.sh"
+  grep -q private_dns "$_BL_TMP" && fail 'uninstall replays the first private DNS value'
+  grep -qx 'settings|global|other|1' "$_BL_TMP" || fail 'uninstall lost another row' ) || exit 1
 o="$(N probe)"; [ "$o" = 'ok|readback' ] || fail "probe: $o"
 [ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'the probe left a change'
 mkdir -p "$T/w/mod/config" "$T/w/state"
@@ -24587,7 +24731,8 @@ rm -f "$T/bin/ip"
 D="$ROOT/tools/asb_diag.sh"
 { printf 'P() { printf "%%s\\n" "$1"; }\nNOTE() { P "  (i) $1"; }\nSEC() { P "== $1"; }\nCONF="$MODDIR/config/governor.conf"\n'
   awk "/^_dns_awk='/ { on = 1 } on { print } on && /^'/ { exit }" "$D"
-  awk '/^_s3h\(\) \{/ { on = 1 } on { print } on && /\}$/ { exit }' "$D"
+  echo '_ms_now() { _MS=0; }; _s3t() { :; }'
+  sed -n '/^_s3h() {/,/^}/p' "$D"
   awk '/^NOTE "private DNS \(N3\)/ { on = 1 } /^NOTE "Wi-Fi leave level/ { exit } on' "$D"
   awk '/^SEC "9\. WEBUI CONFIG/ { on = 1 } /^SEC "10\./ { exit } on' "$D"
 } > "$T/diag_dns.sh"
@@ -25566,6 +25711,29 @@ printf 'wifi_powersave=off\n' > "$T/conf"
 grep -q 'asb_wifi_ps.sh" tick' "$ROOT/service.sh" || fail 'the two-minute pass does not look for calls'
 grep -q 'sh "$_wps" tick' "$ROOT/runtime/smart_dynamic_tune.sh" || fail 'the tuner does not follow games'
 grep -q 'asb_wifi_ps.sh" restore' "$ROOT/uninstall.sh" || fail 'uninstall does not give the radio back'
+# At boot a profile that leaves the radio alone writes nothing, whatever the ROM's state is;
+# Performance and Battery still set theirs, and "always" is on from the start with the ROM's state kept.
+sed -n '/^apply_wifi_pm() {/,/^}/p' "$ROOT/service.sh" > "$T/pm.sh"
+grep -q 'power_save on' "$T/pm.sh" || fail 'apply_wifi_pm was not extracted'
+mkdir -p "$T/b/config" "$T/bd"
+boot() {   # _P_WLAN_PM, wifi_powersave, the ROM's state
+  rm -f "$T/bd/"* "$T/wr"; : > "$T/wr"; echo "$3" > "$T/ps"; printf 'wifi_powersave=%s\n' "$2" > "$T/b/config/governor.conf"
+  MODDIR="$T/b" ASB_DATA_DIR="$T/bd" _P_WLAN_PM="$1" "$SH" -c '
+    wait_path() { :; }; sleep() { :; }; cat() { echo up; }
+    writef_retry() { echo "$1=$2" >> "'"$T/wr"'"; }; asb_persist_safe() { echo "$1=$2" >> "'"$T/wr"'"; }
+    . "$1"; apply_wifi_pm' x "$T/pm.sh"
+  echo "$(cat "$T/ps") $(grep -c . "$T/wr" || true) $(ls "$T/bd" | tr '\n' ' ')"
+}
+for SH in sh $(command -v mksh || true); do
+  for m in off screen_off live; do
+    [ "$(boot 2 $m off)" = 'off 0 ' ] || fail "$SH: boot on auto changed a radio the ROM keeps awake ($m): $(boot 2 $m off)"
+    [ "$(boot 2 $m on)" = 'on 0 ' ] || fail "$SH: boot on auto wrote ($m): $(boot 2 $m on)"
+  done
+  [ "$(boot 2 always off)" = 'on 0 wifipm_baseline wifipm_restore ' ] && [ "$(cat "$T/bd/wifipm_baseline")" = off ] || fail "$SH: always at boot: $(boot 2 always off)"
+  [ "$(boot 2 always on)" = 'on 0 ' ] || fail "$SH: always took over a radio that saves power already"
+  case "$(boot 0 off on)" in 'off '[1-9]*) : ;; *) fail "$SH: Performance at boot" ;; esac
+  case "$(boot 1 off off)" in 'on '[1-9]*) : ;; *) fail "$SH: Battery at boot" ;; esac
+done
 mkdir -p "$T/w/mod/config" "$T/w/state"
 cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
 WR() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
@@ -27135,13 +27303,19 @@ if [ -n "$GC" ]; then
   grep -q '"/data/' "$T/rg/t.c" && f "the fixture would read a real path"
   "$GC" -O1 -Wall -Werror -o "$T/rg/t" "$T/rg/t.c" 2>"$T/rg/cc.log" || f "radio check fixture did not compile: $(head -n 3 "$T/rg/cc.log")"
   rg() { rm -f "$T/rg/lte_light.pid" "$T/rg/lte_light.nr"; [ -n "$1" ] && echo "$1" > "$T/rg/lte_light.pid"; [ "$2" = - ] || printf '%s\n' "$2" > "$T/rg/lte_light.nr"; "$T/rg/t"; }
-  [ "$(rg $$ 'seen 1766640000 2')" = '1 1' ] || f "a 5G leg with its time is not read: $(rg $$ 'seen 1766640000 2')"
-  [ "$(rg $$ seen)" = '1 1' ] || f "a live watcher with an NR leg seen: $(rg $$ seen)"
-  [ "$(rg $$ 7)" = '1 0' ] || f "a look count without an NR leg read as 5G seen, or the watcher as gone: $(rg $$ 7)"
-  [ "$(rg $$ -)" = '1 0' ] || f "no look taken yet: $(rg $$ -)"
-  [ "$(rg $$ '')" = '1 0' ] || f "an empty look file: $(rg $$ '')"
+  # The pid file outlives a reboot: only a process running the watcher's own script counts.
+  printf 'sleep 60\n:\n' > "$T/rg/asb_lte_screenoff.sh"
+  sh "$T/rg/asb_lte_screenoff.sh" >/dev/null 2>&1 & rw=$!
+  i=0; while [ "$i" -lt 50 ] && ! grep -q asb_lte_screenoff "/proc/$rw/cmdline" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  [ "$(rg $rw 'seen 1766640000 2')" = '1 1' ] || f "a 5G leg with its time is not read: $(rg $rw 'seen 1766640000 2')"
+  [ "$(rg $rw seen)" = '1 1' ] || f "a live watcher with an NR leg seen: $(rg $rw seen)"
+  [ "$(rg $rw 7)" = '1 0' ] || f "a look count without an NR leg read as 5G seen, or the watcher as gone: $(rg $rw 7)"
+  [ "$(rg $rw -)" = '1 0' ] || f "no look taken yet: $(rg $rw -)"
+  [ "$(rg $rw '')" = '1 0' ] || f "an empty look file: $(rg $rw '')"
   [ "$(rg '' seen)" = '0 0' ] || f "no watcher: $(rg '' seen)"
   [ "$(rg 999999999 seen)" = '0 0' ] || f "a dead watcher: $(rg 999999999 seen)"
+  [ "$(rg $$ seen)" = '0 0' ] || f "a number that is another process now read as the watcher: $(rg $$ seen)"
+  pkill -P "$rw" 2>/dev/null; kill "$rw" 2>/dev/null
   grep -q 'li.radio_blind = li.radio_watch && !g_lab_radio_nr;' "$ROOT/src/asb_governor.c" || f "the lab is not told that no NR leg was seen"
   grep -q 'if (k == LAB_RADIO) return in->radio_ok && !in->radio_blind && in->on_mobile;' "$ROOT/src/asb_lab.h" || f "a radio trial block starts without an NR leg seen"
   grep -q 'g_lab_radio_arm = in->radio_ok ? asb_lab_arm_in_force(LAB_RADIO) : 0;' "$ROOT/src/asb_lab.h" || f "the decided radio default no longer follows the watcher alone"
@@ -27150,6 +27324,83 @@ fi
 exit "$fail"
 )
 
+
+t_stale_pid_files_runtime() (
+# The state directory outlives a reboot, the process numbers in it do not: after one they belong
+# to whatever process got them next, and kill(2) takes a thread's number for its whole process.
+# Checked with the REAL scripts: an unrelated process named in a pid file is never signalled and
+# never taken for a running watcher, and a real watcher is still found and stopped.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail=0; f() { echo "FAIL stale pid: $*" >&2; fail=1; }
+T="$(mktemp -d)"; S1=""; S2=""; TH=""
+cleanup() { for p in $S1 $S2 $TH $(cat "$T"/st/*.pid "$T/st/ltpo_video.guard" 2>/dev/null); do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+trap cleanup EXIT
+mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/mod/runtime"
+cp "$ROOT/runtime/asb_lte_screenoff.sh" "$ROOT/runtime/asb_wifi_fallback.sh" "$ROOT/runtime/asb_ltpo_video.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+for c in cmd dumpsys settings getprop ip svc; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$c"; done
+chmod +x "$T/bin/"*
+export PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_WIFI_FALLBACK_STATE_DIR="$T/st" \
+  ASB_LTPO_STATE_DIR="$T/st" ASB_LTPO_RSTATE="$T/rstate" ASB_LTE_LIGHT_TICK_S=30
+printf 'net_lte_light=1\nnet_screen_off_lte=1\n' > "$T/mod/config/governor.conf"
+running() { [ -d "/proc/$1" ] && case "$(awk '{print $3}' "/proc/$1/stat" 2>/dev/null)" in Z|X|'') return 1 ;; *) return 0 ;; esac; }
+L="$T/mod/runtime/asb_lte_screenoff.sh"
+sleep 120 & S1=$!
+sleep 120 & S2=$!
+for shl in sh mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  rm -f "$T"/st/*
+  echo "$S1" > "$T/st/lte_screenoff.pid"; echo "$S2" > "$T/st/lte_light.pid"
+  "$shl" "$L" status | grep -qx 'light_watch=0' || f "$shl: status takes an unrelated process for the watcher"
+  "$shl" "$L" status | grep -qx 'pending=0' || f "$shl: status takes an unrelated process for the timer"
+  "$shl" "$L" screen_on
+  running "$S1" || { f "$shl: screen_on killed the process named in lte_screenoff.pid"; sleep 120 & S1=$!; }
+  w="$(cat "$T/st/lte_light.pid" 2>/dev/null)"
+  [ -n "$w" ] && [ "$w" != "$S2" ] || f "$shl: the watcher did not start over a stale number"
+  "$shl" "$L" status | grep -qx 'light_watch=1' || f "$shl: status does not see the real watcher"
+  "$shl" "$L" arm
+  sleep 0.2
+  [ -n "$w" ] && [ "$w" != "$S2" ] && running "$w" && f "$shl: arm left the real watcher running"
+  t="$(cat "$T/st/lte_screenoff.pid" 2>/dev/null)"
+  [ -n "$t" ] && running "$t" || f "$shl: arm started no timer"
+  "$shl" "$L" arm; [ "$(cat "$T/st/lte_screenoff.pid" 2>/dev/null)" = "$t" ] || f "$shl: a second arm replaced the running timer"
+  "$shl" "$L" restore; sleep 0.2
+  [ -n "$t" ] && running "$t" && f "$shl: restore left the timer running"
+  # A stale number read by the timer and by arm.
+  echo "$S1" > "$T/st/lte_screenoff.pid"; echo "$S2" > "$T/st/lte_light.pid"
+  "$shl" "$L" arm
+  running "$S2" || { f "$shl: arm killed the process named in lte_light.pid"; sleep 120 & S2=$!; }
+  [ "$(cat "$T/st/lte_screenoff.pid" 2>/dev/null)" != "$S1" ] || f "$shl: a stale number kept the timer from starting"
+  "$shl" "$L" restore
+  running "$S1" || { f "$shl: restore killed an unrelated process"; sleep 120 & S1=$!; }
+  # The video guard and the Wi-Fi watcher's two numbers.
+  echo "$S1" > "$T/st/ltpo_video.guard"
+  "$shl" "$T/mod/runtime/asb_ltpo_video.sh" stop
+  running "$S1" || { f "$shl: the video watcher killed the process named in its guard file"; sleep 120 & S1=$!; }
+  mkdir -p "$T/st/wifi_fallback.watch.lock"
+  echo "$S1" > "$T/st/wifi_fallback.pid"; echo "$S2" > "$T/st/wifi_fallback.watch.lock/pid"
+  "$shl" "$T/mod/runtime/asb_wifi_fallback.sh" stop
+  running "$S1" || { f "$shl: the Wi-Fi watcher's stop killed the process in its pid file"; sleep 120 & S1=$!; }
+  running "$S2" || { f "$shl: the Wi-Fi watcher's stop killed the process in its lock"; sleep 120 & S2=$!; }
+  [ ! -e "$T/st/wifi_fallback.pid" ] && [ ! -e "$T/st/wifi_fallback.watch.lock" ] || f "$shl: stop kept the stale files"
+done
+# A thread's number: kill -0 and kill accept it, and the signal takes the whole process.
+if command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import threading,time,sys
+t=threading.Thread(target=time.sleep,args=(60,),daemon=True); t.start()
+open(sys.argv[1],"w").write(str(t.native_id)+"\n"); time.sleep(60)' "$T/tid" & TH=$!
+  i=0; while [ ! -s "$T/tid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  cp "$T/tid" "$T/st/lte_light.pid"
+  sh "$L" arm; sleep 0.2
+  running "$TH" || f "a thread's number in the pid file took its process down"
+  sh "$L" restore
+fi
+# The boot that makes them stale also removes them.
+grep -q '/data/adb/asb/lte_light.pid /data/adb/asb/lte_screenoff.pid' "$ROOT/post-fs-data.sh" || f "boot keeps the last boot's LTE pid files"
+grep -q 'kill -0 "$(cat /data/adb/asb/lte_light.pid' "$ROOT/action.sh" && f "the action status takes any process for the watcher"
+[ "$fail" = 0 ] && echo "PASS stale pid files: an unrelated process is neither signalled nor taken for a watcher; real watchers still start once and stop"
+exit "$fail"
+)
 
 t_uninstall_defers_fw_restores_before_boot() (
 # test65 LIFECYCLE-01: the module manager runs uninstall.sh in post-fs-data of the next boot.

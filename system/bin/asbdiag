@@ -3993,21 +3993,26 @@ NOTE "tc binary: $(command -v tc 2>/dev/null || echo none) ($(tc -V 2>&1 | head 
 # looked applied while landing somewhere nothing reads.
 _rps_want="$(grep -m1 '^net_rps=' "$CONF" 2>/dev/null | cut -d= -f2)"
 _txq_want="$(grep -m1 '^net_txqueue=' "$CONF" 2>/dev/null | cut -d= -f2)"
-if [ -n "$_rps_want" ] && [ "$_rps_want" != "stock" ]; then
+if [ -n "$_rps_want" ]; then
   _rps_seen=""; _rps_mob=""
   for _rd in /sys/class/net/*/queues/rx-0/rps_cpus; do
     [ -r "$_rd" ] || continue
     _rn="$(echo "$_rd" | cut -d/ -f5)"
     case "$_rn" in lo|dummy*) continue ;; esac
-    _rv="$(cat "$_rd" 2>/dev/null | tr -d ' ,0')"
+    _rm="$(cat "$_rd" 2>/dev/null | tr -d ' \n')"
+    _rv="$(printf '%s' "$_rm" | tr -d ',0')"
     [ -n "$_rv" ] || continue
+    # With the mask: who wrote it shows in the value, not in the name.
+    _rn="$_rn=$_rm"
     # The apply skips cellular links (asb_net_offload.sh _is_cellular): their masks are the platform's.
     case "$_rn" in
       rmnet*|r_rmnet*|rev_rmnet*|ccmni*) _rps_mob="$_rps_mob $_rn" ;;
       *) _rps_seen="$_rps_seen $_rn" ;;
     esac
   done
-  if [ -n "$_rps_seen" ]; then
+  if [ "$_rps_want" = stock ]; then
+    [ -n "$_rps_seen$_rps_mob" ] && NOTE "net_rps=stock - ASB writes no receive masks; the device's own:${_rps_seen:- none on Wi-Fi}"
+  elif [ -n "$_rps_seen" ]; then
     NOTE "net_rps=$_rps_want - live on:$_rps_seen"
   else
     NOTE "net_rps=$_rps_want - requested but NO interface has a non-zero rps_cpus"
@@ -4035,6 +4040,8 @@ if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
     _txq_how=" -> $_txq_eff now (profile ${_txq_pf:-?}, phase ${_txq_ph:-none})"
   fi
   case "$_txq_eff" in short) _txq_len=256 ;; shorter) _txq_len=128 ;; *) _txq_len="" ;; esac
+  # With this setting on stock the active profile sizes the wlan0 queue.
+  case "$(cat "$MODDIR/current_profile" 2>/dev/null | tr -d ' \t\r\n')" in ''|none|stock) _txq_def='driver default' ;; *) _txq_def='profile value' ;; esac
   for _td in /sys/class/net/*/tx_queue_len; do
     [ -r "$_td" ] || continue
     _tn="$(echo "$_td" | cut -d/ -f5)"
@@ -4047,7 +4054,7 @@ if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
          case "$_tn" in wlan*) [ -n "$_txq_len" ] && [ "$_tv" != "$_txq_len" ] && _txq_bad="$_txq_bad $_tn" ;; esac ;;
     esac
   done
-  NOTE "net_txqueue=$_txq_want$_txq_how (${_txq_len:-driver default} on Wi-Fi) - live:${_txq_seen:- unreadable}"
+  NOTE "net_txqueue=$_txq_want$_txq_how (${_txq_len:-$_txq_def} on Wi-Fi) - live:${_txq_seen:- unreadable}"
   [ -n "$_txq_mob" ] && NOTE "  mobile links left to the platform:$_txq_mob"
   if [ -n "$_txq_bad" ] && [ "${_prof_switching:-0}" = 1 ]; then
     NOTE "  $_txq_bad not at ${_txq_len} yet - the profile switch in progress re-applies the queue when it finishes"
