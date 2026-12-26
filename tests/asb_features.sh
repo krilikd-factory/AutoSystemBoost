@@ -1074,7 +1074,7 @@ printf '%s\n' "$_nm" | grep '<name> : 160 : Connected$' >/dev/null || fail "seco
 [ "$(printf 'mCodecConfig: {codecName:LHDC}\n' | lk_bt_redact_addr)" = 'mCodecConfig: {codecName:LHDC}' ] || fail "redaction touched a non-AVRCP line"
 # The same names in the words of `dumpsys audio`, and the app behind a player or a route client.
 _nm="$(printf '%s\n' \
-  '      [DeviceInfo: type:0x80 (bt_a2dp) name:[AV] Test Buds X (Home) addr:XX:XX:XX:XX:00:01 identity addr:XX:XX:XX:XX:00:01 codec: 1f000000 group:-1]' \
+  '      [DeviceInfo: type:0x80 (bt_a2dp) name:[TV] Test Buds X (Home) addr:XX:XX:XX:XX:00:01 identity addr:XX:XX:XX:XX:00:01 codec: 1f000000 group:-1]' \
   '  Active communication device: AudioDeviceAttributes: role:output type:bt_sco_hs addr:null name:Car 123 profiles:[{ENCODING_PCM_16BIT, sampling rates=[8000]}] descriptors:[]' \
   '  Preferred: AudioDeviceAttributes: role:output type:bt_a2dp addr:null name:Cut Off Na' \
   'addClient: [RouteClient: 10123(com.example.app) mDevice: Optional[AudioDeviceAttributes: role:output type:speaker addr:null name:Phone 1 profiles:[]] mIsPrivileged: false] -> [10123(com.example.app):speaker]' \
