@@ -25459,6 +25459,29 @@ printf 'wifi_powersave=off\n' > "$T/conf"
 grep -q 'asb_wifi_ps.sh" tick' "$ROOT/service.sh" || fail 'the two-minute pass does not look for calls'
 grep -q 'sh "$_wps" tick' "$ROOT/runtime/smart_dynamic_tune.sh" || fail 'the tuner does not follow games'
 grep -q 'asb_wifi_ps.sh" restore' "$ROOT/uninstall.sh" || fail 'uninstall does not give the radio back'
+# At boot a profile that leaves the radio alone writes nothing, whatever the ROM's state is;
+# Performance and Battery still set theirs, and "always" is on from the start with the ROM's state kept.
+sed -n '/^apply_wifi_pm() {/,/^}/p' "$ROOT/service.sh" > "$T/pm.sh"
+grep -q 'power_save on' "$T/pm.sh" || fail 'apply_wifi_pm was not extracted'
+mkdir -p "$T/b/config" "$T/bd"
+boot() {   # _P_WLAN_PM, wifi_powersave, the ROM's state
+  rm -f "$T/bd/"* "$T/wr"; : > "$T/wr"; echo "$3" > "$T/ps"; printf 'wifi_powersave=%s\n' "$2" > "$T/b/config/governor.conf"
+  MODDIR="$T/b" ASB_DATA_DIR="$T/bd" _P_WLAN_PM="$1" "$SH" -c '
+    wait_path() { :; }; sleep() { :; }; cat() { echo up; }
+    writef_retry() { echo "$1=$2" >> "'"$T/wr"'"; }; asb_persist_safe() { echo "$1=$2" >> "'"$T/wr"'"; }
+    . "$1"; apply_wifi_pm' x "$T/pm.sh"
+  echo "$(cat "$T/ps") $(grep -c . "$T/wr" || true) $(ls "$T/bd" | tr '\n' ' ')"
+}
+for SH in sh $(command -v mksh || true); do
+  for m in off screen_off live; do
+    [ "$(boot 2 $m off)" = 'off 0 ' ] || fail "$SH: boot on auto changed a radio the ROM keeps awake ($m): $(boot 2 $m off)"
+    [ "$(boot 2 $m on)" = 'on 0 ' ] || fail "$SH: boot on auto wrote ($m): $(boot 2 $m on)"
+  done
+  [ "$(boot 2 always off)" = 'on 0 wifipm_baseline wifipm_restore ' ] && [ "$(cat "$T/bd/wifipm_baseline")" = off ] || fail "$SH: always at boot: $(boot 2 always off)"
+  [ "$(boot 2 always on)" = 'on 0 ' ] || fail "$SH: always took over a radio that saves power already"
+  case "$(boot 0 off on)" in 'off '[1-9]*) : ;; *) fail "$SH: Performance at boot" ;; esac
+  case "$(boot 1 off off)" in 'on '[1-9]*) : ;; *) fail "$SH: Battery at boot" ;; esac
+done
 mkdir -p "$T/w/mod/config" "$T/w/state"
 cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
 WR() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }

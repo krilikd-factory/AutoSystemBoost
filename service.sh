@@ -1866,9 +1866,17 @@ apply_wifi_pm() {
       [ -e /sys/module/wlan/parameters/wlan_pm ] && writef_retry /sys/module/wlan/parameters/wlan_pm 1 2 0.06 || true
       ;;
     *)
-      iw dev wlan0 set power_save on >/dev/null 2>&1 || true
-      writef_retry /sys/module/wlan/parameters/wlan_pm 1 2 0.06 || true
-      asb_persist_safe persist.vendor.wlan.scan_throttle 1
+      # "auto" (Smart, Balanced, Stock) leaves the radio as the ROM set it, as on a profile switch.
+      # Turning it on here overrode "Wi-Fi power saving: Off" on a phone whose ROM keeps it off, and
+      # was then recorded as the ROM's own state. Only "always" asks for it with the screen on; the
+      # notes are those of smart_dynamic_tune.sh, which otherwise acts at the first screen-off.
+      if grep -qE '^[[:space:]]*wifi_powersave=always' "$MODDIR/config/governor.conf" 2>/dev/null \
+         && [ "$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -n 1)" = off ]; then
+        _wpd="${ASB_DATA_DIR:-/data/adb/asb}"
+        grep -qxE 'on|off' "$_wpd/wifipm_baseline" 2>/dev/null || echo off > "$_wpd/wifipm_baseline" 2>/dev/null
+        echo off > "$_wpd/wifipm_restore" 2>/dev/null
+        iw dev wlan0 set power_save on >/dev/null 2>&1 || true
+      fi
       ;;
   esac
 }
