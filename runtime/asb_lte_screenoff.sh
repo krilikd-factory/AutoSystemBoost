@@ -81,6 +81,7 @@ RETRY_MAX=24
 NR_BIT=524288                                   # 1 << (NETWORK_TYPE_NR - 1)
 LPIDF="$STATE_DIR/lte_light.pid"                 # light-traffic watcher (screen on)
 LHOLD="$STATE_DIR/lte_light.hold"               # epoch before which light must not re-apply
+LCFGST="$STATE_DIR/lte_light.cfgstamp"          # when the watcher last read its switch; .m = the config's time then
 LIGHT_LOW_KBPS="${ASB_LTE_LIGHT_LOW_KBPS:-2000}"     # drop to LTE below this (fix131: was 4000)
 LIGHT_BUSY_KBPS="${ASB_LTE_LIGHT_BUSY_KBPS:-3000}"   # sustained demand on LTE: 5G back
 LIGHT_BUSY_TICKS="${ASB_LTE_LIGHT_BUSY_TICKS:-4}"
@@ -338,11 +339,23 @@ _tethering() {
 
 # Why the mask was changed: "off" (screen-off mode) or "light" (light traffic, screen on).
 # Old two-field records are screen-off ones.
-_saved_reason() {
-  _r=""
-  [ -f "$SAVE" ] && IFS='|' read -r _x1 _x2 _r < "$SAVE" 2>/dev/null
-  case "$_r" in *" "*|*"$_LCR"*) _r="$(printf '%s' "$_r" | tr -d ' \r')" ;; esac
-  echo "${_r:-off}"
+_saved_reason() { _sr_read; echo "${_SR:-off}"; }
+# The same answer left in _SR (empty without a record), and "is it a light record" on top of it.
+# The watcher asks three times a tick while it holds LTE, and through $(_saved_reason) each of
+# those was a forked shell. Read anew at every call, so no apply or restore can leave it stale.
+_sr_read() {
+  _SR=""
+  [ -f "$SAVE" ] || return 0
+  IFS='|' read -r _x1 _x2 _SR < "$SAVE" 2>/dev/null
+  case "$_SR" in *" "*|*"$_LCR"*) _SR="$(printf '%s' "$_SR" | tr -d ' \r')" ;; esac
+  _SR="${_SR:-off}"
+}
+_saved_light() { _sr_read; [ "$_SR" = light ]; }
+# Smart's lab is in a block with 5G allowed: the watcher keeps away. Read by the shell itself.
+_lab_nr() {
+  _lab=""
+  [ -r "$LABF" ] && read -r _lab < "$LABF" 2>/dev/null
+  [ "$_lab" = nr ]
 }
 
 # KiB moved over the mobile data interfaces so far (rx + tx, every rmnet_data* - and every
@@ -685,7 +698,7 @@ do_light_stop() {
 
 _light_tick() {   # $1 = kbit/s over the last window; streaks in/out via _lowN and _busyN
   _kb="$1"
-  if [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ]; then
+  if _saved_light; then
     _lowN=0
     _bf=0
     [ "$_kb" -ge "$LIGHT_BUSY_KBPS" ] 2>/dev/null && _bf=1
@@ -728,7 +741,7 @@ _light_tick() {   # $1 = kbit/s over the last window; streaks in/out via _lowN a
   fi
   _busyN=0; _bhist=""; _highN=0
   [ -f "$SAVE" ] && { _lowN=0; return 0; }   # a screen-off record is not ours to touch
-  [ "$(cat "$LABF" 2>/dev/null)" = nr ] && { _lowN=0; return 0; }
+  _lab_nr && { _lowN=0; return 0; }
   if [ "$_kb" -lt "$LIGHT_LOW_KBPS" ] 2>/dev/null; then _lowN=$(( _lowN + 1 )); else _lowN=0; fi
   [ "$_lowN" -ge "$LIGHT_LOW_TICKS" ] || return 0
   _hu="$(cat "$LHOLD" 2>/dev/null)"; case "$_hu" in ''|*[!0-9]*) _hu=0 ;; esac
@@ -832,19 +845,45 @@ _nr_absent() {
   echo "never $(date +%s)" > "$NONR"; rm -f "$NRF"; return 0
 }
 
+# The watcher's switch, in _lcf. It changes only when a setting is saved, so the config is read
+# again only when it may have changed, not on every tick:
+#  - written since the last read: the stamp taken before that read is not newer than the file
+#    (the same second counts as written);
+#  - put back with another time on it (a restored copy, a clock set back): its time is not the
+#    one noted at that read;
+#  - the night's value file is there, or was at the last read.
+# Without the stamp or the noted time it is read every time, as before. Turning the switch off
+# is still seen within one tick - nothing else stops this loop while the screen stays on.
+_light_cfg() {
+  _lcc="$MODDIR/config/governor.conf"
+  if [ -n "$_lcf" ] && [ "$_lcE" = 0 ] && [ ! -s "${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}" ] \
+     && [ -f "$LCFGST.m" ] && [ "$LCFGST" -nt "$_lcc" ] \
+     && ! [ "$_lcc" -nt "$LCFGST.m" ] && ! [ "$_lcc" -ot "$LCFGST.m" ]; then
+    return 0
+  fi
+  _lcE=0; [ -s "${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}" ] && _lcE=1
+  # A stamp or a time that cannot be written keeps its old value, and that never reads as
+  # "unchanged" for a config written since.
+  echo 1 > "$LCFGST" 2>/dev/null
+  touch -r "$_lcc" "$LCFGST.m" 2>/dev/null
+  _lcf="$(_cfg net_lte_light)"
+}
+
 do_light_loop() {
   # test65: _mob=1 once a tick has seen mobile data and taken the rmnet baseline. On Wi-Fi the
   # watcher keeps the slow tick and reads no rmnet counters; back on mobile, one tick re-baselines.
   _prev=0; _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
   # 1 while an NR leg seen lately stands: no look is taken then.
   _nrS=0; _nr_seen_fresh && _nrS=1
+  _lcf=""; _lcE=0
   while :; do
     _tk="$LIGHT_TICK_S"
-    if [ "$_mob" = 1 ] && [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ]; then _tk="$LIGHT_TICK_LTE_S"; fi
+    if [ "$_mob" = 1 ] && _saved_light; then _tk="$LIGHT_TICK_LTE_S"; fi
     sleep "$_tk" & _sp=$!
     wait "$_sp"
-    [ "$(_cfg net_lte_light)" = "1" ] || {
-      [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ] && do_restore
+    _light_cfg
+    [ "$_lcf" = "1" ] || {
+      _saved_light && do_restore
       break; }
     [ -f "$UNSUP" ] && break
     # Screen off: the record (if any) simply stays; the tuner's "arm" stops this loop too.
@@ -870,7 +909,7 @@ do_light_loop() {
       _log "light: no 5G here ($(cut -d' ' -f1 "$NONR" 2>/dev/null)) - watcher off, Smart skips its 5G trial"
       break
     fi
-    if [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ] && [ "$(cat "$LABF" 2>/dev/null)" = nr ]; then
+    if _saved_light && _lab_nr; then
       do_restore
       _log "light: Smart lab block with 5G allowed - 5G back"
       _lowN=0; _busyN=0; _bhist=""; _highN=0

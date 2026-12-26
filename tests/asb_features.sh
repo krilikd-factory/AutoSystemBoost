@@ -4410,7 +4410,7 @@ ASB_LTE_LAB_FILE="$T/labradio" sh -c '. "$1/hdr.sh"; _lowN=0; for k in 100 100 1
 rm -f "$T/labradio"
 ASB_LTE_LAB_FILE="$T/labradio" sh -c '. "$1/hdr.sh"; _lowN=0; for k in 100 100 100; do _light_tick "$k"; done' _ "$T"
 [ "$(mask)" = "$NR_OFF" ] || f "light traffic did not choose LTE once the lab block ended"
-grep -q 'if \[ -f "\$SAVE" \] && \[ "\$(_saved_reason)" = "light" \] && \[ "\$(cat "\$LABF" 2>/dev/null)" = nr \]; then' "$L" || f "a held LTE record is not given back for a lab 5G block"
+grep -A1 '^    if _saved_light && _lab_nr; then$' "$L" | grep -q '^      do_restore$' || f "a held LTE record is not given back for a lab 5G block"
 ltk="$(sh -c '. "$1/hdr.sh"; echo "$LIGHT_TICK_LTE_S"' _ "$T")"
 [ "$ltk" = 10 ] || f "LTE-held tick is $ltk s, want 10"
 ltk="$(ASB_LTE_LIGHT_TICK_S=1 sh -c '. "$1/hdr.sh"; echo "$LIGHT_TICK_LTE_S"' _ "$T")"
@@ -26507,7 +26507,71 @@ if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
   _n="$(grep -c 'execve.*= 0' "$T/tr")"
   [ "$_n" -gt 20 ] && [ "$_n" -lt 90 ] || f "11 ticks behind a VPN on Wi-Fi start $_n processes"
 fi
-[ "$fail" = 0 ] && echo "PASS lte light wifi tick: Wi-Fi keeps the 30 s tick without rmnet reads; back on mobile one tick re-baselines, then 10 s"
+# A tick with LTE held on mobile data, where a mobile-data day is spent. The record, the switch
+# and the lab word were asked through $(...) - nine forks and five programs every 10 s. The shell
+# reads them itself now: a tick starts the sleep, ip and the awk over the counters, nothing else.
+cat > "$T/bin/ip" <<'S'
+#!/bin/sh
+echo '1.1.1.1 via 10.0.0.1 dev rmnet_data0 src 10.0.0.2 uid 0'
+S
+mkdir -p "$T/net/rmnet_data0/statistics"
+echo 1000 > "$T/net/rmnet_data0/statistics/rx_bytes"; echo 1000 > "$T/net/rmnet_data0/statistics/tx_bytes"
+_conf() { printf 'x=9\nnet_lte_light=%s\n' "$1" > "$T/mod/config/governor.conf"; touch -t "$2" "$T/mod/config/governor.conf"; }
+# $1 = shell, $2 = what the fake sleep does on its Nth call. The loop runs with the real tick
+# and record code; only the modem write is replaced.
+_held() {
+  rm -f "$T/sleeps" "$T/restored" "$T/st/lte_screenoff.log" "$T/lab" "$T/night"
+  printf 'screen=1\n' > "$T/state"; printf '1|1234|light\n' > "$T/st/lte_screenoff.saved"
+  PATH="$T/bin:$PATH" T="$T" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" ASB_NET_SYS="$T/net" \
+    ASB_LTE_LAB_FILE="$T/lab" ASB_EVN_CFG="$T/night" HOOK="$2" timeout 20 $1 -c '. "$T/hdr.sh"
+    do_restore() { echo r >> "$T/restored"; rm -f "$SAVE"; }
+    sleep() { echo "$1" >> "$T/sleeps"; _n="$(wc -l < "$T/sleeps" | tr -d " ")"; eval "$HOOK"; }
+    do_light_loop'
+}
+for sh in sh bash $_mk; do
+  # Switched off in the WebUI while LTE is held: seen on that very tick, 5G given back.
+  _conf 1 202001010000
+  _held "$sh" 'case "$_n" in 3) printf "net_lte_light=0\n" > "$T/mod/config/governor.conf" ;; esac' || f "$sh: loop did not end with the switch turned off"
+  [ "$(wc -l < "$T/sleeps" | tr -d ' ')" = 3 ] && [ "$(cat "$T/restored" 2>/dev/null)" = r ] || f "$sh: switch off mid-loop: $(wc -l < "$T/sleeps" | tr -d ' ') ticks, restores '$(tr '\n' ' ' < "$T/restored" 2>/dev/null)' (want 3 ticks, one restore)"
+  # A config put back with an older time on it (a restored copy) is a changed config too.
+  _conf 1 202001010000
+  _held "$sh" 'case "$_n" in 3) printf "net_lte_light=0\n" > "$T/mod/config/governor.conf"; touch -t 201901010000 "$T/mod/config/governor.conf" ;; esac' || f "$sh: loop did not end with an older config put back"
+  [ "$(wc -l < "$T/sleeps" | tr -d ' ')" = 3 ] && [ "$(cat "$T/restored" 2>/dev/null)" = r ] || f "$sh: older config put back: $(wc -l < "$T/sleeps" | tr -d ' ') ticks (want 3 and one restore)"
+  # The night's value goes away: the config's own answer counts again on that tick.
+  _conf 0 202001010000
+  _held "$sh" 'case "$_n" in 1) printf "net_lte_light=1\n" > "$T/night" ;; 3) rm -f "$T/night" ;; esac' || f "$sh: loop did not end once the night value was gone"
+  [ "$(wc -l < "$T/sleeps" | tr -d ' ')" = 3 ] && [ "$(cat "$T/restored" 2>/dev/null)" = r ] || f "$sh: night value gone: $(wc -l < "$T/sleeps" | tr -d ' ') ticks (want 3 and one restore)"
+  # A Smart lab block with 5G allowed while LTE is held: 5G back, the watcher stays.
+  _conf 1 202001010000
+  _held "$sh" 'case "$_n" in 2) echo nr > "$T/lab" ;; 5) printf "screen=0\n" > "$T/state" ;; esac' || f "$sh: loop did not end at screen-off"
+  [ "$(cat "$T/restored" 2>/dev/null)" = r ] && grep -q 'light: Smart lab block with 5G allowed - 5G back' "$T/st/lte_screenoff.log" 2>/dev/null \
+    || f "$sh: held LTE not given back for a lab 5G block"
+  [ "$(tr '\n' ' ' < "$T/sleeps")" = "30 10 30 30 30 " ] || f "$sh: ticks around the lab give-back: $(tr '\n' ' ' < "$T/sleeps")"
+done
+# Counted only where strace may trace (a container can forbid it).
+if command -v strace >/dev/null 2>&1 && strace -f -qq -e trace=execve -o "$T/tr" true 2>/dev/null && grep -q 'execve.*= 0' "$T/tr"; then
+  _conf 1 202001010000; rm -f "$T/lab" "$T/night"; echo lte > "$T/lab"
+  # $1 = shell, $2 = ticks: "<programs started> <forks>".
+  _cost() {
+    printf 'screen=1\n' > "$T/state"; printf '1|1234|light\n' > "$T/st/lte_screenoff.saved"
+    PATH="$T/bin:$PATH" T="$T" N="$2" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" ASB_NET_SYS="$T/net" \
+      ASB_LTE_LAB_FILE="$T/lab" ASB_EVN_CFG="$T/none" ASB_LTE_LIGHT_TICK_S=1 \
+      strace -f -qq -e trace=execve,clone,?clone3,fork,vfork -o "$T/tr" "$1" -c '. "$T/hdr.sh"; _light_bursts_note() { :; }; _nt=0; wait() { _nt=$((_nt + 1)); [ "$_nt" -lt "$N" ] || printf "screen=0\n" > "$T/state"; }
+        do_light_loop' >/dev/null 2>&1
+    echo "$(grep -c 'execve.*= 0' "$T/tr") $(grep -Ec '^[0-9]+ +(clone3?|v?fork)\(' "$T/tr")"
+  }
+  for sh in sh bash $_mk; do
+    # Ten further ticks, so what the shell starts once (its own setup, the first config read) is left out.
+    set -- $(_cost "$sh" 11) $(_cost "$sh" 21)
+    _de=$(( $3 - $1 )); _df=$(( $4 - $2 ))
+    [ "$_de" -ge 20 ] || f "$sh: ten LTE-held ticks started only $_de programs - the loop did not tick"
+    [ "$_de" -le 30 ] || f "$sh: ten LTE-held ticks start $_de programs (want at most 3 a tick: sleep, ip, awk)"
+    # bash forks a second time for the one command inside $(...); sh and mksh run it in place.
+    _fl=40; [ "$sh" = bash ] && _fl=50
+    [ "$_df" -le "$_fl" ] || f "$sh: ten LTE-held ticks fork $_df times (want at most $_fl)"
+  done
+fi
+[ "$fail" = 0 ] && echo "PASS lte light wifi tick: Wi-Fi keeps the 30 s tick without rmnet reads; back on mobile one tick re-baselines, then 10 s; an LTE-held tick starts sleep, ip and awk only and still sees its switch change at once"
 exit "$fail"
 )
 
