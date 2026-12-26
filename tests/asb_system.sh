@@ -16038,7 +16038,7 @@ tree() {  # processes, one per uid, nothing frozen
 diag() { "$1" -c 'settings() { echo enabled; }; device_config() { :; }; cfg() { echo "$FZ"; }
   NOTE() { echo "NOTE $1"; }; P() { echo "$1"; }; . "$1"' x "$T/diag.sh"; }
 rec() { LK_OUT_DIR="$T" ASB_LK_FREEZER_ROOTS="$T/cg $T/cg/apps" "$1" -c '. "$1"
-  LK_LAST_SCREEN=Awake; lk_freezer_row 101000; lk_freezer_row 102000
+  LK_LAST_SCREEN=unknown; lk_freezer_row 100000; LK_LAST_SCREEN=Awake; lk_freezer_row 101000; lk_freezer_row 102000
   LK_LAST_SCREEN=Asleep; LK_WKS_OFF=102100; lk_freezer_row 102200; lk_freezer_row 102800; lk_freezer_row 102900
   LK_LAST_SCREEN=Awake; LK_WKS_OFF=0; lk_freezer_row 104600' x "$T/rec.sh"; }
 echo "90000.00 1.00" > "$T/uptime"; export FZ=on

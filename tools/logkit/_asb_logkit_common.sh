@@ -2523,7 +2523,7 @@ lk_freezer_row() {
       [ "${LK_WKS_OFF:-0}" != 0 ] && [ $(( ${1:-0} - LK_WKS_OFF )) -ge "${LK_FREEZER_DARK_S:-600}" ] || return 0
       [ $(( ${1:-0} - LK_FRZ_OFF )) -ge "${LK_FREEZER_ROW_S:-3600}" ] || return 0
       LK_FRZ_OFF="${1:-0}"; _fzr_s=off ;;
-    '') return 0 ;;
+    ''|unknown) return 0 ;;
     *)
       [ $(( ${1:-0} - LK_FRZ_ON )) -ge "${LK_FREEZER_ROW_S:-3600}" ] || return 0
       LK_FRZ_ON="${1:-0}"; _fzr_s=on ;;

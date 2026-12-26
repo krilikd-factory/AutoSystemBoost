@@ -4760,6 +4760,11 @@ BIN="/tmp/asb_test_smart_session3"
 CC="${CC:-cc}"
 CFLAGS="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-function -I${ROOT_DIR}/src -D_GNU_SOURCE"
 
+# The class rules are tested below as a function; the governor must be the one calling it, with
+# the resting level it has learned.
+tr -d '\n' < "$ROOT_DIR/src/asb_governor.c" | grep -qE 'asb_smart_session_climate\([^;]*g_un\.norm_rest_dc[^;]*g_ses_post_unplug\);' \
+  || { echo "FAIL: the governor does not decide the session climate with asb_smart_session_climate"; exit 1; }
+
 echo "Building Session unit tests..."
 "$CC" $CFLAGS "$SRC" -o "$BIN"
 

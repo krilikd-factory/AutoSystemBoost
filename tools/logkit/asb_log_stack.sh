@@ -473,7 +473,7 @@ lk_kstate_tick() {  # now [screen at the last tick: Awake|Asleep|Dozing] [screen
   return 0
 }
 
-# With kernel_bore=auto ASB switches BORE itself, on for use and off for rest: about fifty times a
+# With kernel_bore=auto ASB switches BORE itself, on for use and off for rest: many times a
 # day, and each switch used to take a full snapshot (dmesg, logcat, every tombstone). There a
 # switch is one line of bore_switches.tsv; with stock, on or off it is a surprise and still a
 # snapshot. The config is read only when the value moved.
