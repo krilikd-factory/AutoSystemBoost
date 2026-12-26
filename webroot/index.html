@@ -31913,7 +31913,7 @@ async function lspLiteReload() {
 let _zyS7 = null;
 function smart7Parse(out, nc) {
   const g = { ok: false, autoBudget: false, autoData: false, profile: '', age: -1, refreshing: false, usage: 'unknown', netstats: 'unknown',
-    ledger: false, cands: [], journal: [], learn: false, learnedEnd: '', samples: 0, ncEnabled: false };
+    ledger: false, dayRate: true, cands: [], journal: [], learn: false, learnedEnd: '', samples: 0, ncEnabled: false };
   const num = function (v) { const n = parseInt(v, 10); return isFinite(n) ? n : 0; };
   const pk = function (v) { return /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(v || ''); };
   String(out || '').split('\n').forEach(function (ln) {
@@ -31930,6 +31930,7 @@ function smart7Parse(out, nc) {
       else if (k === 'usage') g.usage = v === 'ok' ? 'ok' : 'unknown';
       else if (k === 'netstats') g.netstats = v === 'ok' ? 'ok' : 'unknown';
       else if (k === 'ledger') g.ledger = v === '1';
+      else if (k === 'day_rate') g.dayRate = v !== '0';
       return;
     }
     const f = ln.split('|');
@@ -32154,6 +32155,9 @@ function smart7Card() {
   card.appendChild(logReportNote(T('s7_charge_desc', 'With the night charge limit on, the hold ends 90 minutes before the time you usually unplug (median of the last 4 weeks, weekdays and weekends apart), so the phone is full when you take it.')));
   if (g.age < 0) card.appendChild(logReportNote(T('s7_no_evidence', 'No usage data read yet; candidates appear after a refresh.')));
   if (g.usage !== 'ok' || !g.ledger) card.appendChild(logReportNote(T('s7_need', 'Budgets need Android\'s usage history and the Zygisk start ledger; data needs network statistics.'), true));
+  /* The start ledger begins again at every boot: until it covers 12 hours the script offers no
+     budget and holds the automatic pass, and an empty list with no reason would read as "nothing to do". */
+  if (g.usage === 'ok' && g.ledger && !g.dayRate) card.appendChild(logReportNote(T('s7_need_uptime', 'Background starts are counted from the last restart: budget candidates and the automatic pass wait until the phone has been on for 12 hours.')));
   const cands = g.cands.filter(function (c) { return c.engine === 'budget' || c.engine === 'data'; });
   cands.forEach(function (c) {
     const idle = c.idle >= 9999 ? T('s7_never', 'never opened') : T('s7_idle', 'not opened for %s days').replace('%s', String(c.idle));

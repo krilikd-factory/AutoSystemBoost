@@ -3960,6 +3960,7 @@
   "s7_journal": "Modifications faites par Smart (%s actives)",
   "s7_mb": "%s Mo/jour de données mobiles en arrière-plan",
   "s7_need": "Les budgets ont besoin de l'historique d'utilisation d'Android et du registre de démarrages Zygisk ; les données, des statistiques réseau.",
+  "s7_need_uptime": "Les démarrages en arrière-plan sont comptés depuis le dernier redémarrage : les candidats aux budgets et le passage automatique attendent que le téléphone ait fonctionné 12 heures.",
   "s7_never": "jamais ouverte",
   "s7_no_evidence": "Aucune donnée d'utilisation lue ; les candidats apparaissent après une actualisation.",
   "s7_off": "Désactivé",

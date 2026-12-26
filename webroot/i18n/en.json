@@ -3771,6 +3771,7 @@
   "s7_journal": "Changes made by Smart (%s active)",
   "s7_mb": "%s MB/day mobile data in the background",
   "s7_need": "Budgets need Android's usage history and the Zygisk start ledger; data needs network statistics.",
+  "s7_need_uptime": "Background starts are counted from the last restart: budget candidates and the automatic pass wait until the phone has been on for 12 hours.",
   "s7_never": "never opened",
   "s7_no_evidence": "No usage data read yet; candidates appear after a refresh.",
   "s7_off": "Off",

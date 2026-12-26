@@ -3960,6 +3960,7 @@
   "s7_journal": "Änderungen durch Smart (%s aktiv)",
   "s7_mb": "%s MB/Tag mobile Daten im Hintergrund",
   "s7_need": "Budgets brauchen Androids Nutzungsverlauf und das Zygisk-Startprotokoll; Daten brauchen die Netzwerkstatistik.",
+  "s7_need_uptime": "Hintergrundstarts werden seit dem letzten Neustart gezählt: Budget-Kandidaten und der automatische Durchlauf warten, bis das Telefon 12 Stunden läuft.",
   "s7_never": "nie geöffnet",
   "s7_no_evidence": "Noch keine Nutzungsdaten gelesen; Kandidaten erscheinen nach einer Aktualisierung.",
   "s7_off": "Aus",

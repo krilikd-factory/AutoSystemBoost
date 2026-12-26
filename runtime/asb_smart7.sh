@@ -150,7 +150,7 @@ _candidates() {
           if (idle >= ni && mib >= nm) printf "cand|data|%s|%s|%d|%d|%d\n", p, I[p], idle, int(mib + 0.5), (mib >= na ? 1 : 0)
         }
       }
-      printf "usage=%s\nnetstats=%s\nledger=%d\n", us ? "ok" : "unknown", ns ? "ok" : "unknown", led
+      printf "usage=%s\nnetstats=%s\nledger=%d\nday_rate=%d\n", us ? "ok" : "unknown", ns ? "ok" : "unknown", led, (up >= minup) ? 1 : 0
     }'
 }
 _jid() { awk -F'|' '$1 ~ /^[0-9]+$/ && $1 > m { m = $1 } END { print m + 1 }' "$JOUR" 2>/dev/null; }

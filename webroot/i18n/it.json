@@ -3960,6 +3960,7 @@
   "s7_journal": "Modifiche fatte da Smart (%s attive)",
   "s7_mb": "%s MB/giorno di dati mobili in background",
   "s7_need": "I budget richiedono la cronologia d'uso di Android e il registro degli avvii Zygisk; i dati, le statistiche di rete.",
+  "s7_need_uptime": "Gli avvii in background si contano dall'ultimo riavvio: i candidati ai budget e il passaggio automatico attendono che il telefono sia acceso da 12 ore.",
   "s7_never": "mai aperta",
   "s7_no_evidence": "Nessun dato d'uso letto; i candidati compaiono dopo un aggiornamento.",
   "s7_off": "Off",

@@ -3960,6 +3960,7 @@
   "s7_journal": "Cambios hechos por Smart (%s activos)",
   "s7_mb": "%s MB/día de datos móviles en segundo plano",
   "s7_need": "Los presupuestos necesitan el historial de uso de Android y el registro de arranques de Zygisk; los datos, las estadísticas de red.",
+  "s7_need_uptime": "Los arranques en segundo plano se cuentan desde el último reinicio: los candidatos a presupuesto y la pasada automática esperan a que el teléfono lleve 12 horas encendido.",
   "s7_never": "nunca abierta",
   "s7_no_evidence": "Aún no se han leído datos de uso; los candidatos aparecen tras actualizar.",
   "s7_off": "Desactivado",

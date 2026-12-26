@@ -3960,6 +3960,7 @@
   "s7_journal": "Smart'ın yaptığı değişiklikler (%s etkin)",
   "s7_mb": "arka planda günde %s MB mobil veri",
   "s7_need": "Bütçeler için Android kullanım geçmişi ve Zygisk başlatma kaydı, veri için ağ istatistikleri gerekir.",
+  "s7_need_uptime": "Arka plan başlatmaları son yeniden başlatmadan itibaren sayılır: bütçe adayları ve otomatik geçiş, telefon 12 saat açık kalana kadar bekler.",
   "s7_never": "hiç açılmadı",
   "s7_no_evidence": "Henüz kullanım verisi okunmadı; adaylar yenilemeden sonra görünür.",
   "s7_off": "Kapalı",

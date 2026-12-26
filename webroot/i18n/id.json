@@ -3960,6 +3960,7 @@
   "s7_journal": "Perubahan oleh Smart (%s aktif)",
   "s7_mb": "%s MB/hari data seluler di latar belakang",
   "s7_need": "Anggaran memerlukan riwayat penggunaan Android dan catatan peluncuran Zygisk; data memerlukan statistik jaringan.",
+  "s7_need_uptime": "Peluncuran latar belakang dihitung sejak mulai ulang terakhir: kandidat anggaran dan proses otomatis menunggu sampai ponsel menyala 12 jam.",
   "s7_never": "tidak pernah dibuka",
   "s7_no_evidence": "Belum ada data penggunaan; kandidat muncul setelah penyegaran.",
   "s7_off": "Mati",

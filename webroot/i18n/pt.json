@@ -3960,6 +3960,7 @@
   "s7_journal": "Alterações feitas pelo Smart (%s ativas)",
   "s7_mb": "%s MB/dia de dados móveis em segundo plano",
   "s7_need": "Os orçamentos precisam do histórico de uso do Android e do registro de inicializações do Zygisk; os dados, das estatísticas de rede.",
+  "s7_need_uptime": "As inicializações em segundo plano são contadas desde a última reinicialização: os candidatos a orçamento e a passagem automática esperam até o telefone estar ligado há 12 horas.",
   "s7_never": "nunca aberto",
   "s7_no_evidence": "Nenhum dado de uso lido; os candidatos aparecem após uma atualização.",
   "s7_off": "Desligado",

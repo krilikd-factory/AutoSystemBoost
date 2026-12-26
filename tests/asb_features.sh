@@ -12923,12 +12923,14 @@ printf '%s\n' "$st" | grep '^cand|[a-z]*|com.news.used|' >/dev/null && fail "a u
 printf '%s\n' "$st" | grep '^cand|[a-z]*|org.telegram.messenger|' >/dev/null && fail "a messenger became a candidate"
 printf '%s\n' "$st" | grep -x 'cand|data|com.feed.data|10305|5|15|1' >/dev/null || fail "data candidate (background mobile only): $(printf '%s\n' "$st" | grep '^cand|data')"
 printf '%s\n' "$st" | grep '^cand|[a-z]*|com.boot.twice|' >/dev/null && fail "two background starts in a day became a candidate"
+printf '%s\n' "$st" | grep -x 'day_rate=1' >/dev/null || fail "a day of uptime is not reported as enough for a day rate: $st"
 # One hour after a restart, in folders of its own: the same two starts would read as eight a day.
 mkdir -p "$T/e"; cp "$T/buckets" "$T/e/buckets"; : > "$T/e/deny"; echo '3600.00 1.00' > "$T/e/up"
 erun() { PATH="$T/bin:$PATH" S7_T="$T/e" MODDIR="$T/mod" ASB_S7_DIR="$T/e/s7" ASB_ZYGISK_RUN_DIR="$T/run" ASB_S7_UPTIME="$T/e/up" \
   ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_SYNC=1 sh "$S" "$@"; }
 erun refresh >/dev/null; se="$(erun status)"
-printf '%s\n' "$se" | grep -x 'ledger=1' >/dev/null && printf '%s\n' "$se" | grep -x 'usage=ok' >/dev/null || fail "status head an hour after a restart: $se"
+printf '%s\n' "$se" | grep -x 'ledger=1' >/dev/null && printf '%s\n' "$se" | grep -x 'usage=ok' >/dev/null && printf '%s\n' "$se" | grep -x 'day_rate=0' >/dev/null \
+  || fail "status head an hour after a restart (the page needs day_rate=0 to say why the list is empty): $se"
 printf '%s\n' "$se" | grep '^cand|budget|' >/dev/null && fail "a budget was offered on the starts of the first hour after a restart: $(printf '%s\n' "$se" | grep '^cand|budget')"
 printf '%s\n' "$se" | grep -x 'cand|data|com.feed.data|10305|5|15|1' >/dev/null || fail "the data candidate does not depend on the uptime: $(printf '%s\n' "$se" | grep '^cand')"
 erun auto budget on >/dev/null; erun auto data on >/dev/null; erun tick
@@ -12990,6 +12992,7 @@ chk(row('enabled=0\nlearn=1\nlearned_end=07:30\nunplug_samples=9') === 'learned 
 chk(row('learn=1\nlearned_end=07:30\nunplug_samples=9') === 'learned 07:30 · night charge limit off', 'an unknown limit state reads as a hold');
 chk(row('enabled=0\nlearn=1\nlearned_end=\nunplug_samples=3') === 'learning (3 unplugs)', 'still learning: ' + row('enabled=0\nlearn=1\nlearned_end=\nunplug_samples=3'));
 chk(row('enabled=1\nlearn=0\nlearned_end=07:30\nunplug_samples=9') === 'Off', 'learning off: ' + row('enabled=1\nlearn=0\nlearned_end=07:30\nunplug_samples=9'));
+chk(g.dayRate === true && smart7Parse('version=1\nday_rate=0\n', '').dayRate === false && smart7Parse('version=1\n', '').dayRate === true, 'day rate flag (a status without the line is not "waiting"): ' + JSON.stringify(g));
 process.exit(bad ? 1 : 0);
 JS
   } > "$T/p.js"
@@ -12997,6 +13000,7 @@ JS
 fi
 grep -Fq "T('s7_charge', 'Charge end learned from your mornings'), smart7ChargeText(g), false)" "$H" || fail "the Smart card does not take the charge row from smart7ChargeText"
 for l in "$ROOT"/webroot/i18n/*.json; do grep -q '"s7_charge_idle": ".*%s' "$l" || fail "$(basename "$l") lacks s7_charge_idle"; done
+grep -Fq "if (g.usage === 'ok' && g.ledger && !g.dayRate) card.appendChild(logReportNote(T('s7_need_uptime'," "$H" || fail "the card does not say why no budget is offered in the first hours after a restart"
 grep -Fq "['s7', 'sh ' + shQuote(MD + '/runtime/asb_smart7.sh') + ' status']" "$H" && grep -Fq "args.map(function (v) { return ' ' + shQuote(String(v)); })" "$H" || fail "the WebUI does not read it or does not quote what it sends"
 run restore-all; [ -d "$T/s7" ] && fail "uninstall left state"
 grep -qx 'com.game.idle 10' "$T/buckets" || fail "uninstall did not give the bucket back"
