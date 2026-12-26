@@ -746,7 +746,7 @@
       "name": "Awal interval pengisian"
     },
     "night_modem_idle": {
-      "desc": "Di jendela malam yang dipelajari, memperpanjang keepalive seluler dan menenangkan sebagian jalur data modem agar modem bisa diam lebih lama. Panggilan dan SMS tidak terpengaruh.\n\n🔋 Daya tahan baterai: Aktif\n🔔 Notifikasi tepat waktu: Mati\n✋ Jika ragu: Mati",
+      "desc": "Di jendela malam yang dipelajari, memperpanjang keepalive seluler dan menenangkan sebagian jalur data modem agar modem bisa diam lebih lama. Panggilan dan SMS tidak terpengaruh. Sampai jendela itu dipelajari, jam Malam tenang yang dipakai.\n\n🔋 Daya tahan baterai: Aktif\n🔔 Notifikasi tepat waktu: Mati\n✋ Jika ragu: Mati",
       "descOpt": {
         "0": "Keepalive normal sepanjang malam.",
         "1": "Lebih sedikit modem bangun di malam hari; push dan sinkronisasi bisa menunggu sampai bangun berikutnya."

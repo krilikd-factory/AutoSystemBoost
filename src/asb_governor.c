@@ -1676,6 +1676,17 @@ static int asb_night_window_active(time_t now) {
     return asb_min_in_window(m, from, to);
 }
 
+/* Is it night for the levers the user switched on: 3 = inside the learned window, 2 = inside
+ * the hours set in the WebUI, 0 = no. The hours answer until the window is learned, and for
+ * good where learning is off - the rule asb_doze_apply.sh and the hours' own description
+ * follow. Smart's learned night, records and reports ask asb_night_window_active() instead:
+ * they are about this user's real nights, not about a setting. */
+static int asb_night_hours_active(time_t now) {
+    if (asb_night_window_ready()) return asb_night_window_active(now) ? 3 : 0;
+    return asb_min_in_window(asb_minute_of_day(now), g_asb_cfg.night_quiet_hour_start * 60,
+                             g_asb_cfg.night_quiet_hour_end * 60) ? 2 : 0;
+}
+
 /* One night is one dark chain (fix166).
  *
  * The learner used to take an onset from any screen-off that lasted an hour inside
@@ -11123,24 +11134,8 @@ int main(int argc, char **argv) {
              * it is now part of it. */
             int _qn_window = 0;
             if (g_asb_cfg.night_quiet_enable && fsm.state == ASB_STATE_DEEP_IDLE &&
-                !metrics.misc.screen_on) {
-                time_t _t = time(NULL);
-                if (asb_night_window_ready()) {
-                    /* V50: learned per-user window replaces static hours */
-                    if (asb_night_window_active(_t)) _qn_window = 3;
-                } else {
-                    struct tm _tm;
-                    if (localtime_r(&_t, &_tm)) {
-                        int _h = _tm.tm_hour;
-                        int _hs = g_asb_cfg.night_quiet_hour_start;
-                        int _he = g_asb_cfg.night_quiet_hour_end;
-                        int _in_window = (_hs > _he)
-                                         ? (_h >= _hs || _h < _he)   /* crosses midnight */
-                                         : (_h >= _hs && _h < _he);  /* same-day window */
-                        if (_in_window) _qn_window = 2;
-                    }
-                }
-            }
+                !metrics.misc.screen_on)
+                _qn_window = asb_night_hours_active(time(NULL));
             /* Eligibility. This used to require a battery-like profile only - and Smart
              * counts as battery-like only while its learned battery weight is >= 0.8. A full
              * OP15 night (23:23-06:36, Smart, weight 0.45-0.79) never entered Quiet Night at
@@ -11891,9 +11886,10 @@ int main(int argc, char **argv) {
                  * phone still drew 96 mA, because something kept knocking on the door.
                  *
                  * "night" stretches keepalives much further and lets the radio settle - affordable
-                 * at 3am, not at 3pm. It engages only inside a window the learner derived from this
+                 * at 3am, not at 3pm. It engages inside the window the learner derived from this
                  * user's own nights, so a shift worker gets theirs rather than someone's idea of
-                 * night. */
+                 * night - and until there is one, inside the hours set for Quiet Night. Without
+                 * them the switch did nothing at all on a phone whose nights are not learned. */
                 /* Smart can deliberately lean into the Battery envelope (bias >= 400),
                  * which means its active session is asking for economy over latency.  Do not
                  * defeat that choice by holding mobile_data_always_on in fast merely because
@@ -11909,7 +11905,7 @@ int main(int argc, char **argv) {
                 g_smart_battery_lean_pub = smart_battery_lean;
                 const char *lpm_mode =
                     (g_asb_cfg.night_modem_idle && (!metrics.misc.screen_on || g_mw_active) &&
-                     asb_night_window_active(time(NULL)))   ? "night" :
+                     asb_night_hours_active(time(NULL)))    ? "night" :
                     !metrics.misc.screen_on                 ? "save" :
                     (fsm.profile_idx == PROFILE_BATTERY)    ? "save" :
                     (fsm.state == ASB_STATE_GAMING ||

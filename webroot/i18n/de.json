@@ -746,7 +746,7 @@
       "name": "Beginn des Ladeintervalls"
     },
     "night_modem_idle": {
-      "desc": "Im gelernten Nachtfenster dehnt es die Keepalives des Mobilfunks und beruhigt einen Teil des Modem-Datenpfads, damit das Modem länger ruhen kann. Anrufe und SMS sind nicht betroffen.\n\n🔋 Akkulaufzeit: Ein\n🔔 Pünktliche Benachrichtigungen: Aus\n✋ Unsicher: Aus",
+      "desc": "Im gelernten Nachtfenster dehnt es die Keepalives des Mobilfunks und beruhigt einen Teil des Modem-Datenpfads, damit das Modem länger ruhen kann. Anrufe und SMS sind nicht betroffen. Bis das Fenster gelernt ist, gelten die Stunden der Ruhigen Nacht.\n\n🔋 Akkulaufzeit: Ein\n🔔 Pünktliche Benachrichtigungen: Aus\n✋ Unsicher: Aus",
       "descOpt": {
         "0": "Normale Keepalives die ganze Nacht.",
         "1": "Weniger Modem-Weckvorgänge in der Nacht; Push und Synchronisierung können bis zum nächsten Aufwachen warten."

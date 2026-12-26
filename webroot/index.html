@@ -15465,7 +15465,7 @@ const CFG_ITEMS = [
   { key:'radio_policy_enable', type:'bool', def:'0', stock:'0', name:'Cellular / radio controls',
     desc:'Independent master for ASB modem controls. OFF is the default: choosing any power profile leaves Android’s mobile-data context and TCP keepalive settings untouched. This is the recommended setting on WiFi-only or no-SIM devices. Turn it on only if this phone uses a SIM/eSIM and you deliberately want ASB’s separate radio options below. Turning it off immediately restores the Android values recorded before ASB changed them; it never changes airplane mode, carrier selection, roaming, preferred network type, Bluetooth or audio.' },
   { key:'night_modem_idle', type:'bool', def:'0', name:'Quiet Radio at Night',
-    desc:'In the learned night window, stretches mobile keepalives and quiets part of the modem data path so the modem can stay idle longer. Calls and SMS are not affected.\n\n🔋 Battery life: On\n🔔 Notifications on time: Off\n✋ Not sure: Off' },
+    desc:'In the learned night window, stretches mobile keepalives and quiets part of the modem data path so the modem can stay idle longer. Calls and SMS are not affected. Until that window is learned, the Quiet Night hours are used.\n\n🔋 Battery life: On\n🔔 Notifications on time: Off\n✋ Not sure: Off' },
   { key:'net_screen_off_lte', type:'bool', def:'0', name:'LTE While Screen Off',
     desc:'90 seconds after the screen goes off the phone prefers LTE instead of keeping 5G active; 5G returns when the screen turns on. Calls and heavy transfers keep 5G.\n\n🔋 Battery life: On\n📶 Fastest mobile data: Off\n✋ Not sure: Off' },
   { key:'net_lte_light', type:'bool', def:'0', name:'5G Only When Needed',

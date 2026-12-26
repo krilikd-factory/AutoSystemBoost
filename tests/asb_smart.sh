@@ -6569,7 +6569,7 @@ cat > "$T/t.c" <<'X'
 #include <time.h>
 #include <unistd.h>
 #include "asb_smart_defs.h"
-static struct { int night_quiet_auto; int night_quiet_auto_min_samples; } g_asb_cfg = { 1, 3 };
+static struct { int night_quiet_auto, night_quiet_auto_min_samples, night_quiet_hour_start, night_quiet_hour_end; } g_asb_cfg = { 1, 3, 23, 6 };
 static char g_last_log[256];
 static void asb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #include <stdarg.h>
@@ -6740,12 +6740,33 @@ int main(void) {
     /* Before the clock is set nothing is learned or noted. */
     fresh(600); run(0, 40000);
     CHK(g_night_prev_screen == -1 && g_night_watch_since == 0, "the learner runs on a 1970 clock");
+    /* The levers the user switched on: the learned window when it is ready, the set hours until
+     * then and wherever learning is off. */
+    fresh(at(50, 12, 0)); g_night_sleep_min = 60; g_night_wake_min = 8 * 60; g_night_samples = 2;
+    CHK(asb_night_hours_active(at(50, 2, 0)) == 2 && asb_night_hours_active(at(50, 23, 0)) == 2 &&
+        asb_night_hours_active(at(50, 5, 59)) == 2, "two nights learned: the set hours do not count as night");
+    CHK(!asb_night_hours_active(at(50, 6, 0)) && !asb_night_hours_active(at(50, 22, 59)) && !asb_night_hours_active(at(50, 12, 0)),
+        "outside the set hours counts as night");
+    CHK(!asb_night_window_active(at(50, 2, 0)), "the learned window answers before it is ready");
+    g_night_samples = 5;
+    CHK(asb_night_hours_active(at(50, 7, 0)) == 3 && !asb_night_hours_active(at(50, 23, 0)),
+        "a learned window does not replace the set hours");
+    g_asb_cfg.night_quiet_auto = 0;
+    CHK(asb_night_hours_active(at(50, 2, 0)) == 2 && !asb_night_hours_active(at(50, 7, 0)), "learning off: the set hours do not apply");
+    g_asb_cfg.night_quiet_hour_start = 1; g_asb_cfg.night_quiet_hour_end = 5;
+    CHK(asb_night_hours_active(at(50, 1, 0)) == 2 && !asb_night_hours_active(at(50, 5, 0)) && !asb_night_hours_active(at(50, 0, 30)),
+        "hours that do not cross midnight");
+    g_asb_cfg.night_quiet_hour_end = 1;
+    CHK(!asb_night_hours_active(at(50, 1, 0)) && !asb_night_hours_active(at(50, 12, 0)), "equal hours are no window");
     if (!bad) printf("ok\n");
     return bad;
 }
 X
 TZ=UTC0 "$CC" -O1 -Wall -Wno-unused-function -I"$ROOT/src" -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
 out="$(cd "$T" && TZ=UTC0 ./t)" || { printf '%s\n' "$out" >&2; fail "learner wrong"; }
+tr '\n' ' ' < "$G" | tr -s ' ' | grep -Fq 'g_asb_cfg.night_modem_idle && (!metrics.misc.screen_on || g_mw_active) && asb_night_hours_active(time(NULL))) ? "night"' \
+  || fail "the radio's night mode does not follow the set hours before a window is learned"
+grep -Fq '_qn_window = asb_night_hours_active(time(NULL));' "$G" || fail "Quiet Night and the radio read different hours"
 echo "PASS night window chain: one sample per night, bedtime = the chain's first screen-off, glances and face unlock change nothing, a desk day teaches nothing, a night that begins at 06:08 after an evening awake counts"
 )
 

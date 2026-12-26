@@ -9949,6 +9949,9 @@ for SHL in bash mksh dash "busybox sh"; do
   o="$(r 'night_modem_text 1 0 "" "" ""')"
   case "$o" in *'the night window has not run since install'*) ;; *) fail "$SHL: window not run: $o" ;; esac
   case "$o" in *'only the keepalive stretch'*|*unavailable*) fail "$SHL: a gate verdict without a probe: $o" ;; esac
+  case "$o" in *'it acts with'*) fail "$SHL: hours named without being known: $o" ;; esac
+  o="$(r 'night_modem_text 1 0 "" "" 0 "" "between 22:00 and 5:00"')"
+  case "$o" in *'it acts with the screen off between 22:00 and 5:00'*'only the keepalive stretch will act'*) ;; *) fail "$SHL: the hours in use are not named: $o" ;; esac
   [ "$(r 'gms_trim_text strict strict_system_exempt')" = 'Play services trim (gms_trim=strict): strict requested, lite in force (Play services is exempt by the ROM)' ] || fail "$SHL: system exempt: $(r 'gms_trim_text strict strict_system_exempt')"
   case "$(r 'gms_trim_text strict strict_pushfix')" in *'strict requested, lite in force (the push fix'*) ;; *) fail "$SHL: push fix" ;; esac
   case "$(r 'gms_trim_text strict strict_removed')" in *'gms_trim=strict): strict in force'*) ;; *) fail "$SHL: strict removed" ;; esac

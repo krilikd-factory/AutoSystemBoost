@@ -746,7 +746,7 @@
       "name": "Début de l’intervalle de charge"
     },
     "night_modem_idle": {
-      "desc": "Dans la fenêtre de nuit apprise, espace les keepalives mobiles et calme une partie du chemin de données du modem pour qu’il reste inactif plus longtemps. Appels et SMS ne sont pas concernés.\n\n🔋 Autonomie : On\n🔔 Notifications à l’heure : Off\n✋ Dans le doute : Off",
+      "desc": "Dans la fenêtre de nuit apprise, espace les keepalives mobiles et calme une partie du chemin de données du modem pour qu’il reste inactif plus longtemps. Appels et SMS ne sont pas concernés. Tant que cette fenêtre n’est pas apprise, les heures de la Nuit calme s’appliquent.\n\n🔋 Autonomie : On\n🔔 Notifications à l’heure : Off\n✋ Dans le doute : Off",
       "descOpt": {
         "0": "Keepalives normaux toute la nuit.",
         "1": "Moins de réveils du modem la nuit ; push et synchronisation peuvent attendre le prochain réveil."

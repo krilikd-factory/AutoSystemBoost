@@ -746,7 +746,7 @@
       "name": "Início do intervalo de carga"
     },
     "night_modem_idle": {
-      "desc": "Na janela noturna aprendida, espaça os keepalives móveis e acalma parte do caminho de dados do modem para ele ficar ocioso por mais tempo. Chamadas e SMS não são afetados.\n\n🔋 Autonomia: Ligado\n🔔 Notificações na hora: Desligado\n✋ Na dúvida: Desligado",
+      "desc": "Na janela noturna aprendida, espaça os keepalives móveis e acalma parte do caminho de dados do modem para ele ficar ocioso por mais tempo. Chamadas e SMS não são afetados. Até essa janela ser aprendida, valem as horas da Noite tranquila.\n\n🔋 Autonomia: Ligado\n🔔 Notificações na hora: Desligado\n✋ Na dúvida: Desligado",
       "descOpt": {
         "0": "Keepalives normais a noite toda.",
         "1": "Menos despertares do modem à noite; push e sincronização podem esperar o próximo despertar."

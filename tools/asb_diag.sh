@@ -219,11 +219,13 @@ smart_auth_rows() {
 # whose night window never ran read the same. $1 = setting, $2 = 1 when a gate record exists,
 # $3 = wakeup-class nodes the gate matched, $4 = interfaces, $5 = gateable radio sources now,
 # interface switches included (empty when not known), $6 = what the gate's last pass said of itself
-# (failed = a switch did not take: the night pass then stops before the keepalive stretch).
+# (failed = a switch did not take: the night pass then stops before the keepalive stretch),
+# $7 = which hours count as night (only told while there is no record).
 night_modem_text() {
   case "$1" in 1|on|true) ;; *) echo "night_modem_idle is OFF (setting) - the modem wakeup gate is disabled, not failing"; return 0 ;; esac
   if [ "$2" != 1 ]; then
     _nmt="no modem wakeup gate record yet - night_modem_idle is ON but the night window has not run since install (neither its keepalive stretch nor the modem wake gate has acted yet)"
+    [ -n "${7:-}" ] && _nmt="$_nmt; it acts with the screen off $7"
     [ "${5:-}" = 0 ] && _nmt="$_nmt; when it runs, only the keepalive stretch will act - no radio wake source is gateable on this kernel"
     echo "$_nmt"; return 0
   fi
@@ -1188,7 +1190,14 @@ else
       case "$(cat "$_wd/device/power/wakeup" 2>/dev/null)" in enabled|disabled) _nmg=$((_nmg + 1)) ;; esac
     done
   fi
-  NOTE "$(night_modem_text "$(cfg night_modem_idle)" 0 "" "" "$_nmg")"
+  # The governor's rule: the learned window once it is ready, the configured hours until then.
+  if [ "$(grep -m1 '^night_auto_ready=' /dev/.asb/state 2>/dev/null)" = night_auto_ready=1 ]; then
+    _nmw="in the learned night window"
+  else
+    _nmhs="$(cfg night_quiet_hour_start)"; _nmhe="$(cfg night_quiet_hour_end)"
+    _nmw="between ${_nmhs:-23}:00 and ${_nmhe:-6}:00 (the Quiet Night hours - no learned window is in use)"
+  fi
+  NOTE "$(night_modem_text "$(cfg night_modem_idle)" 0 "" "" "$_nmg" "" "$_nmw")"
 fi
 
 SEC "0a2. WEBUI SCALE  (measured, not assumed)"
