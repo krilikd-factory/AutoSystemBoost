@@ -866,8 +866,11 @@ _meter() {
       if [ "$_src" = krilikd ]; then _used_uah=$(( $2 - _e0 )); else _used_uah=$(( _e0 - $2 )); fi
       [ "$_used_uah" -gt 0 ] || return 0
     fi
-    { [ -f "$D/nights" ] && tail -n 27 "$D/nights"; printf '%s|%s|%s|%s|%s\n' "$(( $(_now) / 86400 ))" "$_mm" $(( _used_uah * 3600 / _hrs )) "$_ma" "$_src"; } > "$D/nights.t" && mv -f "$D/nights.t" "$D/nights"
-    _journal verdict "class=night;mode=$_mm;uah_per_h=$(( _used_uah * 3600 / _hrs ));aod=$_ma;source=$_src$_msx" || true
+    # In awk: the shell on the phone counts in 32 bits, and more than 596 mAh times 3600 came out
+    # as a negative figure - on just the nights with the highest drain.
+    _uph="$(awk -v u="$_used_uah" -v s="$_hrs" 'BEGIN { printf "%d", u * 3600 / s }')"
+    { [ -f "$D/nights" ] && tail -n 27 "$D/nights"; printf '%s|%s|%s|%s|%s\n' "$(( $(_now) / 86400 ))" "$_mm" "$_uph" "$_ma" "$_src"; } > "$D/nights.t" && mv -f "$D/nights.t" "$D/nights"
+    _journal verdict "class=night;mode=$_mm;uah_per_h=$_uph;aod=$_ma;source=$_src$_msx" || true
   fi
 }
 _a8() {
@@ -1092,7 +1095,8 @@ _status() {
     END { printf "a8|days_before=%d|days_after=%d|full_h_week_before=%s|full_h_week_after=%s|night_temp_before=%s|night_temp_after=%s\n", nb, na,
       nb ? sprintf("%.1f", fb / 3600 / nb * 7) : "-", na ? sprintf("%.1f", fa / 3600 / na * 7) : "-",
       kb ? sprintf("%.1f", tb / kb / 10) : "-", ka ? sprintf("%.1f", ta / ka / 10) : "-" }' "$D/a8"
-  [ -s "$D/nights" ] && awk -F'|' 'NF == 5 { if ($2 == "smart") { s += $3; ns++ } else { b += $3; nb++ }
+  # A figure below zero is one an older build overflowed: no night to average.
+  [ -s "$D/nights" ] && awk -F'|' 'NF == 5 && $3 >= 0 { if ($2 == "smart") { s += $3; ns++ } else { b += $3; nb++ }
       if ($4 == "1") { ao += $3; no++ } else if ($4 == "0") { af += $3; nf++ }; src = $5 }
     END { printf "r6|nights_base=%d|nights_smart=%d|uah_h_base=%s|uah_h_smart=%s|source=%s\n", nb, ns, nb ? int(b / nb) : "-", ns ? int(s / ns) : "-", src
       printf "aod|nights_on=%d|nights_off=%d|uah_h_on=%s|uah_h_off=%s\n", no, nf, no ? int(ao / no) : "-", nf ? int(af / nf) : "-" }' "$D/nights"

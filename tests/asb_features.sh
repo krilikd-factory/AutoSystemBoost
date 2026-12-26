@@ -14882,6 +14882,16 @@ cut -d'|' -f1-8 "$T/desk/meter" > "$T/m8"; cat "$T/m8" > "$T/desk/meter"
 NOW=$((NOW + 1800)); MIN=0; run tick; awk -F'|' 'NF != 14 { exit 1 }' "$T/desk/meter" || fail "$SH: an older meter line: $(cat "$T/desk/meter")"
 en 5400000; NOW=$((NOW + 27000)); MIN=450; run tick
 [ "$(tail -n 1 "$T/desk/nights" | cut -d'|' -f3)" = 50000 ] || fail "$SH: a night begun by an older build: $(tail -n 1 "$T/desk/nights")"
+# 700 mAh in eight hours: times 3600 that is past 32 bits, the width of the phone's own shell. A
+# row an older build left below zero is no night for the averages.
+en 6000000; NOW=$((NOW + 46800)); MIN=1410; run tick
+en 6700000; NOW=$((NOW + 28800)); MIN=450; run tick
+[ "$(tail -n 1 "$T/desk/nights" | cut -d'|' -f3)" = 87500 ] || fail "$SH: a heavy night's figure overflowed: $(tail -n 1 "$T/desk/nights")"
+grep -q 'note:verdict|.*class=night;mode=[a-z]*;uah_per_h=87500;' "$T/desk/journal" || fail "$SH: a heavy night in the journal: $(tail -n 1 "$T/desk/journal")"
+cp "$T/desk/nights" "$T/nights.k"; printf '20800|smart|40000|1|krilikd\n20801|smart|-61630|1|krilikd\n' > "$T/desk/nights"
+printf '%s\n' "$(st)" | grep -q '^r6|nights_base=0|nights_smart=1|uah_h_base=-|uah_h_smart=40000|' || fail "$SH: an overflowed night is averaged: $(st | grep '^r6|')"
+mv "$T/nights.k" "$T/desk/nights"
+grep -nE '\$\(\([^)]*(_used_uah|_oh_ms) *\* *3600' "$DK" "$ROOT/tools/asb_diag.sh" && fail "a night's uAh or the governor's CPU ms times 3600 in the shell's own arithmetic"
 # ---- V67-test14: a night with nobody to hold does not end the quiet night for good, and a night
 # that stops being known lets go of what it holds ----
 : > "$T/desk/qn_active"
