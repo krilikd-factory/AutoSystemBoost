@@ -7573,6 +7573,32 @@ want 'other=1' 'buckets memcg=safe '
 echo 'PASS bg trim level: the boot pass follows the setting (off hands the buckets back, aggressive adds the 6 h pass), anything else is safe'
 )
 
+t_watchdog_state_from_future_runtime() (
+# A state file dated a day ahead (the wall clock was set back) has a negative age, which never
+# passes the 240 s limit: a governor that hangs then is not noticed for a day. The watchdog dates
+# the file once, so a hung governor goes stale as usual and a live one is left alone.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL watchdog state from the future: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{
+  awk '/^  _state_age=0$/ { f = 1 } /^  if \[ "\$_state_age" -gt 240 \]/ { exit } f { print }' "$ROOT/runtime/asb_watchdog.sh" | sed "s#/dev/.asb/#$T/#g"
+  echo 'echo "$_state_age"'
+} > "$T/age.sh"
+grep -q '_state_mtime=' "$T/age.sh" || fail "the age block was not found"
+for SH in sh dash mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  rm -f "$T/state"
+  [ "$("$SH" "$T/age.sh")" = 0 ] && [ ! -e "$T/state" ] || fail "$SH: a missing state file was created or aged"
+  echo x > "$T/state"; touch -d "@$(($(date +%s) - 100))" "$T/state"
+  a="$("$SH" "$T/age.sh")"; [ "$a" -ge 100 ] && [ "$a" -le 110 ] || fail "$SH: an ordinary age reads $a"
+  touch -d "@$(($(date +%s) + 86400))" "$T/state"
+  [ "$("$SH" "$T/age.sh")" = 0 ] || fail "$SH: a file from the future has no age"
+  d=$(($(date +%s) - $(stat -c %Y "$T/state"))); [ "$d" -ge 0 ] && [ "$d" -le 10 ] || fail "$SH: still dated ${d}s off, a hung governor stays hidden"
+done
+echo "PASS watchdog state from the future: dated once, ages as usual after that"
+)
+
 t_stock_profile_contract() (
 # Contract: Stock is an explicit, persistent no-intervention profile. It must never silently
 # become Balanced, restart the native governor, or move the three-button debug support rail.

@@ -7279,6 +7279,82 @@ out="$("$T/t")" || fail "$out"
 echo "PASS hot ceiling: 400 passes at a steady 60, 66 and 72 C hold one ceiling in Smart, Balanced and Performance; more heat cuts once to 24 % at most, a cooler die or a state change does not hand it back while throttled, cooling restores it"
 )
 
+t_clock_step_back_runtime() (
+# The user moves the date a day forward and then restores it. The governor's intervals run on wall
+# time, so a stamp left in the future used to keep the 60 s state publication, the profile check and
+# the ceiling re-assert shut for the whole day, and a 15 s hold open for as long. The REAL
+# governor translation unit is driven with a fake time().
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL clock step back: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP clock step back: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+G="$ROOT/src/asb_governor.c"
+# The step is looked at on every wake, before the first interval check of the loop.
+awk '/asb_clock_step_check\(&fsm, _now\);/ { c = NR } /_now - g_last_state_touch >= 60/ { d = NR } END { exit !(c && d && d == c + 1) }' "$G" \
+  || fail "the clock step is not checked right before the 60 s publication"
+grep -q 'now_for_pl < g_last_thermal_pl_read);' "$G" && grep -q 'if (_last && now >= _last && now - _last < ASB_SMART_APP_CACHE_S) return;' "$G" \
+  && grep -q '(_cm_now < _cm_last_ts\[i\]);' "$ROOT/src/asb_writer.h" || fail "a local interval still trusts a stamp from the future"
+cat > "$T/t.c" <<'X'
+#include <time.h>
+static time_t fake_now = 1700000000;
+static time_t fake_time(time_t *t) { if (t) *t = fake_now; return fake_now; }
+#define time(x) fake_time(x)
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static asb_fsm_t f;
+static long wake(void) {          /* one wake of the loop, with a 60 s publication */
+    long step = asb_clock_step_check(&f, time(NULL));
+    if (time(NULL) - g_last_state_touch >= 60) g_last_state_touch = time(NULL);
+    if (time(NULL) - g_last_heartbeat >= 900) g_last_heartbeat = time(NULL);
+    return step;
+}
+int main(void) {
+    const time_t t0 = fake_now;
+    fsm_init(&f, PROFILE_BALANCED);
+    CHECK(wake() == 0 && g_last_state_touch == t0, "first wake");
+    fake_now += 30; CHECK(wake() == 0 && g_last_state_touch == t0, "published early");
+    fake_now += 86400; CHECK(wake() == 0 && g_last_state_touch == fake_now, "a step forward");
+    /* Everything stamped while the date is a day ahead. */
+    time_t ahead = fake_now;
+    g_last_profile_sync = g_last_caps_reassert = g_last_reassert = g_last_heartbeat = ahead;
+    g_budget_trim_changed_at = g_touch_last_ts = f.ses_start_ts = ahead;
+    g_smart_rt.app_cache_last_refresh = ahead;
+    g_vendor_override_backoff_until = ahead + 15;
+    f.sustained_reentry_until = ahead + 24;
+    f.gaming_retry_until = t0 + 5;                 /* over long ago: not revived */
+    g_write_health[ASB_WRITE_UCL_BG].retry_at = ahead + 600;
+    fake_now -= 86400; fake_now += 2;
+    CHECK(gpu_vendor_override_backoff_active(), "fixture: no backoff");
+    CHECK(wake() == 86398, "the step back was not seen");
+    CHECK(g_last_state_touch == fake_now, "no publication on the first wake after the step");
+    CHECK(!g_last_profile_sync && !g_last_caps_reassert && !g_last_reassert, "a re-assert stayed shut");
+    CHECK(!g_smart_rt.app_cache_last_refresh, "the foreground app stayed cached");
+    CHECK(g_budget_trim_changed_at <= fake_now && g_touch_last_ts <= fake_now && f.ses_start_ts <= fake_now, "a stamp stayed in the future");
+    CHECK(g_vendor_override_backoff_until == fake_now + 15, "backoff has %ld s left", (long)(g_vendor_override_backoff_until - fake_now));
+    CHECK(f.sustained_reentry_until == fake_now + 24, "re-entry hold has %ld s left", (long)(f.sustained_reentry_until - fake_now));
+    CHECK(g_write_health[ASB_WRITE_UCL_BG].retry_at == fake_now + 600, "retry hold");
+    CHECK(f.gaming_retry_until == t0 + 5, "an expired hold was revived");
+    time_t hb = fake_now;
+    fake_now += 16; CHECK(wake() == 0 && !gpu_vendor_override_backoff_active(), "the backoff outlived its 15 s");
+    fake_now += 60; wake(); CHECK(g_last_state_touch == fake_now, "not due again within 60 s");
+    fake_now = hb + 900; wake(); CHECK(g_last_heartbeat == fake_now, "no heartbeat 15 min after the step");
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS clock step back: a day forward and back publishes, checks the profile and re-asserts on the first wake, holds keep the seconds they had left, the heartbeat returns within 15 min"
+)
+
 t_shell_cap_owner_runtime() (
 # Runtime (fix182/fix183): in a manual profile the governor judges the live ceiling against the
 # one the shell wrote, holds a thermal cap or cooldown at or under it, and hands its own writes

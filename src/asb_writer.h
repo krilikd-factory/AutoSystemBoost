@@ -2152,7 +2152,8 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
             time_t _cm_now = time(NULL);
             int _cm_moved = _cm_state_moved[i] || (thermal_cap != 0) ||
                             (g_wcache.cpu_max[i] <= 0) ||
-                            (_cm_now - _cm_last_ts[i] >= 10);
+                            (_cm_now - _cm_last_ts[i] >= 10) ||
+                            (_cm_now < _cm_last_ts[i]);   /* the wall clock was set back */
 
             if (force || (cmax[i] != g_wcache.cpu_max[i] && _cm_moved) ||
                 (live_max > 0 && live_max > cmax[i])) {

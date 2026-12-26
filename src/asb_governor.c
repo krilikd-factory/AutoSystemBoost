@@ -8369,7 +8369,7 @@ static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
      * and says "idle" - re-read at once instead of waiting out the cache. */
     if (m->misc.screen_on && _prev_on == 0) _last = 0;
     _prev_on = m->misc.screen_on ? 1 : 0;
-    if (_last && now - _last < ASB_SMART_APP_CACHE_S) return;
+    if (_last && now >= _last && now - _last < ASB_SMART_APP_CACHE_S) return;
 
     /* Reset with the class, never with the cache tick: provenance belongs to the
      * currently published hint and survives until that hint is recomputed. */
@@ -9622,6 +9622,60 @@ static int asb_q_step(int screen_on, long long now_ms, int rec_busy_off, int bc)
     return lab_turn;
 }
 
+static time_t g_last_state_touch = 0;
+static time_t g_last_heartbeat   = 0;
+static time_t g_last_profile_sync = 0;
+
+/* The wall clock was set back (the user restores a date moved forward, a network time fix).
+ *
+ * The loop's intervals are "now - last >= N" on wall time, so a `last` left in the future keeps
+ * them shut for the whole length of the step: the state file, the profile check and the ceiling
+ * re-assert stood still for a day after a one-day step. A step is seen as time running backwards
+ * between two wakes; no stamp can be in the future without one. What is due restarts now, a hold
+ * keeps the time it had left. Learning and measurement stamps are not touched, and a step
+ * forward needs nothing: an interval is due early once. Returns the step in seconds. */
+static void asb_stamp_not_after(time_t *t, time_t now) {
+    if (*t > now) *t = now;
+}
+static void asb_hold_shift(time_t *until, time_t was, time_t now) {
+    if (*until > now) *until = (*until > was) ? now + (*until - was) : now;
+}
+static long asb_clock_step_check(asb_fsm_t *fsm, time_t now) {
+    static time_t _prev = 0;
+    time_t was = _prev;
+    _prev = now;
+    if (was == 0 || now >= was) return 0;
+
+    g_last_state_touch = 0;
+    g_last_profile_sync = 0;
+    g_last_caps_reassert = 0;
+    g_last_reassert = 0;
+    g_smart_rt.app_cache_last_refresh = 0;
+
+    time_t *const past[] = {
+        &g_last_heartbeat, &g_governor_start_ts, &g_gov_start_ts, &g_last_leak_reassert,
+        &g_clamp_hold_since, &g_cap_owner_since, &g_cap_detente_since, &g_shield_calm_since,
+        &g_budget_trim_changed_at, &g_smart_last_save_ts, &g_smart_last_backup_ts,
+        &g_smart_last_periodic_ts, &g_disp_evt_ts, &g_disp_single_ts, &g_scr_off_since,
+        &g_touch_last_ts, &g_screen_on_since, &g_gpu_trim_busy_ts, &g_cam_guard_since,
+        &g_cam_guard_other_since, &g_fg_max_since, &g_fg_fix_window,
+        &fsm->ses_start_ts, &fsm->sus_last_exit, &fsm->auto_battery_last_action,
+        &fsm->auto_battery_since,
+    };
+    for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) asb_stamp_not_after(past[i], now);
+
+    time_t *const holds[] = {
+        &g_vendor_override_backoff_until, &g_ac_backoff_until, &g_shield_rearm_until,
+        &g_user_quarantine_until, &g_cap_vendor_hold_until, &g_fg_backoff_until, &g_ravg_check_at,
+        &fsm->gaming_retry_until, &fsm->sustained_reentry_until, &fsm->recovery_cautious_until,
+    };
+    for (size_t i = 0; i < sizeof(holds) / sizeof(holds[0]); i++) asb_hold_shift(holds[i], was, now);
+    for (int i = 0; i < ASB_WRITE_NODE_COUNT; i++) asb_hold_shift(&g_write_health[i].retry_at, was, now);
+
+    asb_log("clock_step: the wall clock went back %lds, interval timers restarted", (long)(was - now));
+    return (long)(was - now);
+}
+
 int main(int argc, char **argv) {
     /* fix187: LSPosed's verbose-log switch, for runtime/asb_lsposed.sh - no daemon involved. */
     if (argc >= 3 && strcmp(argv[1], "--lspd") == 0) return asb_lspd_cli(argc - 2, argv + 2);
@@ -10360,11 +10414,9 @@ int main(int argc, char **argv) {
         int _nontimer_fd = 0;
         int _touch_sampled = 0;
 
-        static time_t g_last_state_touch = 0;
-        static time_t g_last_heartbeat   = 0;
-        static time_t g_last_profile_sync = 0;
         {
             time_t _now = time(NULL);
+            asb_clock_step_check(&fsm, _now);
             if (_now - g_last_state_touch >= 60) {
                 /*
                  * profile drift safety net.
@@ -11792,7 +11844,8 @@ int main(int argc, char **argv) {
                 int monitor_skipped = 1;
                 static time_t g_last_thermal_pl_read = 0;
                 time_t now_for_pl = time(NULL);
-                int min_interval_ok = (now_for_pl - g_last_thermal_pl_read >= 2);
+                int min_interval_ok = (now_for_pl - g_last_thermal_pl_read >= 2 ||
+                                       now_for_pl < g_last_thermal_pl_read);
 
                 if (g_asb_cfg.thermal_pwrlevel_div_idle > 0 &&
                     metrics.misc.screen_on &&
