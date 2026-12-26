@@ -13354,10 +13354,14 @@ static void t_cmp(void) {
     CHK(g_mem.heavy_events == 4 && g_mem.heavy_passes == 2 && f_calls == 0 && g_mem.heavy_skip_room == 1,
         "heavy start with half the RAM available: a pass was made or the skip not counted");
     CHK(g_mem.heavy_last_ts == (uint32_t)(hv + ASB_HEAVY_GAP_S), "a skipped pass moved the 15-minute gap");
-    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemAvailable:   2936013 kB\n");
+    /* The mark itself, on a RAM size a quarter of which is a whole number: exactly a quarter
+     * is room, one kB less is not. The RAM size is read once, so it is read again around it. */
+    g_mem_total_kb = -1;
+    put(FX_DIR "/meminfo", "MemTotal:       12000000 kB\nMemAvailable:   3000000 kB\n");
     CHK(asb_heavy_room_free(), "a quarter of the RAM available is not room");
-    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemAvailable:   2936012 kB\n");
+    put(FX_DIR "/meminfo", "MemTotal:       12000000 kB\nMemAvailable:   2999999 kB\n");
     CHK(!asb_heavy_room_free(), "under a quarter of the RAM available read as room");
+    g_mem_total_kb = -1;
     put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\nMemFree:  1000 kB\nMemAvailable:   1500000 kB\n");
     f_reset(); in.wall = hr + 10; asb_mem_tick(&in);
     CHK(g_mem.heavy_events == 5 && g_mem.heavy_passes == 3 && f_bytes == ASB_HEAVY_KB * 1024 && g_mem.heavy_skip_room == 1,
@@ -13504,7 +13508,7 @@ static void t_heavy(void) {
     CHK(g_mem.cmp_passes == 0 && g_mem.cmp_apps == 0 && g_mem.cmp_kb == 0 && g_mem.cmp_swap_kb == 0, "a heavy start counted as a screen-off pass");
     asb_mem_summary_write(in.wall);
     CHK(has(ASB_MEM_SUMMARY, "|passes=0|would_apps=0|would_kb=0|apps=0|kb=0|swap_kb=0|") &&
-        has(ASB_MEM_SUMMARY, "heavy|events=1|passes=1|would_apps=0|would_kb=0|apps=3|kb=90000|swap_kb=90000\n"), "summary: the heavy line has no page-outs of its own");
+        has(ASB_MEM_SUMMARY, "heavy|events=1|passes=1|would_apps=0|would_kb=0|apps=3|kb=90000|swap_kb=90000|skip_room=0\n"), "summary: the heavy line has no page-outs of its own");
     /* G3 judges the lever although no screen-off pass has acted yet */
     g_mt.warm[0] += 2; g_mt.cold[0] += 8;
     in.heavy_start = 0; in.wall = W + 120; asb_mem_tick(&in);
