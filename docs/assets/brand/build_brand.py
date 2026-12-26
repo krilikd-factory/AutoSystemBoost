@@ -303,8 +303,8 @@ def profile_hero():
         links.append(f'<path d="M{cx} {cy} L{x} {y}" stroke="#10b981" stroke-opacity=".25" stroke-width="1.6" fill="none"/>'
                      f'<path class="pulse" style="animation-delay:{i * .64:.2f}s" d="M{cx} {cy} L{x} {y}" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" fill="none"/>')
         node_svg.append(f"""
+    <rect x="{x - S / 2 - 4}" y="{y - S / 2 - 4}" width="{S + 8}" height="{S + 8}" rx="28" fill="{p["tone"]}" opacity=".6" filter="url(#soft)"/>
     <g class="bob" style="animation-delay:{i * 1.1:.1f}s">
-      <rect x="{x - S / 2 - 4}" y="{y - S / 2 - 4}" width="{S + 8}" height="{S + 8}" rx="28" fill="{p["tone"]}" opacity=".4" filter="url(#soft)" class="breathe" style="animation-delay:{i * .9:.1f}s"/>
       <clipPath id="ic{i}"><rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="21"/></clipPath>
       <image href="{ICONS[key]}" x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" clip-path="url(#ic{i})"/>
       <rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="21" fill="none" stroke="{p["tone"]}" stroke-opacity=".6" stroke-width="1.5"/>
@@ -342,7 +342,7 @@ def profile_hero():
       .spinr {{ transform-origin: {cx}px {cy}px; animation: spin 52s linear infinite reverse; }}
       @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
       .bob {{ animation: bob 5.5s ease-in-out infinite; }}
-      @keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
+      @keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-4px); }} }}
       .l {{ animation: cyc 20s infinite; opacity: 0; }}
       @keyframes cyc {{ 0% {{ opacity: 0; }} 1.2% {{ opacity: 1; }} 18.8% {{ opacity: 1; }} 20% {{ opacity: 0; }} 100% {{ opacity: 0; }} }}
     </style>
@@ -415,9 +415,14 @@ def hero_links(svg):
     top = ORDER[2]                                   # the one at the top of the orbit
     left, right = ORDER[1], ORDER[3]                 # the two at the sides
     low_l, low_r = ORDER[0], ORDER[4]                # the two at the bottom
-    y1 = n[top][1] + 92 / 2 + 46                     # under the top label, above the side icons
-    y2 = n[left][1] + 92 / 2 + 54
-    assert y1 < n[left][1] - 92 / 2 and y2 < n[low_l][1] - 92 / 2 - 4
+    # The cells of two rows differ in width by a fraction of a pixel, so a cut through a line of text
+    # on the left shifts its halves against each other. Both cuts pass between the lines.
+    # Every cell also starts its animations on its own, so nothing that moves may cross a cut: the icons
+    # float 4px, below the first cut at their highest, and their halos, which reach over it, stand still.
+    y1 = n[top][1] + 92 / 2 + 45                     # under the top label, above the side icons and "Founder of"
+    y2 = n[left][1] + 92 / 2 + 70                    # under the side labels, between "builds" and "device"
+    assert y1 < n[left][1] - 92 / 2 - 4 and y2 < n[low_l][1] - 92 / 2 - 4
+    assert 372 + 8 < y2 < 403 - 16
     cell = lambda key: (n[key][0] - 112, n[key][0] + 112)
     (t0, t1), (l0, l1), (r0, r1) = cell(top), cell(left), cell(right)
     mid = (n[low_l][0] + n[low_r][0]) / 2
