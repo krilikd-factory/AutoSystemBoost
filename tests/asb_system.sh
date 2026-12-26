@@ -2028,6 +2028,7 @@ printf 'id=krisufs\nversion=v1.0.0\nversionCode=100\n' > "$T/m/krisufs/module.pr
 printf 'id=krintegrity\nversion=v2.0.0\nversionCode=200\n' > "$T/m/krintegrity/module.prop"; printf 'resetprop -n a b\n' > "$T/m/krintegrity/lib/props.sh"
 printf 'id=teesim\nversion=v3.0\nversionCode=1\n' > "$T/m/teesim/module.prop"; : > "$T/m/teesim/disable"
 printf 'resetprop -n a b\n' > "$T/m/off/service.sh"; : > "$T/m/off/disable"; printf 'resetprop --delete a\n' > "$T/m/plain/uninstall.sh"
+printf '# resetprop is not used here\n' > "$T/m/plain/service.sh"
 { echo 'P() { echo "$1"; }; NOTE() { echo "NOTE $1"; }; SEC() { :; }'
   sed -n '/^SEC "0a0. MODULE OVERLAP/,/^SEC "0a. EXTERNAL KERNEL/p' "$D" | sed '$d'; } > "$T/ov.sh"
 { echo 'P() { echo "$1"; }'; sed -n '/^# The other modules of the stack by their own/,/^P " stack   :/p' "$D"; } > "$T/st.sh"
@@ -2035,7 +2036,7 @@ printf 'resetprop -n a b\n' > "$T/m/off/service.sh"; : > "$T/m/off/disable"; pri
 printf '#!/bin/sh\necho 6.12.1-spoof\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
 ov() { MODDIR="$T/mod" ASB_DIAG_MODULES="$T/m" sh "$T/ov.sh"; }
 [ "$(ov)" = 'NOTE no other enabled module sets a property ASB manages in its system.prop
-NOTE these also write properties from their scripts, not compared here: krintegrity krisufs' ] || f "all-clear over modules that use resetprop: $(ov)"
+NOTE these also call resetprop from their scripts, not compared here: krintegrity krisufs' ] || f "all-clear over modules that use resetprop: $(ov)"
 cp "$T/other" "$T/m/plain/system.prop"; ov | grep -q '^NOTE plain: sets 2 .*1 to a different value' && ! ov | grep -q 'no other enabled' || f "a real overlap: $(ov)"
 [ "$(ASB_DIAG_MODULES="$T/m" sh "$T/st.sh")" = ' stack   : KriSUFS v1.0.0 [100] | KRINTEGRITY v2.0.0 [200] | TEESimulator v3.0 [1], disabled' ] || f "stack line: $(ASB_DIAG_MODULES="$T/m" sh "$T/st.sh")"
 [ "$(ASB_DIAG_MODULES="$T/none" sh "$T/st.sh")" = ' stack   : KriSUFS, KRINTEGRITY and keystore modules not installed' ] || f 'stack line without modules'
@@ -2044,6 +2045,8 @@ kr() { PATH="$T/bin:$PATH" ASB_DIAG_PROC_VERSION="$T/version" sh "$T/kr.sh"; }
 [ "$(kr)" = ' kernel  : 6.12.1-spoof
  kernel  : uname is spoofed, the running kernel is 6.12.1-real' ] || f "spoofed uname: $(kr)"
 sed -i 's/-real/-spoof/' "$T/version"; [ "$(kr)" = ' kernel  : 6.12.1-spoof' ] || f "uname called spoofed on a plain kernel: $(kr)"
+# A custom kernel may carry any character in its name; that alone is no spoof.
+sed -i 's/-spoof/-spoof~x@y/' "$T/version" "$T/bin/uname"; [ "$(kr)" = ' kernel  : 6.12.1-spoof~x@y' ] || f "an unusual kernel name called a spoof: $(kr)"
 [ "$fail" = 0 ] && echo "PASS module overlap contract"
 exit "$fail"
 

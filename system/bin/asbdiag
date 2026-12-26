@@ -640,8 +640,8 @@ P " android : $(gp ro.build.version.release) (sdk $(gp ro.build.version.sdk))  |
 P " platform: $(gp ro.board.platform)  | soc $(gp ro.soc.model)$(gp ro.hardware.chipname)"
 P " kernel  : $(uname -r 2>/dev/null)"
 # SUSFS can answer uname with a fixed text; /proc/version keeps the release of the running kernel.
-_kreal="$(awk 'NR == 1 && $1 == "Linux" { print $3 }' "${ASB_DIAG_PROC_VERSION:-/proc/version}" 2>/dev/null | tr -cd 'A-Za-z0-9._+-' | cut -c1-80)"
-[ -z "$_kreal" ] || [ "$_kreal" = "$(uname -r 2>/dev/null)" ] || P " kernel  : uname is spoofed, the running kernel is $_kreal"
+_kreal="$(awk 'NR == 1 && $1 == "Linux" { print $3 }' "${ASB_DIAG_PROC_VERSION:-/proc/version}" 2>/dev/null)"
+[ -z "$_kreal" ] || [ "$_kreal" = "$(uname -r 2>/dev/null)" ] || P " kernel  : uname is spoofed, the running kernel is $(printf '%s' "$_kreal" | tr -cd 'A-Za-z0-9._+-' | cut -c1-80)"
 # KRILIKD capability file (contract C1): read-only, fixed tokens only; absent on other kernels.
 _kcaps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
 if [ -r "$_kcaps" ]; then
@@ -1007,7 +1007,7 @@ if [ -r "$_ov_asb" ]; then
     # A module can also set properties from a script; which ones is not visible in a file.
     for _ov_s in "$_ov_m"/*.sh "$_ov_m"/lib/*.sh; do
       case "$_ov_s" in */uninstall.sh|*/customize.sh) continue ;; esac
-      grep -q resetprop "$_ov_s" 2>/dev/null && { _ov_run="$_ov_run $(basename "$_ov_m")"; break; }
+      grep -q '^[^#]*resetprop' "$_ov_s" 2>/dev/null && { _ov_run="$_ov_run $(basename "$_ov_m")"; break; }
     done
     [ -r "$_ov_m/system.prop" ] || continue
     _ov_rows="$(awk -F= '
@@ -1032,7 +1032,7 @@ if [ -r "$_ov_asb" ]; then
   done
 fi
 [ "$_ov_any" = 1 ] || NOTE "no other enabled module sets a property ASB manages in its system.prop"
-[ -z "$_ov_run" ] || NOTE "these also write properties from their scripts, not compared here:$_ov_run"
+[ -z "$_ov_run" ] || NOTE "these also call resetprop from their scripts, not compared here:$_ov_run"
 
 # =====================================================================
 SEC "0a. EXTERNAL KERNEL / UV COEXISTENCE  (read-only evidence; ASB owns no voltage policy)"
