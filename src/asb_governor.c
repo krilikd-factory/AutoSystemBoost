@@ -13022,6 +13022,9 @@ int main(int argc, char **argv) {
                                     metrics.therm.hard_clamp       ? "hard_clamp" :
                                     fsm.perf_hot_guard_active      ? "perf_hot_guard" :
                                     fsm.sus_by_trend               ? "thermal_trend" :
+                                    /* the own-temperature path; a known-hot app moves its mark
+                                     * a few degrees under the printed threshold */
+                                    (fsm.own_temp_ticks >= 2)      ? "thermal_floor" :
                                     (metrics.therm.cpu_max_c >= _sus_thresh)
                                                                    ? "thermal_floor" :
                                                                      "other";

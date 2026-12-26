@@ -4923,6 +4923,11 @@ int main(void) {
     g_asb_appheat_hot = 1;   /* enter 57: five under it is below the 55 C exit */
     t = RUN(42, 45, 45, 49, 53, 54, 54);
     CHECK(t == 0, "the known-hot lead entered at %d, under the exit mark", t);
+    start(7);
+    g_asb_appheat_hot = 1;   /* the log names this entry by the count: 58 is under the printed 61 */
+    t = RUN(36, 58, 58, 58, 58);
+    CHECK(t == 58 && !f.sus_by_trend && f.own_temp_ticks >= 2,
+          "a known-hot app at its own mark: entered at %d, trend path %d, count %d", t, f.sus_by_trend, f.own_temp_ticks);
     start(0);   /* the unshifted band, 54/48 */
     t = RUN(45, 42, 42, 46, 50, 52);
     CHECK(t == 52 && f.sus_by_trend, "an unshifted model with a warm body entered at %d, not 52", t);
