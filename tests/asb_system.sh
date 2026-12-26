@@ -9716,6 +9716,50 @@ if grep -n 'pgrep -f "asb_net_routes.sh watch"' "$ROOT/service.sh" "$ROOT/tools/
 echo "PASS net route watcher single: two starts at once leave one monitor, a stale lock is taken over, callers ask the lock"
 )
 
+t_net_route_watch_expires_runtime() (
+# An IPv6 default route announced by a router carries a lifetime that counts down. The watcher
+# compared it too, so each announcement looked like another network and re-applied everything.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+R="$ROOT/runtime/asb_net_routes.sh"
+fail() { echo "FAIL net route watcher lifetime: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime"
+printf 'net_route_tune=off\n' > "$T/mod/config/governor.conf"
+printf '#!/bin/sh\necho "$*" >> "$ASB_NET_STATE_DIR/reapply"\n' > "$T/mod/runtime/asb_net_apply.sh"
+# Every look sees a shorter lifetime. The router changes before the sixth event only.
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+D="$ASB_NET_STATE_DIR"
+case "$*" in
+  *"monitor route"*)
+    echo 'ff02::/8 dev wlan0 table wlan0 metric 256'
+    for n in 1 2 3 4 5 6; do
+      while [ -e "$D/hold" ]; do sleep 0.05; done
+      [ "$n" = 6 ] && { cp "$D/reapply" "$D/before" 2>/dev/null || true; echo fe80::2 > "$D/gw"; }
+      echo "default via $(cat "$D/gw") dev wlan0 table wlan0 proto ra metric 1024 expires 1800sec"
+      sleep 0.3
+    done
+    sleep 3 ;;
+  *"-6 route show table all"*)
+    n="$(cat "$D/n" 2>/dev/null || echo 0)"; n=$((n + 1)); echo "$n" > "$D/n"
+    echo "default via $(cat "$D/gw") dev wlan0 table wlan0 proto ra metric 1024 expires $((1800 - n * 7))sec hoplimit 64 pref medium" ;;
+  *"route show table all"*) echo 'default via 192.0.2.1 dev wlan0 table wlan0 proto static' ;;
+esac
+X
+chmod +x "$T/bin/ip"
+export ASB_IP="$T/bin/ip" MODDIR="$T/mod"
+printf '#!/bin/sh\ncase "$1" in 60) exit 0 ;; 2) exec /bin/sleep 0.1 ;; esac\nexec /bin/sleep "$1"\n' > "$T/bin/sleep"; chmod +x "$T/bin/sleep"
+export PATH="$T/bin:$PATH"
+for SH in sh $(command -v mksh || true); do
+  D="$T/s_${SH##*/}"; mkdir -p "$D"; echo fe80::1 > "$D/gw"
+  ASB_NET_STATE_DIR="$D" timeout 60 "$SH" "$R" watch >/dev/null 2>&1 || true
+  [ ! -s "$D/before" ] || fail "$SH: $(wc -l < "$D/before") re-applies on a network that did not change"
+  [ "$(grep -c routes "$D/reapply" 2>/dev/null)" = 1 ] || fail "$SH: another router gave $(grep -c routes "$D/reapply" 2>/dev/null) re-applies, not one"
+done
+echo 'PASS net route watcher lifetime: router announcements that only refresh the lifetime re-apply nothing, another router re-applies once'
+)
+
 t_net_route_watch_ttl_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -11012,6 +11056,8 @@ for sh in bash dash "busybox sh"; do
   command -v ${sh%% *} >/dev/null 2>&1 || continue
   got="$($sh -c '. "$1"; _route_identity "$2"' x "$T/id.sh" "$r")"
   [ "$got" = 'default via 10.0.0.1 dev rmnet_data2 proto static' ] || fail "$sh identity: '$got'"
+  got="$($sh -c '. "$1"; _route_identity "$2"' x "$T/id.sh" 'default via fe80::1 dev wlan0 table wlan0 proto ra metric 1024 expires 1791sec hoplimit 64 pref medium')"
+  [ "$got" = 'default via fe80::1 dev wlan0 table wlan0 proto ra metric 1024 hoplimit 64 pref medium' ] || fail "$sh identity of a route with a lifetime: '$got'"
 done
 for f in "$ROOT/runtime/asb_net_apply.sh" "$ROOT/runtime/asb_net_routes.sh"; do
   grep -q "s/ congctl \[a-z0-9_\]\*//" "$f" || fail "${f##*/}: no digit-aware congctl cleanup"

@@ -225,10 +225,11 @@ _route_key() {
   [ -n "$_rk_fam" ] || case "$_rk_line" in *:*) _rk_fam=6 ;; *) _rk_fam=4 ;; esac
   printf '%s|%s|%s\n' "$_rk_fam" "$_rk_if" "${_rk_tbl:-main}"
 }
-# Windows and per-route congestion are mutable tuning attributes, not route identity.
+# Windows and per-route congestion are mutable tuning attributes, not route identity. Neither is
+# the lifetime an IPv6 router gave the route: it counts down every second.
 _route_identity() {
   printf '%s' "$1" | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//' \
-    -e 's/ congctl [a-z0-9_]*//'
+    -e 's/ congctl [a-z0-9_]*//' -e 's/ expires [-0-9]*sec//'
 }
 _find_saved_route() {
   _fs_file="$1"; _fs_key="$2"
@@ -421,10 +422,13 @@ _apply() {
 # `ip monitor` blocks on a netlink socket and wakes only when a route actually changes.
 # That is a few events a day instead of a wakeup every N seconds forever - the reason this
 # does not need the sleep loop the usual implementations run.
-# Default routes with the tokens ASB itself writes removed, as one checksum.
+# Default routes with the tokens ASB itself writes removed, as one checksum. The remaining lifetime
+# of an IPv6 route goes too: with it no two looks were ever equal, and every router announcement
+# re-applied all network settings on a network that had not changed.
 _route_fp() {
   { _defaults 4; _defaults 6; } \
     | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//' -e 's/ congctl [a-z0-9_]*//' \
+      -e 's/ expires [-0-9]*sec//' \
     | cksum 2>/dev/null
 }
 # Windows, then the per-route congestion algorithm: a re-created route has lost both.
