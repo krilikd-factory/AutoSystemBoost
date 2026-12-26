@@ -4491,13 +4491,34 @@ lk_sample_audio() {
   # A live player only: "AudioPlaybackConfiguration piid:.. state:started". The event history
   # further down the same dump records past starts ("player piid:63 state:started" on older
   # releases), and matching those labelled phases as audio after playback had stopped.
-  cat "$_adf" | grep -qE 'AudioPlaybackConfiguration .*state:started' && LK_AUDIO_PLAY=1
   # The media route is the "Devices:" line of the STREAM_MUSIC block, the same source the
   # DSP route watcher now uses; joining every stream's Devices line let a ring or alarm
   # route stand in for the music. The joined form stays as the fallback.
-  _rl=$(cat "$_adf" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(cat "$_adf" | grep -iE '^[[:space:]]*Devices:' | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(cat "$_adf" | tr 'A-Z' 'a-z')
+  # Audio mode and its owner: MODE_IN_COMMUNICATION / IN_CALL is what pulls a headset onto
+  # the call link, and the owner names the app that asked. audio.mode was printed in every
+  # Bluetooth snapshot and never filled in.
+  # Android 16 prints "- Actual mode = MODE_NORMAL" and the owner on the lines after
+  # "- Mode owner:" (fix178) - both read empty in every snapshot of a CPH2769 capture with 70
+  # call-link (SCO) openings, so nothing said which app pulled the headset onto the call link.
+  # All four in one pass, a line each: the dump was read seven times over on every tick.
+  _ad4="$(awk '
+      /AudioPlaybackConfiguration .*state:started/ { play = 1 }
+      !md && m && /^[[:space:]]*- STREAM_/ && !/- STREAM_MUSIC:/ { md = 1 }
+      /^[[:space:]]*- STREAM_MUSIC:/ { m = 1 }
+      !md && m && !/- STREAM_MUSIC:/ && /Devices:/ { rl = tolower($0); md = 1 }
+      !mo && /Actual mode =|mode \(internal\)|mode \(external\)|mMode/ { mo = 1; if (match($0, /MODE_[A-Z_]+/)) mode = substr($0, RSTART, RLENGTH) }
+      !od && /[Mm]ode owner/ { s = $0; sub(/.*[Mm]ode owner:?[ \t]*/, "", s); if (s != "") { o = s; od = 1 }; own = 1; next }
+      !od && own && NF { s = $0; sub(/^[ \t]+/, "", s); o = s; od = 1 }
+      END { print play + 0; print rl; print mode; print substr(o, 1, 120) }' "$_adf")"
+  [ "${_ad4%%[!0-9]*}" = 1 ] && LK_AUDIO_PLAY=1
+  _anl='
+'
+  _ad4="${_ad4#*"$_anl"}$_anl$_anl$_anl"
+  _rl="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
+  LK_AUDIO_MODE="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
+  LK_AUDIO_MODE_OWNER="${_ad4%%"$_anl"*}"
+  [ -z "$_rl" ] && _rl=$(grep -iE '^[[:space:]]*Devices:' "$_adf" | tr 'A-Z' 'a-z')
+  [ -z "$_rl" ] && _rl=$(tr 'A-Z' 'a-z' < "$_adf")
   # bt_sco is the call profile (HFP): an app opened a voice channel (VoIP call, voice note,
   # assistant) and the headset was switched from A2DP to the call link. It printed as
   # route=none, which read like a dropped headset when it was the profile switch that
@@ -4510,17 +4531,6 @@ lk_sample_audio() {
     *headset*|*headphone*|*wired*) LK_AUDIO_ROUTE="wired" ;;
     *speaker*|*earpiece*) LK_AUDIO_ROUTE="speaker" ;;
   esac
-  # Audio mode and its owner: MODE_IN_COMMUNICATION / IN_CALL is what pulls a headset onto
-  # the call link, and the owner names the app that asked. audio.mode was printed in every
-  # Bluetooth snapshot and never filled in.
-  # Android 16 prints "- Actual mode = MODE_NORMAL" and the owner on the lines after
-  # "- Mode owner:" (fix178) - both read empty in every snapshot of a CPH2769 capture with 70
-  # call-link (SCO) openings, so nothing said which app pulled the headset onto the call link.
-  LK_AUDIO_MODE="$(cat "$_adf" | grep -m1 -E 'Actual mode =|mode \(internal\)|mode \(external\)|mMode' \
-                   | grep -oE 'MODE_[A-Z_]+' | head -1)"
-  LK_AUDIO_MODE_OWNER="$(cat "$_adf" | awk '
-      /[Mm]ode owner/ { sub(/.*[Mm]ode owner:?[ \t]*/, ""); if ($0 != "") { print; exit } own = 1; next }
-      own && NF { sub(/^[ \t]+/, ""); print; exit }' | cut -c1-120)"
   export LK_AUDIO_PLAY LK_AUDIO_ROUTE LK_AUDIO_MODE LK_AUDIO_MODE_OWNER
   rm -f "$_adf" 2>/dev/null
 }

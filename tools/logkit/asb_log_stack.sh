@@ -59,6 +59,20 @@ LKS_STACK_SIG=""
 LKS_STACK_AT=0
 
 lks_kv() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
+# Several keys of a small file in one built-in pass: LKV_<key> for every key named after the
+# file, the first line of each, empty when there is none. For the reads of every tick.
+lks_kvs() {
+  _lkf="$1"; shift
+  for _lkk in "$@"; do eval "LKV_$_lkk="; done
+  _lks=" $* "
+  [ -r "$_lkf" ] || return 0
+  while IFS= read -r _lkl || [ -n "$_lkl" ]; do
+    _lkk="${_lkl%%=*}"
+    case "$_lkk" in ''|"$_lkl"|*[!A-Za-z0-9_]*) continue ;; esac
+    case "$_lks" in *" $_lkk "*) _lks="${_lks%" $_lkk "*} ${_lks##*" $_lkk "}"; eval "LKV_$_lkk=\${_lkl#*=}" ;; esac
+  done 2>/dev/null < "$_lkf"
+  return 0
+}
 lks_boot() { _lb="$(cut -c1-8 "$LKS_PROC/sys/kernel/random/boot_id" 2>/dev/null)"; printf '%s' "${_lb:-unknown}"; }
 lks_uptime() { _lu="$(cut -d' ' -f1 "$LKS_PROC/uptime" 2>/dev/null)"; printf '%s' "${_lu%%.*}"; }
 lks_tsv() { printf '%s' "$1" | tr '\t\n' '  '; }
@@ -98,12 +112,12 @@ lk_codec_observe() {  # [now]
   _co_st="$LKS_BT_STATE"
   _co_codec=none; _co_q=-; _co_rate=-; _co_caps=-; _co_pb=-; _co_out=-; _co_rearm=-; _co_rc=-; _co_ev=-
   if [ -r "$_co_st" ]; then
-    _co_codec="$(lks_kv "$_co_st" codec)"; _co_q="$(lks_kv "$_co_st" quality)"; _co_rate="$(lks_kv "$_co_st" rate)"
-    _co_caps="$(lks_kv "$_co_st" caps_rates_list)"; _co_caps="${_co_caps%%,*}"
-    _co_pb="$(lks_kv "$_co_st" playback_active)"; _co_out="$(lks_kv "$_co_st" outcome)"
-    _co_rearm="$(lks_kv "$_co_st" rearm_state)"; _co_rc="$(lks_kv "$_co_st" rearm_count)"; _co_ev="$(lks_kv "$_co_st" last_event_action)"
+    lks_kvs "$_co_st" codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action
+    _co_codec="$LKV_codec"; _co_q="$LKV_quality"; _co_rate="$LKV_rate"; _co_caps="${LKV_caps_rates_list%%,*}"
+    _co_pb="$LKV_playback_active"; _co_out="$LKV_outcome"
+    _co_rearm="$LKV_rearm_state"; _co_rc="$LKV_rearm_count"; _co_ev="$LKV_last_event_action"
   fi
-  _co_want="$(sed -n 's/^bt_ldac_rate=//p' "${ASB_LKS_CONFIG:-/data/adb/asb/config.prop}" 2>/dev/null | head -n 1)"
+  _co_want="$(sed -n '/^bt_ldac_rate=/{s///p;q;}' "${ASB_LKS_CONFIG:-/data/adb/asb/config.prop}" 2>/dev/null)"
   _co_watch="$(lks_helper_alive)"
   _co_route="${LK_AUDIO_ROUTE:-unknown}"
   _co_sig="$_co_route|$_co_pb|$_co_codec|$_co_q|$_co_rate|$_co_caps|${_co_want:-?}|$_co_out|$_co_rearm|$_co_watch"
@@ -241,13 +255,15 @@ lks_stack_sig() {
   for _ss_f in "$LKS_SYSCTL/kernel/sched_bore" "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" "$LKS_BLOCK"/sd*/queue/scheduler "$LKS_BLOCK"/zram*/comp_algorithm; do
     _ss_l=""; [ -r "$_ss_f" ] && read -r _ss_l < "$_ss_f" 2>/dev/null; _ss_caps="$_ss_caps;$_ss_l"
   done
-  printf '%s|' "$_ss_caps"
-  printf '%s|%s|%s|%s|%s|%s|%s|%s' \
-    "$([ -e "$LKS_GATE" ] && echo gate || echo nogate)" "$(cat "$_ss_w/monitor_mode" 2>/dev/null)" \
-    "$(lks_kv "$_ss_w/module.prop" monitor_status)" "$(lks_kv "$_ss_w/module.prop" zygote_64_status)" \
-    "$(lks_kv "$_ss_w/module.prop" zygote_32_status)" "$(lks_kv "$_ss_w/module.prop" daemon_64_status)" \
-    "$(sed -n 's/^suspended=//p' "$_ss_w/crash_protection.status" 2>/dev/null | tr '\n' ',')" \
-    "$([ -e "$LKS_KZ_DIAG/safe_mode" ] && echo safe || echo normal)"
+  lks_kvs "$_ss_w/module.prop" monitor_status zygote_64_status zygote_32_status daemon_64_status
+  _ss_g=nogate; [ -e "$LKS_GATE" ] && _ss_g=gate
+  _ss_m=""; [ -r "$_ss_w/monitor_mode" ] && IFS= read -r _ss_m < "$_ss_w/monitor_mode" 2>/dev/null
+  _ss_s=""
+  if [ -r "$_ss_w/crash_protection.status" ]; then
+    while IFS= read -r _ss_l || [ -n "$_ss_l" ]; do case "$_ss_l" in suspended=*) _ss_s="$_ss_s${_ss_l#suspended=}," ;; esac; done < "$_ss_w/crash_protection.status"
+  fi
+  _ss_n=normal; [ -e "$LKS_KZ_DIAG/safe_mode" ] && _ss_n=safe
+  echo "$_ss_caps|$_ss_g|$_ss_m|$LKV_monitor_status|$LKV_zygote_64_status|$LKV_zygote_32_status|$LKV_daemon_64_status|$_ss_s|$_ss_n"
 }
 
 lk_stack_snapshot() {  # tag

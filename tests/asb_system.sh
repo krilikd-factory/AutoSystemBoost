@@ -11227,6 +11227,84 @@ done
 echo 'PASS logkit tick cost: the rows of a tick are unchanged byte for byte, at most six programs for the two screen-off rows and six for the governor, wakelock and feature rows'
 )
 
+t_logkit_tick_dumps_runtime() (
+# What a tick takes from the power dump, the audio dump, the codec state and the stack state is
+# compared, on a set of dumps, with the plain one-value-at-a-time readers it replaced, and the
+# number of programs it takes is bounded.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; F="$ROOT/tools/logkit/asb_log_full_day.sh"; K="$ROOT/tools/logkit/asb_log_stack.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL logkit tick dumps: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/d" "$T/kz"
+for b in awk grep sed tr cut head cat; do
+  printf '#!/bin/sh\necho %s >> "$COUNT"\nexec %s "$@"\n' "$b" "$(command -v "$b")" > "$T/bin/$b"; chmod 755 "$T/bin/$b"
+done
+sed -n '/^lk_sample_audio() {/,/^}/p' "$C" > "$T/fn.sh"
+sed -n '/^lk_tick_power_read() {/,/^}/p;/^lk_uptime_s() {/,/^}/p;/^lk_awake_read() {/,/^}/p;/^lk_mono_s() {/,/^}/p' "$F" >> "$T/fn.sh"
+sed -n '/^lks_kv() {/,/^lks_boot() {/p;/^lks_stack_sig() {/,/^}/p' "$K" | sed '/^lks_boot/d' >> "$T/fn.sh"
+
+printf 'POWER MANAGER\n  mWakefulness=Dozing (x)\n  mWakefulness=Awake\n\nWake Locks: size=2\n  PARTIAL_WAKE_LOCK "a"\n  FULL_WAKE_LOCK "b  c"\n\nSuspend Blockers: size=1\n' > "$T/d/p1"
+{ echo ' mWakefulness=Asleep'; echo 'Wake Locks: size=500'; i=0; while [ "$i" -lt 500 ]; do echo "  PARTIAL_WAKE_LOCK \"$i\""; i=$((i + 1)); done; } > "$T/d/p2"
+printf 'POWER MANAGER\n  mWakefulness=Asleep\n' > "$T/d/p3"
+printf 'Wake Locks: size=0\n\n  mWakefulness=Asleep\nWake Locks: again\n x\n\ny\n' > "$T/d/p4"
+printf 'nothing here\n' > "$T/d/p5"
+printf -- '- STREAM_RING:\n   Devices: speaker(2)\n- STREAM_MUSIC:\n   Muted: false\n   Devices: BT_A2DP(80)\n- STREAM_ALARM:\n   Devices: speaker(2)\n  AudioPlaybackConfiguration piid:1 state:started\n- Actual mode = MODE_NORMAL\n- Mode owner:\n\n   None\n' > "$T/d/a1"
+printf 'player piid:63 state:started\n- STREAM_MUSIC:\n   Muted: false\n- STREAM_ALARM:\n   Devices: usb_headset(4)\nmode (internal) = x\n mMode = MODE_IN_CALL MODE_X\nMode owner: pid 1 com.example.app %0150d\nMode owner: other\n' 7 > "$T/d/a2"
+printf '  AudioPlaybackConfiguration piid:1 state:paused\n WIRED headset only\n mode (external) MODE_IN_COMMUNICATION MODE_RINGTONE\n' > "$T/d/a3"
+printf -- '- STREAM_MUSIC:\n   Devices: a\n- STREAM_MUSIC:\n   Devices: speaker\n- Mode owner:\n' > "$T/d/a4"
+printf 'codec=LDAC\nquality=\nrate=96000\ncodec=AAC\ncaps_rates_list=44100,96000\nplayback_active=1\noutcome=a=b $(x) `y`\nrearm_count=3\nlast_event_action=last' > "$T/d/codec"
+printf 'id=x\nmonitor_status=on\nzygote_64_status=ok\ndaemon_64_status=run\nmonitor_status=late\n' > "$T/kz/module.prop"
+echo strict > "$T/kz/monitor_mode"; printf 'suspended=com.example.app\nx=1\nsuspended=b' > "$T/kz/crash_protection.status"
+printf '1234.56 9\n' > "$T/up"; printf 'Timer List Version: v0.10\nHRTIMER_MAX_CLOCK_BASES: 9\nnow at 6543210987654 nsecs\n' > "$T/timers"
+
+cat > "$T/run.sh" <<'X'
+set -u
+T="$1"; . "$T/fn.sh"
+lk_tmp_dir() { echo "$T"; }; lk_dumpsys() { while IFS= read -r l; do echo "$l"; done < "$T/d/$D"; }
+lk_dumpsys_file() { cp "$T/d/$D" "$T/dump"; echo "$T/dump"; }; lk_wake_from_prop() { echo prop; }; LK_WAKE_FALLBACKS=0
+for D in p1 p2 p3 p4 p5; do lk_tick_power_read; echo "$D $LK_TICK_POWER_OK $LK_TICK_WL_OK [$LK_TICK_WAKEFULNESS] $LK_WAKE_FALLBACKS"; echo "$LK_TICK_WAKELOCKS"; done
+for D in a1 a2 a3 a4; do lk_sample_audio; echo "$D $LK_AUDIO_PLAY $LK_AUDIO_ROUTE [$LK_AUDIO_MODE] [$LK_AUDIO_MODE_OWNER]"; done
+ASB_LK_UPTIME_FILE="$T/up"; ASB_LK_TIMER_FILE="$T/timers"; echo "$(lk_uptime_s) $(lk_mono_s)"
+ASB_LK_UPTIME_FILE="$T/none"; ASB_LK_TIMER_FILE="$T/none"; echo "$(lk_uptime_s) $(lk_mono_s)"
+lks_kvs "$T/d/codec" codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action
+echo "$LKV_codec|$LKV_quality|$LKV_rate|$LKV_caps_rates_list|$LKV_playback_active|$LKV_outcome|$LKV_rearm_state|$LKV_rearm_count|$LKV_last_event_action"
+X
+cat > "$T/oracle.sh" <<'X'
+T="$1"; fb=0
+for D in p1 p2 p3 p4 p5; do p="$T/d/$D"
+  w="$(grep -m1 'mWakefulness=' "$p" | sed 's/.*mWakefulness=//;s/ .*//')"; l="$(sed -n '/Wake Locks:/,/^$/p' "$p" | head -n 400)"
+  ok=0; grep -q 'Wake Locks:' "$p" && ok=1; [ -n "$w" ] || { w=prop; fb=$((fb + 1)); }
+  echo "$D 1 $ok [$w] $fb"; echo "$l"; done
+for D in a1 a2 a3 a4; do p="$T/d/$D"; pl=0; r=none
+  grep -qE 'AudioPlaybackConfiguration .*state:started' "$p" && pl=1
+  rl=$(awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' "$p" | tr 'A-Z' 'a-z')
+  [ -z "$rl" ] && rl=$(grep -iE '^[[:space:]]*Devices:' "$p" | tr 'A-Z' 'a-z'); [ -z "$rl" ] && rl=$(tr 'A-Z' 'a-z' < "$p")
+  case "$rl" in *bt_a2dp*) r=bt ;; *usb_headset*) r=usb ;; *headset*) r=wired ;; *speaker*) r=speaker ;; esac
+  m="$(grep -m1 -E 'Actual mode =|mode \(internal\)|mode \(external\)|mMode' "$p" | grep -oE 'MODE_[A-Z_]+' | head -1)"
+  o="$(awk '/[Mm]ode owner/ { sub(/.*[Mm]ode owner:?[ \t]*/, ""); if ($0 != "") { print; exit } own = 1; next }
+      own && NF { sub(/^[ \t]+/, ""); print; exit }' "$p" | cut -c1-120)"
+  echo "$D $pl $r [$m] [$o]"; done
+echo "1234 6543"; echo "0 -1"
+o=""; for k in codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action; do o="$o|$(sed -n "s/^$k=//p" "$T/d/codec" | head -n 1)"; done; echo "${o#|}"
+X
+sh "$T/oracle.sh" "$T" > "$T/want"
+export COUNT="$T/count"
+for sh in sh mksh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  : > "$COUNT"; PATH="$T/bin:$PATH" "$sh" "$T/run.sh" "$T" > "$T/got" 2> "$T/err" || fail "$sh: $(cat "$T/err")"
+  cmp -s "$T/want" "$T/got" || fail "$sh: a value changed: $(diff "$T/want" "$T/got" | head -20)"
+  # 5 power dumps, one awk each; 4 audio dumps, one awk each and at most three for a dump with no
+  # STREAM_MUSIC route.
+  n="$(wc -l < "$COUNT")"; [ "$n" -le 14 ] || fail "$sh: nine dumps and the codec state take $n programs: $(sort "$COUNT" | uniq -c | tr '\n' ' ')"
+  : > "$COUNT"
+  sig="$(LKS_KZ_WORK="$T/kz" LKS_KZ_DIAG="$T/kz" LKS_GATE="$T/none" LKS_SYSCTL="$T/none" LKS_BLOCK="$T/none" PATH="$T/bin:$PATH" "$sh" -c '. "$1"; lks_stack_sig' x "$T/fn.sh")"
+  case "$sig" in *'|nogate|strict|on|ok||run|com.example.app,b,|normal') ;; *) fail "$sh: stack signature: $sig" ;; esac
+  [ ! -s "$COUNT" ] || fail "$sh: the stack signature starts $(tr '\n' ' ' < "$COUNT")"
+done
+echo "PASS logkit tick dumps: power, audio, codec and stack values equal the plain readers', one program per dump"
+)
+
 t_mglru_ttl_update_migration_dev55() (
 # dev55: Hold and Aggressive came from the retired mglru_hold writer. An update carries that
 # intent into kernel_mglru_min_ttl (1000 / 2000 ms) once and sets the legacy key to stock;

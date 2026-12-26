@@ -18738,7 +18738,13 @@ printf '2000|kactive=0|ktop=|plocks=?\n2020|kactive=0|ktop=|plocks=?\n2040|kacti
 live="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_live_wakelock_holders' "$C" "$T/u" 2>&1)"
 printf '%s\n' "$live" | grep -q '^unreadable power dumps: 2 (not counted as samples)$' &&
   printf '%s\n' "$live" | grep -q '^screen-off samples: 1$' || fail "unreadable dumps counted as empty samples: $live"
-grep -qF '_plock="?"' "$C" && grep -qF 'LK_TICK_WL_OK=0; grep -q '"'"'Wake Locks:'"'"' "$_tpf" && LK_TICK_WL_OK=1' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "an unreadable dump still writes an empty plocks="
+sed -n '/^lk_tick_power_read() {/,/^}/p' "$ROOT/tools/logkit/asb_log_full_day.sh" > "$T/u/power.sh"
+for d in 'mWakefulness=Asleep' 'Wake Locks: size=0'; do
+  sh -c '. "$1" >/dev/null 2>&1; . "$2"; LK_OUT_DIR="$3"; rm -f "$3/wake_live.txt"; LK_WAKELOCK_NAME=own; LK_WAKE_FALLBACKS=0
+    lk_wake_from_prop() { echo Asleep; }; lk_dumpsys() { printf "POWER MANAGER\n  %s\n\n" "$D"; }; D="$4"; lk_tick_power_read; lk_wakelock_live_row' x "$C" "$T/u/power.sh" "$T/u" "$d" >/dev/null 2>&1 || :
+  sed 's/.*|//' "$T/u/wake_live.txt"
+done > "$T/u/plocks"
+[ "$(tr '\n' ' ' < "$T/u/plocks")" = 'plocks=? plocks= ' ] || fail "an unreadable dump still writes an empty plocks=: $(cat "$T/u/plocks")"
 echo "PASS logkit batterystats stall: a stalled batterystats is named and checked against the live samples"
 )
 

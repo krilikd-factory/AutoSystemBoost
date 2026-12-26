@@ -229,12 +229,12 @@ lk_recorder_overhead_save() {
   lk_self_cpu_cs
   [ -n "$LK_CPU_NOW" ] && [ "$LK_CPU_NOW" -ge "${LK_CPU_START:-0}" ] && _ros_cpu=$(( _ros_cpu + LK_CPU_NOW - ${LK_CPU_START:-0} ))
   case "${LK_CPU_SINCE:-0}" in ''|0|*[!0-9]*) LK_CPU_SINCE="$(date +%s 2>/dev/null)" ;; esac
-  printf '%s\n' "wakelock=$LK_WAKELOCK_NAME" "node=$_ros_node" "held_cs=$LK_WL_HELD_CS" "ticks=$LK_WL_TICKS" \
+  for _ros_k in "wakelock=$LK_WAKELOCK_NAME" "node=$_ros_node" "held_cs=$LK_WL_HELD_CS" "ticks=$LK_WL_TICKS" \
     "screen_off_ticks=$LK_WL_OFF_TICKS" "screen_off_held_cs=$LK_WL_OFF_HELD_CS" "deferred=$LK_WL_DEFERRED" \
     "wake_from_prop=${LK_WAKE_FALLBACKS:-0}" "report_cs=${LK_REPORT_CS:-0}" "report_n=${LK_REPORT_N:-0}" \
     "snapshot_cs=${LK_SNAP_CS:-0}" "snapshot_n=${LK_SNAP_N:-0}" \
     "stage_ticks=${LK_STG_TICKS:-0}" "light_ticks=${LK_LIGHT_TICKS:-0}" "cpu_cs=$_ros_cpu" "cpu_since=${LK_CPU_SINCE:-0}" \
-    $_ros_stg > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
+    $_ros_stg; do echo "$_ros_k"; done > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
 }
 lk_wl_put() {
   echo "$1" > "$LK_WAKE_LOCK_NODE" 2>/dev/null
@@ -266,7 +266,8 @@ lk_wl_release() {
     [ "${LK_TICK_OFF:-0}" = 1 ] && LK_WL_OFF_HELD_CS=$(( LK_WL_OFF_HELD_CS + _wlt - LK_WL_T0 ))
   fi
   LK_WL_T0=""
-  lk_recorder_overhead_save
+  # Inside a tick the totals are written once, at its end.
+  [ "${1:-}" = tick ] || lk_recorder_overhead_save
   echo "$LK_WAKELOCK_NAME" > "$LK_WAKE_UNLOCK_NODE" 2>/dev/null && LK_HAVE_WAKELOCK=0
 }
 
@@ -276,6 +277,8 @@ lk_wl_release() {
 # of the tick so nothing outside the loop reads a stale copy.
 LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""
 lk_tick_power_read() {
+  LK_NL='
+'
   LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""; LK_TICK_WL_OK=0
   # L12: through a file, not a shell variable. On the OP15 `dumpsys power` grew past 128 KB by
   # 21:30 and mksh has no printf builtin, so printing the dump from a variable exec'd toybox with one
@@ -284,10 +287,16 @@ lk_tick_power_read() {
   _tpf="$(lk_tmp_dir)/.tick_power.$$"
   lk_dumpsys power > "$_tpf" 2>/dev/null || :
   [ -s "$_tpf" ] || { rm -f "$_tpf" 2>/dev/null; return 0; }
-  LK_TICK_WAKEFULNESS="$(grep -m1 'mWakefulness=' "$_tpf" | sed 's/.*mWakefulness=//;s/ .*//')"
-  LK_TICK_WAKELOCKS="$(sed -n '/Wake Locks:/,/^$/p' "$_tpf" | head -n 400)"
-  # L12: no "Wake Locks:" header is an unreadable dump, not "nothing held".
-  LK_TICK_WL_OK=0; grep -q 'Wake Locks:' "$_tpf" && LK_TICK_WL_OK=1
+  # One pass over the dump: the wakefulness, whether the "Wake Locks:" header is there (L12: a
+  # dump without it is unreadable, not "nothing held"), then that section, 400 lines at most.
+  LK_TICK_WAKELOCKS="$(awk '
+    !w && /mWakefulness=/ { w = 1; W = $0; sub(/.*mWakefulness=/, "", W); sub(/ .*/, "", W) }
+    b || /Wake Locks:/ { h = 1; if (n < 400) L[++n] = $0; b = !(b && $0 == "") }
+    END { print W; print h + 0; for (i = 1; i <= n; i++) print L[i] }' "$_tpf")"
+  LK_TICK_WAKEFULNESS="${LK_TICK_WAKELOCKS%%"$LK_NL"*}"; LK_TICK_WAKELOCKS="${LK_TICK_WAKELOCKS#*"$LK_NL"}"
+  LK_TICK_WL_OK="${LK_TICK_WAKELOCKS%%"$LK_NL"*}"
+  case "$LK_TICK_WAKELOCKS" in *"$LK_NL"*) LK_TICK_WAKELOCKS="${LK_TICK_WAKELOCKS#*"$LK_NL"}" ;; *) LK_TICK_WAKELOCKS="" ;; esac
+  [ "$LK_TICK_WL_OK" = 1 ] || LK_TICK_WL_OK=0
   rm -f "$_tpf" 2>/dev/null
   if [ -z "$LK_TICK_WAKEFULNESS" ]; then
     LK_TICK_WAKEFULNESS="$(lk_wake_from_prop)"
@@ -840,7 +849,9 @@ LK_PH_WAKEPEAK=0
 LK_PH_START_UP=0
 
 lk_uptime_s() {
-  awk '{printf "%d", $1}' "${ASB_LK_UPTIME_FILE:-/proc/uptime}" 2>/dev/null || echo 0
+  _us=""; read -r _us _usr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  _us="${_us%%.*}"; case "$_us" in ''|*[!0-9]*) _us=0 ;; esac
+  echo "$_us"
 }
 
 # Seconds the phone has been awake since boot (CLOCK_MONOTONIC, "now at" in timer_list). It stands
@@ -914,8 +925,8 @@ awake=$_aw_s}" > "$_lhs_tmp" 2>/dev/null && mv -f "$_lhs_tmp" "$_lhs_file" 2>/de
 }
 
 lk_mono_s() {
-  _m=$(awk '/now at/{printf "%d", $3/1000000000; exit}' /proc/timer_list 2>/dev/null)
-  [ -n "$_m" ] && echo "$_m" || echo -1
+  lk_awake_read sleep
+  echo "${_aw_s:--1}"
 }
 
 # V67-test15: values that came through `read ... <<EOF`. A here-document needs a temp file; in
@@ -1209,8 +1220,9 @@ lk_phase_ledger_row() {
     _rmrx="${LK_PH_START_RMNET_RX:-0}"; _rmtx="${LK_PH_START_RMNET_TX:-0}"
   fi
   # awk, not $(( )): the byte counters exceed mksh's 32-bit arithmetic.
-  _drx="$(awk -v a="${_rmrx:-0}" -v b="${LK_PH_START_RMNET_RX:-0}" 'BEGIN { d = a - b; printf "%.0f", (d < 0 ? 0 : d) }')"
-  _dtx="$(awk -v a="${_rmtx:-0}" -v b="${LK_PH_START_RMNET_TX:-0}" 'BEGIN { d = a - b; printf "%.0f", (d < 0 ? 0 : d) }')"
+  _drx="$(awk -v a="${_rmrx:-0}" -v b="${LK_PH_START_RMNET_RX:-0}" -v c="${_rmtx:-0}" -v e="${LK_PH_START_RMNET_TX:-0}" '
+    BEGIN { d = a - b; t = c - e; printf "%.0f %.0f", (d < 0 ? 0 : d), (t < 0 ? 0 : t) }')"
+  _dtx="${_drx#* }"; _drx="${_drx%% *}"
   # Appended, never inserted: consumers index this file by column number, and a new
   # field in the middle would silently shift throttle into wakepeak everywhere.
   # Averages computed BEFORE the printf, not between its arguments.
@@ -3309,7 +3321,7 @@ while : ; do
     lk_capture_perf_trace_row
     lk_capture_battery_trace_row
     _rows_done=1
-    lk_wl_release
+    lk_wl_release tick
   fi
   lk_stage_mark power_dump
   lk_tick_power_read
@@ -3523,7 +3535,7 @@ while : ; do
     _lec="${_lec%%.*}"; case "$_lec" in ''|*[!0-9]*) _lec=0 ;; esac
     [ "$_lec" -ge "${LK_EARLY_BOOT_S:-3600}" ] && LK_EARLY_CADENCE=0
   fi
-  lk_wl_release
+  lk_wl_release tick
   lk_tick_end
   _tick_cs=$(( $(lk_wl_now_cs) - _tick_t0 ))
   lk_tick_plan "$_now" "$_phase" "$_light" "$_rows_done" "$_phase_changed" "$_tick_cs"
