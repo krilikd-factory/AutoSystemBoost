@@ -23048,6 +23048,46 @@ node "$T/t.js" "$WEB" || fail 'see above'
 echo 'PASS webui save toast: a setting its card calls immediate never asks for a reboot, a screen-off setting says so, Full trust names only itself'
 )
 
+t_webui_setting_names_runtime() (
+# Confirmations, rule notices, the to-do list and the report call a setting by its card name.
+# English names mostly live in the page itself, not in en.json, and the raw config key was
+# printed instead. The REAL page in en, ru and zh: every card, equaliser band and card-less
+# key has a name, and a real save of the blur switch and of a band shows it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui setting names: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui setting names: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/t.js" <<'JS'
+const rp = require('./rp.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  for (const lang of ['en', 'ru', 'zh']) {
+    const s = await rp.open(process.argv[2], { lang });
+    const r = await s.p.evaluate(async () => {
+      const raw = [], keys = CFG_ITEMS.map(it => it.key).concat(['smart_ws_pins', 'smart_last_until']);
+      for (const o of ['speaker', 'wired', 'bt']) for (const b of [0, 1, 2]) for (const f of 'fqg') keys.push('dsp_eq_' + o + '_b' + b + '_' + f);
+      for (const k of keys) for (const t of [cfgToastText(k, '1'), cfgShortName(k), Tcfg(k, 'name', k)])
+        if (!t || t.indexOf(k) >= 0 || /[a-z]_[a-z]/.test(t) || /^\u2713 :/.test(t)) raw.push(k + ' -> ' + t);
+      const said = []; const real = window.toast; window.toast = m => { said.push(String(m)); };
+      await cfgSet('disable_blur', '1', null); await cfgSet('dsp_eq_wired_b1_g', '30', null); await new Promise(r => setTimeout(r, 300));
+      window.toast = real;
+      return { n: keys.length, raw, said };
+    });
+    chk(r.n > 170, lang + ': only ' + r.n + ' keys checked');
+    chk(r.raw.length === 0, lang + ': ' + r.raw.length + ' raw names, first ' + r.raw.slice(0, 4).join(' ; '));
+    chk(r.said.length >= 2 && !r.said.some(t => /disable_blur|dsp_eq_/.test(t)), lang + ' says ' + r.said.join(' | '));
+    chk(s.errs.length === 0, lang + ' page errors ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" || fail 'see above'
+echo 'PASS webui setting names: every setting is named by its card title in toasts, notices and lists (en, ru, zh)'
+)
+
 t_webui_hidden_attribute_contract() (
 # test57 screenshot (owner, 04.12): the Infirmary showed "Calls without 3G" as an empty frame
 # and "Google features on the Chinese ROM" with an empty chip and an empty button. Both cards

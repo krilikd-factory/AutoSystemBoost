@@ -9581,6 +9581,20 @@ function T(key, fallback) {
   if (fallback === null) return null;
   return fallback !== undefined ? fallback : key;
 }
+/* The name of a setting no locale names. en.json carries only the names that differ from the
+ * source, so for most cards the English name is the literal in CFG_ITEMS. The equaliser bands,
+ * the pinned apps and the battery goal are saved without a card and borrow the words their own
+ * controls show. */
+function cfgSourceName(key) {
+  const it = CFG_ITEMS.filter(function (x) { return x.key === key; })[0];
+  if (it) return it.name || '';
+  const e = /^dsp_eq_[a-z]+_b([0-2])_([fqg])$/.exec(key);
+  if (e) return [T('dsp_eq_band_low', 'Low band'), T('dsp_eq_band_mid', 'Mid band'), T('dsp_eq_band_high', 'High band')][+e[1]] + ' \u00b7 ' +
+    (e[2] === 'f' ? T('dsp_eq_frequency', 'Frequency') : e[2] === 'q' ? T('dsp_eq_q', 'Q \u00d7 10') : T('dsp_eq_gain', 'Gain \u00d7 0.1 dB'));
+  if (key === 'smart_last_until') return T('s5_until_row', 'Battery should last');
+  if (key === 'smart_ws_pins') return T('lvr_ws_pins', 'Keep in memory (your pins win):').replace(/\s*[(\uff08:\uff1a].*$/, '');
+  return '';
+}
 function Tcfg(cfgKey, field, fallback) {
   var L = I18N[ASB_LANG];
   if (L && L.cfg && L.cfg[cfgKey] && L.cfg[cfgKey][field] != null) return L.cfg[cfgKey][field];
@@ -9589,6 +9603,8 @@ function Tcfg(cfgKey, field, fallback) {
   // a card than the source literal, and this keeps the two paths consistent.
   if (I18N.en && I18N.en.cfg && I18N.en.cfg[cfgKey] && I18N.en.cfg[cfgKey][field] != null)
     return I18N.en.cfg[cfgKey][field];
+  /* A caller with nothing better than the key would print the key. */
+  if (field === 'name' && (!fallback || fallback === cfgKey) && typeof CFG_ITEMS !== 'undefined') return cfgSourceName(cfgKey) || fallback;
   return fallback;
 }
 /* A value as the reader sees it on the card: a switch reads On/Off, not the stored 0/1
@@ -24706,7 +24722,7 @@ async function cfgSet(key, val, ctl) {
       toast('\u2713 ' + (c ? T(c[2], c[3]) + ': ' + (lv ? T(lv[0], lv[1]) : val) : T('sl_trust', 'Full trust') + ': ' + (val === '1' ? T('cfg_sw_on', 'On') : T('cfg_sw_off', 'Off'))) + T('t_cfg_live', ' \u00b7 applied'), 'good');
     } else if (BLUR_KEYS.indexOf(key) >= 0) {
       try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_blur_apply.sh >/dev/null 2>&1'); } catch(e) {}
-      toast('\u2713 ' + key + ' = ' + val + T('t_cfg_blur', ' \u00b7 shade now, rest after reboot'), cfgToastType(key));
+      toast(cfgToastText(key, val) + T('t_cfg_blur', ' \u00b7 shade now, rest after reboot'), cfgToastType(key));
     } else if (AUDIO_OVERLAY_KEYS.indexOf(key) >= 0) {
       if (AUDIO_REBUILD_KEYS.indexOf(key) >= 0) {
         const _rb = key === 'audio_dac_hifi' ? 'asb_dac_apply.sh build' : 'asb_media_apply.sh';
