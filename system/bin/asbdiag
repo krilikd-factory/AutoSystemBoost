@@ -4938,7 +4938,16 @@ if [ -r "$_s6f" ]; then
   P "  night zram (T6)      : $_zt · smart_zram_recomp=$(_s6v "$_zr" level) · granted $(_s6v "$_zr" granted) · guard $(_s6v "$_zr" guard)"
   [ -s /data/adb/asb/smart_auth/zram_hist ] && P "    last night: $(tail -n 1 /data/adb/asb/smart_auth/zram_hist)"
   _cht=""
-  [ -f /data/adb/asb/smart_auth/cached_hidden ] && _cht=" · HIDDEN: the system did not keep the value (does not hold), the original is back"
+  if [ -f /data/adb/asb/smart_auth/cached_hidden ]; then
+    # does_not_hold|<time>|value=<asked>|seen=<what the system put back>[|fp=<ROM build>]
+    _chl="$(head -n 1 /data/adb/asb/smart_auth/cached_hidden 2>/dev/null)"
+    _chs="$(printf '%s' "$_chl" | tr '|' '\n' | sed -n 's/^seen=//p' | head -n 1)"
+    _chv="$(printf '%s' "$_chl" | tr '|' '\n' | sed -n 's/^value=//p' | head -n 1)"
+    _chw="$(printf '%s' "$_chl" | cut -d'|' -f2)"
+    case "$_chw" in ''|*[!0-9]*) _chw="" ;; *) _chw="$(date -d "@$_chw" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$_chw")" ;; esac
+    _cht=" · HIDDEN: the system put back ${_chs:-its own value} over ${_chv:-ours}${_chw:+ on $_chw} (does not hold), the original is back"
+    case "$_chl" in *'|fp='*) _cht="$_cht; another ROM build gets one fresh try" ;; esac
+  fi
   case "$(_s6v "$_ca" choice)" in
     ''|0) _cct="nothing to change ($(_s6v "$_ca" why))" ;;
     *) _cct="$(_s6v "$_ca" choice) for this RAM ($(_s6v "$_ca" why))" ;;

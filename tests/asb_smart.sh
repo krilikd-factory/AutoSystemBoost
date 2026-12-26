@@ -15190,6 +15190,8 @@ t_smart_v8_stage6_desk_runtime() (
 # screen off, once a night; on a kernel without the nodes it is hidden and a grant is withdrawn.
 # cached: report, then ask; the owner keeps the original, verifies every pass, puts the value back
 # once, and after the second override restores the original and hides the lever (does_not_hold).
+# The hidden record names the ROM build: the same build stays hidden, another one gets one fresh
+# try, which the desk asks the owner about once a boot.
 # warm: autopilot after 14 days; the measured effect at most every 30 minutes; the launch guard.
 # asbdiag's stage 6 section in English.
 set -u
@@ -15227,7 +15229,15 @@ case "$1 $2" in
 esac
 exit 0
 X
-chmod +x "$B/cmd"
+# the ROM build: the file "fp" beside the fake device_config, nothing while it is absent
+cat > "$B/getprop" <<'X'
+#!/bin/sh
+[ "$1" = ro.build.fingerprint ] && [ -f "$DT/fp" ] && cat "$DT/fp"
+exit 0
+X
+chmod +x "$B/cmd" "$B/getprop"
+FP1='brand/product/device:16/BUILD.100/1:user/release-keys'
+FP2='brand/product/device:16/BUILD.200/2:user/release-keys'
 cp_() { DT="$C" PATH="$B:$PATH" ASB_CP_DIR="$C/auth" ASB_CP_NOW=1800000000 "$@"; }
 for s in sh dash mksh "busybox sh"; do
   set -- $s; command -v "$1" >/dev/null 2>&1 || continue
@@ -15271,7 +15281,28 @@ for s in sh dash mksh "busybox sh"; do
   grep -q '^does_not_hold|1800000000|value=48|seen=32$' "$C/auth/cached_hidden" || fail "$s: not hidden: $(cat "$C/auth/cached_hidden" 2>/dev/null)"
   case "$(cp_ $s "$CP" apply 48)" in result=hidden*) ;; *) fail "$s: a hidden lever applied again" ;; esac
   [ "$(cp_ $s "$CP" status | head -n 1)" = "hidden=does_not_hold|1800000000|value=48|seen=32" ] || fail "$s: status hidden"
-  rm -f "$C/auth/cached_hidden" "$C/dc"
+  # the record and the ROM build: one written before the build was kept is taken to be about
+  # this build, the same build stays hidden, another build drops the record
+  [ "$(cp_ $s "$CP" hidden)" = "result=hidden|does_not_hold|1800000000|value=48|seen=32" ] || fail "$s: hidden while the build cannot be read"
+  echo "$FP1" > "$C/fp"
+  [ "$(cp_ $s "$CP" hidden)" = "result=hidden|does_not_hold|1800000000|value=48|seen=32|fp=$FP1" ] || fail "$s: a record without a build is not taken for this one: $(cp_ $s "$CP" hidden)"
+  case "$(cp_ $s "$CP" apply 48)" in "result=hidden|"*"|fp=$FP1") ;; *) fail "$s: the same build applied a hidden lever" ;; esac
+  [ "$(cat "$C/dc")" = 32 ] || fail "$s: the same build wrote the value"
+  echo "$FP2" > "$C/fp"
+  [ "$(cp_ $s "$CP" hidden)" = result=new_build ] && [ ! -f "$C/auth/cached_hidden" ] || fail "$s: another build kept the record"
+  [ "$(cp_ $s "$CP" hidden)" = result=clear ] || fail "$s: hidden without a record"
+  # hidden again on this build: the record carries it, and apply itself lets another build try
+  cp_ $s "$CP" apply 48 >/dev/null
+  echo 32 > "$C/dc"; cp_ $s "$CP" verify >/dev/null
+  echo 32 > "$C/dc"; cp_ $s "$CP" verify >/dev/null
+  grep -qx "does_not_hold|1800000000|value=48|seen=32|fp=$FP2" "$C/auth/cached_hidden" || fail "$s: the record lacks the build: $(cat "$C/auth/cached_hidden" 2>/dev/null)"
+  case "$(cp_ $s "$CP" apply 48)" in result=hidden*) ;; *) fail "$s: hidden on this build, applied again" ;; esac
+  printf 'brand/product|device:16/BUILD.300/3:user/release-keys\r\n' > "$C/fp"
+  o="$(cp_ $s "$CP" apply 48)"; [ "$o" = "result=ok|value=48|readback=48|was=32" ] && [ ! -f "$C/auth/cached_hidden" ] || fail "$s: another build did not get a fresh try: $o"
+  echo 32 > "$C/dc"; cp_ $s "$CP" verify >/dev/null
+  echo 32 > "$C/dc"; cp_ $s "$CP" verify >/dev/null
+  grep -qx 'does_not_hold|1800000000|value=48|seen=32|fp=brand/productdevice:16/BUILD.300/3:user/release-keys' "$C/auth/cached_hidden" || fail "$s: a build with a separator broke the record: $(cat "$C/auth/cached_hidden" 2>/dev/null)"
+  rm -f "$C/auth/cached_hidden" "$C/dc" "$C/fp"
   o="$(cp_ $s "$CP" apply 64)"; [ "$o" = "result=ok|value=64|readback=64|was=null" ] || fail "$s: apply over an unset value: $o"
   [ "$(cp_ $s "$CP" restore)" = "result=restored|was=null" ] && [ ! -f "$C/dc" ] || fail "$s: an unset value is deleted again"
   [ "$(cp_ $s "$CP" restore)" = result=nothing ] || fail "$s: restore twice"
@@ -15333,7 +15364,7 @@ awk '/^_s6f=\/dev\/.asb\/smart_heat.txt$/ { on = 1 } on { print } on && /^fi$/ {
 grep -q 'Smart games, heat and kernel (stage 6)' "$T0/diag6.sh" || fail "the asbdiag stage 6 section was not found"
 grep -q '/data/adb/asb/smart_auth/zram_hist' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not read the zram history"
 mkdir -p "$T0/d6"
-d6() { printf '%s\n' "$1" > "$T0/s6.txt"; S6F="$T0/s6.txt" S6D="$T0/d6" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag6.sh"; }
+d6() { printf '%s\n' "$1" > "$T0/s6.txt"; TZ=UTC S6F="$T0/s6.txt" S6D="$T0/d6" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag6.sh"; }
 SUM6='thermal|level=3|env=hot|rest_dc=420|norm_dc=300|shift_c=4|heat_day=1|heat_days=2|sensor=skin|now_dc=450|line_dc=460|rise_x10=100|budget_min=1|left_min=30|short=1|game=com.game.one|len_min=12|len_src=game|lower=1|fps_x10=598|sessions=9|vetoes=3|guards=1|points=2|would=1
 game|com.game.one|applied=1|want=1|granted=1|len_min=12|len_src=game|sessions=6|l0=3:3:10:1000:500:455|l1=3:0:0:0:500:440|l2=0|l3=0|verdict=fewer_drops_same_average|vs=1|guard=-|why=granted
 zram|supported=0|why=stock_kernel|algo=-|kernel=stock|level=2|granted=0|guard=-
@@ -15346,7 +15377,9 @@ printf '%s\n' "$o" | grep -qx '  thermal budget (A7)  : 1 min to the veto line �
 printf '%s\n' "$o" | grep -q '^  game point (A6/R10)  : smart_thermal_point=3 · in front com.game.one (usual 12 min from game) · lower now 1 step' || fail "asbdiag game point: $o"
 printf '%s\n' "$o" | grep -q '^    game com.game.one applied=1 .*verdict=fewer_drops_same_average' || fail "asbdiag per game: $o"
 printf '%s\n' "$o" | grep -qx '  night zram (T6)      : hidden (stock_kernel, kernel stock) · smart_zram_recomp=2 · granted 0 · guard -' || fail "asbdiag zram: $o"
-printf '%s\n' "$o" | grep -q '^  cached procs (T7)    : 48 for this RAM (ram_11gib) .*HIDDEN: the system did not keep the value (does not hold), the original is back$' || fail "asbdiag cached: $o"
+printf '%s\n' "$o" | grep -q '^  cached procs (T7)    : 48 for this RAM (ram_11gib) .*HIDDEN: the system put back 32 over 48 on 2027-01-15 08:00 (does not hold), the original is back$' || fail "asbdiag cached: $o"
+echo "does_not_hold|1800000000|value=48|seen=null|fp=$FP1" > "$T0/d6/cached_hidden"
+printf '%s\n' "$(d6 "$SUM6")" | grep -q 'HIDDEN: the system put back null over 48 on 2027-01-15 08:00 (does not hold), the original is back; another ROM build gets one fresh try$' || fail "asbdiag cached, a record with the build: $(d6 "$SUM6")"
 printf '%s\n' "$o" | grep -qx '    effect: cold starts after a prefetch 403 ms (n=6) vs other 603 ms (n=6): faster' || fail "asbdiag warm effect: $o"
 o="$(S6F="$T0/none" S6D="$T0/d6" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag6.sh")"
 [ "$o" = "  Smart games, heat and kernel (stage 6): no summary from the governor yet" ] || fail "asbdiag without a summary: $o"
@@ -15375,7 +15408,7 @@ night_charge_enable=0
 C
 printf 'night_auto_ready=1\nnight_sleep_min=1380\nnight_wake_min=420\nscreen=1\n' > "$T/state"
 for b in pm dumpsys settings am; do printf '#!/bin/sh\necho "%s $*" >> "$DT/calls"\n' "$b" > "$T/bin/$b"; done
-cp "$B/cmd" "$T/bin/cmd"
+cp "$B/cmd" "$T/bin/cmd"; cp "$B/getprop" "$T/bin/getprop"; echo "$FP1" > "$T/fp"
 chmod +x "$T/bin/"*
 echo 80 > "$T/psy/capacity"; echo Discharging > "$T/psy/status"; echo 0 > "$T/psyroot/usb/online"; echo 300 > "$T/psy/temp"
 : > "$T/t11"; : > "$T/ws"; echo caps > "$T/caps"
@@ -15459,6 +15492,21 @@ grep -q 'note:restore|.*class=cached;target=procs;value=48;why=does_not_hold' "$
 st | grep -qx 'cached_hidden=does_not_hold' || fail "$SH: the status does not say hidden"
 NOW=$((NOW + 300)); run tick
 [ -n "$(pid_of cached procs)" ] && fail "$SH: a hidden lever asked again"
+# the record names the build, and the owner is asked about it once a boot: the same build after
+# a reboot stays hidden, another build drops the record and the lever asks like the first time
+grep -q "|fp=$FP1\$" "$T/desk/cached_hidden" && [ -f "$T/cached_build_checked" ] || fail "$SH: the hidden record lacks the build, or the boot is not marked"
+: > "$T/calls"; NOW=$((NOW + 300)); run tick
+grep -q 'device_config' "$T/calls" && fail "$SH: the owner was asked again within the boot"
+rm -f "$T/cached_build_checked"; NOW=$((NOW + 300)); run tick
+[ -f "$T/desk/cached_hidden" ] && [ -z "$(pid_of cached procs)" ] || fail "$SH: the same build after a reboot asked again"
+echo "$FP2" > "$T/fp"; NOW=$((NOW + 300)); run tick
+[ -f "$T/desk/cached_hidden" ] || fail "$SH: the build was read twice in one boot"
+rm -f "$T/cached_build_checked"; NOW=$((NOW + 300)); run tick
+[ ! -f "$T/desk/cached_hidden" ] || fail "$SH: another ROM build kept the record"
+cid="$(pid_of cached procs)"; [ -n "$cid" ] || fail "$SH: another ROM build did not ask again: $(cat "$T/desk/proposals")"
+[ "$(cat "$T/dc")" = 32 ] || fail "$SH: the value was written before the yes"
+st | grep -q '^cached_hidden=' && fail "$SH: the status still says hidden"
+[ "$(run accept "$cid")" = result=ok ] && [ "$(cat "$T/dc")" = 48 ] || fail "$SH: the fresh try was not applied"
 
 # ---- zram: accept, then the night ----
 [ "$(run accept "$zid")" = result=ok ] || fail "$SH: zram accept"
@@ -15522,7 +15570,7 @@ for s in sh dash mksh "busybox sh"; do
   [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
   scenario "$s"
 done
-echo "PASS smart v8 stage 6 desk: thermal reports 14 days then autopilot within the daily limit, points journaled once, guard rollback held 14 days; zram asks, marks 30 min into the night and recompresses 2 h later once a night (charger or screen off), hidden on another kernel; cached asks, keeps the original, verifies every pass, puts one override back, hides after the second (does_not_hold); warm effect every 30 min, launch guard; owners and asbdiag section (sh/dash/mksh/busybox)"
+echo "PASS smart v8 stage 6 desk: thermal reports 14 days then autopilot within the daily limit, points journaled once, guard rollback held 14 days; zram asks, marks 30 min into the night and recompresses 2 h later once a night (charger or screen off), hidden on another kernel; cached asks, keeps the original, verifies every pass, puts one override back, hides after the second (does_not_hold) until another ROM build; warm effect every 30 min, launch guard; owners and asbdiag section (sh/dash/mksh/busybox)"
 )
 
 t_fork_early_hour_probes_runtime() (

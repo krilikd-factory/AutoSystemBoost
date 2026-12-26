@@ -17,9 +17,9 @@
 # verdict; its G3 guard rolls it back), "zram" (T6 - night zram recompression on the KRILIKD
 # kernel, run here inside the learned night window by runtime/asb_zram_recomp.sh), "cached" (T7 -
 # the cached-process limit by RAM, written and read back by runtime/asb_cached_procs.sh, checked on
-# every pass and given up for good when the system overrides it) and "warm" (T10 - the governor
-# reads the trusted next apps into the file cache on screen-on or on the charger once granted; the
-# measured effect is asb_morning_prefetch.sh effect).
+# every pass and given up when the system overrides it, until another ROM build) and "warm" (T10 -
+# the governor reads the trusted next apps into the file cache on screen-on or on the charger once
+# granted; the measured effect is asb_morning_prefetch.sh effect).
 # Class "quiet_charge_night" (B6 by Smart): the grant file smart_auth/quiet_charge (start/end HHMM,
 # learned night to the charge-to-wake end or wake - lead - 60 min) makes asb_charge_extra.sh lower the
 # charge current inside it while night_quiet_charge is off; no B6 node or a failed live test hides it.
@@ -693,7 +693,16 @@ _tick_cached() {
   [ -s "$S6" ] || return 0
   if [ -f "$D/cached_hidden" ]; then
     _is_granted cached procs && _revoke cached procs restore does_not_hold smart
-    return 0
+    # The record is about the ROM build it was made on, and a build only changes over a reboot:
+    # the owner is asked once a boot. On another build it drops the record, and the lever is
+    # offered again below like the first time.
+    _chm="${SUM%/*}/cached_build_checked"
+    [ -f "$_chm" ] && return 0
+    true > "$_chm" 2>/dev/null
+    case "$(ASB_CP_DIR="$D" sh "$CPS" hidden 2>/dev/null | tail -n 1)" in
+      result=new_build*) ;;
+      *) return 0 ;;
+    esac
   fi
   _cg="$(_s6 'guard|cached|procs' | head -n 1 | cut -d'|' -f4)"
   if [ -n "$_cg" ] && _is_granted cached procs; then _revoke cached procs rollback "guard;$_cg" smart; return 0; fi
