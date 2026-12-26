@@ -27104,6 +27104,40 @@ rm -rf "$T"
 exit "$fail"
 )
 
+t_deferred_config_broadcast_screen_off() (
+# The configuration broadcast a profile change puts off for the screen-off time is sent with the
+# screen off at that moment, not with the state read before a ten-minute sleep.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL deferred broadcast: $*" >&2; fail=1; }
+mkdir -p "$T/st" "$T/m/config"; : > "$T/m/config/governor.conf"
+awk '/^    _no_prev=""$/ { f = 1; next } f { print } f && /^    done$/ { exit }' "$ROOT/service.sh" | sed "s#/data/adb/asb#$T/st#g" > "$T/loop.sh"
+grep -q 'anim_broadcast_pending' "$T/loop.sh" || f "the loop moved"
+# rounds <screen at each read...>: one pass per sleep, the third sleep ends the loop.
+rounds() {
+  printf '%s\n' "$@" > "$T/scr"; echo 0 > "$T/n"; echo 0 > "$T/slept"; : > "$T/am"; true > "$T/st/anim_broadcast_pending"
+  T="$T" MODDIR="$T/m" "$SH" -c '
+    asb_screen_state() { _n=$(($(cat "$T/n") + 1)); echo "$_n" > "$T/n"; sed -n "${_n}p" "$T/scr"; }
+    am() { echo "$*" >> "$T/am"; }
+    sleep() { _z=$(($(cat "$T/slept") + 1)); echo "$_z" > "$T/slept"; [ "$_z" -lt 2 ] || exit 0; }
+    _no_prev=""
+    . "$T/loop.sh"' >/dev/null 2>&1
+}
+for SH in sh mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  for off in Asleep false; do
+    rounds "$off" true true
+    [ ! -s "$T/am" ] || f "$SH: sent with the screen on: $(cat "$T/am")"
+    [ -f "$T/st/anim_broadcast_pending" ] || f "$SH: dropped instead of kept for the next screen-off"
+    rounds "$off" "$off" "$off"
+    [ "$(grep -c CONFIGURATION_CHANGED "$T/am")" = 1 ] && [ ! -f "$T/st/anim_broadcast_pending" ] || f "$SH: not sent once with the screen off: $(cat "$T/am")"
+  done
+done
+[ "$fail" = 0 ] && echo "PASS deferred broadcast: sent only with the screen off after the wait, kept for later otherwise"
+exit "$fail"
+)
+
 t_traceur_disable_post_boot() (
 # test65 LIFECYCLE-06: com.android.traceur was disabled in service init, before pm answers.
 # An empty `pm list packages -e` read as "disabled", so the baseline kept Traceur off after

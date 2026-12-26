@@ -4724,6 +4724,11 @@ esac
       if grep -qE '^[[:space:]]*feel_night_dim=on' "$MODDIR/config/governor.conf" 2>/dev/null || [ -f /data/adb/asb/night_dim.ledger ]; then
         MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dim-tick >/dev/null 2>&1
       fi
+      # With a broadcast waiting the screen is read again: ten minutes may have passed since, and a
+      # phone unlocked in between would get its whole interface rebuilt in the user's hands.
+      case "$_nl_scr" in
+        false|Asleep) [ ! -f /data/adb/asb/anim_broadcast_pending ] || _nl_scr="$(asb_screen_state)" ;;
+      esac
       case "$_nl_scr" in
         false|Asleep)
           # Screen just went off: flush a configuration broadcast held back earlier.
