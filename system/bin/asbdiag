@@ -6378,39 +6378,70 @@ fi
 #   nothing to work on with the current mechanism (the idea is dropped or needs a new one).
 P "  K4 probe - per-camera / video tuning files:"
 _k4_keys='Rgb2YuvParams|BlendWeight|BnScale|QbcScale|addNoiseWeight|[Cc]ontrastScale|SatuColorScale'
-_k4_n=0; _k4_split=0; _k4_reach=0; _k4_video=0; _k4_vreach=0
-for _k4f in $(find /odm/etc/camera /vendor/etc/camera /my_product/etc/camera /odm/etc/camera/config -maxdepth 2 -type f 2>/dev/null | sort -u | head -n 300); do
-  _k4_n=$((_k4_n + 1))
-  _k4b="${_k4f##*/}"
-  _k4cam=0; _k4vid=0
-  printf '%s' "$_k4b" | grep -qiE 'front|rear|back|main|wide|uw|ultra|tele|macro|sensor|imx[0-9]|ov[0-9]|s5k|jn[0-9]|hp[0-9]|lyt|cam[0-9]|_[0-9]+[_.]' && _k4cam=1
-  printf '%s' "$_k4b" | grep -qiE 'video|record|movie|eis|hdr10|dolby|vid_|_vid' && _k4vid=1
-  [ "$_k4cam" = 1 ] || [ "$_k4vid" = 1 ] || continue
-  _k4sz="$(wc -c < "$_k4f" 2>/dev/null | tr -d ' ')"
-  _k4k=0
-  [ "${_k4sz:-0}" -le 8388608 ] 2>/dev/null && _k4k="$(grep -oE "\"[A-Za-z0-9_]*($_k4_keys)[A-Za-z0-9_]*\"" "$_k4f" 2>/dev/null | wc -l | tr -d ' ')"
-  case "$_k4f" in /odm/etc/camera/*) _k4in=1 ;; *) _k4in=0 ;; esac
-  _k4r=no
-  if [ "$_k4in" = 1 ] && [ "${_k4k:-0}" -gt 0 ] 2>/dev/null; then _k4r=yes
-  elif [ "$_k4in" = 0 ]; then _k4r='no (outside /odm/etc/camera)'
-  else _k4r='no (none of the graded keys)'; fi
-  [ "$_k4cam" = 1 ] && { _k4_split=$((_k4_split + 1)); [ "$_k4r" = yes ] && _k4_reach=$((_k4_reach + 1)); }
-  [ "$_k4vid" = 1 ] && { _k4_video=$((_k4_video + 1)); [ "$_k4r" = yes ] && _k4_vreach=$((_k4_vreach + 1)); }
-  [ $((_k4_split + _k4_video)) -le 40 ] && P "    $_k4f  size=${_k4sz:-?}  per_camera=$_k4cam video=$_k4vid graded_keys=${_k4k:-0} reachable=$_k4r"
-done
-_k4ct="$(firstf '/odm/etc/camera/conf_tuning_params.json' '/vendor/odm/etc/camera/conf_tuning_params.json')"
-if [ -n "$_k4ct" ]; then
-  # Inside the one table ASB already grades: per-camera key prefixes and video/record keys.
-  _k4pre=''
-  for _k4p in Main1x Main2x UW Tele1 Tele2 Front Macro; do
-    _k4c="$(grep -oE "\"${_k4p}_[A-Za-z0-9_]*\"" "$_k4ct" 2>/dev/null | wc -l | tr -d ' ')"
-    _k4pre="$_k4pre $_k4p=${_k4c:-0}"
-  done
-  _k4vk="$(grep -oE '"[A-Za-z0-9_]*([Vv]ideo|[Rr]ecord)[A-Za-z0-9_]*"' "$_k4ct" 2>/dev/null | sort -u)"
-  P "    conf_tuning_params.json per-camera key prefixes:$_k4pre"
-  P "    conf_tuning_params.json video/record keys: $(printf '%s\n' "$_k4vk" | grep -c .) $(printf '%s' "$_k4vk" | head -n 8 | tr '\n' ' ' | cut -c1-200)"
+_k4_files() { find /odm/etc/camera /vendor/etc/camera /my_product/etc/camera /odm/etc/camera/config -maxdepth 2 -type f 2>/dev/null | sort -u | head -n 300; }
+# "<per camera> <video> <path>" of every file whose name hints at either, then "n <files seen>":
+# one process for all the names instead of four for each.
+_k4_named() {
+  _k4_files | awk '{ b = $0; sub(/.*\//, "", b); b = tolower(b)
+      c = (b ~ /front|rear|back|main|wide|uw|ultra|tele|macro|sensor|imx[0-9]|ov[0-9]|s5k|jn[0-9]|hp[0-9]|lyt|cam[0-9]|_[0-9]+[_.]/)
+      v = (b ~ /video|record|movie|eis|hdr10|dolby|vid_|_vid/)
+      if (c || v) print c + 0, v + 0, $0 }
+    END { print "n", NR }'
+}
+_k4_probe() {
+  _k4_n=0; _k4_split=0; _k4_reach=0; _k4_video=0; _k4_vreach=0
+  while read -r _k4cam _k4vid _k4f; do
+    [ "$_k4cam" != n ] || { _k4_n="$_k4vid"; continue; }
+    [ -n "$_k4f" ] || continue
+    _k4sz="$(wc -c < "$_k4f" 2>/dev/null)"; _k4sz="${_k4sz##* }"
+    _k4k=0
+    [ "${_k4sz:-0}" -le 8388608 ] 2>/dev/null && { _k4k="$(grep -oE "\"[A-Za-z0-9_]*($_k4_keys)[A-Za-z0-9_]*\"" "$_k4f" 2>/dev/null | wc -l)"; _k4k="${_k4k##* }"; }
+    case "$_k4f" in /odm/etc/camera/*) _k4in=1 ;; *) _k4in=0 ;; esac
+    _k4r=no
+    if [ "$_k4in" = 1 ] && [ "${_k4k:-0}" -gt 0 ] 2>/dev/null; then _k4r=yes
+    elif [ "$_k4in" = 0 ]; then _k4r='no (outside /odm/etc/camera)'
+    else _k4r='no (none of the graded keys)'; fi
+    [ "$_k4cam" = 1 ] && { _k4_split=$((_k4_split + 1)); [ "$_k4r" = yes ] && _k4_reach=$((_k4_reach + 1)); }
+    [ "$_k4vid" = 1 ] && { _k4_video=$((_k4_video + 1)); [ "$_k4r" = yes ] && _k4_vreach=$((_k4_vreach + 1)); }
+    [ $((_k4_split + _k4_video)) -le 40 ] && printf '%s\n' "    $_k4f  size=${_k4sz:-?}  per_camera=$_k4cam video=$_k4vid graded_keys=${_k4k:-0} reachable=$_k4r"
+  done <<K4
+$(_k4_named)
+K4
+  _k4ct="$(firstf '/odm/etc/camera/conf_tuning_params.json' '/vendor/odm/etc/camera/conf_tuning_params.json')"
+  if [ -n "$_k4ct" ]; then
+    # Inside the one table ASB already grades: per-camera key prefixes and video/record keys.
+    _k4pre=''
+    for _k4p in Main1x Main2x UW Tele1 Tele2 Front Macro; do
+      _k4c="$(grep -oE "\"${_k4p}_[A-Za-z0-9_]*\"" "$_k4ct" 2>/dev/null | wc -l | tr -d ' ')"
+      _k4pre="$_k4pre $_k4p=${_k4c:-0}"
+    done
+    _k4vk="$(grep -oE '"[A-Za-z0-9_]*([Vv]ideo|[Rr]ecord)[A-Za-z0-9_]*"' "$_k4ct" 2>/dev/null | sort -u)"
+    printf '%s\n' "    conf_tuning_params.json per-camera key prefixes:$_k4pre"
+    printf '%s\n' "    conf_tuning_params.json video/record keys: $(printf '%s\n' "$_k4vk" | grep -c .) $(printf '%s' "$_k4vk" | head -n 8 | tr '\n' ' ' | cut -c1-200)"
+  fi
+  printf '%s\n' "    K4 verdict: files=$_k4_n split_per_camera=$_k4_split reachable=$_k4_reach video=$_k4_video video_reachable=$_k4_vreach"
+}
+# The answer belongs to the firmware, and reading up to 300 files took a good part of this
+# section in every report: it is kept with the firmware's fingerprint and a sum over the file
+# names, ASB's own list of bound files and the keys looked for, so a camera module or a changed
+# binding is read again.
+_k4_c="${ASB_K4_CACHE:-/data/adb/asb/k4_probe.txt}"
+_k4_fp="$(getprop ro.build.fingerprint 2>/dev/null)"
+_k4_sum="$({ _k4_files; cat /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; echo "$_k4_keys"; } | cksum 2>/dev/null)"
+_k4_id="# firmware=$_k4_fp sum=$_k4_sum"
+_k4_had=''; [ -n "$_k4_fp" ] && [ -n "$_k4_sum" ] && { IFS= read -r _k4_had < "$_k4_c"; } 2>/dev/null
+if [ -n "$_k4_had" ] && [ "$_k4_had" = "$_k4_id" ]; then
+  while IFS= read -r _k4l; do case "$_k4l" in '#'*) ;; *) P "$_k4l" ;; esac; done < "$_k4_c"
+  NOTE "K4 probe: read once for this firmware, from $_k4_c"
+else
+  _k4_out="$(_k4_probe)"
+  P "$_k4_out"
+  if [ -n "$_k4_fp" ] && [ -n "$_k4_sum" ]; then
+    mkdir -p "${_k4_c%/*}" 2>/dev/null
+    { printf '%s\n%s\n' "$_k4_id" "$_k4_out" > "$_k4_c.tmp"; } 2>/dev/null && mv -f "$_k4_c.tmp" "$_k4_c" 2>/dev/null || rm -f "$_k4_c.tmp" 2>/dev/null
+  fi
+  unset _k4_out
 fi
-P "    K4 verdict: files=$_k4_n split_per_camera=$_k4_split reachable=$_k4_reach video=$_k4_video video_reachable=$_k4_vreach"
 
 # =====================================================================
 SEC "7. PERFORMANCE / CPU / GPU"
@@ -6967,7 +6998,17 @@ if [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/asb_probe.sh" ]; then
 else
   NOTE "probe helper not present in this install"
 fi
-_s3h() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" ${_S3T:+timeout "$_S3T"} sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '; }
+# This section leads the collection time on most phones: each helper's own time goes to a file (the
+# helpers run in command substitutions, a variable would not come back), the end of the report
+# names the slowest.
+_s3tf="${TMPDIR:-/data/local/tmp}/asbdiag_s3t.$$"; rm -f "$_s3tf" 2>/dev/null
+_s3t() { _ms_now; { echo "$((_MS - _s3b)) $*" >> "$_s3tf"; } 2>/dev/null; }
+_s3h() {
+  _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] || return 1
+  _ms_now; _s3b=$_MS
+  MODDIR="$MODDIR" ${_S3T:+timeout "$_S3T"} sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '
+  _s3t "$_s3f" "$@"
+}
 NOTE "animation scales (I1): window=$(cfg anim_window) transition=$(cfg anim_transition) animator=$(cfg anim_animator) (-1 = as Animation Speed) · live $(settings get global window_animation_scale 2>/dev/null)/$(settings get global transition_animation_scale 2>/dev/null)/$(settings get global animator_duration_scale 2>/dev/null)"
 NOTE "screen size (I2): $(_s3h asb_ui_scale.sh status)"
 NOTE "vibration kinds (E3): ring=$(cfg haptic_ring_strength) notifications=$(cfg haptic_notif_strength) alarm=$(cfg haptic_alarm_strength) (-1 = as alerts)"
@@ -6997,7 +7038,7 @@ NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(printf '%s' "$_
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.
 # win|kind|ramp|queue|Smart applies ramp|queue; smart|1 = the Smart profile, then the link now and whether its tuned chain is in force.
 # Line by line: a refusal reason keeps its spaces.
-_s3l() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null; }
+_s3l() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] || return 1; _ms_now; _s3b=$_MS; MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null; _s3t "$_s3f" "$@"; }
 _s3nt="$(_s3l asb_net_tune.sh status)"
 NOTE "best network chain (N7): $(printf '%s\n' "$_s3nt" | grep -E '^nt\|(last|revertable|win|refused)\|' | tr '\n' ' ')· $(printf '%s\n' "$_s3nt" | sed -n 's/^nt|smart|1|\([a-z]*\)|1$/Smart applies the tuned chain now (\1)/p; s/^nt|smart|1|\([a-z]*\)|0$/Smart: no tuned chain in force for \1, profile value/p; s/^nt|smart|0|.*/not Smart: a tuned chain only where applied as a setting/p')"
 NOTE "charging pause and quiet night charging (B2/B6): $(_s3h asb_charge_extra.sh status)"
@@ -7984,6 +8025,18 @@ if [ -n "${_SEC_T:-}" ]; then
   printf '%s' "$_SEC_T" | sort -rn | head -n 6 | while read -r _st_ms _st_n; do
     P "    $((_st_ms / 1000)).$(( (_st_ms % 1000) / 100 )) s  $_st_n"
   done
+  if [ -s "${_s3tf:-}" ]; then
+    P "  slowest helpers of section 8b2:"
+    sort -rn "$_s3tf" 2>/dev/null | head -n 3 | while read -r _st_ms _st_n; do
+      P "    $((_st_ms / 1000)).$(( (_st_ms % 1000) / 100 )) s  $_st_n"
+    done
+  fi
+  rm -f "${_s3tf:-}" 2>/dev/null
+  # One model needs two to three times as long for nearly every section: which cores the report
+  # was allowed to use tells a report held on the small cores from slow commands.
+  _st_set=""; { read -r _st_set < "/proc/$$/cpuset"; } 2>/dev/null
+  _st_on=""; { read -r _st_on < /sys/devices/system/cpu/online; } 2>/dev/null
+  P "  this report ran on: cpuset=${_st_set:-unknown} allowed_cpus=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null) online_cpus=${_st_on:-unknown}"
 fi
 P ""
 P "  Report saved to:"

@@ -15537,6 +15537,67 @@ run restore >/dev/null 2>&1 || true
 echo "PASS night charge node: only the percent end threshold is used as the limit interface; an older build's current-limit hold is given back"
 )
 
+t_diag_k4_probe_cache_runtime() (
+# The camera tuning-file probe of section 6a: the names are sorted out by one process, the answer
+# is kept per firmware and printed again without a grep or a wc, and a new firmware, a new camera
+# file or a changed list of ASB's own bound files reads it afresh. The timing block at the end
+# names the slowest helpers of section 8b2 and the cores the report ran on.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL diag camera probe: $*" >&2; exit 1; }
+O="$T/r/odm/etc/camera"; V="$T/r/vendor/etc/camera"; mkdir -p "$O/config" "$V" "$T/bin" "$T/r/data/adb/asb"
+for n in imx100_a front_1 plain Tele_b x_12.y record_z; do printf '{"BnScale_a":1,"FooBnScale":2}\n' > "$O/$n.json"; done
+echo '{"none":1}' > "$O/config/UW.json"; echo '{"BnScale":1}' > "$V/HDR10_x.json"; : > "$V/other"; : > "$V/a_12b"
+printf '{"Main1x_a":1,"Main1x_b":2,"UW_videoGain":3}\n' > "$O/conf_tuning_params.json"
+for c in grep wc; do printf '#!/bin/sh\necho %s >> "%s/runs"\nexec %s "$@"\n' "$c" "$T" "$(command -v "$c")" > "$T/bin/$c"; done
+printf '#!/bin/sh\ncat "%s/fp"\n' "$T" > "$T/bin/getprop"; chmod +x "$T/bin/"*
+{ printf '%s\n' 'P() { printf "%s\n" "$1"; }' 'NOTE() { P "  (i) $1"; }'
+  grep -m1 '^firstf() {' "$D"
+  awk '/^# Plan K4 probe \(read-only\)/ { f = 1 } f && /^# =====/ { exit } f { print }' "$D"; } \
+  | sed "s#/odm/etc#$T/r/odm/etc#g; s#/vendor/#$T/r/vendor/#g; s#$T/r/vendor/odm#$T/r/v2/odm#g; s#/my_product/#$T/r/my/#g; s#/data/adb/asb#$T/r/data/adb/asb#g" > "$T/k4.sh"
+grep -q '_k4_probe' "$T/k4.sh" || fail 'the probe is not in the report as expected'
+C="$T/r/data/adb/asb/k4_probe.txt"
+for shl in sh bash mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  rm -f "$C" "$O/imx200.json" "$T/r/data/adb/asb/odm_bind_manifest.txt"; echo 'brand/dev:1' > "$T/fp"; : > "$T/runs"
+  k4() { : > "$T/runs"; PATH="$T/bin:$PATH" "$shl" "$T/k4.sh"; }
+  o="$(k4)"; [ -s "$T/runs" ] && [ -s "$C" ] || fail "$shl: the first report did not read the files: $o"
+  # imx100_a front_1 Tele_b x_12.y UW.json are per camera, record_z and HDR10_x video.
+  printf '%s\n' "$o" | grep -q 'K4 verdict: files=11 split_per_camera=5 reachable=4 video=2 video_reachable=1$' || fail "$shl: verdict: $o"
+  printf '%s\n' "$o" | grep -q '/odm/etc/camera/front_1.json  size=31  per_camera=1 video=0 graded_keys=2 reachable=yes$' || fail "$shl: a row: $o"
+  printf '%s\n' "$o" | grep -q '/HDR10_x.json  size=14  per_camera=0 video=1 graded_keys=1 reachable=no (outside ' || fail "$shl: a file outside the bind root: $o"
+  printf '%s\n' "$o" | grep -q 'per-camera key prefixes: Main1x=2 Main2x=0 UW=1 ' && printf '%s\n' "$o" | grep -q 'video/record keys: 1 "UW_videoGain"' || fail "$shl: the keys of the graded table: $o"
+  o2="$(k4)"; [ ! -s "$T/runs" ] || fail "$shl: the second report read the files again: $(sort "$T/runs" | uniq -c)"
+  [ "$(printf '%s\n' "$o2" | grep -v '^  (i) K4 probe: read once')" = "$o" ] && [ "$o2" != "$o" ] || fail "$shl: the kept answer differs: $o2"
+  echo 'brand/dev:2' > "$T/fp"; k4 >/dev/null; [ -s "$T/runs" ] || fail "$shl: a new firmware was not read"
+  k4 >/dev/null; [ ! -s "$T/runs" ] || fail "$shl: the new firmware's answer was not kept"
+  echo x > "$T/r/data/adb/asb/odm_bind_manifest.txt"; k4 >/dev/null; [ -s "$T/runs" ] || fail "$shl: a changed list of bound files was not noticed"
+  echo '{}' > "$O/imx200.json"; k4 | grep -q 'files=12 split_per_camera=6 ' || fail "$shl: a new camera file was not noticed"
+  : > "$T/fp"; rm -f "$C"; k4 | grep -q 'K4 verdict: files=12 ' && [ ! -e "$C" ] || fail "$shl: without a fingerprint nothing may be kept"
+done
+# the helpers of 8b2 and the timing block
+mkdir -p "$T/mod/runtime"
+for n in 1 2 3 4; do echo "sleep 0.$((n * 2)); echo line$n; echo \$1" > "$T/mod/runtime/h$n.sh"; done
+{ awk '/^_ms_now\(\) \{/ { f = 1 } f { print } /^_ms_now; _SEC_MS/ { exit }' "$D"
+  printf '%s\n' 'P() { printf "%s\n" "$1"; }' "MODDIR='$T/mod'" "TMPDIR='$T'"
+  grep -m1 '^_s3tf=' "$D"; grep -m1 '^_s3t() {' "$D"
+  awk '/^_s3h\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$D"; grep -m1 '^_s3l() {' "$D"
+  printf '%s\n' 'echo "A $(_s3h h1.sh a) B $(_s3h h2.sh b) C $(_s3l h3.sh c | head -n 1) D $(_s3h h4.sh d | cut -c1-5) E $(_s3h none.sh)."'
+  awk '/^_sec_mark$/ { f = 1 } f && /^P "  Report saved to:"/ { exit } f { print }' "$D"
+  echo '[ ! -e "$_s3tf" ] && echo gone'; } > "$T/s3.sh"
+for shl in bash mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  o="$("$shl" "$T/s3.sh")"
+  printf '%s\n' "$o" | grep -q '^A line1 a  B line2 b  C line3 D line4 E \.$' || fail "$shl: what the helpers print changed: $o"
+  [ "$(printf '%s\n' "$o" | awk '/slowest helpers of section 8b2:/ { f = 1; next } f && n < 4 { n++; printf "%s ", $3 }')" = 'h4.sh h3.sh h2.sh ran ' ] || fail "$shl: the slowest helpers: $o"
+  printf '%s\n' "$o" | grep -q '^  this report ran on: cpuset=[^ ]* allowed_cpus=[0-9][0-9,-]* online_cpus=[^ ]' && printf '%s\n' "$o" | grep -qx gone || fail "$shl: cores of the report: $o"
+done
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo 'PASS diag camera probe: one answer per firmware, read again for a new firmware, camera file or binding; the slowest helpers of 8b2 and the cores of the report named'
+)
+
 t_diag_night_charge_effective_source() (
 # test65 SUBSYS-10: Smart can enable night charge while night_charge_enable=0, and asbdiag
 # printed only the config key ("enabled=0") next to a live hold. It now prints the script's

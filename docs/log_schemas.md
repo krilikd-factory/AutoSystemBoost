@@ -793,6 +793,10 @@ listed here because Device diagnostics, the WebUI and host fixtures consume them
   `krizygisk_zygote32=unsupported (32-bit apps run without modules)` is information only and
   does not mark the runtime partial.
 
+- `/data/adb/asb/k4_probe.txt` keeps asbdiag's camera tuning-file probe (section 6a) for one firmware:
+  a first line `# firmware=<build fingerprint> sum=<cksum over the file names, ASB's bind list and the
+  keys looked for>`, then the lines as printed. Another firmware or sum reads the files again;
+  deleting the file does the same.
 - `/data/adb/asb/zygisk_observer/auto` is `version=2`, `mode=observe|launch|battery|auto` and
   `updated=<epoch>`. `asb_zygisk.sh status` exposes `automatic=on|off` and
   `automatic_profile=observe|launch|battery|auto`; an old marker without a recognized `mode` is
