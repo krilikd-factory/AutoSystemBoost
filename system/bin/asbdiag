@@ -2373,6 +2373,10 @@ if [ -n "$_asb_mem" ]; then
         printf " (%d passes in %.1f h, %d ms each)", v["passes"], h, v["passes"] ? t / v["passes"] : 0 }' "$_hkf" 2>/dev/null)"
     [ -n "$_hkl" ] && NOTE "ASB CPU, five-minute pass by helper (ms/h incl. children): $_hkl"
   fi
+  # And the sound-route watcher's share of it.
+  _rwc="$(awk '{ for (i = 1; i <= NF; i++) { split($i, q, "="); v[q[1]] = q[2] + 0 }; h = (v["at"] - v["since"]) / 3600
+      if (h > 0) printf "%d (over %.1f h)", v["ms"] / h + 0.5, h; exit }' "${ASB_RW_FILE:-/dev/.asb/route_watch_cpu}" 2>/dev/null)"
+  [ -n "$_rwc" ] && NOTE "ASB CPU, sound-route watcher (ms/h incl. children): $_rwc"
 else
   NOTE "ASB resident memory: no resident ASB process found"
 fi

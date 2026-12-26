@@ -3716,6 +3716,21 @@ fi
   [ -r "$MODDIR/runtime/asb_audio_activity.sh" ] && . "$MODDIR/runtime/asb_audio_activity.sh"
   _th_at=""
   _wake=""
+  # This loop's own share of the service.sh figure in asbdiag: the CPU of its shell and of what it
+  # started, once a minute, with the shell's own read.
+  # asb_route_cpu_begin
+  _rw_since=""
+  _rw_cpu() {
+    _rwl=""; _rwu=""
+    { IFS= read -r _rwl < "${ASB_HK_STAT:-/proc/self/stat}"; read -r _rwu _rwx < "${ASB_HK_UPTIME:-/proc/uptime}"; } 2>/dev/null
+    _rwu="${_rwu%%.*}"; case "$_rwu" in ''|*[!0-9]*) return 0 ;; esac
+    # Fields after the last ")": utime 12th, stime 13th, cutime 14th, cstime 15th.
+    set -- ${_rwl##*")"}
+    [ $# -ge 15 ] || return 0
+    [ -n "$_rw_since" ] || _rw_since="$_rwu"
+    echo "since=$_rw_since at=$_rwu ms=$(( (${12} + ${13} + ${14} + ${15}) * 10 ))" 2>/dev/null > "${ASB_RW_FILE:-/dev/.asb/route_watch_cpu}"
+  }
+  # asb_route_cpu_end
   # One look at the route a minute into every stretch with nothing playing (fix137).
   #
   # With nothing playing the watcher stops asking - a stream opening forces a dump - so the
@@ -3929,6 +3944,7 @@ fi
     _th_now="${SECONDS:-}"; [ -n "$_th_now" ] || _th_now="$(date +%s)"
     if [ -z "$_th_at" ] || [ $((_th_now - _th_at)) -ge 60 ]; then
       _th_at="$_th_now"
+      _rw_cpu
       command -v asb_dsp_thermal_tick >/dev/null 2>&1 && asb_dsp_thermal_tick
     fi
     # Cheap checks first; framework calls only when there is work.

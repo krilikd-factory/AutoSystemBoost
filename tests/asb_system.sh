@@ -15123,8 +15123,11 @@ printf '%s\n' "$o" | grep -q 'boot_inflated' && fail "CPU per script: boot_infla
 printf '%s\n' "$o" | grep -q 'ASB CPU, all resident processes (ms/h incl. children, the recorder apart): all_ms_h=41750 recorder_ms_h=40000 rest_ms_h=1750$' || fail "CPU of all processes: $o"
 printf '%s\n' "$o" | grep -q 'ASB CPU, everything but the recorder: 1.8 s of CPU per hour, the governor 1.5 s of it$' || fail "CPU of all processes in seconds: $o"
 printf '%s\n' "$o" | grep -q 'five-minute pass by helper' && fail "a pass split without its file: $o"
+printf '%s\n' "$o" | grep -q 'sound-route watcher' && fail "a watcher share without its file: $o"
+echo 'since=100 at=7300 ms=9000' > "$T/rw"
 printf 'passes=10 since=100 at=7300\ncpu|first|2000\ncpu|second|8000\ncpu|none|0\n' > "$T/hk"
-o="$(ASB_HK_FILE="$T/hk" each rmc.sh)"
+o="$(ASB_HK_FILE="$T/hk" ASB_RW_FILE="$T/rw" each rmc.sh)"
+printf '%s\n' "$o" | grep -q 'ASB CPU, sound-route watcher (ms/h incl. children): 4500 (over 2.0 h)$' || fail "share of the sound-route watcher: $o"
 printf '%s\n' "$o" | grep -q 'ASB CPU, five-minute pass by helper (ms/h incl. children): total=5000 second=4000 first=1000 none=0 (10 passes in 2.0 h, 1000 ms each)$' || fail "five-minute pass by helper: $o"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
 )
@@ -15170,6 +15173,14 @@ if command -v strace >/dev/null 2>&1; then
     _n="$(grep -cE '(clone3?|v?fork)\(' "$T/tr")"; [ "$_n" = 0 ] || fail "the counting starts $_n processes"
   fi
 fi
+# The sound-route watcher writes its own share, its shell's time and its children's together.
+awk '/^  # asb_route_cpu_begin/ { f = 1 } f { print } /^  # asb_route_cpu_end/ { exit }' "$S" > "$T/rw.sh"
+grep -q '^      _rw_cpu$' "$S" || fail "the sound-route watcher never writes its share"
+for sh in sh bash $_mk; do
+  echo '10 (a) b) S 1 10 10 0 -1 4194560 10 0 0 0 100 50 7 5 20 0 1 0 0 1000 50' > "$T/stat"; echo '500.25 90.00' > "$T/up"
+  T="$T" ASB_HK_STAT="$T/stat" ASB_HK_UPTIME="$T/up" ASB_RW_FILE="$T/rw" $sh -c '. "$T/rw.sh"; _rw_cpu; echo "560.90 90.00" > "$T/up"; _rw_cpu'
+  [ "$(cat "$T/rw")" = 'since=500 at=560 ms=1620' ] || fail "$sh: the watcher's share: $(cat "$T/rw")"
+done
 # Every helper the pass starts has a mark of its own.
 awk '/^    sleep 300$/ { f = 1 } f { print } f && /asb_hk_write/ { exit }' "$S" > "$T/pass"
 grep -q asb_hk_write "$T/pass" || fail "the pass never writes the totals"
