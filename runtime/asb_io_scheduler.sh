@@ -72,7 +72,11 @@ _ios_devices() {
     printf '%s\n' "$_iosd_name"
   done
 }
-_ios_kid() { printf '%s|%s\n' "$(uname -r 2>/dev/null)" "$(uname -v 2>/dev/null)"; }
+[ -r "$MODDIR/runtime/asb_kernel_id.sh" ] && . "$MODDIR/runtime/asb_kernel_id.sh"
+command -v asb_kernel_id >/dev/null 2>&1 || {
+  asb_kernel_id() { printf '%s|%s\n' "$(uname -r 2>/dev/null)" "$(uname -v 2>/dev/null)"; }
+  asb_kernel_is() { AK_OLD=0; [ "$1" = "$(asb_kernel_id)" ]; }
+}
 _ios_kid_stored() {
   local id
   id="$(sed -n '2p' "$1")" || return 1
@@ -82,7 +86,13 @@ _ios_kid_stored() {
 }
 _ios_kid_ok() {
   local saved
-  saved="$(_ios_kid_stored "$1")" && [ "$saved" = "$(_ios_kid)" ]
+  AK_OLD=0
+  saved="$(_ios_kid_stored "$1")" && asb_kernel_is "$saved"
+}
+_ios_write_prev() {   # $1 file, $2 scheduler: the name and this kernel's id, replaced in one step
+  _iosc_tmp="$1.tmp.$$"
+  (umask 077; printf '%s\n%s\n' "$2" "$(asb_kernel_id)" > "$_iosc_tmp" 2>/dev/null) || { rm -f "$_iosc_tmp" 2>/dev/null; return 1; }
+  mv -f "$_iosc_tmp" "$1" 2>/dev/null || { rm -f "$_iosc_tmp" 2>/dev/null; return 1; }
 }
 
 _ios_prev() { printf '%s/%s.prev\n' "$STATE" "$1"; }
@@ -98,16 +108,15 @@ _ios_capture() {
     rm -f "$_iosc_prev" "$_iosc_prev.kid" 2>/dev/null || return 1
   fi
   if [ -f "$_iosc_prev" ]; then
-    _ios_name_ok "$(head -n 1 "$_iosc_prev" 2>/dev/null)" || return 1
+    _iosc_orig="$(head -n 1 "$_iosc_prev" 2>/dev/null)"
+    _ios_name_ok "$_iosc_orig" || return 1
+    [ "${AK_OLD:-0}" = 0 ] || _ios_write_prev "$_iosc_prev" "$_iosc_orig"
     return 0
   fi
   _iosc_orig="$(_ios_active "$_iosc_node")" || return 1
   _ios_name_ok "$_iosc_orig" || return 1
   mkdir -p "$STATE" 2>/dev/null || return 1
-  _iosc_tmp="$_iosc_prev.tmp.$$"
-  (umask 077; printf '%s\n%s\n' "$_iosc_orig" "$(_ios_kid)" > "$_iosc_tmp" 2>/dev/null) || { rm -f "$_iosc_tmp" 2>/dev/null; return 1; }
-  mv -f "$_iosc_tmp" "$_iosc_prev" 2>/dev/null || { rm -f "$_iosc_tmp" 2>/dev/null; return 1; }
-  return 0
+  _ios_write_prev "$_iosc_prev" "$_iosc_orig"
 }
 _ios_live() {
   _iosl_seen=""; _iosl_mixed=0

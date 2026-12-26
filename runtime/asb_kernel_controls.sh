@@ -169,8 +169,13 @@ asb_kc_prev() {
   fi
 }
 
+[ -r "$ASB_KC_MODDIR/runtime/asb_kernel_id.sh" ] && . "$ASB_KC_MODDIR/runtime/asb_kernel_id.sh"
+command -v asb_kernel_id >/dev/null 2>&1 || {
+  asb_kernel_id() { printf '%s\n' "$(uname -r 2>/dev/null)|$(uname -v 2>/dev/null)"; }
+  asb_kernel_is() { AK_OLD=0; [ "$1" = "$(asb_kernel_id)" ]; }
+}
 asb_kc_kid() {
-  [ -n "${_akk_id:-}" ] || _akk_id="${ASB_KC_KERNEL_ID:-$(uname -r 2>/dev/null)|$(uname -v 2>/dev/null)}"
+  [ -n "${_akk_id:-}" ] || _akk_id="${ASB_KC_KERNEL_ID:-$(asb_kernel_id)}"
   printf '%s\n' "$_akk_id"
 }
 
@@ -183,7 +188,14 @@ asb_kc_kid_stored() {
 }
 asb_kc_kid_ok() {
   local saved
-  saved="$(asb_kc_kid_stored "$1")" && [ "$saved" = "$(asb_kc_kid)" ]
+  AK_OLD=0
+  saved="$(asb_kc_kid_stored "$1")" || return 1
+  if [ -n "${ASB_KC_KERNEL_ID:-}" ]; then [ "$saved" = "$ASB_KC_KERNEL_ID" ]; else asb_kernel_is "$saved"; fi
+}
+asb_kc_write_prev() {   # $1 file, $2 value: the value and this kernel's id, replaced in one step
+  _akc_tmp="$1.tmp.$$"
+  (umask 077; printf '%s\n%s\n' "$2" "$(asb_kc_kid)" > "$_akc_tmp" 2>/dev/null) || { rm -f "$_akc_tmp" 2>/dev/null; return 1; }
+  mv -f "$_akc_tmp" "$1" 2>/dev/null || { rm -f "$_akc_tmp" 2>/dev/null; return 1; }
 }
 
 
@@ -253,15 +265,13 @@ asb_kc_capture() {
   if [ -f "$_akc_prev" ]; then
     _akc_saved="$(asb_kc_clean "$(head -n 1 "$_akc_prev" 2>/dev/null)")"
     asb_kc_valid_value "$_akc_key" "$_akc_saved" || return 1
+    [ "${AK_OLD:-0}" = 0 ] || asb_kc_write_prev "$_akc_prev" "$_akc_saved"
     return 0
   fi
   _akc_orig="$(asb_kc_clean "$(cat "$_akc_node" 2>/dev/null)")"
   asb_kc_valid_value "$_akc_key" "$_akc_orig" || return 1
   mkdir -p "${_akc_prev%/*}" 2>/dev/null || return 1
-  _akc_tmp="$_akc_prev.tmp.$$"
-  (umask 077; printf '%s\n%s\n' "$_akc_orig" "$(asb_kc_kid)" > "$_akc_tmp" 2>/dev/null) || { rm -f "$_akc_tmp" 2>/dev/null; return 1; }
-  mv -f "$_akc_tmp" "$_akc_prev" 2>/dev/null || { rm -f "$_akc_tmp" 2>/dev/null; return 1; }
-  return 0
+  asb_kc_write_prev "$_akc_prev" "$_akc_orig"
 }
 
 asb_kc_restore() {

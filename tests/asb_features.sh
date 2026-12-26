@@ -17864,8 +17864,8 @@ echo 'PASS kernel MGLRU TTL: fixed node, strict bounded values, stable baseline,
 )
 
 t_kernel_controls_kernel_bound_baseline_dev55() (
-# dev55: a captured kernel baseline belongs to the kernel build it was read from (uname -r and -v
-# in a .kid sidecar). After a kernel flash the old value is not written into the new kernel:
+# dev55: a captured kernel baseline belongs to the kernel build it was read from (its id is the
+# second line of the file). After a kernel flash the old value is not written into the new kernel:
 # the next apply re-captures this kernel's own value, and Stock with only a foreign baseline is
 # reported as stock_unowned without a write. A pre-dev55 baseline without a sidecar is adopted.
 set -eu
@@ -17907,8 +17907,37 @@ printf 'kernel_mglru_min_ttl=1000\n' > "$T/mod/config/governor.conf"
 if run apply kernel_mglru_min_ttl > "$T/unbound"; then fail 'untagged baseline accepted'; fi
 [ "$(cat "$T/ttl")" = 7 ] || fail 'untagged baseline changed live state'
 printf '2000\n' > "$T/ttl"; rm -f "$P" "$P.kid"; out="$(MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_MGLRU_MIN_TTL_NODE="$T/ttl" sh "$K" apply kernel_mglru_min_ttl)"
-[ -s "$P" ] && grep -Fq "$(uname -r)" "$P" || fail "default kernel id is not uname-based: $(sed -n '2p' "$P" 2>/dev/null)"
-echo 'PASS kernel-bound baseline: kernel id sidecar, re-capture after a kernel change, no foreign restore, legacy baseline adopted, status hides a foreign value'
+[ -s "$P" ] && grep -Fq "$(uname -r)" "$P" || fail "the id without the helper is not uname-based: $(sed -n '2p' "$P" 2>/dev/null)"
+# The kernel the id names is the running one: uname can be a fixed text (SUSFS) that survives a
+# kernel flash, and a KRILIKD rebuild changes only its stack id.
+mkdir -p "$T/mod/runtime" "$T/bin"; cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"
+printf '#!/bin/sh\ncase "$1" in -r) echo "${FX_REL:-6.12.1-android16-1-gspoofed}" ;; -v) echo "${FX_VER:-#1 SMP PREEMPT spoofed}" ;; esac\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
+version() { printf 'Linux version %s (builder@host) (clang version 19.0.1 (https://example.com/x), LLD 19.0.1) %s\n' "$1" "$2" > "$T/version"; }
+real() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_MGLRU_MIN_TTL_NODE="$T/ttl" ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS="$T/caps" sh "$K" "$@"; }
+want() { printf 'kernel_mglru_min_ttl=%s\n' "$1" > "$T/mod/config/governor.conf"; }
+rm -f "$P"; printf '7000\n' > "$T/ttl"; version 6.12.1-android16-1-ga '#1 SMP PREEMPT Mon'; want 1000
+real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|7000' || fail 'capture under a uname spoof'
+[ "$(sed -n 2p "$P")" = '6.12.1-android16-1-ga|#1 SMP PREEMPT Mon' ] || fail "the id is not the running kernel: $(sed -n 2p "$P")"
+version 6.12.1-android16-1-gb '#1 SMP PREEMPT Tue'; printf '0\n' > "$T/ttl"; want stock
+real apply kernel_mglru_min_ttl | grep -q '|stock_unowned|' && [ "$(cat "$T/ttl")" = 0 ] || fail "a hidden kernel change restored the old kernel's value: $(cat "$T/ttl")"
+printf 'contract=1\ntokens=BORE\nstack_id=k-aaaaaaaaaaaa\n' > "$T/caps"; printf '3000\n' > "$T/ttl"; want 1000; real apply kernel_mglru_min_ttl >/dev/null
+[ "$(sed -n 2p "$P")" = '6.12.1-android16-1-gb|#1 SMP PREEMPT Tue|k-aaaaaaaaaaaa' ] || fail "no stack id: $(sed -n 2p "$P")"
+# Turning the spoof off or giving it another text changes no kernel.
+FX_REL=6.12.1-other real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|3000' || fail 'another uname text dropped the baseline'
+sed -i 's/k-a*/k-bbbbbbbbbbbb/' "$T/caps"; printf '0\n' > "$T/ttl"
+real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|0' || fail 'a rebuild with another stack id kept the old baseline'
+# A baseline an older ASB saved under the uname text: kept (the node holds ASB's own value), then
+# renamed, so the text stops counting. Reading it for a status renames nothing.
+printf '5000\n%s\n' '6.12.1-android16-1-gspoofed|#1 SMP PREEMPT spoofed' > "$P"; printf '1000\n' > "$T/ttl"
+real status kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|writable|1000|1000|5000' && grep -q spoofed "$P" || fail 'status over an older baseline'
+real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|5000' || fail 'an older baseline was replaced by the value ASB wrote'
+[ "$(cat "$P")" = '5000
+6.12.1-android16-1-gb|#1 SMP PREEMPT Tue|k-bbbbbbbbbbbb' ] || fail "an older baseline was not renamed: $(cat "$P")"
+# Without a spoof and a stack id the text is what uname gives, so nothing changes there.
+version "$(uname -r)" "$(uname -v)"; [ "$(ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS=/nonexistent sh -c '. "$1"; asb_kernel_id' _ "$ROOT/runtime/asb_kernel_id.sh")" = "$(uname -r)|$(uname -v)" ] || fail 'the id differs from uname on a plain kernel'
+[ "$(PATH="$T/bin:$PATH" ASB_PROC_VERSION=/nonexistent ASB_KRILIKD_CAPS=/nonexistent sh -c '. "$1"; asb_kernel_id' _ "$ROOT/runtime/asb_kernel_id.sh")" = '6.12.1-android16-1-gspoofed|#1 SMP PREEMPT spoofed' ] || fail 'no fallback to uname'
+for _wf in build-test build-release; do grep -Fq '"runtime/asb_kernel_id.sh"' "$ROOT/.github/workflows/$_wf.yml" || fail "$_wf does not require the helper"; done
+echo 'PASS kernel-bound baseline: kernel id sidecar, the running kernel past a uname spoof, stack id, older ids renamed, re-capture after a kernel change, no foreign restore, legacy baseline adopted, status hides a foreign value'
 )
 
 t_diag_report_truth_dev60_runtime() (

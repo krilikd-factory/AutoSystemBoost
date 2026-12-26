@@ -902,6 +902,7 @@ jobs:
             "runtime/asb_ltpo_apply.sh" \
             "runtime/asb_ltpo_touch.sh" \
             "runtime/asb_ltpo_lock.sh" \
+            "runtime/asb_kernel_id.sh" \
             "runtime/asb_lte_screenoff.sh" \
             "runtime/asb_mmfeed_apply.sh" \
             "runtime/asb_notif_fix.sh" \

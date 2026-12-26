@@ -10,9 +10,9 @@
 # content of an app; identifying build strings appear only as opaque hashes.
 #
 # Generations (opaque, stable across boots): stack_gen (CPU layout + platform + SDK + ROM
-# family), rom_gen (build fingerprint), kernel_gen (kernel release/version), cap_gen (every
-# static capability line below). A Champion is keyed to them: a different stack never inherits
-# one.
+# family), rom_gen (build fingerprint), kernel_gen (kernel release/version and the KRILIKD stack
+# id, read past a uname spoof), cap_gen (every static capability line below). A Champion is keyed
+# to them: a different stack never inherits one.
 #
 #   sh asb_passport.sh [show|gen]
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
@@ -28,6 +28,10 @@ _h() { _sha | cut -c1-12; }
 _rd() { [ -r "$1" ] && head -c 256 "$1" 2>/dev/null | tr -d '\r' | head -n 1 | tr -cd 'A-Za-z0-9_.,:;+=%/ ()[]-'; }
 _prop() { getprop "$1" 2>/dev/null | tr -cd 'A-Za-z0-9_.,:+=/-' | cut -c1-64; }
 _kv() { printf '%s=%s\n' "$1" "${2:-not_exposed}"; }
+# The running kernel, not what a uname spoof answers.
+ASB_PROC_VERSION="${ASB_PROC_VERSION:-$PROC/version}"; ASB_KRILIKD_CAPS="${ASB_KRILIKD_CAPS:-$SYS/kernel/krilikd/caps}"
+if [ -r "$MODDIR/runtime/asb_kernel_id.sh" ]; then . "$MODDIR/runtime/asb_kernel_id.sh"; asb_kernel_read
+else AK_REL="$(uname -r 2>/dev/null)"; AK_VER="$(uname -v 2>/dev/null)"; AK_STACK=''; fi
 
 _collect() {
   echo 'pp_version=1'
@@ -56,7 +60,7 @@ _collect() {
   _kv rom_family "$_fam"
   _kv platform "$(_prop ro.board.platform)"
   # Kernel.
-  _kv kernel_release "$(uname -r 2>/dev/null | tr -cd 'A-Za-z0-9_.+-' | cut -c1-48)"
+  _kv kernel_release "$(printf '%s' "$AK_REL" | tr -cd 'A-Za-z0-9_.+-' | cut -c1-48)"
   _kv kernel_config "$([ -r "$PROC/config.gz" ] && echo readable)"
   # Thermal: zones and their types as a count and an opaque set; the owner of a throttle is
   # the governor's (thermal_owner in its state), not decided here.
@@ -128,7 +132,7 @@ _gens() {  # stdin: the collected lines
   _layout="$(printf '%s\n' "$_all" | grep '^cpu_policy|' | cut -d'|' -f2-5)"
   _sdk="$(printf '%s\n' "$_all" | sed -n 's/^sdk=//p')"; _fam="$(printf '%s\n' "$_all" | sed -n 's/^rom_family=//p')"
   _plat="$(printf '%s\n' "$_all" | sed -n 's/^platform=//p')"
-  _fp="$(getprop ro.build.fingerprint 2>/dev/null)"; _kr="$(uname -r 2>/dev/null; uname -v 2>/dev/null)"
+  _fp="$(getprop ro.build.fingerprint 2>/dev/null)"; _kr="$(printf '%s\n%s\n%s' "$AK_REL" "$AK_VER" "$AK_STACK")"
   if [ -n "$_layout" ]; then echo "stack_gen=$(printf '%s|%s|%s|%s' "$_layout" "$_sdk" "$_fam" "$_plat" | _h)"; else echo 'stack_gen=unknown'; fi
   if [ -n "$_fp" ]; then echo "rom_gen=$(printf '%s' "$_fp" | _h)"; else echo 'rom_gen=unknown'; fi
   if [ -n "$(printf '%s' "$_kr" | tr -d '[:space:]')" ]; then echo "kernel_gen=$(printf '%s' "$_kr" | _h)"; else echo 'kernel_gen=unknown'; fi

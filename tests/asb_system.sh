@@ -12055,6 +12055,22 @@ printf 'io_scheduler=auto\n' > "$T/conf"
 out="$(ASB_PROFILE=performance run_io apply)"
 printf '%s\n' "$out" | grep -Fq 'io_scheduler|applied|auto|kyber|mixed' || fail "performance auto: $out"
 
+# The saved original belongs to the running kernel, whatever uname answers.
+new_fixture
+mkdir -p "$T/mod/runtime" "$T/bin"; cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"
+printf '#!/bin/sh\necho spoofed\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
+kernel() { printf 'Linux version 6.12.1-%s (b@h) (clang) #1 SMP PREEMPT Mon\n' "$1" > "$T/version"; }
+real_io() { PATH="$T/bin:$PATH" ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS="$T/caps" run_io "$@"; }
+kernel a; printf 'io_scheduler=bfq\n' > "$T/conf"; real_io apply >/dev/null
+[ "$(cat "$T/state/sda.prev")" = 'mq-deadline
+6.12.1-a|#1 SMP PREEMPT Mon' ] || fail "kernel id of the saved scheduler: $(cat "$T/state/sda.prev")"
+kernel b; printf 'none mq-deadline [kyber] bfq\n' > "$T/block/sda/queue/scheduler"; real_io apply >/dev/null
+[ "$(head -n 1 "$T/state/sda.prev")" = kyber ] || fail "a hidden kernel change kept the old kernel's scheduler"
+printf 'none\nspoofed|spoofed\n' > "$T/state/sda.prev"; real_io apply >/dev/null
+[ "$(cat "$T/state/sda.prev")" = 'none
+6.12.1-b|#1 SMP PREEMPT Mon' ] || fail "an older id was not renamed: $(cat "$T/state/sda.prev")"
+rm -rf "$T/mod/runtime"
+
 new_fixture
 printf 'none [mq-deadline] adios kyber bfq\n' > "$T/block/sda/queue/scheduler"
 printf 'none mq-deadline [kyber] adios bfq\n' > "$T/block/mmcblk0/queue/scheduler"
