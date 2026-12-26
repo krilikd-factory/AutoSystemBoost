@@ -22833,6 +22833,8 @@ const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { co
   chk(s.val('audio_profile') === 'eq_compat' && s.val('dsp_loudness') === '0', 'the conflict was not settled');
   chk(f.length === 1 && !/ dsp /.test(f[0]), 'a settled conflict lost the full audio pass: ' + f.join(' ; '));
   chk(r.toasts.length === 2, 'a settled conflict lost its notice: ' + r.toasts.join(' | '));
+  await s.p.waitForTimeout(2700);
+  chk(await s.p.evaluate(() => document.getElementById('toast').classList.contains('show')), 'the conflict notice is gone before two names and a reason can be read');
   chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
   await s.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FAIL ' + e); process.exit(1); });

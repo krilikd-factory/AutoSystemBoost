@@ -9581,10 +9581,8 @@ function T(key, fallback) {
   if (fallback === null) return null;
   return fallback !== undefined ? fallback : key;
 }
-/* The name of a setting no locale names. en.json carries only the names that differ from the
- * source, so for most cards the English name is the literal in CFG_ITEMS. The equaliser bands,
- * the pinned apps and the battery goal are saved without a card and borrow the words their own
- * controls show. */
+/* The name of a setting no locale names: en.json carries only what differs from CFG_ITEMS. EQ
+ * bands, pinned apps and the battery goal have no card and borrow their controls' words. */
 function cfgSourceName(key) {
   const it = CFG_ITEMS.filter(function (x) { return x.key === key; })[0];
   if (it) return it.name || '';
@@ -13879,12 +13877,7 @@ const CFG_FILE = MD + '/config/governor.conf';
 // Keys that are mirrored into the external user snapshot on every change so a
 // reinstall / root-manager re-trigger can restore them. Must stay in sync with
 // the _user_keys / snapshot list in common/install.sh.
-/*
- * Keys mirrored into the external snapshot when changed here.
- */
-/*
- * Keys mirrored into the external snapshot when changed here.
- */
+/* Keys mirrored into the external snapshot when changed here. */
 const SNAP_KEYS = [
   'io_scheduler',
   'wifi_powersave',
@@ -15594,7 +15587,7 @@ const CFG_ITEMS = [
     desc:'End hour of Quiet Night until ASB has learned your own sleep window. A window may cross midnight.' },
   { key:'sustained_temp_mode', type:'seg', def:'smart', stock:'stock', opts:['stock','smart','manual'], name:'Throttling Point',
     desc:'The temperature at which ASB starts holding performance back under long heavy load. The vendor\'s own thermal protection always stays active.\n\n🔋 Battery life / cooler phone: Manual with a lower temperature\n⚡ Performance: Smart\n✋ Not sure: Smart' },
-  /* 53: the governor and the writer need the point above its release temperature (52 as shipped). */
+  // 53: the point must stay above its release temperature (52 as shipped).
   { key:'sustained_temp_enter', type:'range', def:'65', min:53, max:70, step:1, name:'Throttling Temperature',
     desc:'Manual mode only: the CPU temperature at which ASB starts limiting long heavy load. Lower means earlier and cooler but slower; higher means more speed and more heat. The vendor\'s limits stay in force.\n\n🔋 Battery life: 58-60\n⚡ Performance: 68-70\n✋ Not sure: 65' },
   { key:'perf_ceiling_pct', type:'range', def:'100', min:65, max:100, step:5, stock:'100', name:'Performance Ceiling',
@@ -21825,9 +21818,8 @@ function nightChargeParse(raw) {
   });
   return out;
 }
-/* Where the boot pass found this phone's own trip point: "passive_trip_point", or a word that
- * says it found none. Empty = not read, and then nothing is claimed. Without a point Stock has
- * nothing to apply, and the card must not look as if it had. */
+/* Where boot found this phone's own trip point ("passive_trip_point", or a word for none). Empty =
+ * not read: nothing is claimed. Without a point Stock has nothing to apply, and the card says so. */
 let _thermalStockSource = '';
 function thermalStockIdle() { return _thermalStockSource !== '' && _thermalStockSource !== 'passive_trip_point'; }
 function cfgLoadNightCharge(pre) {
@@ -22758,9 +22750,8 @@ function cfgMarkPending(key, val) {
   cfgUpdatePendingBar();
 }
 
-/* A reset, a restore or a configuration file moves many settings at once and past cfgSet():
- * the bar is recounted from the stored values, so it neither misses one nor keeps one that is
- * back at its booted value. Keys with a live route keep their own bookkeeping. */
+/* A reset, a restore or a configuration file goes past cfgSet(): the bar is recounted from the
+ * stored values. Keys with a live route keep their own bookkeeping. */
 function cfgPendingRebuild() {
   Object.keys(_rebootBaseline).forEach(function (k) { cfgMarkPending(k, cfgCurVal(k)); });
 }
@@ -24048,12 +24039,8 @@ function cfgRuleNotice(key, fixed, notes) {
   });
   if (!parts.length) return;
   setTimeout(function() {
-    toast(parts.join('  ·  '), fixed.length ? cfgToastType(key) : 'err');
-    /* toast() hides after 2.2 s; two names and a reason need longer to read. */
-    clearTimeout(_stockRestoreToastTimer);
-    _stockRestoreToastTimer = setTimeout(function() {
-      const t = document.getElementById('toast'); if (t) t.classList.remove('show');
-    }, 4200);
+    /* Two names and a reason need longer than the usual 2.2 s. */
+    toast(parts.join('  ·  '), fixed.length ? cfgToastType(key) : 'err', 4200);
   }, 2300);
 }
 
@@ -24081,8 +24068,7 @@ async function cfgSet(key, val, ctl) {
   const _fix = cfgConflictResolve(key, val, cfgCurVal);
   /* Combined EQ outputs are editing groups, not new DSP routes. The existing atomic writer
    * stores the same band value in every selected independent profile in one transaction. */
-  /* The copies stay out of _fix: that list means "a conflict was settled" and costs a full
-   * audio pass, a notice and a repaint, none of which a grouped slider move is. */
+  /* Not in _fix: a settled conflict costs a full audio pass, a notice and a repaint. */
   const _mirror = [];
   const _eqKey = /^dsp_eq_(speaker|wired|bt)_b([0-2])_([fqg])$/.exec(key);
   if (_eqKey) {
@@ -24099,12 +24085,9 @@ async function cfgSet(key, val, ctl) {
   if (ctl) ctl.classList.add('busy');
   const safeWriter = MD + '/runtime/asb_config_safe.sh';
   const snap = '/data/adb/asb/governor.conf.snapshot';
-  // Moving the sustained-temperature slider also makes its mode manual. The
-  // smart ceiling is a linked safety invariant (`ceiling >= enter`): when an
-  // Ace 5 user moved the slider from the shipped smart ceiling (68) to 70,
-  // writing only `enter` made the staged config invalid before manual mode
-  // could take effect. Publish enter, matching ceiling and mode together, so
-  // the writer validates one coherent policy and snapshots the same triple.
+  // Moving the sustained-temperature slider also makes its mode manual. The smart ceiling is
+  // a linked invariant (`ceiling >= enter`): `enter` alone above it would be refused. Enter,
+  // matching ceiling and mode go together, so the writer validates one coherent policy.
   const cmd = (key === 'sustained_temp_enter')
     ? ('sh ' + shQuote(safeWriter) + ' set-many --snapshot ' + shQuote(snap) + ' ' +
        shQuote(key) + ' ' + shQuote(val) + ' ' +
@@ -24559,8 +24542,7 @@ async function cfgSet(key, val, ctl) {
         if (ctl) ctl.classList.remove('busy');
         return;
       }
-      /* The writer settles who owns the point with the mode (Manual brings the last chosen
-       * number back, Stock and Smart hand it to the profile), so the slider card is told what
+      /* The writer settles who owns the point with the mode, so the slider card is told what
        * was stored instead of keeping the number of the previous mode. */
       if (key === 'sustained_temp_mode') {
         let tr = null;
@@ -24643,19 +24625,10 @@ async function cfgSet(key, val, ctl) {
     } else if (key === 'doze_level') {
       // Applied live: DeviceIdleController watches this key with a ContentObserver, so the
       // new timings are in force from the next idle evaluation - no reboot.
-      //
-      // This started as a standalone `if` above the chain, which ran the script and then
-      // fell through to the generic "reboot to apply" toast. The setting was already
-      // active by then, so that message was simply wrong.
       try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (HAPTIC_KEYS.indexOf(key) >= 0) {
       try { (_slide ? runAsync : run)('sh /data/adb/modules/AutoSystemBoost/runtime/asb_haptics_apply.sh'); } catch(e) {}
-      // Say that it applied, like every other live branch does.
-      //
-      // This one printed only "key = value" - no verdict at all - so the card promised
-      // immediate and the popup confirmed nothing. Not a contradiction, but the one
-      // place a user cannot tell a working setting from a silently ignored one.
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (typeof CAMX_KEYS !== 'undefined' && CAMX_KEYS.indexOf(key) >= 0 && camxLiveRoute()) {
       /* Plan K2: the owner swaps the table now; its verdict arrives as a second toast. */
@@ -24734,9 +24707,8 @@ async function cfgSet(key, val, ctl) {
       }
       toast(cfgToastText(key, val) + T('t_cfg_audio_reboot', ' \u00b7 reboot to apply'), cfgToastType(key));
     } else {
-      /* The card and the toast answer from the same table. A setting that waits for the next
-       * screen-off says that instead: with the page open the screen is on, and nothing has
-       * changed yet. */
+      /* The card and the toast answer from one table. A setting that waits for the next
+       * screen-off says that instead: with the page open nothing has changed yet. */
       const waits = (key === 'net_screen_off_lte' && String(val) === '1') || (key === 'wifi_powersave' && String(val) === 'screen_off');
       const how = applyModeOf(key);
       toast(cfgToastText(key, val) + (waits ? T('t_cfg_screenoff', ' \u00b7 acts while the screen is off')
@@ -24745,13 +24717,8 @@ async function cfgSet(key, val, ctl) {
         : T('t_cfg_saved', ' \u00b7 reboot to apply')), cfgToastType(key));
     }
   } else {
-    /* Show the reason, not just the fact.
-     *
-     * asb_config_safe.sh already explains every refusal on stderr - "sustained_temp_ceiling
-     * must be enter..70", "invalid auto battery thresholds". This threw all of it away and
-     * printed one generic line, so an Ace5 user hit a red toast on the throttle slider with
-     * no way to learn the value conflicted with another key. A message that says only "it
-     * failed" turns a fixable config into a bug report. */
+    /* Show the reason, not just the fact: asb_config_safe.sh explains every refusal on stderr
+     * ("invalid auto battery thresholds"), and "it failed" alone is not something to act on. */
     let _why = '';
     try {
       _why = String((r && (r.stderr || r.stdout)) || '')
