@@ -2657,14 +2657,15 @@ asb_odm_fingerprint() {
   printf '%s' "$_of"
 }
 
-# 0 when a bind of an ASB payload (a file under .../asb/odm_patched) sits on $1 in init's
+# 0 when a bind of an ASB payload (a file under .../asb/odm_patched, or under the payload
+# dir named by $2) sits on $1 in init's
 # namespace (fix146) - the runtime rebind mounts there. A payload the reset above already
 # deleted still matches: mountinfo keeps its path with a "//deleted" suffix.
 asb_odm_bound_by_asb() {
   # The kernel records the resolved path: where /odm is a link to /vendor/odm, the mount
   # point reads /vendor/odm/etc/... while the manifest says /odm/etc/....
   _obr="$(readlink -f "${ASB_ODM_LIVE_PREFIX:-}$1" 2>/dev/null)"; _obr="${_obr#${ASB_ODM_LIVE_PREFIX:-}}"
-  awk -v t="$1" -v r="${_obr:-$1}" '($5 == t || $5 == r) && index($4, "odm_patched") { f = 1 } END { exit !f }' \
+  awk -v t="$1" -v r="${_obr:-$1}" -v p="${2:-odm_patched}" '($5 == t || $5 == r) && index($4, p) { f = 1 } END { exit !f }' \
     "${ASB_ODM_MOUNTINFO:-/proc/1/mountinfo}" 2>/dev/null
 }
 
@@ -2856,6 +2857,34 @@ asb_generate_odm_camera_binds() {
   return 0
 }
 
+# During an update the live LTPO table and feedback list are usually ASB's own bound copies.
+# Such a file says nothing about what the ROM ships: read as stock, a closed feedback list
+# means "nothing to patch" and the payload goes, so the setting is dead from the next boot on.
+#
+# $1 = live path, $2 = ltpo or mmfeed. Returns 0 when the live file is ours, with payload,
+# manifest and "ready" state in place. The manifest and content test covers a mount table that
+# hides ASB's binds; the mount test covers a payload deleted under a bind that is still up,
+# where the live path is the last copy of it.
+asb_keep_bound_patch() {
+  _kb_p="/data/adb/asb/${2}_patched$1"
+  _kb_m="/data/adb/asb/${2}_bind_manifest.txt"
+  if ! { [ -s "$_kb_p" ] && grep -qxF "$1|$_kb_p" "$_kb_m" 2>/dev/null && cmp -s "$1" "$_kb_p" 2>/dev/null; }; then
+    asb_odm_bound_by_asb "$1" "${2}_patched" && [ -s "$1" ] || return 1
+  fi
+  if [ ! -s "$_kb_p" ]; then
+    mkdir -p "$(dirname "$_kb_p")" 2>/dev/null
+    cp -f "$1" "$_kb_p" 2>/dev/null || { rm -f "$_kb_p" 2>/dev/null; return 1; }
+    chmod 0644 "$_kb_p" 2>/dev/null
+    _kb_ctx="$(ls -Zd "$1" 2>/dev/null | awk '{print $1}')"
+    case "$_kb_ctx" in
+      ?*:?*:?*:?*) chcon "$_kb_ctx" "$_kb_p" 2>/dev/null || true ;;
+    esac
+  fi
+  echo "$1|$_kb_p" > "$_kb_m" 2>/dev/null
+  echo 'ready' > "/data/adb/asb/${2}_state" 2>/dev/null
+  return 0
+}
+
 # Force-LTPO patch staging.
 #
 # Borrowed from the standalone "Force ltpo" module, with its two structural mistakes
@@ -2890,6 +2919,8 @@ asb_prepare_ltpo_patch() {
     rm -f /data/adb/asb/ltpo_bind_manifest.txt 2>/dev/null
     return 0
   fi
+
+  asb_keep_bound_patch "$_lt_live" ltpo && return 0
 
   _lt_payload="/data/adb/asb/ltpo_patched${_lt_live}"
   mkdir -p "$(dirname "$_lt_payload")" 2>/dev/null || return 0
@@ -2984,7 +3015,8 @@ asb_prepare_mmfeed_patch() {
     return 0
   fi
   if ! grep -q '<isOpen>[[:space:]]*true[[:space:]]*</isOpen>' "$_mf_live" 2>/dev/null; then
-    # Already closed by the OEM (or an earlier patch): nothing to bind.
+    asb_keep_bound_patch "$_mf_live" mmfeed && return 0
+    # Already closed by the OEM: nothing to bind.
     echo 'already' > /data/adb/asb/mmfeed_state 2>/dev/null
     rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
     rm -f /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null

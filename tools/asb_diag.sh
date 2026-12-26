@@ -1444,7 +1444,22 @@ if [ -f /data/adb/asb/mmfeed_bind_manifest.txt ]; then
     NOTE "toggle is off - nothing should be mounted, and nothing is (correct)"
   fi
 elif [ "$_mf_state" = "already" ]; then
-  NOTE "no manifest: this device's feedback list already ships closed - nothing to patch"
+  # The installer's word is from install time; the live file says whether it still holds.
+  _mf_open=""; _mf_t=""
+  for _mf_d in /my_product /odm /vendor /system_ext /product; do
+    [ -f "$_mf_d/etc/Multimedia_Feedback_List.xml" ] && { _mf_t="$_mf_d/etc/Multimedia_Feedback_List.xml"; break; }
+  done
+  [ -n "$_mf_t" ] && _mf_open="$(_ns_cat "$_mf_t" | grep -m1 '<isOpen>' | tr -d ' \r')"
+  case "$_mf_open" in
+    *true*)
+      if [ "$_mf_off" = "1" ]; then
+        V "MMFEED collector closed (no manifest, state says already)" "false" "$_mf_open"
+        NOTE "  the live list is open and nothing is staged - installing ASB again stages the patch"
+      else
+        NOTE "no manifest: the state says the list ships closed, but the live list is open ($_mf_t)"
+      fi ;;
+    *) NOTE "no manifest: this device's feedback list already ships closed - nothing to patch" ;;
+  esac
 elif [ "$_mf_state" = "unsupported" ]; then
   NOTE "no manifest: no Multimedia_Feedback_List.xml found on this device - the tweak has nothing to bind"
 elif [ "$_mf_state" = "ready" ]; then

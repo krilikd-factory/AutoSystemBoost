@@ -5757,7 +5757,7 @@ printf 'ltpo_force=0\n' > "$TMP/mod/config/governor.conf"
 # tables, with only the state root and live path rewritten to the sandbox ---
 LT_DIR="$TMP/installer"
 mkdir -p "$LT_DIR/asb" "$LT_DIR/live"
-sed -n '/^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL" |
+sed -n '/^asb_odm_bound_by_asb()/,/^}/p; /^asb_keep_bound_patch()/,/^}/p; /^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL" |
   sed "s|/data/adb/asb|$LT_DIR/asb|g; s|/my_product/etc/oplus_vrr_config.json|$LT_DIR/live/oplus_vrr_config.json|" \
   > "$LT_DIR/func.sh"
 lt_patch() { # $1 = fixture table; prints the resulting ltpo_state
@@ -5817,6 +5817,21 @@ cat > "$LT_DIR/case3.json" <<'JSON'
 JSON
 [ "$(lt_patch "$LT_DIR/case3.json")" = 'already' ] || fail 'ideal table not reported as already'
 [ ! -f "$LT_DIR/asb/ltpo_bind_manifest.txt" ] || fail 'ideal table still wrote a manifest'
+
+# An update over the live bind keeps the staged table as it is, and restores a payload that was
+# deleted under the bind.
+LT_LIVE="$LT_DIR/live/oplus_vrr_config.json"; LT_MAN="$LT_DIR/asb/ltpo_bind_manifest.txt"
+lt_again() { ( ui_print() { :; }; . "$LT_DIR/func.sh"; asb_prepare_ltpo_patch >/dev/null ); cat "$LT_DIR/asb/ltpo_state"; }
+export ASB_ODM_MOUNTINFO="$TMP/mountinfo"; : > "$ASB_ODM_MOUNTINFO"
+[ "$(lt_patch "$LT_DIR/case2.json")" = 'ready' ] || fail 'donor-style table was not patched'
+cp "$LT_PAY" "$TMP/pay0"; cp "$LT_MAN" "$TMP/man0"; ln -f "$LT_PAY" "$LT_LIVE"
+[ "$(lt_again)" = 'ready' ] && cmp -s "$LT_PAY" "$TMP/pay0" && cmp -s "$LT_MAN" "$TMP/man0" \
+  || fail 'an update over the live bind changed the staged table'
+rm -f "$LT_LIVE"; cp "$TMP/pay0" "$LT_LIVE"; rm -rf "$LT_DIR/asb/ltpo_patched" "$LT_MAN"
+printf '30 20 254:50 /adb/asb/ltpo_patched%s//deleted %s rw - f2fs /dev/block/dm-50 rw\n' "$LT_LIVE" "$LT_LIVE" > "$ASB_ODM_MOUNTINFO"
+[ "$(lt_again)" = 'ready' ] && cmp -s "$LT_PAY" "$TMP/pay0" && cmp -s "$LT_MAN" "$TMP/man0" \
+  || fail 'the staged table was not restored from the live bind'
+: > "$ASB_ODM_MOUNTINFO"
 
 # No table at all -> "unsupported".
 rm -rf "$LT_DIR/asb"; mkdir -p "$LT_DIR/asb"; rm -f "$LT_DIR/live/oplus_vrr_config.json"
@@ -6864,7 +6879,7 @@ printf 'mmfeed_off=0\n' > "$TMP/mod/config/governor.conf"
 # files, with only the state root and live path rewritten to the sandbox ---
 MF_DIR="$TMP/installer"
 mkdir -p "$MF_DIR/asb" "$MF_DIR/live"
-sed -n '/^asb_prepare_mmfeed_patch()/,/^}/p' "$INSTALL" |
+sed -n '/^asb_odm_bound_by_asb()/,/^}/p; /^asb_keep_bound_patch()/,/^}/p; /^asb_prepare_mmfeed_patch()/,/^}/p' "$INSTALL" |
   sed "s|/data/adb/asb|$MF_DIR/asb|g; s|/my_product/etc/Multimedia_Feedback_List.xml|$MF_DIR/live/Multimedia_Feedback_List.xml|" \
   > "$MF_DIR/func.sh"
 mf_patch() { # $1 = fixture file (or 'MISSING'); prints the resulting mmfeed_state
@@ -6904,6 +6919,33 @@ XML
 
 # No file at all -> "unsupported".
 [ "$(mf_patch MISSING)" = 'unsupported' ] || fail 'missing file not reported unsupported'
+
+# An update over the live bind: the file in front is ASB's own closed copy, not a list that
+# ships closed. Payload, manifest and "ready" stay, whether or not the mount table shows it.
+MF_LIVE="$MF_DIR/live/Multimedia_Feedback_List.xml"; MF_MAN="$MF_DIR/asb/mmfeed_bind_manifest.txt"
+mf_again() { ( ui_print() { :; }; . "$MF_DIR/func.sh"; asb_prepare_mmfeed_patch >/dev/null ); cat "$MF_DIR/asb/mmfeed_state"; }
+export ASB_ODM_MOUNTINFO="$TMP/mountinfo"; : > "$ASB_ODM_MOUNTINFO"
+[ "$(mf_patch "$MF_DIR/caseA.xml")" = 'ready' ] || fail 'open collector not patched'
+cp "$MF_PAY" "$MF_LIVE"; cp "$MF_PAY" "$TMP/pay0"; cp "$MF_MAN" "$TMP/man0"
+[ "$(mf_again)" = 'ready' ] || fail 'an update over the live bind reads as shipped closed'
+cmp -s "$MF_PAY" "$TMP/pay0" && cmp -s "$MF_MAN" "$TMP/man0" || fail 'an update over the live bind changed payload or manifest'
+# The payload was deleted under a bind that is still up: the live path is its last copy.
+rm -rf "$MF_DIR/asb/mmfeed_patched" "$MF_MAN"
+printf '30 20 254:50 /adb/asb/mmfeed_patched%s//deleted %s rw,relatime - f2fs /dev/block/dm-50 rw\n' "$MF_LIVE" "$MF_LIVE" > "$ASB_ODM_MOUNTINFO"
+[ "$(mf_again)" = 'ready' ] || fail 'a bind with its payload gone reads as shipped closed'
+cmp -s "$MF_PAY" "$TMP/pay0" && cmp -s "$MF_MAN" "$TMP/man0" || fail 'payload not restored from the live bind'
+# asbdiag checks the word "already" against the live list instead of repeating it.
+sed -n '/^SEC "0b3\./,/^SEC "0c\./p' "$ROOT/tools/asb_diag.sh" | sed '$d' |
+  sed "s#/data/adb/#$TMP/adb/#g; s#in /my_product /odm #in $TMP/dg /odm #" > "$TMP/dg.sh"
+mkdir -p "$TMP/adb/asb" "$TMP/dg/etc"; echo already > "$TMP/adb/asb/mmfeed_state"; echo mmfeed_off=1 > "$TMP/adb/asb/governor.conf.snapshot"
+dg() { echo "<isOpen>$1</isOpen>" > "$TMP/dg/etc/Multimedia_Feedback_List.xml"
+  sh -c 'SEC() { :; }; NOTE() { echo "NOTE $*"; }; V() { [ "$2" = "$3" ] && echo "OK $1" || echo "FAIL $1"; }; _ns_cat() { cat "$1"; }; . "$1"' x "$TMP/dg.sh" 2>/dev/null; }
+_dg="$(dg true)"; printf '%s\n' "$_dg" | grep '^FAIL MMFEED collector closed' >/dev/null || fail 'asbdiag repeats already for an open list'
+_dg="$(dg false)"; printf '%s\n' "$_dg" | grep '^NOTE no manifest: .*already ships closed' >/dev/null || fail 'asbdiag lost the shipped-closed note'
+# A list that really ships closed, with somebody else's bind on another file only.
+printf '30 20 254:50 /adb/asb/odm_patched%s %s rw - f2fs /dev/block/dm-50 rw\n' "$MF_LIVE" "$MF_LIVE" > "$ASB_ODM_MOUNTINFO"
+[ "$(mf_patch "$MF_DIR/caseB.xml")" = 'already' ] || fail 'a list that ships closed not reported as already'
+[ ! -f "$MF_MAN" ] || fail 'a list that ships closed got a manifest'
 
 echo 'PASS: multimedia-telemetry contract'
 )
@@ -11976,7 +12018,8 @@ _a_safe_state=SAFE_MEDIA_VOLUME_ACTIVE; _a_safe_prop=""
 _a_rs=max; _a_rs_sb=179; _a_vs=stock; _zy_state=rejected
 STUB
     sed -n '/^_bad=""$/,/^# The link, not the launch\./p' "$A"
-  } | sed -e "s#/data/adb/asb/#$T/asb/#g" -e "s#/proc/sys/net/core/rps_sock_flow_entries#$T/rps#g" > "$1"
+  } | sed -e "s#/data/adb/asb/#$T/asb/#g" -e "s#/proc/sys/net/core/rps_sock_flow_entries#$T/rps#g" \
+          -e "s#in /my_product /odm /vendor #in $T/my_product /odm /vendor #" > "$1"
   grep -q '_lc_rows=' "$1" || fail 'matrix block not extracted'
 }
 build "$T/run.sh"
@@ -12061,6 +12104,13 @@ echo already > "$T/asb/mmfeed_state"
 out="$(sh "$T/run.sh")"
 want '✅  System  1/1'
 printf '%s\n' "$out" | grep -q 'mmfeed_off: enabled in WebUI' && fail "an OEM-closed collector reported as not active: $out"
+# The same word with a live list that says closed, and with one that is open after all.
+mkdir -p "$T/my_product/etc"; echo '<isOpen>false</isOpen>' > "$T/my_product/etc/Multimedia_Feedback_List.xml"
+out="$(sh "$T/run.sh")"
+want '✅  System  1/1'
+echo '<isOpen>true</isOpen>' > "$T/my_product/etc/Multimedia_Feedback_List.xml"
+out="$(sh "$T/run.sh")"
+want 'mmfeed_off: enabled in WebUI, not active on the device'
 echo unsupported > "$T/asb/mmfeed_state"
 out="$(sh "$T/run.sh")"
 want 'Not supported on this device: mmfeed_off'
