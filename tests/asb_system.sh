@@ -15126,9 +15126,16 @@ printf '%s\n' "$o" | grep -q 'five-minute pass by helper' && fail "a pass split 
 printf '%s\n' "$o" | grep -q 'sound-route watcher' && fail "a watcher share without its file: $o"
 echo 'since=100 at=7300 ms=9000' > "$T/rw"
 printf 'passes=10 since=100 at=7300\ncpu|first|2000\ncpu|second|8000\ncpu|none|0\n' > "$T/hk"
-o="$(ASB_HK_FILE="$T/hk" ASB_RW_FILE="$T/rw" each rmc.sh)"
+echo 'since=3600 touches=300 writes=900 holds=7' > "$T/lt"
+o="$(ASB_HK_FILE="$T/hk" ASB_RW_FILE="$T/rw" ASB_LTPO_STATS="$T/lt" each rmc.sh)"
+printf '%s\n' "$o" | grep -q 'LTPO touch watcher: 300 touches after a pause, 900 rate writes, 7 looks held by the camera or a game in 1.0 h (300 touches an hour)$' || fail "use of the touch watcher: $o"
 printf '%s\n' "$o" | grep -q 'ASB CPU, sound-route watcher (ms/h incl. children): 4500 (over 2.0 h)$' || fail "share of the sound-route watcher: $o"
 printf '%s\n' "$o" | grep -q 'ASB CPU, five-minute pass by helper (ms/h incl. children): total=5000 second=4000 first=1000 none=0 (10 passes in 2.0 h, 1000 ms each)$' || fail "five-minute pass by helper: $o"
+# The touch controller's wait runs in ASB's own binary and stays for hours: its CPU is the controller's.
+sed -i 's/"4400 1 sh [^"]*"/"4400 4300 asb --touch-wait serve \/dev\/input\/event5 \/data\/adb\/asb\/x.stop"/; s/asb_ltpo_video.sh watch/asb_ltpo_touch.sh/' "$T/rmc.sh"
+echo '4400 (asb) S 1 4400 4400 0 -1 4194560 10 0 0 0 40 10 0 0 20 0 1 0 0 1000 50' > "$T/proc/4400/stat"
+_cl="$(each rmc.sh | grep 'ASB CPU per script')"
+printf '%s\n' "$_cl" | grep -q ' asb_ltpo_touch.sh=500\( \|$\)' && printf '%s\n' "$_cl" | grep -q ' governor=1500\( \|$\)' || fail "CPU per script: the touch wait is not the controller's: $_cl"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
 )
 

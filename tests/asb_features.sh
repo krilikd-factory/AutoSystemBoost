@@ -13957,7 +13957,9 @@ t_ltpo_touch_native_wait_runtime() (
 # The REAL command over a FIFO, alone and under the REAL controller: a gesture of any length is one
 # process (two getevents a second before), the silence counts from the last report, a touch in the
 # decay goes back to the top at once, Smart's changed ceiling is taken up inside a gesture, the stop
-# file and a lost device end it, and a binary without the command keeps the old window.
+# file and a lost device end it, and a binary without the command keeps the old window. The
+# controller asks one process that stays for all of its waits (serve); with a build that has the
+# single waits only it goes on with those.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 W="$ROOT/runtime/asb_ltpo_touch.sh"
@@ -13971,6 +13973,7 @@ cat > "$T/tw.c" <<X
 #include "$ROOT/src/asb_touchwait.h"
 int main(int c, char **v) {
     FILE *f = fopen("$T/calls", "a"); if (f) { for (int i = 2; i < c && i < 5; i++) if (i != 3) fprintf(f, "%s ", v[i]); fputc('\n', f); fclose(f); }
+    if (c >= 3 && getenv("TW_OLD") && strstr(v[2], "serve")) return 2;
     return c >= 3 && !strcmp(v[1], "--touch-wait") ? asb_touchwait_cli(c - 2, v + 2) : 9;
 }
 X
@@ -13987,6 +13990,24 @@ rc event "$T/event0" 1 "$T/stop"; [ "$RC" = 1 ] && [ "$MS" -ge 950 ] || fail "no
 ( sleep 0.2; echo y > "$T/watch"; echo x >&5 ) & rc quiet "$T/event0" 5 "$T/stop" "$T/watch"; [ "$RC" = 0 ] && [ "$MS" -lt 3000 ] || fail "a changed ceiling file: rc=$RC after $MS ms"
 : > "$T/stop"; rc quiet "$T/event0" 5 "$T/stop"; [ "$RC" = 3 ] || fail "the stop file: rc=$RC"; rm -f "$T/stop"
 rc event "$T/none" 1 "$T/stop"; [ "$RC" = 2 ] || fail "a missing device: rc=$RC"
+# serve: the same answers on its stdout, with what the governor's state file says; it ends with its stdin
+[ "$("$B" --touch-wait probe-serve)" = touchserve1 ] || fail 'no probe answer for serve'
+srv() { printf '%s\n' "$@" | "$B" --touch-wait serve "$DV" "$T/stop" "$T/watch" "$T/rst" | tr '\n' ' '; }
+hold() { printf '%s\n' "$@" > "$T/rst"; }
+DV="$T/event0"; rm -f "$T/rst"
+ask() { { echo "$1"; sleep 1.5; } | "$B" --touch-wait serve "$DV" "$T/stop" "$T/watch" "$T/rst"; }
+[ "$(ask 'event 1')" = 1 ] || fail 'serve: time over without a state file'
+hold screen=1 camera_hold=0 state=IDLE; [ "$(ask 'event 1')" = 1 ] || fail 'serve: nothing holds the rate'
+hold screen=1 camera_hold=1; [ "$(ask 'event 1')" = 1h ] || fail 'serve: the camera hold'
+hold state=GAMING camera_stream=1; [ "$(ask 'quiet 1')" = 1hc ] || fail 'serve: a game and a camera stream'
+hold state=GAMING_X xcamera_hold=1; [ "$(ask 'quiet 1')" = 1 ] || fail 'serve: a longer value taken for the hold'
+echo x >&5; [ "$(ask 'event 1')" = 0 ] || fail 'serve: a touch between two waits was lost'
+[ "$(ask nonsense)" = 2 ] && [ "$(ask 'quiet 0')" = 2 ] || fail 'serve: a question it does not know'
+: > "$T/stop"; [ "$(ask 'event 1')" = 3 ] || fail 'serve: the stop file'; rm -f "$T/stop"
+DV="$T/none"; [ "$(ask 'event 1')" = 2 ] || fail 'serve: a missing device'
+DV="$T/event0"; _a="$(ms)"; { echo 'event 0'; sleep 0.5; } | "$B" --touch-wait serve "$DV" "$T/stop" "$T/watch" "$T/rst" >/dev/null
+[ $(( $(ms) - _a )) -lt 3000 ] || fail 'serve: it stayed after its controller was gone'
+rm -f "$T/rst" "$T/watch"
 # the controller
 cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
 printf 'ltpo_force=1\nltpo_idle_speed=fast\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
@@ -13998,13 +14019,17 @@ if [ "$1" = get ]; then cat "$ASB_TEST_CURRENT" 2>/dev/null || echo null; exit 0
 if [ "$1" = put ]; then printf '%s\n' "$4" > "$ASB_TEST_CURRENT"; printf '%s\n' "$4" >> "$ASB_TEST_WRITES"; fi
 X
 chmod +x "$T/bin/"*
-for shl in sh bash mksh; do
+_g="$(command -v grep)"; printf '#!/bin/sh\necho x >> "%s/greps"\nexec %s "$@"\n' "$T" "$_g" > "$T/bin/grep"; chmod +x "$T/bin/grep"
+for shl in sh bash mksh "sh old" "mksh old"; do
+  _old=""; case "$shl" in *old) _old=1 ;; esac; shl="${shl% old}"
   command -v "$shl" >/dev/null 2>&1 || continue
   rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/current"; : > "$T/writes"; : > "$T/spawns"; : > "$T/calls"; rm -f "$T/choice"
-  ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+  env ${_old:+TW_OLD=1} ASB_LTPO_STATS="$T/stats" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
     ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" "$shl" "$W" & P=$!
   _i=0; while [ "$_i" -lt 30 ]; do echo x >&5; sleep 0.1; _i=$((_i + 1)); done
-  [ "$(grep -c '^quiet' "$T/calls")" = 1 ] && [ ! -s "$T/spawns" ] || { kill $P; fail "$shl: a 3 s gesture started more than one wait: $(cat "$T/calls" "$T/spawns")"; }
+  if [ -n "$_old" ]; then _want="$(grep -c '^quiet' "$T/calls")"; else _want="$(grep -c '^serve' "$T/calls")"; [ "$(grep -c '^quiet\|^event' "$T/calls")" = 0 ] || _want=0; fi
+  : > "$T/greps"
+  [ "$_want" = 1 ] && [ ! -s "$T/spawns" ] || { kill $P; fail "$shl: a 3 s gesture started more than one wait: $(cat "$T/calls" "$T/spawns")"; }
   [ "$(cat "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: writes during the gesture: $(cat "$T/writes")"; }
   sleep 1.6; [ "$(tail -n 1 "$T/writes")" = 120.0 ] || { kill $P; fail "$shl: no first step down after the lift: $(cat "$T/writes")"; }
   echo x >&5; sleep 0.3; [ "$(tail -n 1 "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: a touch in the decay did not go back to the top"; }
@@ -14012,17 +14037,26 @@ for shl in sh bash mksh; do
   printf 'cap=90\n' > "$T/choice"; sleep 0.7   # a new ceiling while idle is not a touch
   [ "$(tail -n 1 "$T/writes")" = 60.0 ] || { kill $P; fail "$shl: Smart's file lifted an idle panel"; }
   _n="$(wc -l < "$T/calls")"; sleep 1.2; [ "$(wc -l < "$T/calls")" = "$_n" ] || { kill $P; fail "$shl: the idle wait starts processes"; }
-  kill -TERM $P; wait $P 2>/dev/null || true
-  [ ! -e "$T/state/ltpo_touch.pid" ] && [ ! -e "$T/state/ltpo_touch.nap" ] || fail "$shl: cleanup"
+  # Two taps and the pauses after them, no process but the rate writes; the counts for asbdiag.
+  if [ -z "$_old" ]; then
+    [ "$(wc -l < "$T/calls")" = 2 ] && [ ! -s "$T/greps" ] || { kill $P; fail "$shl: processes besides the rate writes: $(cat "$T/calls" "$T/greps")"; }
+    grep -qE '^since=[0-9]+ touches=1 writes=[45] holds=0$' "$T/stats" || { kill $P; fail "$shl: counts: $(cat "$T/stats" 2>&1)"; }
+  fi
+  _t="$(ms)"; kill -TERM $P; wait $P 2>/dev/null || true
+  [ $(( $(ms) - _t )) -lt 3000 ] || fail "$shl: the controller did not stop when asked"
+  [ ! -e "$T/state/ltpo_touch.pid" ] && [ ! -e "$T/state/ltpo_touch.nap" ] && [ ! -e "$T/state/ltpo_touch.ask" ] && [ ! -e "$T/state/ltpo_touch.answer" ] && [ ! -e "$T/stats" ] || fail "$shl: cleanup"
   pgrep -f "$T/mod/bin/asb --touch-wait" >/dev/null 2>&1 && fail "$shl: a wait survived the controller" || true
 done
 # the camera keeps the top rate without a new process every second
+for _old in "" 1; do
 printf 'camera_hold=1\n' > "$T/rstate"; rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/writes"; : > "$T/calls"
-ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+env ${_old:+TW_OLD=1} ASB_LTPO_STATS="$T/stats" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
   ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$W" & P=$!
 sleep 3.5; kill -TERM $P; wait $P 2>/dev/null || true
-[ "$(cat "$T/writes")" = 165.0 ] && [ "$(grep -c '^quiet\|^event' "$T/calls")" = 2 ] || fail "camera hold: $(cat "$T/writes" "$T/calls")"
-echo 'PASS LTPO native wait: one process per gesture, silence from the last report, instant return to the top, idle without processes, stop file, lost device and camera hold'
+_want=0; [ -z "$_old" ] || _want=2
+[ "$(cat "$T/writes")" = 165.0 ] && [ "$(grep -c '^quiet\|^event' "$T/calls")" = "$_want" ] || fail "camera hold: $(cat "$T/writes" "$T/calls")"
+done
+echo 'PASS LTPO native wait: one process for every wait (one per gesture with a build without serve), silence from the last report, instant return to the top, idle without processes, stop file, lost device and camera hold'
 )
 
 t_ltpo_touch_smart_ceiling_runtime() (

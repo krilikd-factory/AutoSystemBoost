@@ -2317,10 +2317,12 @@ while [ "${_asb_p:-0}" -gt 1 ] && [ "$_asb_i" -lt 8 ]; do
   _asb_p="$(sed 's/.*) //' "/proc/$_asb_p/stat" 2>/dev/null | cut -d' ' -f2)"
 done
 _asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v anc="$_asb_anc" -v gov="${_gov_pid:-x}" 'NR > 1 && $1 != me && $2 != me && !index(anc, " " $1 " ") && $3 !~ /(^|\/)(awk|ps)$/ &&
-    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach|asb_btcodec/) && !/asb_diag|asbdiag/ {
+    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach|asb_btcodec| --touch-wait /) && !/asb_diag|asbdiag/ {
   n = "";
   # V67: the resident codec helper (app_process --nice-name=asb_btcodec) counts too.
   for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/ || $i ~ /^asb_btcodec$/) { n = $i; break }
+  # The LTPO touch controller waits in ASB'"'"'s binary: the controller'"'"'s cost, not the governor'"'"'s.
+  if (n == "" && / --touch-wait /) n = "asb_ltpo_touch.sh";
   if (n == "") n = ($1 == gov || $3 ~ /\/asb$/) ? "governor" : $3;
   sub(/.*\//, "", n); print $1, n }')"
 if [ -n "$_asb_mem" ]; then
@@ -2377,6 +2379,10 @@ if [ -n "$_asb_mem" ]; then
   _rwc="$(awk '{ for (i = 1; i <= NF; i++) { split($i, q, "="); v[q[1]] = q[2] + 0 }; h = (v["at"] - v["since"]) / 3600
       if (h > 0) printf "%d (over %.1f h)", v["ms"] / h + 0.5, h; exit }' "${ASB_RW_FILE:-/dev/.asb/route_watch_cpu}" 2>/dev/null)"
   [ -n "$_rwc" ] && NOTE "ASB CPU, sound-route watcher (ms/h incl. children): $_rwc"
+  # How much use the figure of asb_ltpo_touch.sh stands for.
+  _ltw="$(awk -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '{ for (i = 1; i <= NF; i++) { split($i, q, "="); v[q[1]] = q[2] + 0 }; h = (up - v["since"]) / 3600
+      if (h > 0.02) printf "%d touches after a pause, %d rate writes, %d looks held by the camera or a game in %.1f h (%d touches an hour)", v["touches"], v["writes"], v["holds"], h, v["touches"] / h + 0.5; exit }' "${ASB_LTPO_STATS:-/dev/.asb/ltpo_touch_stats}" 2>/dev/null)"
+  [ -n "$_ltw" ] && NOTE "LTPO touch watcher: $_ltw"
 else
   NOTE "ASB resident memory: no resident ASB process found"
 fi

@@ -194,6 +194,10 @@ This is **not** JSON despite logkit's `lk_status_json()` parsing it. Each line i
 - `/dev/.asb/route_watch_cpu` - CPU of service.sh's sound-route watcher, rewritten once a minute
   while the AUDIO feature is installed: `since=<uptime s> at=<uptime s> ms=<n>` (user + system time
   of the loop's shell and of the processes it started). asbdiag prints it as ms per hour.
+- `/dev/.asb/ltpo_touch_stats` - what the LTPO touch watcher did since it started, rewritten when
+  the panel reaches its idle rate: `since=<uptime s> touches=<n> writes=<n> holds=<n>` (touches
+  after a pause, refresh-rate writes, looks at which the camera or a game held the rate). Removed
+  when the watcher ends. asbdiag prints it with the hours it covers.
 - `/dev/.asb/shell_cpu_caps` (fix182) — written by service.sh `apply_cpufreq_caps` with mv:
   `profile=`, `screen_on=` (the rung used), `ts=`, then `policyN=kHz` per policy written (the
   request, or the read-back when the kernel rounded it up). The governor trusts it only for

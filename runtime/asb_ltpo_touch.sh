@@ -17,6 +17,13 @@ HEARTBEAT="$STATE_DIR/ltpo_touch.heartbeat"
 MODES_FILE="$STATE_DIR/ltpo_touch.modes"
 CHOICE="${ASB_LTPO_CHOICE:-/dev/.asb/smart_refresh_choice}"
 MANUAL="${ASB_LTPO_MANUAL:-/dev/.asb/smart_refresh_manual}"
+# What the watcher did, for asbdiag: touches after a pause, rates written, looks held by the camera
+# or a game. Its CPU is shown per hour, and nothing told how much use that hour held.
+STATS="${ASB_LTPO_STATS:-/dev/.asb/ltpo_touch_stats}"
+TOUCHES=0
+WRITES=0
+HOLDS=0
+STARTED=""
 ACT=0
 LASTW=""
 CAPON=0
@@ -47,6 +54,7 @@ _get() { command -v asb_set_get >/dev/null 2>&1 && asb_set_get system "$1" || se
 # V67-test6: `settings` is a shell script around `cmd settings`; where `cmd` answers it is called
 # directly - one process per write instead of a shell and its child.
 _put() {
+  WRITES=$((WRITES + 1))
   if [ "$SETFAST" = 2 ]; then cmd settings put system "$1" "$2" >/dev/null 2>&1; return; fi
   if [ "$SETFAST" = 1 ]; then command settings put system "$1" "$2" >/dev/null 2>&1; return; fi
   command -v asb_set_put >/dev/null 2>&1 && asb_set_put system "$1" "$2" || settings put system "$1" "$2" >/dev/null 2>&1
@@ -137,6 +145,45 @@ _native_wait() {
   wait "$CHILD" 2>/dev/null; _nw=$?
   CHILD=""
   case "$_nw" in 0) return 0 ;; 1|3) return 1 ;; *) return 2 ;; esac
+}
+# The same waits asked of one process that stays (asb --touch-wait serve): the question goes down
+# its stdin and the answer is read with the shell's own read. A tap and the pause after it started
+# three waits and two greps on the governor's state; now it starts only the rate writes. The two
+# FIFOs lose their names once both ends are open, and the process ends with this shell. A build
+# without it keeps the wait above. The answers of _wait_event; FLAGS holds what the state file
+# said when the time was over (h = camera or a game holds the rate, c = a camera stream is open).
+FLAGS=""
+_serve_init() {
+  [ "$(timeout 5 "$TW" --touch-wait probe-serve 2>/dev/null)" = touchserve1 ] || return 1
+  _sq="$STATE_DIR/ltpo_touch.ask"; _sr="$STATE_DIR/ltpo_touch.answer"
+  rm -f "$_sq" "$_sr" 2>/dev/null
+  mkfifo "$_sq" "$_sr" 2>/dev/null || { rm -f "$_sq" "$_sr" 2>/dev/null; return 1; }
+  exec 3<>"$_sq"
+  "$TW" --touch-wait serve "$DEV" "$STOPFILE" "$CHOICE" "$RSTATE" < "$_sq" > "$_sr" 2>/dev/null 3>&- &
+  CHILD=$!
+  exec 4<"$_sr"
+  rm -f "$_sq" "$_sr" 2>/dev/null
+  NAP=serve
+}
+_serve_wait() {
+  FLAGS=""; _st=0
+  echo "$1 $2" >&3
+  while :; do
+    _sa=""; read -r _sa <&4 2>/dev/null
+    [ -z "$_sa" ] || break
+    # Nothing read: a signal cut the read short, or the process is gone (then every read is empty).
+    _st=$((_st + 1)); [ "$_st" -lt 5 ] || return 2
+  done
+  case "$_sa" in 0) return 0 ;; 1*|3) FLAGS="${_sa#?}"; return 1 ;; *) return 2 ;; esac
+}
+_native() { if [ "$NAP" = serve ]; then _serve_wait "$1" "$2"; else _native_wait "$1" "$2"; fi; }
+# Camera and games can animate without touch: 0 = one of them holds the rate.
+_held() {
+  if [ "$NAP" = serve ]; then case "$FLAGS" in *h*) return 0 ;; esac; return 1; fi
+  grep -Eq '^camera_hold=1$|^state=GAMING$' "$RSTATE" 2>/dev/null
+}
+_stats() {
+  { echo "since=$STARTED touches=$TOUCHES writes=$WRITES holds=$HOLDS"; } 2>/dev/null > "$STATS"
 }
 # V67: the active state without a process per look. One getevent stays parked on the panel and
 # a 0.5 s look is a read timeout on our own FIFO (a shell builtin), so a continuous touch costs
@@ -268,6 +315,7 @@ CAMFLOOR=""
 _cam_floor() {
   _cf="$1"
   [ "$1" -lt 60 ] 2>/dev/null && [ "$CAMFLOOR" -gt "$1" ] 2>/dev/null || return 0
+  if [ "${NAP:-}" = serve ]; then case "$FLAGS" in *c*) _cf="$CAMFLOOR" ;; esac; return 0; fi
   grep -q '^camera_stream=1$' "$RSTATE" 2>/dev/null && _cf="$CAMFLOOR"
   return 0
 }
@@ -294,7 +342,7 @@ _cleanup() {
   _clean_rc="${1:-0}"
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true
   _sf_release
-  rm -f "$PIDFILE" "$STOPFILE" "$HEARTBEAT" "$MODES_FILE" "$NAPFIFO" 2>/dev/null
+  rm -f "$PIDFILE" "$STOPFILE" "$HEARTBEAT" "$MODES_FILE" "$NAPFIFO" "$STATS" 2>/dev/null
   exit "$_clean_rc"
 }
 trap _cleanup TERM INT HUP
@@ -357,19 +405,21 @@ _sf_probe="$(command settings get system peak_refresh_rate 2>/dev/null)"
 case "$_sf_probe" in *'Failure calling service'*|*'Exception occurred'*|*'Error:'*|*"Can't find service"*) ;; *) [ -n "$_sf_probe" ] && SETFAST=1 ;; esac
 if [ "$SETFAST" = 1 ] && command -v cmd >/dev/null 2>&1 && \
    [ "$(cmd settings get system peak_refresh_rate 2>/dev/null)" = "$_sf_probe" ]; then SETFAST=2; fi
-if [ -x "$TW" ] && [ "$(timeout 5 "$TW" --touch-wait probe 2>/dev/null)" = touchwait1 ]; then NAP=native
+{ read -r STARTED _sx < /proc/uptime; } 2>/dev/null; STARTED="${STARTED%%.*}"
+if [ -x "$TW" ] && _serve_init; then :
+elif [ -x "$TW" ] && [ "$(timeout 5 "$TW" --touch-wait probe 2>/dev/null)" = touchwait1 ]; then NAP=native
 else _nap_init || NAP=""; fi
 state=active
 step=0
 HOLD=0
 _active
 while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
-  if [ "$NAP" = native ]; then
+  if [ "$NAP" = serve ] || [ "$NAP" = native ]; then
     case "$state" in
       # held up by the camera or a game: the next touch, or another look in ten seconds
-      active) if [ "$HOLD" = 1 ]; then _native_wait event 10; else _native_wait quiet "$TIMEOUT"; fi ;;
-      settling) _native_wait event "$STEP_TIMEOUT" ;;
-      *) _native_wait event 0 ;;
+      active) if [ "$HOLD" = 1 ]; then _native event 10; else _native quiet "$TIMEOUT"; fi ;;
+      settling) _native event "$STEP_TIMEOUT" ;;
+      *) _native event 0 ;;
     esac
     _event_rc=$?
     HOLD=0
@@ -392,18 +442,19 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
       # L12: a finger still on the glass changes nothing once active is written. Re-running
       # _active cost a lock, a Settings read and an unlock every 200 ms of a scroll.
       _was="$state"
+      [ "$_was" = active ] || TOUCHES=$((TOUCHES + 1))
       state=active
       step=0
       _cap_read
       [ "$_was" = active ] && [ "$LASTW" = "$ACT.0" ] || _active
       # Consume a complete gesture at a bounded rate; this is an event wait, not a timer.
       # (The FIFO window already paces itself.)
-      case "$NAP" in read|native) ;; *) sleep "$SLEEP_STEP" ;; esac
+      case "$NAP" in read|native|serve) ;; *) sleep "$SLEEP_STEP" ;; esac
       ;;
     1)
-      # Camera and games can animate without touch. The governor state is read only at
-      # this transition, never in a polling loop.
-      if grep -Eq '^camera_hold=1$|^state=GAMING$' "$RSTATE" 2>/dev/null; then
+      # The governor state is read only at this transition, never in a polling loop.
+      if _held; then
+        HOLDS=$((HOLDS + 1))
         if [ "$state" = settling ]; then state=active; step=0; _active; fi
         HOLD=1
         continue
@@ -419,6 +470,7 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
       else
         state=idle
         _idle_rate "$_cf"
+        _stats
       fi
       ;;
     *)
