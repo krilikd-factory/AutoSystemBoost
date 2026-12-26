@@ -9,7 +9,8 @@ Three projects x three places, PNG:
   <project>-telegram.png                  1600x900, for a group post: the name on top, the emblem in
                                           the middle, the features on both sides
 Same scene, palette and lettering as the project covers. Text says only what the READMEs say; no
-version numbers. Forum pictures carry no links (forum rules differ); the Telegram one names the group.
+version numbers. These stills exist for the three projects that are posted on the forums and in the
+group; the Social preview of a GitHub repository (1280x640) is built by build_github_social.py. Forum pictures carry no links (forum rules differ); the Telegram one names the group.
 Needs Pillow, node with playwright (Chromium), the Inter Display and Noto Color Emoji fonts.
 """
 import base64

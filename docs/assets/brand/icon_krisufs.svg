@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="72%">
+      <stop offset="0" stop-color="#0f4a38"/><stop offset=".6" stop-color="#072a20"/><stop offset="1" stop-color="#03130e"/>
+    </radialGradient>
+    <linearGradient id="badge" x1="60" y1="46" x2="196" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4af0bf"/><stop offset=".5" stop-color="#17c796"/><stop offset="1" stop-color="#0a7f60"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffefb8"/><stop offset=".5" stop-color="#e7bf6a"/><stop offset="1" stop-color="#b9862f"/>
+    </linearGradient>
+    <radialGradient id="iris" cx="50%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#fff2c4"/><stop offset=".55" stop-color="#e4bf69"/><stop offset="1" stop-color="#b9862f"/>
+    </radialGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#19e6a8" stop-opacity=".55"/><stop offset="1" stop-color="#19e6a8" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="drop" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#021a12" flood-opacity=".55"/>
+    </filter>
+  </defs>
+
+  <rect width="256" height="256" fill="url(#bg)"/>
+  <g stroke="#1fe6ab" stroke-opacity=".14" stroke-width="2" fill="none">
+    <path d="M0 64 C60 64 60 104 128 104 S196 64 256 64"/>
+    <path d="M0 192 C60 192 60 152 128 152 S196 192 256 192"/>
+  </g>
+  <circle cx="128" cy="128" r="94" fill="url(#halo)" filter="url(#soft)"/>
+
+  <!-- hexagon badge (emerald, gold rim, top gloss) -->
+  <g filter="url(#drop)">
+    <path d="M128 44 L202 86 L202 170 L128 212 L54 170 L54 86 Z" fill="url(#badge)"/>
+  </g>
+  <path d="M128 44 L202 86 L202 170 L128 212 L54 170 L54 86 Z" fill="none" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M128 50 L196 89 L196 118 L60 118 L60 89 Z" fill="url(#gloss)"/>
+
+  <!-- providence frame: dark-backed gold edges (so it reads on the emerald) + rays -->
+  <g fill="none" stroke-linejoin="round" filter="url(#drop)">
+    <path d="M128 66 L182 172 H74 Z" stroke="#042a1f" stroke-width="10" stroke-opacity=".55"/>
+    <path d="M128 66 L182 172 H74 Z" stroke="url(#gold)" stroke-width="5.5"/>
+    <path d="M128 82 L170 164 H86 Z" stroke="#fff3cf" stroke-width="1.6" stroke-opacity=".55"/>
+  </g>
+  <g stroke="url(#gold)" stroke-width="4.5" stroke-linecap="round">
+    <path d="M128 58 V48 M154 64 L161 56 M102 64 L95 56"/>
+  </g>
+
+  <!-- dimensional all-seeing eye -->
+  <g filter="url(#drop)">
+    <path d="M80 140 C104 108 152 108 176 140 C152 172 104 172 80 140 Z" fill="#04201a" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="128" cy="140" r="21" fill="url(#iris)"/>
+    <circle cx="128" cy="140" r="9.5" fill="#04201a"/>
+    <circle cx="133" cy="133" r="4" fill="#ffffff" opacity=".92"/>
+  </g>
+  <!-- lid sheen -->
+  <path d="M86 138 C106 116 150 116 170 138 C150 128 106 128 86 138 Z" fill="#ffffff" opacity=".16"/>
+</svg>

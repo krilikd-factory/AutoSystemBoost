@@ -26,9 +26,11 @@ Fixes go into the next test build and the next release; older releases are not p
 **What happens next.** You get an answer as soon as the report is read. A confirmed problem is
 fixed first, then described in the release notes, with credit if you want it.
 
-KriZygisk and the KRILIKD Kernel have their own Security tabs:
+The other KRILIKD projects have their own Security tabs:
+[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
+[KriSUFS](https://github.com/krilikd-factory/KriSUFS/security) ·
 [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) ·
-[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security).
+[KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security).
 
 ## 🇷🇺 Русский
 
@@ -54,6 +56,8 @@ AutoSystemBoost работает на телефоне с правами root. �
 **Что дальше.** Ответ придёт, как только отчёт прочитан. Подтверждённая проблема сначала
 исправляется, потом описывается в заметках к выпуску — с упоминанием автора, если он этого хочет.
 
-У KriZygisk и ядра KRILIKD свои вкладки Security:
+У остальных проектов KRILIKD свои вкладки Security:
+[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
+[KriSUFS](https://github.com/krilikd-factory/KriSUFS/security) ·
 [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) ·
-[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security).
+[KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security).

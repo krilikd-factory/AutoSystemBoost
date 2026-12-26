@@ -8,9 +8,9 @@
 | 🔒 **Vulnerability** | Privately, as [SECURITY.md](SECURITY.md) says. | Приватно, как сказано в [SECURITY.md](SECURITY.md#-русский). |
 
 What happens to a log, and how to have it deleted sooner: [log privacy](../docs/LOG_PRIVACY.md).
-Open bugs of all three projects: `/bugs` in the bot. When an issue that cites your log number is
+Open bugs of KRILIKD Kernel, KriZygisk and ASB: `/bugs` in the bot. When an issue that cites your log number is
 closed, the bot says so in the group.
 
 Что происходит с логом и как удалить его раньше: [приватность логов](../docs/LOG_PRIVACY.md#-русский).
-Открытые ошибки всех трёх проектов — `/bugs` в боте. Когда задачу с номером вашего лога закроют,
+Открытые ошибки KRILIKD Kernel, KriZygisk и ASB — `/bugs` в боте. Когда задачу с номером вашего лога закроют,
 бот напишет об этом в группе.

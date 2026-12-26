@@ -5,9 +5,10 @@ block, because a release is often opened by a direct link, past the README. Past
 at the end of the GitHub release notes and fill in the two versions that were tested together
 with this release (leave the line out if nothing was tested together).
 
-План C5: каждый релиз трёх проектов заканчивается одним и тем же блоком — релиз часто открывают
-по прямой ссылке, минуя README. Вставьте блок ниже в конец заметок к релизу на GitHub и впишите две
-версии, проверенные вместе с этим релизом (если вместе ничего не проверялось, строку уберите).
+План C5: каждый релиз AutoSystemBoost, KriZygisk и ядра KRILIKD заканчивается одним и тем же
+блоком — релиз часто открывают по прямой ссылке, минуя README. Вставьте блок ниже в конец заметок
+к релизу на GitHub и впишите две версии, проверенные вместе с этим релизом (если вместе ничего не
+проверялось, строку уберите).
 
 ```markdown
 ---

@@ -6,24 +6,36 @@ usage: python3 build_medals.py            (run from this directory) -> medals.sv
 
 One SVG, shown on GitHub through <img>: no scripts, no external files or fonts. The motion is
 SMIL inside the SVG (a gold shine sweeping each disc, slowly turning rays, the eye's pulse),
-staggered so the medals never flash at once. Each medal names a real project.
+staggered so the medals never flash at once. Each medal names a real project: the founder's
+medal, one for each of the five projects in the order of the layers (projects.py), and the
+reference device. Two rows, four and three. The medals of KRINTEGRITY and KriSUFS carry the
+modules' own marks (icon_<key>.svg), placed as drawn.
 """
 import math
+import os
 
-W, H = 1400, 420
+from projects import HERE, module_mark
+
+W, H = 1400, 800
+ROW = 380        # from one row of medals to the next
 SERIF = "'Cinzel', 'Trajan Pro', 'Times New Roman', Georgia, serif"
 R = 88           # disc radius
-CY = 196         # disc centre
+CY = 196         # disc centre of the first row
 
 MEDALS = [
     # (key, emblem, motto on the ring, title, subtitle)
     ("arch", "compass", "ORDO AB CHAO", "GRAND ARCHITECT", "Founder · KRILIKD Factory"),
     ("eye", "eye", "LUX E TENEBRIS", "ALL-SEEING KERNEL", "KRILIKD Kernel · OnePlus 15"),
+    ("ward", "krisufs", "VIDET · NON VIDETUR", "THE WARDED EYE", "KriSUFS · SUSFS root hiding"),
     ("pill", "pillars", "AUDI · VIDE · TACE", "KEEPER OF THE PILLARS", "KriZygisk · every root manager"),
+    ("key", "krintegrity", "CLAVIS AUREA", "KEEPER OF THE KEY", "KRINTEGRITY · Play Integrity"),
     ("star", "star", "FIAT LUX", "MASTER OF LIGHT", "AutoSystemBoost · Smart"),
     ("lodge", "lodge", "SAPIENTIA · VIS · DECOR", "ONEPLUS LODGE", "OnePlus 15 · reference device"),
 ]
 N = len(MEDALS)
+FIRST = 4        # medals in the first row; the rest sit in the second, under the gaps of the first
+POS = ([(W / (2 * FIRST) + i * W / FIRST, CY) for i in range(FIRST)]
+       + [(W / 2 + (i - (N - FIRST - 1) / 2) * W / FIRST, CY + ROW) for i in range(N - FIRST)])
 
 
 def f(x):
@@ -53,6 +65,13 @@ def dentils(cx, cy, r, n):
 def emblem(kind, cx, cy, i):
     gs = 'stroke="url(#gold)" stroke-linecap="round" stroke-linejoin="round"'
     g = 'fill="none" ' + gs
+    if kind in ("krisufs", "krintegrity"):
+        # the module's own mark, as drawn: the emerald hexagon with the gold rim on the medal's field
+        size = 148
+        return (f'<svg x="{f(cx - size / 2)}" y="{f(cy - size / 2)}" width="{size}" height="{size}" viewBox="0 0 256 256">'
+                f'{module_mark(os.path.join(HERE, f"icon_{kind}.svg"), kind[:4] + "-")}</svg>'
+                f'<circle cx="{f(cx)}" cy="{f(cy)}" r="44" fill="url(#eyeglow)" opacity="0">'
+                f'<animate attributeName="opacity" values="0;.45;0" dur="6s" begin="{i * 1.1}s" repeatCount="indefinite"/></circle>')
     if kind == "compass":
         top = cy - 50
         return (
@@ -138,10 +157,11 @@ def emblem(kind, cx, cy, i):
 
 def medal(i, m):
     key, kind, motto, title, sub = m
-    cx = W / (2 * N) + i * W / N
+    cx, CY = POS[i]
     ring = R - 16
     shine_begin = f"{i * 1.25}s"
-    ribbon_top, ribbon_bot = 10, CY - R + 14
+    ribbon_top, ribbon_bot = CY - 186, CY - R + 14
+    sk = math.tan(math.radians(18)) * (CY - POS[0][1])      # the shine is skewed: keep it on the disc in the second row
     rib = (
         f'<path d="M{f(cx - 50)} {ribbon_top}H{f(cx - 8)}L{f(cx + 14)} {f(ribbon_bot)}H{f(cx - 24)}Z" fill="url(#ribbon)"/>'
         f'<path d="M{f(cx + 50)} {ribbon_top}H{f(cx + 8)}L{f(cx - 14)} {f(ribbon_bot)}H{f(cx + 24)}Z" fill="url(#ribbon2)"/>'
@@ -169,8 +189,8 @@ def medal(i, m):
     <circle cx="{f(cx)}" cy="{f(CY)}" r="{ring - 8}" fill="url(#field)" stroke="#5c430b" stroke-width="2"/>
     {emblem(kind, cx, CY, i)}
     <g clip-path="url(#disc{i})">
-      <rect x="{f(cx - R - 60)}" y="{f(CY - R)}" width="46" height="{2 * R}" fill="url(#shine)" transform="skewX(-18)" opacity="0">
-        <animate attributeName="x" values="{f(cx - R - 40)};{f(cx + R + 90)}" dur="1.6s" begin="{shine_begin};shine{i}.end+5s" id="shine{i}" fill="freeze"/>
+      <rect x="{f(cx - R - 60 + sk)}" y="{f(CY - R)}" width="46" height="{2 * R}" fill="url(#shine)" transform="skewX(-18)" opacity="0">
+        <animate attributeName="x" values="{f(cx - R - 40 + sk)};{f(cx + R + 90 + sk)}" dur="1.6s" begin="{shine_begin};shine{i}.end+5s" id="shine{i}" fill="freeze"/>
         <animate attributeName="opacity" values="0;.9;.9;0" keyTimes="0;.15;.8;1" dur="1.6s" begin="{shine_begin};shine{i}.end+5s"/>
       </rect>
     </g>
@@ -180,8 +200,7 @@ def medal(i, m):
 
 
 def build():
-    clips = "".join(f'<clipPath id="disc{i}"><circle cx="{f(W / (2 * N) + i * W / N)}" cy="{CY}" r="{R}"/></clipPath>'
-                    for i in range(len(MEDALS)))
+    clips = "".join(f'<clipPath id="disc{i}"><circle cx="{f(x)}" cy="{y}" r="{R}"/></clipPath>' for i, (x, y) in enumerate(POS))
     body = "".join(medal(i, m) for i, m in enumerate(MEDALS))
     label = "; ".join(f"{m[3].title()}: {m[4]}" for m in MEDALS)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Honours of KRILIKD Factory - {label}">

@@ -3,22 +3,29 @@
 
 usage: python3 build_brand.py            (run from this directory)
 
-Writes factory_banner.svg (organization page) and profile_hero.svg (personal page).
+Writes factory_banner.svg (organization page) and profile_hero.svg (personal page), both with
+the five projects in the order of projects.py (the layers of the phone, bottom to top), and
+the linked cells of both in links/ (factory5_*.svg, hero5_*.svg; the markup is printed).
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
 icon_krizygisk.png (rendered from icon_krizygisk.svg), icon_kernel.png (the K chip of
-the KRILIKD cover) and seal.svg (the KRILIKD FACTORY seal, the same drawing as the avatar).
+the KRILIKD cover), icon_krintegrity.png and icon_krisufs.png (the modules' own marks, see
+build_icons.py) and seal.svg (the KRILIKD FACTORY seal, the same drawing as the avatar; on
+these two pages its ring names the five layers).
 The seal and the headline use Inter Display and JetBrains Mono, embedded as small WOFF2
 subsets, so the text looks the same on every device. Needs Pillow and fontTools (+ brotli).
 """
 import base64
 import io
+import math
 import os
 import re
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from PIL import Image
+
+from projects import EYEBROW, NAMES_EN, ORDER, ORG, PROJECTS, RAW as RAW_KIT
 
 FONT = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 MONO = "'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace"
@@ -38,17 +45,14 @@ def data_uri(path, px, fmt="JPEG"):
     return f"data:{mime};base64,{base64.b64encode(buf.getvalue()).decode()}"
 
 
-ICONS = {
-    "asb": data_uri("icon_asb.png", 192),
-    "kz": data_uri("icon_krizygisk.png", 192),
-    "kernel": data_uri("icon_kernel.png", 192),
-}
+ICONS = {k: data_uri(PROJECTS[k]["icon"], 144) for k in ORDER}
 
 INTER = "/usr/share/fonts/opentype/inter/"
 JBM = "/usr/share/fonts/truetype/jetbrains-mono/"
 DISPLAY = "KFD, 'Inter Display', " + FONT
 MONO_K = "KFM, " + MONO
-RING = "KERNEL ✶ ZYGISK ✶ ASB ✶ " * 5
+RING3 = "KERNEL ✦ ZYGISK ✦ ASB ✦ " * 5          # the ring of seal.svg, the avatar
+RING = (EYEBROW + " ✶ ") * 3                  # the same ring naming the five layers
 
 
 def font_face(path, family, weight, text):
@@ -56,7 +60,7 @@ def font_face(path, family, weight, text):
     opts = subset.Options()
     opts.flavor, opts.layout_features, opts.name_IDs = "woff2", ["kern", "liga"], []
     opts.hinting, opts.desubroutinize, opts.notdef_outline = False, True, True
-    font = TTFont(path)
+    font = TTFont(path, recalcTimestamp=False)      # keep the font's own date: the same input gives the same file
     sub = subset.Subsetter(opts)
     sub.populate(text="".join(sorted(set(text + " "))))
     sub.subset(font)
@@ -84,6 +88,11 @@ def seal(cx, cy, r):
     body = re.sub(r'href="#([^"]+)"', r'href="#av-\1"', body).replace("xlink:href", "href")
     body = body.replace('<rect width="1024" height="1024" fill="url(#av-bg)"/>',
                         '<circle cx="512" cy="512" r="508" fill="url(#av-bg)"/>')
+    assert RING3 in body
+    body = body.replace(RING3, RING)
+    ring_text = '<text font-family="JetBrains Mono" font-weight="700" font-size="25"'      # keep the last space, where the ring closes
+    assert ring_text in body
+    body = body.replace(ring_text, ring_text.replace("<text", '<text xml:space="preserve"'))
     body = body.replace('font-family="Inter Display"', f'font-family="{DISPLAY}"')
     body = body.replace('font-family="JetBrains Mono"', f'font-family="{MONO_K}"').replace("✦", "✶")
     assert 'r="508" fill="url(#av-bg)"' in body
@@ -97,7 +106,7 @@ SEAL_FACES = "/*seal*/" + (font_face(INTER + "InterDisplay-Black.otf", "KFD", 90
               + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + "KF")) + "/*/seal*/"
 
 COMMON_DEFS = """
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <filter id="glow" x="-300%" y="-300%" width="700%" height="700%">
       <feGaussianBlur stdDeviation="7" result="b"/>
       <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
@@ -131,10 +140,11 @@ COMMON_CSS = f"""
       @keyframes blink {{ 50% {{ opacity: 0; }} }}
       .breathe {{ animation: breathe 3.6s ease-in-out infinite; }}
       @keyframes breathe {{ 0%,100% {{ opacity: .35; }} 50% {{ opacity: .9; }} }}
+      /* the entrance only moves: the first frame, which a preview or a still shows, has everything on it */
       .fade {{ animation: fade 1.1s ease-out both; }}
       .d1 {{ animation-delay: .2s; }} .d2 {{ animation-delay: .4s; }} .d3 {{ animation-delay: .6s; }}
       .d4 {{ animation-delay: .8s; }} .d5 {{ animation-delay: 1s; }} .d6 {{ animation-delay: 1.2s; }}
-      @keyframes fade {{ from {{ opacity: 0; transform: translateY(8px); }} to {{ opacity: 1; transform: none; }} }}
+      @keyframes fade {{ from {{ transform: translateY(6px); }} to {{ transform: none; }} }}
 """
 
 
@@ -155,47 +165,55 @@ def traces(w, h, seed_y, side):
 
 
 # --------------------------------------------------------------------------- organization
+FACTORY_CELLS, FACTORY_ROWS = [], []      # filled by factory_banner(): where the linked cells are cut
+
+
 def factory_banner():
     W, H = 1280, 460
     ecx, ecy = 250, 230
-    pills = [
-        ("kernel", "KRILIKD Kernel", "GKI · KernelSU-Next"),
-        ("kz", "KriZygisk", "Zygisk for every root"),
-        ("asb", "AutoSystemBoost", "learns how you use it"),
-    ]
-    px0, pw, gap, py = 470, 236, 34, 292
-    eyebrow = "KERNEL ✶ ZYGISK ✶ ASB"
+    # five project cards in one row, in the order of the layers: icon, name, one line
+    px0, pw, gap, py, ph = 476, 142, 15, 272, 118
+    eyebrow = EYEBROW
     tag_en = "Root tools for OnePlus that work as one system"
     tag_ru = "Инструменты для root на OnePlus, которые работают как одна система"
     foot = "❯ open source · CI-built · tested on real devices ▍"
+    names = "".join(PROJECTS[k]["name"] for k in ORDER)
+    lines = "".join(PROJECTS[k]["pill"] for k in ORDER)
     faces = (font_face(INTER + "InterDisplay-Black.otf", "KFD", 900, "KRILIKD")
-             + font_face(INTER + "InterDisplay-ExtraBold.otf", "KFD", 800, "FACTORY" + "".join(p[1] for p in pills))
-             + font_face(INTER + "InterDisplay-Medium.otf", "KFD", 500, tag_en + tag_ru + "".join(p[2] for p in pills))
+             + font_face(INTER + "InterDisplay-ExtraBold.otf", "KFD", 800, "FACTORY" + names)
+             + font_face(INTER + "InterDisplay-Medium.otf", "KFD", 500, tag_en + tag_ru + lines)
              + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + eyebrow + "KF" + foot))
     hx = 488
     pill_x = hx + text_width(INTER + "InterDisplay-Black.otf", "KRILIKD", 94, 3) + 40
     pill_w = text_width(INTER + "InterDisplay-ExtraBold.otf", "FACTORY", 30, 11) + 34
-    pill_svg = []
-    for i, (key, name, sub) in enumerate(pills):
+    pill_svg, cuts = [], []
+    for i, key in enumerate(ORDER):
+        p = PROJECTS[key]
         x = px0 + i * (pw + gap)
+        mid = x + pw / 2
+        for text, face, size in ((p["name"], "InterDisplay-ExtraBold.otf", 14), (p["pill"], "InterDisplay-Medium.otf", 11.5)):
+            assert text_width(INTER + face, text, size, .2) <= pw - 12, text
+        cuts.append(x + pw + gap / 2)
         pill_svg.append(f"""
-    <g class="fade d{3 + i}">
-      <rect x="{x}" y="{py}" width="{pw}" height="78" rx="18" fill="url(#pill)" stroke="#34d399" stroke-opacity=".4"/>
-      <rect x="{x + 11}" y="{py + 11}" width="56" height="56" rx="14" fill="#34d399" opacity=".5" filter="url(#soft)" class="breathe" style="animation-delay:{i * 1.2:.1f}s"/>
-      <clipPath id="pc{i}"><rect x="{x + 11}" y="{py + 11}" width="56" height="56" rx="13"/></clipPath>
-      <image href="{ICONS[key]}" x="{x + 11}" y="{py + 11}" width="56" height="56" clip-path="url(#pc{i})"/>
-      <text class="f" x="{x + 80}" y="{py + 35}" font-size="16" font-weight="800" fill="#ecfdf5" letter-spacing=".2">{name}</text>
-      <text class="f" x="{x + 80}" y="{py + 57}" font-size="12.5" font-weight="500" fill="#9fd8c2">{sub}</text>
+    <g class="fade d{min(3 + i, 6)}">
+      <rect x="{x}" y="{py}" width="{pw}" height="{ph}" rx="18" fill="url(#pill)" stroke="{p["tone"]}" stroke-opacity=".5"/>
+      <rect x="{mid - 26}" y="{py + 13}" width="52" height="52" rx="14" fill="{p["tone"]}" opacity=".45" filter="url(#soft)" class="breathe" style="animation-delay:{i * .9:.1f}s"/>
+      <clipPath id="pc{i}"><rect x="{mid - 26}" y="{py + 13}" width="52" height="52" rx="12"/></clipPath>
+      <image href="{ICONS[key]}" x="{mid - 26}" y="{py + 13}" width="52" height="52" clip-path="url(#pc{i})"/>
+      <text class="f" x="{mid}" y="{py + 87}" text-anchor="middle" font-size="13.6" font-weight="800" fill="#ecfdf5" letter-spacing=".1">{p["name"]}</text>
+      <text class="f" x="{mid}" y="{py + 105}" text-anchor="middle" font-size="11.5" font-weight="500" fill="#9fd8c2">{p["pill"]}</text>
     </g>""")
-        if i < 2:
-            ax = x + pw + 3
-            pill_svg.append(f'<path class="dash" d="M{ax} {py + 39} H{ax + gap - 8}" stroke="#34d399" stroke-width="2.6" fill="none"/>'
-                            f'<path d="M{ax + gap - 13} {py + 33} L{ax + gap - 6} {py + 39} L{ax + gap - 13} {py + 45}" fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round"/>')
+        if i < len(ORDER) - 1:
+            ax, ay = x + pw + gap / 2, py + ph / 2
+            pill_svg.append(f'<path class="breathe" style="animation-delay:{i * .9:.1f}s" d="M{ax - 3} {ay - 6} L{ax + 3} {ay} L{ax - 3} {ay + 6}" '
+                            f'fill="none" stroke="{p["tone"]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>')
 
     left = traces(W, H, [(70, 40, 24), (392, 30, -26), (420, 90, -18)], "l")
     right = traces(W, H, [(48, 60, 22), (110, 20, 30), (430, 50, -24)], "r")
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="KRILIKD FACTORY: root tools for OnePlus that work as one system: KRILIKD Kernel, KriZygisk and AutoSystemBoost">
+    FACTORY_CELLS[:] = [px0 - 6] + cuts[:-1] + [W]
+    FACTORY_ROWS[:] = [py - 8, py + ph + 8, H]
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="KRILIKD FACTORY: root tools for OnePlus that work as one system: {NAMES_EN}">
   <defs>
     <radialGradient id="bg" cx="19%" cy="50%" r="80%">
       <stop offset="0" stop-color="#0e2c23"/>
@@ -256,38 +274,52 @@ def factory_banner():
   </g>
   {''.join(pill_svg)}
   <g class="fade d6">
-    <text class="m" x="{hx + 6}" y="414" font-size="13" font-weight="700" fill="#5f9a86" letter-spacing="1">{foot[:-2]}<tspan class="blink" fill="#34d399"> ▍</tspan></text>
+    <text class="m" x="{hx + 6}" y="426" font-size="13" font-weight="700" fill="#5f9a86" letter-spacing="1">{foot[:-2]}<tspan class="blink" fill="#34d399"> ▍</tspan></text>
   </g>
 </svg>
 """
 
 
 # --------------------------------------------------------------------------- personal
+HERO_LINES = (       # the line that types itself under the focus list, one project every four seconds
+    ("kernel", "GKI + KernelSU-Next + SUSFS"),
+    ("krisufs", "lean SUSFS root hiding for KernelSU"),
+    ("krizygisk", "one Zygisk for every root manager"),
+    ("krintegrity", "Play Integrity + keystore attestation"),
+    ("asb", "a phone that learns your day"),
+)
+HERO_NODES = {}        # filled by profile_hero(): key -> centre of the icon, for the linked cells
+
+
 def profile_hero():
     W, H = 1280, 640
-    cx, cy, R = 975, 330, 200
-    nodes = [  # key, angle position, name, line
-        ("asb", (cx, cy - R), "AutoSystemBoost", "Smart mode · DSP · thermal"),
-        ("kz", (cx + 173, cy + 100), "KriZygisk", "Zygisk API v5 + ZN v4"),
-        ("kernel", (cx - 173, cy + 100), "KRILIKD Kernel", "GKI · KernelSU-Next · SUSFS"),
-    ]
-    S = 104
+    cx, cy, R = 975, 330, 205
+    S = 92
+    # a point of an orbit; the moving dots start in the gaps between the projects, not on their labels
+    at = lambda r, deg: (round(cx + r * math.cos(math.radians(deg)), 1), round(cy + r * math.sin(math.radians(deg)), 1))
+    # the five projects on one orbit, clockwise from the lower left in the order of the layers
+    nodes = []
+    for i, key in enumerate(ORDER):
+        a = math.radians(126 + 72 * i)
+        nodes.append((key, (round(cx + R * math.cos(a)), round(cy + R * math.sin(a)))))
+    HERO_NODES.update(nodes)
     node_svg, links = [], []
-    for i, (key, (x, y), name, sub) in enumerate(nodes):
+    for i, (key, (x, y)) in enumerate(nodes):
+        p = PROJECTS[key]
         links.append(f'<path d="M{cx} {cy} L{x} {y}" stroke="#10b981" stroke-opacity=".25" stroke-width="1.6" fill="none"/>'
-                     f'<path class="pulse" style="animation-delay:{i * 1.05:.2f}s" d="M{cx} {cy} L{x} {y}" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" fill="none"/>')
+                     f'<path class="pulse" style="animation-delay:{i * .64:.2f}s" d="M{cx} {cy} L{x} {y}" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" fill="none"/>')
         node_svg.append(f"""
-    <g class="bob" style="animation-delay:{i * 1.3:.1f}s">
-      <rect x="{x - S / 2 - 4}" y="{y - S / 2 - 4}" width="{S + 8}" height="{S + 8}" rx="30" fill="#34d399" opacity=".45" filter="url(#soft)" class="breathe" style="animation-delay:{i * 1.2:.1f}s"/>
-      <clipPath id="ic{i}"><rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="24"/></clipPath>
+    <rect x="{x - S / 2 - 4}" y="{y - S / 2 - 4}" width="{S + 8}" height="{S + 8}" rx="28" fill="{p["tone"]}" opacity=".6" filter="url(#soft)"/>
+    <g class="bob" style="animation-delay:{i * 1.1:.1f}s">
+      <clipPath id="ic{i}"><rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="21"/></clipPath>
       <image href="{ICONS[key]}" x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" clip-path="url(#ic{i})"/>
-      <rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="24" fill="none" stroke="#6ee7b7" stroke-opacity=".55" stroke-width="1.5"/>
-      <text class="f" x="{x}" y="{y + S / 2 + 24}" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">{name}</text>
-      <text class="f" x="{x}" y="{y + S / 2 + 43}" text-anchor="middle" font-size="12" fill="#8fcab4">{sub}</text>
+      <rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="21" fill="none" stroke="{p["tone"]}" stroke-opacity=".6" stroke-width="1.5"/>
+      <text class="f tag" x="{x}" y="{y + S / 2 + 22}" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">{p["name"]}</text>
+      <text class="f tag" x="{x}" y="{y + S / 2 + 40}" text-anchor="middle" font-size="12" fill="#8fcab4">{p["sub"]}</text>
     </g>""")
 
     rows = [
-        ("builds", "a module · a Zygisk · a kernel — one system"),
+        ("builds", "kernel · hiding · Zygisk · attestation · tuning"),
         ("device", "OnePlus · Android root · GKI kernels"),
         ("rule", "measured on real phones, no made-up numbers"),
         ("based", "Tunisia · Italy"),
@@ -298,7 +330,10 @@ def profile_hero():
         row_svg.append(f'<g class="fade d{3 + i}"><text class="m" x="66" y="{y}" font-size="16.5" xml:space="preserve">'
                        f'<tspan fill="#34d399">{k:<7}</tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">{v}</tspan></text></g>')
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: AutoSystemBoost, KriZygisk and KRILIKD Kernel for OnePlus">
+    # the first line stands typed out at the start and in a still; the lines change while the clip is shut
+    cycle = "\n      ".join(f'<text class="l{" l0" if i == 0 else ""}" style="animation-delay:{i * 4 - 1.36:.2f}s" x="90" y="543" fill="#ecfdf5">{PROJECTS[k]["name"]} — {t}</text>'
+                              for i, (k, t) in enumerate(HERO_LINES))
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: {NAMES_EN} for OnePlus">
   <defs>
     <radialGradient id="bg" cx="76%" cy="52%" r="80%">
       <stop offset="0" stop-color="#0b3a2c"/>
@@ -306,17 +341,19 @@ def profile_hero():
       <stop offset="1" stop-color="#020807"/>
     </radialGradient>{COMMON_DEFS}
     <clipPath id="frame"><rect width="{W}" height="{H}" rx="26"/></clipPath>
-    <clipPath id="typeclip"><rect x="90" y="520" width="0" height="34">
-      <animate attributeName="width" values="0;600;600;0;0" keyTimes="0;.28;.8;.94;1" dur="4s" repeatCount="indefinite"/>
+    <clipPath id="typeclip"><rect x="90" y="520" width="600" height="34">
+      <animate attributeName="width" values="600;600;0;0;600;600" keyTimes="0;.46;.6;.68;.96;1" dur="4s" repeatCount="indefinite"/>
     </rect></clipPath>
     <style>{SEAL_FACES}{COMMON_CSS}
       .spin {{ transform-origin: {cx}px {cy}px; animation: spin 34s linear infinite; }}
       .spinr {{ transform-origin: {cx}px {cy}px; animation: spin 52s linear infinite reverse; }}
       @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
       .bob {{ animation: bob 5.5s ease-in-out infinite; }}
-      @keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
-      .l1 {{ animation: cyc 12s infinite; }} .l2 {{ animation: cyc 12s infinite 4s; opacity: 0; }} .l3 {{ animation: cyc 12s infinite 8s; opacity: 0; }}
-      @keyframes cyc {{ 0% {{ opacity: 0; }} 2% {{ opacity: 1; }} 31% {{ opacity: 1; }} 33% {{ opacity: 0; }} 100% {{ opacity: 0; }} }}
+      @keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-4px); }} }}
+      .l {{ animation: cyc 20s infinite; opacity: 0; }}
+      .l0 {{ opacity: 1; }}
+      .tag {{ paint-order: stroke; stroke: #06231a; stroke-width: 6px; stroke-linejoin: round; }}
+      @keyframes cyc {{ 0% {{ opacity: 0; }} 1.2% {{ opacity: 1; }} 18.8% {{ opacity: 1; }} 20% {{ opacity: 0; }} 100% {{ opacity: 0; }} }}
     </style>
   </defs>
 
@@ -334,7 +371,7 @@ def profile_hero():
     <rect y="{H - 40}" width="{W}" height="40" fill="#03100c" fill-opacity=".85"/>
     <path d="M0 {H - 40} H{W}" stroke="#34d399" stroke-opacity=".2"/>
     <circle cx="30" cy="{H - 20}" r="4.5" fill="#34d399" class="breathe"/>
-    <text class="m" x="44" y="{H - 15}" font-size="13" fill="#7fb5a3">github.com/krilikd-factory   ·   t.me/KRILIKD   ·   3 projects, one system</text>
+    <text class="m" x="44" y="{H - 15}" font-size="13" fill="#7fb5a3">github.com/krilikd-factory   ·   t.me/KRILIKD   ·   5 projects, one system</text>
     <text class="m" x="{W - 26}" y="{H - 15}" text-anchor="end" font-size="13" fill="#4f8a76">UTF-8 · main</text>
   </g>
   <rect x="1" y="1" width="{W - 2}" height="{H - 2}" rx="25" fill="none" stroke="#34d399" stroke-opacity=".25"/>
@@ -343,13 +380,13 @@ def profile_hero():
   <circle cx="{cx}" cy="{cy}" r="150" fill="#10b981" opacity=".16" filter="url(#soft)"/>
   <g class="spinr">
     <circle cx="{cx}" cy="{cy}" r="{R + 46}" fill="none" stroke="url(#ring)" stroke-width="1.3" stroke-dasharray="3 12"/>
-    <circle cx="{cx + R + 46}" cy="{cy}" r="4.5" fill="#2dd4bf" filter="url(#glow)"/>
-    <circle cx="{cx - 174}" cy="{cy - 174}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+    <circle cx="{at(R + 46, 306)[0]}" cy="{at(R + 46, 306)[1]}" r="4.5" fill="#2dd4bf" filter="url(#glow)"/>
+    <circle cx="{at(R + 46, 168)[0]}" cy="{at(R + 46, 168)[1]}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
   </g>
   <g class="spin">
     <circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="#34d399" stroke-opacity=".26" stroke-width="1.3"/>
-    <circle cx="{cx + R}" cy="{cy}" r="4" fill="#5eead4" filter="url(#glow)"/>
-    <circle cx="{cx - R}" cy="{cy}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+    <circle cx="{at(R, 234)[0]}" cy="{at(R, 234)[1]}" r="4" fill="#5eead4" filter="url(#glow)"/>
+    <circle cx="{at(R, 90)[0]}" cy="{at(R, 90)[1]}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
   </g>
   {''.join(links)}
   {seal(cx, cy, 84)}
@@ -368,9 +405,7 @@ def profile_hero():
   <g class="m" font-size="18">
     <text x="66" y="543" fill="#34d399">❯</text>
     <g clip-path="url(#typeclip)">
-      <text class="l1" x="90" y="543" fill="#ecfdf5">AutoSystemBoost — a phone that learns your day</text>
-      <text class="l2" x="90" y="543" fill="#ecfdf5">KriZygisk — one Zygisk for every root manager</text>
-      <text class="l3" x="90" y="543" fill="#ecfdf5">KRILIKD Kernel — GKI + KernelSU-Next + SUSFS</text>
+      {cycle}
     </g>
     <rect class="blink" x="66" y="556" width="12" height="3" fill="#34d399"/>
   </g>
@@ -378,36 +413,51 @@ def profile_hero():
 """
 
 
-ORG = "https://github.com/krilikd-factory"
-REPO = {"asb": ORG + "/AutoSystemBoost", "kz": ORG + "/KriZygisk", "kernel": ORG + "/KRILIKD-KERNEL"}
-RAW = "https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/links"
+LINKS_RAW = RAW_KIT + "/links"
+LINKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "links")
 
 
 def hero_links(svg):
-    """profile_hero.svg cut so each project icon in the orbit opens its repository."""
+    """profile_hero.svg cut so each project icon on the orbit opens its repository."""
     import slicer
+    n = HERO_NODES
+    top = ORDER[2]                                   # the one at the top of the orbit
+    left, right = ORDER[1], ORDER[3]                 # the two at the sides
+    low_l, low_r = ORDER[0], ORDER[4]                # the two at the bottom
+    # The cells of two rows differ in width by a fraction of a pixel, so a cut through a line of text
+    # on the left shifts its halves against each other. Both cuts pass between the lines.
+    # Every cell also starts its animations on its own, so nothing that moves may cross a cut: the icons
+    # float 4px, below the first cut at their highest, and their halos, which reach over it, stand still.
+    y1 = n[top][1] + 92 / 2 + 45                     # under the top label, above the side icons and "Founder of"
+    y2 = n[left][1] + 92 / 2 + 70                    # under the side labels, between "builds" and "device"
+    assert y1 < n[left][1] - 92 / 2 - 4 and y2 < n[low_l][1] - 92 / 2 - 4
+    assert 372 + 8 < y2 < 403 - 16
+    cell = lambda key: (n[key][0] - 112, n[key][0] + 112)
+    (t0, t1), (l0, l1), (r0, r1) = cell(top), cell(left), cell(right)
+    mid = (n[low_l][0] + n[low_r][0]) / 2
+    who, fac = "Dima Krylov, founder of KRILIKD Factory", "KRILIKD Factory"
+    link = lambda name, key: (name, PROJECTS[key]["repo"], PROJECTS[key]["name"])
     return slicer.write(svg, [
-        (0, 300, [(0, 832, "a1", ORG, "Dima Krylov, founder of KRILIKD Factory"),
-                  (832, 1120, "a2", REPO["asb"], "AutoSystemBoost"),
-                  (1120, 1280, "a3", ORG, "KRILIKD Factory")]),
-        (300, 640, [(0, 704, "b1", ORG, "KRILIKD Factory"),
-                    (704, 896, "b2", REPO["kernel"], "KRILIKD Kernel"),
-                    (896, 1056, "b3", ORG, "KRILIKD Factory"),
-                    (1056, 1280, "b4", REPO["kz"], "KriZygisk")]),
-    ], os.path.join(os.path.dirname(os.path.abspath(__file__)), "links"), "hero", RAW)
+        (0, y1, [(0, t0, "a1", ORG, who), (t0, t1, *link("a2", top)), (t1, 1280, "a3", ORG, fac)]),
+        (y1, y2, [(0, l0, "b1", ORG, fac), (l0, l1, *link("b2", left)), (l1, r0, "b3", ORG, fac),
+                  (r0, 1280, *link("b4", right))]),
+        (y2, 640, [(0, mid - 236, "c1", ORG, fac), (mid - 236, mid, *link("c2", low_l)),
+                   (mid, mid + 236, *link("c3", low_r)), (mid + 236, 1280, "c4", ORG, fac)]),
+    ], LINKS_DIR, "hero5", LINKS_RAW)
 
 
 def factory_links(svg):
-    """factory_banner.svg cut so each project pill opens its repository."""
+    """factory_banner.svg cut so each project card opens its repository."""
     import slicer
+    y0, y1, y2 = FACTORY_ROWS
+    xs = FACTORY_CELLS
+    name = {"krizygisk": "kz"}
     return slicer.write(svg, [
-        (0, 286, [(0, 1280, "top", ORG, "KRILIKD FACTORY: root tools for OnePlus that work as one system")]),
-        (286, 376, [(0, 470, "l", ORG, "KRILIKD FACTORY"),
-                    (470, 723, "kernel", REPO["kernel"], "KRILIKD Kernel"),
-                    (723, 993, "kz", REPO["kz"], "KriZygisk"),
-                    (993, 1280, "asb", REPO["asb"], "AutoSystemBoost")]),
-        (376, 460, [(0, 1280, "foot", ORG, "KRILIKD FACTORY")]),
-    ], os.path.join(os.path.dirname(os.path.abspath(__file__)), "links"), "factory", RAW)
+        (0, y0, [(0, 1280, "top", ORG, "KRILIKD FACTORY: root tools for OnePlus that work as one system")]),
+        (y0, y1, [(0, xs[0], "l", ORG, "KRILIKD FACTORY")]
+                 + [(xs[i], xs[i + 1], name.get(k, k), PROJECTS[k]["repo"], PROJECTS[k]["name"]) for i, k in enumerate(ORDER)]),
+        (y1, y2, [(0, 1280, "foot", ORG, "KRILIKD FACTORY")]),
+    ], LINKS_DIR, "factory5", LINKS_RAW)
 
 
 if __name__ == "__main__":
