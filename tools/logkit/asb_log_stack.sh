@@ -497,7 +497,7 @@ lk_emit_codec_report() {
   _cr_h="$LK_OUT_DIR/bt_lifecycle_events.tsv"
   if [ -s "$_cr_h" ] && grep -q 'a2dp_session_config' "$_cr_h" 2>/dev/null; then
     awk -F'\t' '$3 == "a2dp_session_config" { n++; split($4, w, /[= ]/); r = w[3]; c[r]++; last = $2 " " $4 }
-      END { printf "audio HAL session starts: %d;", n; for (r in c) printf " rate %s x%d", r, c[r]; printf "; last %s\n", last }' "$_cr_h"
+      END { printf "audio HAL configurations (a row per new connection or changed rate): %d;", n; for (r in c) printf " rate %s x%d", r, c[r]; printf "; last %s\n", last }' "$_cr_h"
     awk -F'\t' '$3 == "a2dp_session_config"' "$_cr_h" | tail -n 8 | awk -F'\t' '{ printf "  %s %s\n", $2, $4 }'
   else
     echo "audio HAL session rate: not logged by this ROM (or no session started during the capture)"

@@ -2401,6 +2401,10 @@ lk_emit_full_day_report() {
       _bt_gd=$(awk '!/^#/ && $3=="disconnect_generic" {n++} END{print n+0}' "$_bt_ev" 2>/dev/null)
       _bt_r=$(awk '!/^#/ && $3=="reconnect_literal" {n++} END{print n+0}' "$_bt_ev" 2>/dev/null)
       echo "lifecycle events: $_bt_n  A2DP profile=$_bt_a2dp_c/$_bt_a2dp_d (connect/disconnect)  HFP audio=$_bt_hfp_c/$_bt_hfp_d (attach/detach)  generic=$_bt_gc/$_bt_gd  explicit_reconnect=$_bt_r"
+      # The time is this phone's clock, like the history rows below.
+      sed -n 's/^# budget_exhausted_epoch=\([0-9][0-9]*\)$/\1/p' "$_bt_ev" 2>/dev/null | head -5 | while IFS= read -r _bt_le; do
+        echo "lifecycle recorder limited from $(date -d "@$_bt_le" '+%m-%d %H:%M' 2>/dev/null || echo "epoch $_bt_le") to the end of that UTC day: only link and profile changes were kept"
+      done
       # The link drops by their HCI reason (fix178): a lost link and one the headset ended look
       # the same to the listener and have different remedies.
       awk -F'\t' '!/^#/ && $3 == "acl_disconnect" {

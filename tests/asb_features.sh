@@ -972,13 +972,59 @@ lk_bt_lifecycle_record '1787300002.100 HeadsetService: reconnect requested AA:BB
 awk -F'\t' '!/^#/ { if (NF != 4 || $3 !~ /^(hfp_audio_disconnect|a2dp_profile_disconnect|reconnect_literal)$/) exit 1 }' "$LK_BT_RECONNECT_EVENTS" || fail "event TSV shape"
 ! grep -Eq 'AA:BB:CC:DD:EE:FF|PixelBuds|device ' "$LK_BT_RECONNECT_EVENTS" || fail "raw identifier leaked"
 
-# Reaching the cap stops rather than continually consuming the all-day log stream.
-if lk_bt_lifecycle_record '1787300003.100 AdapterService: connected'; then
-  fail "event cap should return stop status"
-else
-  [ "$?" = 2 ] || fail "event cap returned wrong status"
-fi
+# At the cap general rows stop, with one marker saying so; the rows that explain a dropped
+# headset are still kept, up to their own small budget.
+LK_BT_RECONNECT_LINK_EXTRA=2
+lk_bt_lifecycle_record '1787300013.100 AdapterService: connected' || fail "the cap stopped the reader"
+lk_bt_lifecycle_record '1787300023.100 HeadsetService: connectAudio: device x' || fail "the cap stopped the reader"
 [ "$(awk '!/^#/ {n++} END{print n+0}' "$LK_BT_RECONNECT_EVENTS")" = 3 ] || fail "cap wrote extra event"
+[ "$(grep -c '^# budget_exhausted_epoch=1787300013$' "$LK_BT_RECONNECT_EVENTS")" = 1 ] || fail "no marker at the cap"
+for _i in 1 2 3 4; do
+  lk_bt_lifecycle_record "17873001${_i}0.100 BluetoothRemoteDevices: aclStateChangeCallback: BR/EDR Disconnected AA:BB:CC:DD:EE:FF(Public ) reason: 8 adapter state: ON"
+done
+[ "$(grep -c "acl_disconnect	ACL reason=8$" "$LK_BT_RECONNECT_EVENTS")" = 2 ] || fail "link drops past the cap: $(cat "$LK_BT_RECONNECT_EVENTS")"
+[ "$(grep -c '^# budget_exhausted' "$LK_BT_RECONNECT_EVENTS")" = 1 ] || fail "the marker is repeated"
+# The next day has its own budget.
+lk_bt_lifecycle_record '1787390000.100 AdapterService: connected'
+[ "$(grep -c "connect_generic" "$LK_BT_RECONNECT_EVENTS")" = 1 ] || fail "the budget is not refilled for a new day"
+
+# An hour and more of music: a stop, a start and the same HAL configuration per track. None of it
+# is a lifecycle event, and a link lost after it is still recorded with its reason.
+_hal='BTAudioSessionAidl: UpdateAudioConfig , AudioConfiguration{pcmConfig: PcmConfiguration{sampleRateHz: 48000, channelMode: STEREO, bitsPerSample: 24, dataIntervalUs: 0}}'
+LK_BT_RECONNECT_EVENT_COUNT=0; LK_BT_RECONNECT_MAX_EVENTS=240; LK_BT_LAST_KIND=""; LK_BT_LAST_EPOCH=0; LK_BT_LINK_COUNT=0; LK_BT_LIMITED_DAY=""; LK_BT_BUDGET_DAY=""
+LK_BT_RECONNECT_RAW="$TMP/bt_raw.tsv"; : > "$LK_BT_RECONNECT_RAW"; printf '# x\n' > "$LK_BT_RECONNECT_EVENTS"
+_i=0
+while [ "$_i" -lt 130 ]; do
+  _e=$((1787400000 + _i * 30))
+  lk_bt_lifecycle_record "         $_e.100  900  901 I A2dpStateMachine: Connected: stopped playing: AA:BB:CC:DD:EE:FF" || fail "a track change stopped the reader"
+  lk_bt_lifecycle_record "         $((_e + 7)).100  900  901 I $_hal" || fail "a HAL line stopped the reader"
+  lk_bt_lifecycle_record "         $((_e + 8)).100  900  901 I A2dpStateMachine: Connected: started playing: AA:BB:CC:DD:EE:FF"
+  _i=$((_i + 1))
+done
+lk_bt_lifecycle_record "         1787410000.100  900  901 I BluetoothRemoteDevices: aclStateChangeCallback: BR/EDR Disconnected AA:BB:CC:DD:EE:FF(Public ) reason: 8 adapter state: ON"
+[ "$(grep -v '^#' "$LK_BT_RECONNECT_EVENTS" | cut -f3,4)" = "$(printf 'a2dp_session_config\tHAL rate=48000 bits=24\nacl_disconnect\tACL reason=8')" ] || fail "events of a listening hour: $(cat "$LK_BT_RECONNECT_EVENTS")"
+grep -q '^1787410000	' "$LK_BT_RECONNECT_EVENTS" || fail "the event does not carry the log line's own time"
+[ "$(grep -c '	stream	A2dpStateMachine: Connected: stopped playing$' "$LK_BT_RECONNECT_RAW")" = 130 ] && [ "$(grep -c 'Connected: started playing' "$LK_BT_RECONNECT_RAW")" = 130 ] || fail "track changes are missing in the raw evidence"
+grep -q 'AA:BB' "$LK_BT_RECONNECT_RAW" && fail "an address in the raw evidence"
+# A new connection writes its configuration again, a changed rate too.
+lk_bt_lifecycle_record '1787410100.1 I A2dpStateMachine: Enter Connected(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED'
+lk_bt_lifecycle_record "1787410110.1 I $_hal"
+lk_bt_lifecycle_record "1787410120.1 I $(printf '%s' "$_hal" | sed 's/48000/96000/')"
+[ "$(grep -c a2dp_session_config "$LK_BT_RECONNECT_EVENTS")" = 3 ] || fail "HAL configuration rows: $(cat "$LK_BT_RECONNECT_EVENTS")"
+LK_BT_RAW_EXTRA_COUNT=0; LK_BT_RAW_EXTRA_MAX=2; : > "$LK_BT_RECONNECT_RAW"
+for _i in 1 2 3 4 5; do lk_bt_lifecycle_record "178741020$_i.1 I A2dpStateMachine: Connected: started playing: x"; done
+[ "$(grep -vc '^#' "$LK_BT_RECONNECT_RAW")" = 2 ] && [ "$(grep -c '^# raw_lines_capped_epoch=' "$LK_BT_RECONNECT_RAW")" = 1 ] || fail "raw evidence cap: $(cat "$LK_BT_RECONNECT_RAW")"
+LK_BT_RAW_EXTRA_MAX=2000; LK_BT_RECONNECT_RAW=""
+# Android 16's state machine wording. The start-up message is not a drop, an attempt that never
+# connected is not a lost media profile.
+_sm='1.0 I A2dpStateMachine: '
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Connected(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED")" = a2dp_profile_connect ] || fail "Enter Connected"
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Connecting(AA:BB:CC:DD:EE:FF): CONNECT")" = a2dp_profile_connect ] || fail "Enter Connecting"
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Disconnecting(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED")" = a2dp_profile_disconnect ] || fail "Enter Disconnecting"
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Disconnected(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED")" = disconnect_generic ] || fail "Enter Disconnected"
+[ -z "$(lk_bt_lifecycle_kind "${_sm}Enter Disconnected(AA:BB:CC:DD:EE:FF): -2")" ] || fail "a new state machine counted as a disconnect"
+[ -z "$(lk_bt_lifecycle_kind '1.0 E A2dpStateMachine: Connecting: ignoring event: AUDIO_DELAY_REPORTED')" ] || fail "an ignored event counted"
+grep -Fq 'lifecycle recorder limited from' "$FULL" || fail "the report does not say when the recorder was limited"
 
 # Context is intentionally separate and can be written without device services on host.
 LK_BT_RECONNECT_ENABLED=1

@@ -4848,6 +4848,10 @@ LK_BT_RECONNECT_CONTEXT=""
 LK_BT_RECONNECT_RAW=""
 LK_BT_RECONNECT_EVENT_COUNT=0
 LK_BT_RECONNECT_MAX_EVENTS="${ASB_BT_RECONNECT_MAX_EVENTS:-240}"
+# A second budget, only for the rows that say the link or a profile came or went, and one for
+# the raw file's lines that are not event rows (track starts/stops and repeats).
+LK_BT_RECONNECT_LINK_EXTRA=200
+LK_BT_RAW_EXTRA_MAX=2000
 LK_REDACT_MARK="$(printf '\001')"
 
 lk_bt_redact_addr() {
@@ -4971,6 +4975,13 @@ lk_bt_lifecycle_kind() {
     # SystemUI debug stack ("BluetoothA2dp: \tat ...getConnectionState(...)") as 240
     # connect_generic rows in two seconds, and the report counted a "generic" storm.
     *": 	at "*|*":	at "*|*" 	at "*|*getConnectionState*|*getProfileConnectionState*|*"isConnected("*|*fetchConnectionStatus*) return 0 ;;
+    # Every track change is one stop and one start on a link that stays up. As connect_generic
+    # they spent the whole event budget in about an hour of music.
+    *"A2dpStateMachine: Connected: started playing"*) printf '%s' 'a2dp_stream_start' ;;
+    *"A2dpStateMachine: Connected: stopped playing"*) printf '%s' 'a2dp_stream_stop' ;;
+    # -2 is the state machine's own start-up message: it enters Disconnected when it is created
+    # for a device that is about to connect. An event the machine ignores changes nothing either.
+    *"A2dpStateMachine: Enter Disconnected("*"): -2"*|*"StateMachine: "*": ignoring event: "*) return 0 ;;
     *reconnect*|*Reconnect*|*RECONNECT*) printf '%s' 'reconnect_literal' ;;
     # V66 test34: the Bluetooth audio HAL session (AIDL session / provider logs) names the codec
     # configuration it actually starts the A2DP stream with - the "final A2DP" rate the codec
@@ -4986,6 +4997,11 @@ lk_bt_lifecycle_kind() {
     *A2dpStateMachine*-\>DISCONNECTED*|*A2dpStateMachine*-\>Disconnected*|*A2dpService:*connectionStateChanged*state:*2-\>0*) printf '%s' 'a2dp_profile_disconnect' ;;
     *HeadsetStateMachine*-\>DISCONNECTED*|*HeadsetStateMachine*-\>Disconnected*) printf '%s' 'hfp_profile_disconnect' ;;
     *A2dpStateMachine*-\>CONNECTED*|*A2dpStateMachine*-\>Connected*) printf '%s' 'a2dp_profile_connect' ;;
+    # The same steps in Android 16's words. "Enter Disconnecting(" follows Connected only; a bare
+    # "Enter Disconnected(" also ends an attempt that never connected, so it stays generic. The
+    # attempt lines are the "0->1" and okToConnect step below under other names.
+    *"A2dpStateMachine: Enter Disconnecting("*) printf '%s' 'a2dp_profile_disconnect' ;;
+    *"A2dpStateMachine: Enter Connected("*|*"A2dpStateMachine: Enter Connecting("*|*"A2dpStateMachine: Connecting to "*|*"A2dpStateMachine: Incoming A2DP Connecting request accepted"*) printf '%s' 'a2dp_profile_connect' ;;
     *HeadsetService:*disconnectAudio:*|*BluetoothHeadset:*disconnectAudio:*) printf '%s' 'hfp_audio_disconnect' ;;
     *HeadsetService:*connectAudio:*|*BluetoothHeadset:*connectAudio:*) printf '%s' 'hfp_audio_connect' ;;
     *A2dpService:*connectionStateChanged*state:*2-\>3*|*A2dpService:*connectionStateChanged*state:*3-\>0*) printf '%s' 'a2dp_profile_disconnect' ;;
@@ -5026,28 +5042,67 @@ lk_bt_lifecycle_source() {
   esac
 }
 
+# One line that belongs in the raw evidence only, under its own cap: a repeat of an event or a
+# track start/stop. $1 epoch, $2 what it is, $3 the text, already without addresses.
+lk_bt_raw_extra() {
+  [ -n "$LK_BT_RECONNECT_RAW" ] || return 0
+  LK_BT_RAW_EXTRA_COUNT=$((${LK_BT_RAW_EXTRA_COUNT:-0} + 1))
+  if [ "$LK_BT_RAW_EXTRA_COUNT" -le "$LK_BT_RAW_EXTRA_MAX" ]; then
+    printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$LK_BT_RECONNECT_RAW"
+  elif [ "$LK_BT_RAW_EXTRA_COUNT" = $((LK_BT_RAW_EXTRA_MAX + 1)) ]; then
+    echo "# raw_lines_capped_epoch=$1" >> "$LK_BT_RECONNECT_RAW"
+  fi
+}
+
 lk_bt_lifecycle_record() {
   _bt_raw="$1"
   _bt_kind="$(lk_bt_lifecycle_kind "$_bt_raw")"
   [ -n "$_bt_kind" ] || return 0
-  # Return 2 to stop the reader once the bounded persisted-event budget is reached.
-  [ "$LK_BT_RECONNECT_EVENT_COUNT" -lt "$LK_BT_RECONNECT_MAX_EVENTS" ] 2>/dev/null || return 2
-  _bt_epoch="$(printf '%s\n' "$_bt_raw" | awk 'match($0,/^[0-9]+([.][0-9]+)?/){print substr($0,RSTART,RLENGTH); exit}' | cut -d. -f1)"
-  case "$_bt_epoch" in ''|*[!0-9]*) _bt_epoch="$(date +%s)" ;; esac
+  # logcat pads the stamp with blanks, so they are skipped first; no process per line for it.
+  _bt_epoch="${_bt_raw#"${_bt_raw%%[! ]*}"}"; _bt_epoch="${_bt_epoch%%[!0-9]*}"
+  case "$_bt_epoch" in ?????????*) ;; *) _bt_epoch="$(date +%s)" ;; esac
+  # The budgets are per day: one epoch of a long capture can run for several.
+  if [ "$((_bt_epoch / 86400))" != "${LK_BT_BUDGET_DAY:-}" ]; then
+    [ -z "${LK_BT_BUDGET_DAY:-}" ] || { LK_BT_RECONNECT_EVENT_COUNT=0; LK_BT_LINK_COUNT=0; LK_BT_RAW_EXTRA_COUNT=0; }
+    LK_BT_BUDGET_DAY="$((_bt_epoch / 86400))"
+  fi
+  # Track starts and stops are only counted (the digest's stream pauses, from the raw file).
+  # The text is fixed: it carries no address and needs no redaction pass.
+  case "$_bt_kind" in
+    a2dp_stream_start) lk_bt_raw_extra "$_bt_epoch" stream "A2dpStateMachine: Connected: started playing"; return 0 ;;
+    a2dp_stream_stop) lk_bt_raw_extra "$_bt_epoch" stream "A2dpStateMachine: Connected: stopped playing"; return 0 ;;
+  esac
+  # When the budget is spent the reader goes on for the rows that explain a dropped headset. It
+  # used to stop there, and a link lost later in the day left no trace of its reason.
+  if [ "$LK_BT_RECONNECT_EVENT_COUNT" -ge "$LK_BT_RECONNECT_MAX_EVENTS" ] 2>/dev/null; then
+    if [ "${LK_BT_LIMITED_DAY:-}" != "$LK_BT_BUDGET_DAY" ]; then
+      LK_BT_LIMITED_DAY="$LK_BT_BUDGET_DAY"
+      echo "# budget_exhausted_epoch=$_bt_epoch" >> "$LK_BT_RECONNECT_EVENTS"
+    fi
+    case "$_bt_kind" in
+      acl_*|a2dp_profile_*|hfp_profile_*|reconnect_literal) ;;
+      *) return 0 ;;
+    esac
+    [ "${LK_BT_LINK_COUNT:-0}" -lt "$LK_BT_RECONNECT_LINK_EXTRA" ] || return 0
+  fi
   # One state change, one row (fix131). A2DP logs "0->1", "1->2" and okToConnect for the same
   # connection, so a CPH2769 capture listed the same second two and three times and counted
   # "A2DP profile=11/0" for four connections. The same kind within 5 s is the same event;
   # the stack line itself still goes to the raw evidence file below.
   if [ "$_bt_kind" = "${LK_BT_LAST_KIND:-}" ] && [ "$_bt_epoch" -ge "${LK_BT_LAST_EPOCH:-0}" ] 2>/dev/null \
      && [ $(( _bt_epoch - ${LK_BT_LAST_EPOCH:-0} )) -le 5 ] 2>/dev/null; then
-    if [ -n "$LK_BT_RECONNECT_RAW" ]; then
-      printf '%s\t%s\t%s\n' "$_bt_epoch" "dup" "$_bt_raw" | lk_bt_redact_addr >> "$LK_BT_RECONNECT_RAW"
-    fi
+    [ "$_bt_kind" = a2dp_session_config ] || lk_bt_raw_extra "$_bt_epoch" dup "$(printf '%s\n' "$_bt_raw" | lk_bt_redact_addr)"
     return 0
   fi
+  _bt_source="$(lk_bt_lifecycle_source "$_bt_raw")"
+  # The audio HAL repeats its configuration at every track change. A row is written when the
+  # rate or the bits differ from the last one, or for the first stream of a new connection.
+  case "$_bt_kind" in
+    a2dp_session_config) [ "$_bt_source" != "${LK_BT_LAST_HAL:-}" ] || return 0; LK_BT_LAST_HAL="$_bt_source" ;;
+    a2dp_profile_connect) LK_BT_LAST_HAL="" ;;
+  esac
   LK_BT_LAST_KIND="$_bt_kind"; LK_BT_LAST_EPOCH="$_bt_epoch"
   _bt_iso="$(date -u -d "@$_bt_epoch" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%SZ')"
-  _bt_source="$(lk_bt_lifecycle_source "$_bt_raw")"
   # Preserve a bounded, address-redacted copy of the triggering stack line. This is the only
   # artifact that can expose reason/status/transport text missing from the summary TSV.
   # Do not add package names or raw Bluetooth addresses to the shareable lifecycle table.
@@ -5055,7 +5110,11 @@ lk_bt_lifecycle_record() {
   if [ -n "$LK_BT_RECONNECT_RAW" ]; then
     printf '%s\t%s\t%s\n' "$_bt_epoch" "$_bt_iso" "$_bt_raw" | lk_bt_redact_addr >> "$LK_BT_RECONNECT_RAW"
   fi
-  LK_BT_RECONNECT_EVENT_COUNT=$((LK_BT_RECONNECT_EVENT_COUNT + 1))
+  if [ "$LK_BT_RECONNECT_EVENT_COUNT" -ge "$LK_BT_RECONNECT_MAX_EVENTS" ] 2>/dev/null; then
+    LK_BT_LINK_COUNT=$((${LK_BT_LINK_COUNT:-0} + 1))
+  else
+    LK_BT_RECONNECT_EVENT_COUNT=$((LK_BT_RECONNECT_EVENT_COUNT + 1))
+  fi
 }
 
 lk_bt_reconnect_start() {
@@ -5081,7 +5140,7 @@ lk_bt_reconnect_start() {
     } > "$LK_BT_RECONNECT_CONTEXT"
     {
       echo "# ASB Bluetooth stack evidence (read-only, Bluetooth addresses redacted)"
-      echo "# epoch<TAB>iso_utc<TAB>redacted_stack_line"
+      echo "# epoch<TAB>iso_utc|dup|stream<TAB>redacted_stack_line"
       echo "# This file preserves only lines that matched HFP/A2DP/generic lifecycle filters."
     } > "$LK_BT_RECONNECT_RAW"
   fi
@@ -5091,7 +5150,7 @@ lk_bt_reconnect_start() {
     return 0
   fi
   # -T 1 starts at the live tail instead of dumping prior unrelated log history. Only explicit
-  # lifecycle candidates are persisted, and the reader stops at the event cap.
+  # lifecycle candidates are persisted, each kind under its own daily cap.
   (
     logcat -v epoch -T 1 -b main -b system -b radio \
       -s BluetoothManagerService:V AdapterService:V A2dpService:V HeadsetService:V \
@@ -5100,8 +5159,7 @@ lk_bt_reconnect_start() {
          HeadsetStateMachine:V BluetoothAdapterService:V \
          BTAudioSessionAidl:V BTAudioSessionCtrlAidl:V BTAudioProviderSessionAidl:V BTAudioProviderAidl:V BluetoothAudioHal:V \
          *:S 2>/dev/null | while IFS= read -r _bt_line; do
-           lk_bt_lifecycle_record "$_bt_line"; _bt_rc=$?
-           [ "$_bt_rc" = 2 ] && break
+           lk_bt_lifecycle_record "$_bt_line"
          done
   ) &
   LK_BT_RECONNECT_PID=$!
