@@ -10490,6 +10490,15 @@ printf '#!/bin/sh\nexit 0\n' > "$T/nobin/getprop"; printf '#!/bin/sh\nexit 0\n' 
 out="$(PATH="$T/nobin:$PATH" run status)"
 printf '%s\n' "$out" | grep -x 'identity_complete=0' >/dev/null && printf '%s\n' "$out" | grep -x 'identity=aaaaaaaaaaaa:111111111111:unknown' >/dev/null \
   || fail "no ROM/kernel source still made a complete identity: $(printf '%s\n' "$out" | grep '^identity')"
+# A uname spoof is not the kernel: the generation follows /proc/version, and on an unspoofed kernel
+# it is the one uname gave. A rebuild of one version keeps it, as the lab keeps its verdicts.
+printf '#!/bin/sh\necho rom-1\n' > "$T/bin/getprop"; printf '#!/bin/sh\necho 6.6.1-a\n' > "$T/bin/uname"; chmod +x "$T/bin/getprop" "$T/bin/uname"
+gen() { PATH="$T/bin:$PATH" ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS="$T/caps" run status | sed -n 's/^identity=.*://p'; }
+g0="$(gen)"; cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"
+printf 'Linux version 6.6.1-a (b@h) (clang) #1 SMP\n' > "$T/version"; [ -n "$g0" ] && [ "$(gen)" = "$g0" ] || fail "an unspoofed kernel started a new generation: $g0 $(gen)"
+printf 'Linux version 6.6.1-b (b@h) (clang) #1 SMP\n' > "$T/version"; g1="$(gen)"; [ "$g1" != "$g0" ] || fail "a spoofed uname hid a kernel change"
+printf 'stack_id=k-aaaaaaaaaaaa\n' > "$T/caps"; [ "$(gen)" = "$g1" ] || fail "a rebuild of one kernel version dropped the pairs measured on it"
+rm -f "$T/caps" "$T/version" "$T/mod/runtime/asb_kernel_id.sh"
 # (2) Head mark deleted together with the tail.
 rm -rf "$T/d"; lab 0 0 0 0; run record >/dev/null; lab 8 -0.06 0.0004 4; run record >/dev/null; lab 9 -0.06 0.0004 5; run record >/dev/null
 run verify | grep -x 'journal=ok' >/dev/null || fail "fresh journal"
@@ -11666,6 +11675,16 @@ stack "$T/b" 0-3:3200000 4-6:4100000 7:4500000; b="$(pp "$T/b")"
 echo 'OnePlus/PJZ110/OP5D:16/BP2A/other:user/release-keys' > "$T/fp"; c="$(pp "$T/a")"
 [ "$(kv "$c" rom_gen)" != "$(kv "$a" rom_gen)" ] && [ "$(kv "$c" stack_gen)" = "$(kv "$a" stack_gen)" ] || fail "ROM change"
 echo 6.6.31-android15-9 > "$T/kr"; c="$(pp "$T/a")"; [ "$(kv "$c" kernel_gen)" != "$(kv "$a" kernel_gen)" ] || fail "kernel change"
+# A uname spoof is not a kernel: the same text over another kernel is a change, another text over
+# the same kernel is not, and two builds of one version differ by their stack id.
+cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"; [ "$(kv "$(pp "$T/a")" kernel_gen)" = "$(kv "$c" kernel_gen)" ] || fail "the helper alone moved the kernel generation"
+kver() { printf 'Linux version %s (b@h) (clang) %s\n' "$1" "$(cat "$T/kv")" > "$T/a/proc/version"; }
+kver 6.6.31-android15-9; k1="$(pp "$T/a")"; [ "$(kv "$k1" kernel_gen)" = "$(kv "$c" kernel_gen)" ] || fail "an unspoofed kernel changed its generation"
+kver 6.6.31-android15-10; k2="$(pp "$T/a")"; [ "$(kv "$k2" kernel_gen)" != "$(kv "$k1" kernel_gen)" ] && [ "$(kv "$k2" kernel_release)" = 6.6.31-android15-10 ] || fail "a spoofed uname hid a kernel change"
+echo 6.6.31-spoof > "$T/kr"; k3="$(pp "$T/a")"; [ "$(kv "$k3" kernel_gen)" = "$(kv "$k2" kernel_gen)" ] && [ "$(kv "$k3" cap_gen)" = "$(kv "$k2" cap_gen)" ] || fail "another spoof text moved a generation"
+mkdir -p "$T/a/sys/kernel/krilikd"; for s in k-aaaaaaaaaaaa k-bbbbbbbbbbbb; do printf 'contract=1\ntokens=BORE\nstack_id=%s\n' "$s" > "$T/a/sys/kernel/krilikd/caps"; kv "$(pp "$T/a")" kernel_gen; done > "$T/ks"
+[ "$(sort -u "$T/ks" | grep -vc "$(kv "$k2" kernel_gen)")" = 2 ] || fail "two stacks of one version share a generation: $(cat "$T/ks")"
+rm -rf "$T/a/sys/kernel/krilikd" "$T/a/proc/version" "$T/mod/runtime/asb_kernel_id.sh"
 # Thermal and Zygisk variants.
 rm -rf "$T/a/sys/class/thermal/thermal_zone_skin"; c="$(pp "$T/a")"; [ "$(kv "$c" cap_gen)" != "$(kv "$a" cap_gen)" ] || fail "a thermal variant kept the capability generation"
 # V66 test31: the owner's NyaZygisk on the shared id zygisksu was named zygisk_next from the

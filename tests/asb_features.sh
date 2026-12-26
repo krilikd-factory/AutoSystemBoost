@@ -8909,6 +8909,15 @@ grep -q '^global|settings_enable_monitor_phantom_procs|true$' "$T/set" || f "sto
 : > "$T/set"; rm -f "$T/baseline.txt"
 run strict; run stock
 grep -q 'settings_enable_monitor_phantom_procs' "$T/set" && f "stock left a key that was unset before ASB"
+# The report under Stock: a property another module set decides then, and the line says so.
+D="$ROOT/tools/asb_diag.sh"; cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+ph() {   # $1 setting, $2 property
+  { echo "NOTE() { echo \"\$1\"; }; cfg() { echo stock; }; settings() { echo '$1'; }; getprop() { echo '$2'; }"
+    sed -n '/^_phl="/,/^fi$/p' "$D"; } | sh
+}
+[ "$(ph null '')" = 'phantom_procs = stock  ·  live: not set' ] || f "report without an override: $(ph null '')"
+ph null false | grep -q 'override decides instead: monitor=false' || f "an override under Stock is not named: $(ph null false)"
+ph true false | grep -q 'the live setting above wins' || f "override next to a live setting: $(ph true false)"
 [ "$fail" = 0 ] && echo "PASS phantom stock restore"
 exit "$fail"
 )
@@ -18147,8 +18156,8 @@ echo 'PASS kernel MGLRU TTL: fixed node, strict bounded values, stable baseline,
 )
 
 t_kernel_controls_kernel_bound_baseline_dev55() (
-# dev55: a captured kernel baseline belongs to the kernel build it was read from (uname -r and -v
-# in a .kid sidecar). After a kernel flash the old value is not written into the new kernel:
+# dev55: a captured kernel baseline belongs to the kernel build it was read from (its id is the
+# second line of the file). After a kernel flash the old value is not written into the new kernel:
 # the next apply re-captures this kernel's own value, and Stock with only a foreign baseline is
 # reported as stock_unowned without a write. A pre-dev55 baseline without a sidecar is adopted.
 set -eu
@@ -18190,8 +18199,37 @@ printf 'kernel_mglru_min_ttl=1000\n' > "$T/mod/config/governor.conf"
 if run apply kernel_mglru_min_ttl > "$T/unbound"; then fail 'untagged baseline accepted'; fi
 [ "$(cat "$T/ttl")" = 7 ] || fail 'untagged baseline changed live state'
 printf '2000\n' > "$T/ttl"; rm -f "$P" "$P.kid"; out="$(MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_MGLRU_MIN_TTL_NODE="$T/ttl" sh "$K" apply kernel_mglru_min_ttl)"
-[ -s "$P" ] && grep -Fq "$(uname -r)" "$P" || fail "default kernel id is not uname-based: $(sed -n '2p' "$P" 2>/dev/null)"
-echo 'PASS kernel-bound baseline: kernel id sidecar, re-capture after a kernel change, no foreign restore, legacy baseline adopted, status hides a foreign value'
+[ -s "$P" ] && grep -Fq "$(uname -r)" "$P" || fail "the id without the helper is not uname-based: $(sed -n '2p' "$P" 2>/dev/null)"
+# The kernel the id names is the running one: uname can be a fixed text (SUSFS) that survives a
+# kernel flash, and a KRILIKD rebuild changes only its stack id.
+mkdir -p "$T/mod/runtime" "$T/bin"; cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"
+printf '#!/bin/sh\ncase "$1" in -r) echo "${FX_REL:-6.12.1-android16-1-gspoofed}" ;; -v) echo "${FX_VER:-#1 SMP PREEMPT spoofed}" ;; esac\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
+version() { printf 'Linux version %s (builder@host) (clang version 19.0.1 (https://example.com/x), LLD 19.0.1) %s\n' "$1" "$2" > "$T/version"; }
+real() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_MGLRU_MIN_TTL_NODE="$T/ttl" ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS="$T/caps" sh "$K" "$@"; }
+want() { printf 'kernel_mglru_min_ttl=%s\n' "$1" > "$T/mod/config/governor.conf"; }
+rm -f "$P"; printf '7000\n' > "$T/ttl"; version 6.12.1-android16-1-ga '#1 SMP PREEMPT Mon'; want 1000
+real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|7000' || fail 'capture under a uname spoof'
+[ "$(sed -n 2p "$P")" = '6.12.1-android16-1-ga|#1 SMP PREEMPT Mon' ] || fail "the id is not the running kernel: $(sed -n 2p "$P")"
+version 6.12.1-android16-1-gb '#1 SMP PREEMPT Tue'; printf '0\n' > "$T/ttl"; want stock
+real apply kernel_mglru_min_ttl | grep -q '|stock_unowned|' && [ "$(cat "$T/ttl")" = 0 ] || fail "a hidden kernel change restored the old kernel's value: $(cat "$T/ttl")"
+printf 'contract=1\ntokens=BORE\nstack_id=k-aaaaaaaaaaaa\n' > "$T/caps"; printf '3000\n' > "$T/ttl"; want 1000; real apply kernel_mglru_min_ttl >/dev/null
+[ "$(sed -n 2p "$P")" = '6.12.1-android16-1-gb|#1 SMP PREEMPT Tue|k-aaaaaaaaaaaa' ] || fail "no stack id: $(sed -n 2p "$P")"
+# Turning the spoof off or giving it another text changes no kernel.
+FX_REL=6.12.1-other real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|3000' || fail 'another uname text dropped the baseline'
+sed -i 's/k-a*/k-bbbbbbbbbbbb/' "$T/caps"; printf '0\n' > "$T/ttl"
+real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|0' || fail 'a rebuild with another stack id kept the old baseline'
+# A baseline an older ASB saved under the uname text: kept (the node holds ASB's own value), then
+# renamed, so the text stops counting. Reading it for a status renames nothing.
+printf '5000\n%s\n' '6.12.1-android16-1-gspoofed|#1 SMP PREEMPT spoofed' > "$P"; printf '1000\n' > "$T/ttl"
+real status kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|writable|1000|1000|5000' && grep -q spoofed "$P" || fail 'status over an older baseline'
+real apply kernel_mglru_min_ttl | grep -qx 'kernel_mglru_min_ttl|applied|1000|1000|5000' || fail 'an older baseline was replaced by the value ASB wrote'
+[ "$(cat "$P")" = '5000
+6.12.1-android16-1-gb|#1 SMP PREEMPT Tue|k-bbbbbbbbbbbb' ] || fail "an older baseline was not renamed: $(cat "$P")"
+# Without a spoof and a stack id the text is what uname gives, so nothing changes there.
+version "$(uname -r)" "$(uname -v)"; [ "$(ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS=/nonexistent sh -c '. "$1"; asb_kernel_id' _ "$ROOT/runtime/asb_kernel_id.sh")" = "$(uname -r)|$(uname -v)" ] || fail 'the id differs from uname on a plain kernel'
+[ "$(PATH="$T/bin:$PATH" ASB_PROC_VERSION=/nonexistent ASB_KRILIKD_CAPS=/nonexistent sh -c '. "$1"; asb_kernel_id' _ "$ROOT/runtime/asb_kernel_id.sh")" = '6.12.1-android16-1-gspoofed|#1 SMP PREEMPT spoofed' ] || fail 'no fallback to uname'
+for _wf in build-test build-release; do grep -Fq '"runtime/asb_kernel_id.sh"' "$ROOT/.github/workflows/$_wf.yml" || fail "$_wf does not require the helper"; done
+echo 'PASS kernel-bound baseline: kernel id sidecar, the running kernel past a uname spoof, stack id, older ids renamed, re-capture after a kernel change, no foreign restore, legacy baseline adopted, status hides a foreign value'
 )
 
 t_diag_report_truth_dev60_runtime() (
@@ -19482,7 +19520,35 @@ grep -Fx -- '-n persist.example.changed 1' "$CALLS" >/dev/null
 : > "$CALLS"; SNAP_FAIL=1; export SNAP_FAIL
 sh "$ROOT/runtime/asb_apply_managed_props.sh"
 grep -Fx -- '--delete persist.bt.absent' "$CALLS" >/dev/null
+# The attestation properties belong to KRINTEGRITY, KriSUFS and KriZygisk; the shipped list writes
+# without asking whether the phone has the key, so it would even invent one.
+if grep -nE '^(ro\.secure|ro\.adb\.secure|ro\.debuggable|ro\.force\.debuggable|ro\.build\.(type|tags|fingerprint)|ro\.boot\.(verifiedbootstate|veritymode|flash\.locked|vbmeta\.device_state))=' "$ROOT/runtime/asb_managed.props"; then
+  echo 'FAIL managed properties: an attestation property is in the shipped list' >&2; exit 1
+fi
 printf 'PASS managed properties: absent Bluetooth deletes skipped, empty values and failed snapshot handled safely\n'
+)
+
+t_logd_buffer_size_not_owned() (
+# logd refuses a buffer under 64K: the size older builds persisted (32K) is taken back once, to what
+# the phone had before, and a size somebody else set is never touched.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL logd buffer size: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin"; printf 'prop|persist.logd.size|1M\nprop|persist.logd.size.radio|\nprop|persist.logd.size.crash|32K\n' > "$T/baseline"
+printf '#!/bin/sh\nsed -n "s/^$1=//p" "$DB"\n' > "$T/bin/getprop"
+printf '#!/bin/sh\necho "set $*" >> "$CALLS"\n' > "$T/bin/setprop"; printf '#!/bin/sh\necho "resetprop $*" >> "$CALLS"\n' > "$T/bin/resetprop"
+chmod +x "$T/bin/"*; export PATH="$T/bin:$PATH" DB="$T/db" CALLS="$T/calls" ASB_BASELINE="$T/baseline"
+{ echo 'asb_persist_safe() { echo "persist $1=$2" >> "$CALLS"; }'; sed -n '/^apply_logd_props() {/,/^}/p' "$ROOT/service.sh"; echo apply_logd_props; } > "$T/f.sh"
+printf 'persist.logd.size=32K\npersist.logd.size.radio=32K\npersist.logd.size.crash=32K\npersist.logd.size.system=256K\n' > "$DB"; : > "$CALLS"
+sh "$T/f.sh"
+[ "$(grep -v '^persist ' "$CALLS")" = 'set persist.logd.size 1M
+resetprop -p --delete persist.logd.size.radio
+resetprop -p --delete persist.logd.size.crash' ] || fail "older values: $(cat "$CALLS")"
+grep -q '^persist persist\.logd\.size' "$CALLS" && fail 'ASB still asks for a buffer size'
+printf 'persist.logd.size=4M\n' > "$DB"; : > "$CALLS"; sh "$T/f.sh"
+grep -q 'logd\.size' "$CALLS" && fail "a size ASB did not write was changed: $(cat "$CALLS")"
+echo 'PASS logd buffer size: not requested, the 32K of older builds given back to the saved value or removed, any other size left alone'
 )
 
 t_managed_props_dc_gate() (
@@ -19810,7 +19876,9 @@ st() { printf 'codec=LHDC/19\ncaps_rates_list=192000,96000,48000\nquality=32777\
 export DS_COUNT="$T/ds.count" PATH="$T/bin:$PATH"
 export ASB_LKS_BT_STATE="$T/bt.state" ASB_LKS_BT_PID="$T/bt.pid" ASB_LKS_KZ_WORK="$T/kzw" ASB_LKS_KZ_DIAG="$T/kzd" \
   ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_GATE="$T/gate" ASB_LKS_PROC="$T/proc" ASB_LKS_STACK_MIN_S=0 ASB_LKS_CONFIG="$T/config.prop" \
-  ASB_LKS_CAPS="$T/caps"
+  ASB_LKS_CAPS="$T/caps" ASB_LKS_MODS="$T/mods"
+mkdir -p "$T/mods/krisufs" "$T/mods/teesim"; printf 'version=v1.0.0\nversionCode=100\n' > "$T/mods/krisufs/module.prop"
+printf 'version=v3.0\nversionCode=1\n' > "$T/mods/teesim/module.prop"; : > "$T/mods/teesim/disable"
 # KRILIKD caps (contract C1) with hostile bytes: only digits, A-Z tokens and the id survive.
 printf 'contract=1x\ntokens=BORE SUSFS $(id);\nstack_id=k-0123456789ab/..\nfuture=ignored\n' > "$T/caps"
 LK_OUT_DIR="$T/out"
@@ -19900,6 +19968,8 @@ grep -q '^krilikd_marker=yes' "$T/out/stack_timeline.txt" && grep -q '^exec_gate
   && grep -q '^krizygisk_module=-KriZygisk v2.7 code=456' "$T/out/stack_timeline.txt" && grep -q 'krizygisk: monitor started' "$T/out/stack_timeline.txt" \
   || f "stack snapshot fields: $(cat "$T/out/stack_timeline.txt")"
 grep -q 'unrelated' "$T/out/stack_timeline.txt" && f "unrelated kernel lines copied"
+[ "$(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt" | tr '\n' ';')" = 'uname_spoof=yes;stack_module.krisufs=v1.0.0 code=100 enabled;stack_module.krintegrity=absent;stack_module.teesim=v3.0 code=1 disabled;' ] \
+  || f "the rest of the stack: $(grep -E '^(stack_module|uname_spoof)' "$T/out/stack_timeline.txt")"
 grep -qx 'krilikd_caps_contract=1' "$T/out/stack_timeline.txt" && grep -qx 'krilikd_tokens=BORE SUSFS' "$T/out/stack_timeline.txt" \
   && grep -qx 'krilikd_stack_id=k-0123456789ab' "$T/out/stack_timeline.txt" && ! grep -q 'future\|(id)' "$T/out/stack_timeline.txt" \
   || f "C1 caps fields: $(grep '^krilikd_' "$T/out/stack_timeline.txt")"
@@ -28799,6 +28869,24 @@ Y
 }
 js gen; [ "$(k list)" = "entry|$A|gen|1" ] || f 'json list'
 k set "$A" off >/dev/null; js off; k remove "$A" >/dev/null; [ "$(k _mode "$A")" = edit ] || f 'json remove'
+# The other owner of the file wrote its older list back: the app is in two profiles, which is no mode.
+dup() { printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"patch","apps":["com.x","%s"]},"asb_gen":{"keybox":"k.xml","mode":"generation","apps":["%s"]}}}' "$A" "$A" > "$J"; }
+where() { python3 -I -c 'import json,sys
+print(" ".join(p+"="+",".join(v["apps"]) for p,v in json.load(open(sys.argv[1]))["profiles"].items()))' "$J"; }
+printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"patch","apps":["com.x","%s"]}}}' "$A" > "$J"; cp "$J" "$P/j2"
+k set "$A" gen >/dev/null; dup; [ "$(k list)" = "entry|$A|gen|0" ] || f 'an app in two profiles is reported live'
+k apply | grep -q changed=1 && [ "$(where)" = "default=com.x asb_gen=$A" ] || f "json duplicate stays: $(where)"
+k apply | grep -q changed=0 || f 'json healed file is written again'
+dup; k remove "$A" >/dev/null; [ "$(where)" = "default=com.x,$A" ] || f "json remove from two profiles: $(where)"
+# One profile per user of the phone is the owner's own arrangement, not a duplicate.
+printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"patch","apps":["%s"]},"work":{"keybox":"k.xml","mode":"generation","apps":["%s@10"]}}}' "$A" "$A" > "$J"
+[ "$(k _mode "$A")" = gen ] || f "json two users: $(k _mode "$A")"
+# A foreign write between reading the file and writing it survives.
+cp "$P/j2" "$J"; sed 's/"com.x"/"com.x","com.new.app"/' "$P/j2" > "$P/foreign"
+mkdir -p "$P/slow"; printf '#!/bin/sh\nPATH="${PATH#*:}"; awk "$@"; r=$?\ncase "$*" in *W=gen*) [ -f "$P/foreign" ] && mv "$P/foreign" "%s";; esac\nexit $r\n' "$J" > "$P/slow/awk"; chmod +x "$P/slow/awk"
+( PATH="$P/slow:$PATH"; k set "$A" gen ) | grep -q status=saved || f 'set over a foreign write'
+[ ! -e "$P/foreign" ] && [ "$(where)" = "default=com.x,com.new.app asb_gen=$A" ] || f "json foreign write lost: $(where)"
+k remove "$A" >/dev/null
 printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","autoIncludeNewApps":true,"apps":[]}}}' > "$J"
 k set "$A" off | grep -q write_failed || f 'json off under auto-include'; k set "$A" gen >/dev/null; [ "$(k _mode "$A")" = gen ] || f 'json auto'
 k remove "$A" >/dev/null; grep -q bank "$J" && f 'json auto remove'

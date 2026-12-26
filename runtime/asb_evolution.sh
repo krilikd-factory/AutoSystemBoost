@@ -92,7 +92,13 @@ _identity() {
   _pay="$(sed -n 's/.*"payload_sha256"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{64\}\)".*/\1/p' "$MANIFEST" 2>/dev/null | head -n 1)"
   # ROM and kernel as one opaque short hash: a change starts a new generation, nothing more.
   # Neither source readable is unknown - never the hash of an empty string (stage 3.6 review).
-  _envraw="$( { getprop ro.build.fingerprint 2>/dev/null; uname -r 2>/dev/null; } | tr -d '\r')"
+  # The kernel is the real one, not what uname answers (asb_kernel_id.sh); without a spoof the
+  # text, and so the generation, is the same as before. The KRILIKD stack id stays out: the lab
+  # keeps its verdicts over a rebuild of one kernel version, and a new generation here would drop
+  # the pairs they rest on. The Champion key has the stack id (kernel_gen).
+  AK_REL=''
+  if [ -r "$MODDIR/runtime/asb_kernel_id.sh" ]; then . "$MODDIR/runtime/asb_kernel_id.sh"; asb_kernel_read; else AK_REL="$(uname -r 2>/dev/null)"; fi
+  _envraw="$( { getprop ro.build.fingerprint 2>/dev/null; printf '%s\n' "$AK_REL"; } | tr -d '\r')"
   if [ -n "$(printf '%s' "$_envraw" | tr -d '[:space:]')" ]; then _env="$(printf '%s\n' "$_envraw" | _sha | cut -c1-10)"; else _env=unknown; fi
   ID="$(printf '%s' "${_src:-unknown}" | cut -c1-12):$(printf '%s' "${_pay:-unknown}" | cut -c1-12):${_env:-unknown}"
   # Evolution plan E13: pairs are compared within a generation of the MEASUREMENT, not of the

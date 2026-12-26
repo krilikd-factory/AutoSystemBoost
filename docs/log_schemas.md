@@ -863,6 +863,10 @@ The stack snapshot in `stack_timeline.txt` (start, every boot, every change, end
 mm_stat=<orig> <compr> <mem_used>`, `tcp_congestion`, `krizygisk_diag:` with only the `+`/`-` lines and
 the `Result` line of `diagnostics.sh status`, and at start, boot and end `module_load_errors` (the
 kernel-log lines with `Unknown symbol`, `disagrees about version` or `module verification failed`).
+It names the other modules of the stack by their own `module.prop`: `stack_module.<id>=<version>
+code=<versionCode> enabled|disabled` for `krisufs`, `krintegrity`, `teesim`, `tricky_store` and
+`playintegrityfork` (the first two also as `absent`), and `uname_spoof=yes|no`: `yes` when
+`uname -r` differs from the release in `/proc/version`, so `kernel_release` is not the running kernel.
 The change signature reads the caps file, `sched_bore`, the TCP algorithm, the I/O schedulers and
 the zram algorithm with built-ins, so a change of any of them is snapshotted. With
 `kernel_bore=auto` ASB switches `sched_bore` itself; each switch is then one row of

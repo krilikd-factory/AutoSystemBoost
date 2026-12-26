@@ -93,7 +93,12 @@ _zb_conditions() {
   MEMAV="$(awk '/^MemAvailable:/ {print $2; exit}' "$PROC/meminfo" 2>/dev/null)"
   ASBV="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
   FPH="$(getprop ro.build.fingerprint 2>/dev/null | cksum | cut -d' ' -f1)"
-  KERN="$(uname -r 2>/dev/null)"
+  # Two builds of one kernel version are not comparable rows: the stack id goes first, _zc cuts at 40.
+  AK_REL=''; AK_STACK=''
+  if [ -r "$MODDIR/runtime/asb_kernel_id.sh" ]; then
+    ASB_PROC_VERSION="${ASB_PROC_VERSION:-$PROC/version}"; . "$MODDIR/runtime/asb_kernel_id.sh"; asb_kernel_read
+  else AK_REL="$(uname -r 2>/dev/null)"; fi
+  KERN="${AK_STACK:+$AK_STACK }$AK_REL"
   PROFILE="$(tr -d ' \t\r\n' < "$MODDIR/current_profile" 2>/dev/null)"
   case "$(getprop persist.device_config.runtime_native.usap_pool_enabled 2>/dev/null)" in true|1) USAP=1 ;; *) USAP=0 ;; esac
   # Other enabled Zygisk modules: their number and a checksum of their directory names only.

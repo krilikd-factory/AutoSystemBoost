@@ -19,19 +19,26 @@ _asb_atomic_state() {
   } > "$_tmp" 2>/dev/null && mv -f "$_tmp" "$_target" 2>/dev/null
 }
 
+[ -r "$MODDIR/runtime/asb_device_tier.sh" ] && . "$MODDIR/runtime/asb_device_tier.sh"
+command -v asb_fp_plain >/dev/null 2>&1 || asb_fp_plain() { printf '%s\n' "$1"; }
+
 _asb_fp="$(getprop ro.build.fingerprint 2>/dev/null)"
 [ -n "$_asb_fp" ] || _asb_fp="unavailable"
 _asb_existing_fp="$(grep -E '^fingerprint=' "$MANIFEST" 2>/dev/null | head -1 | sed 's/^fingerprint=//')"
 _asb_existing_tier="$(grep -E '^tier=' "$MANIFEST" 2>/dev/null | head -1 | sed 's/^tier=//')"
 
-# A manifest from another OTA must never authorize the current build.
-if [ -n "$_asb_existing_fp" ] && [ "$_asb_existing_fp" != "$_asb_fp" ]; then
+# A manifest from another OTA must never authorize the current build. A module that hides a test
+# build rewrites the type and the keys in this property, before or after this script: that is the
+# same build (asb_fp_plain).
+_asb_same=0
+[ "$(asb_fp_plain "$_asb_existing_fp")" = "$(asb_fp_plain "$_asb_fp")" ] && _asb_same=1
+if [ -n "$_asb_existing_fp" ] && [ "$_asb_same" = 0 ]; then
   rm -f "$MANIFEST" 2>/dev/null
   _asb_existing_tier=""
 fi
 
 if [ "$_asb_existing_tier" = "validated" ] \
-   && grep -Fqx "fingerprint=$_asb_fp" "$MANIFEST" 2>/dev/null; then
+   && [ "$_asb_same" = 1 ]; then
   _asb_atomic_state "$STATE" \
     "status=validated" \
     "reason=exact_fingerprint_manifest" \

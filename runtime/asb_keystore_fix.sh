@@ -111,6 +111,8 @@ _toml() {
 
 # TEESimulator: a mode belongs to a profile and an app to exactly one profile. The app moves into
 # asb_edit / asb_gen, a copy of the profile it came from; everything else is written back as it was.
+# Another module writes the same file and can put a line back into a second profile. Such an entry
+# reads as "dup", which is no mode, so the next pass moves the app into one profile again.
 _json() {   # $1 package, $2 "", edit, gen, off, drop or p:PROFILE
   awk -v P="$1" -v W="$2" '
     function str(s) { return substr(s, 2, length(s) - 2) }
@@ -161,7 +163,7 @@ _json() {   # $1 package, $2 "", edit, gen, off, drop or p:PROFILE
               if (k == "mode") md[p] = str(t[y])
               if (k == "autoIncludeNewApps" && t[y] == "true") { auto = p; au[p] = 1 }
               if (k == "apps") for (q = y + 1; q < z; q++) if (t[q] != ",") {
-                if (mine(str(t[q]))) { own = p; own_txt = own_txt (own_txt == "" ? "" : ", ") t[q] }
+                if (mine(str(t[q]))) { own = p; if (held[t[q]]++) dup = 1; else own_txt = own_txt (own_txt == "" ? "" : ", ") t[q] }
                 else { li[p] = li[p] (li[p] == "" ? "" : ", ") t[q]; ln[p]++ } }
               x = z + 1; if (t[x] != "," && x != pe) exit 3
             }
@@ -172,7 +174,7 @@ _json() {   # $1 package, $2 "", edit, gen, off, drop or p:PROFILE
       }
       if (bad || !pn) exit 3
       if (W == "") { p = own != "" ? own : auto
-        if (p == "") print "off|"; else print (md[p] == "generation" ? "gen" : "edit") "|" own
+        if (p == "") print "off|"; else print (dup ? "dup" : md[p] == "generation" ? "gen" : "edit") "|" own
         exit }
       if (W == "off" && auto != "") exit 4
       if (own_txt == "") own_txt = "\"" P "\""
@@ -209,14 +211,21 @@ commit() {   # $1 file, $2 new content
   cmp -s "$1" "$2" 2>/dev/null && return 0
   cat "$2" > "$1" 2>/dev/null && cmp -s "$1" "$2"
 }
+# The app lists have a second writer with a lock of its own: a file that changed while the new text
+# was being built is read again, so the other writer's change is not lost.
 write_mode() {   # $1 package, $2 mode or a value from origin()
-  _wm="$2"; _new="$STATE_DIR/.new.$$"
-  case "$KIND" in
-    json) case "$_wm" in auto) _wm=p:default ;; esac; _json "$1" "$_wm" > "$_new" ;;
-    toml) case "$_wm" in off|drop) _wm=off ;; *) _wm=gen ;; esac; _toml "$1" "$_wm" > "$_new" ;;
-    *) case "$_wm" in p:*) _wm=auto ;; esac; _txt "$1" "$_wm" > "$_new" ;;
-  esac
-  _rc=$?
+  _wm="$2"; _new="$STATE_DIR/.new.$$"; _wn=0
+  while :; do
+    _src="$(cksum < "$CFG" 2>/dev/null)"
+    case "$KIND" in
+      json) case "$_wm" in auto) _wm=p:default ;; esac; _json "$1" "$_wm" > "$_new" ;;
+      toml) case "$_wm" in off|drop) _wm=off ;; *) _wm=gen ;; esac; _toml "$1" "$_wm" > "$_new" ;;
+      *) case "$_wm" in p:*) _wm=auto ;; esac; _txt "$1" "$_wm" > "$_new" ;;
+    esac
+    _rc=$?
+    [ "$(cksum < "$CFG" 2>/dev/null)" = "$_src" ] && break
+    _wn=$((_wn + 1)); [ $_wn -lt 3 ] || { _rc=1; break; }
+  done
   [ $_rc = 0 ] && { [ -s "$_new" ] || [ "$KIND" = txt ]; } && commit "$CFG" "$_new"; _rc2=$?
   rm -f -- "$_new" 2>/dev/null
   [ $_rc = 0 ] && return $_rc2
