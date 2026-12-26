@@ -13010,6 +13010,24 @@ t_debug_log_bundle_runtime() (
   case "$p" in *"$id1"*) ;; *) fail 'the archive name does not carry its id' ;; esac
   tar -xOf "$p" asb_bundle.txt | grep -qx "bundle_id=$id1" || fail 'the archive does not carry its id inside'
   [ -e "$T/logs/asb_bundle.txt" ] && fail 'the id file stays in the log folder'
+  # What the logs were made on stands in the id file: whoever sorts archives reads a few lines,
+  # not the last kilobytes of a long diagnostic. The totals are the last ones of the report.
+  mf() { sh -c '. /dev/stdin; bundle_stack "$1"' sh "$1" <<EOF
+MODDIR="$T/mod"
+$(sed -n '/^bundle_stack() {/,/^}/p' "$ROOT/runtime/asb_debug_support.sh")
+EOF
+  }
+  printf '#!/bin/sh\nprintf "provider_kind=krizygisk\\nprovider_version=v9.1 (90001-release)\\n"\n' > "$T/zp.sh"
+  printf 'contract=1\ntokens=ADIOS\nstack_id=k-0123456789ab\n' > "$T/caps"
+  { echo 'log: PASS=9 FAIL=9'; echo '  PASS=8   FAIL=8   N/A=0'; i=0; while [ $i -lt 2000 ]; do echo 'a line of the report, long enough'; i=$((i + 1)); done
+    echo '  PASS=3   FAIL=1   N/A=2   OFF=0   info=1   HELD=2   WARN=4'; } > "$T/diag.txt"
+  want='kernel_stack=k-0123456789ab zygisk_provider=krizygisk zygisk_version=v9.1 (90001-release) diag_pass=3 diag_fail=1 diag_held=2 '
+  [ "$(ASB_KRILIKD_CAPS="$T/caps" ASB_ZP_REGISTRY="$T/zp.sh" mf "$T/diag.txt" | tr '\n' ' ')" = "$want" ] || fail "stack lines: $(ASB_KRILIKD_CAPS="$T/caps" ASB_ZP_REGISTRY="$T/zp.sh" mf "$T/diag.txt")"
+  sed -i 's/   HELD=2//' "$T/diag.txt"
+  ASB_KRILIKD_CAPS="$T/caps" ASB_ZP_REGISTRY="$T/zp.sh" mf "$T/diag.txt" | grep -qx 'diag_held=0' || fail 'totals with nothing held do not say so'
+  [ "$(ASB_KRILIKD_CAPS="$T/none" ASB_ZP_REGISTRY="$T/none" mf '' 2>/dev/null | tr '\n' ' ')" = 'kernel_stack=absent zygisk_provider=unknown zygisk_version=unknown diag_pass= diag_fail= diag_held= ' ] || fail 'a phone without the kernel, a provider or a diagnostic'
+  for k in kernel_stack zygisk_provider zygisk_version diag_pass diag_fail diag_held; do
+    tar -xOf "$p" asb_bundle.txt | grep -q "^$k=" || fail "the archive does not carry $k"; done
   out2="$(run bundle)"
   printf '%s\n' "$out2" | grep -qx "id=$id1" && printf '%s\n' "$out2" | grep -qx 'reused=1' || fail 'unchanged logs got a second archive'
   [ "$(ls "$T/out" | wc -l)" -eq 1 ] || fail 'a second archive of the same logs was written'

@@ -2519,10 +2519,14 @@ lk_emit_full_day_report() {
           if (lost) print "  lost link = range, a body or wall in the way, or the radio busy (2.4 GHz Wi-Fi, a second device on a multipoint headset)"
           if (remote) print "  ended by the headset = it chose to drop this phone - a multipoint headset switching to another device, or its own power saving"
         }' "$_bt_ev" 2>/dev/null
+      _bt_led=$(awk '!/^#/ && $3=="acl_disconnect_le" {n++} END{print n+0}' "$_bt_ev" 2>/dev/null)
+      [ "${_bt_led:-0}" -gt 0 ] && echo "low-energy links closed (a watch, a tag, a sensor; not in the count above): $_bt_led"
       _bt_hpd=$(awk '!/^#/ && $3=="hfp_profile_disconnect" {n++} END{print n+0}' "$_bt_ev" 2>/dev/null)
       [ "${_bt_hpd:-0}" -gt 0 ] && echo "headset (call) profile disconnects: $_bt_hpd"
       # The service's own state history (fix178): it outlives a logcat stream that went quiet.
-      lk_bt_history_drops "$LK_OUT_DIR/bt_lifecycle_snapshots.txt"
+      _bt_t0="$(cat "$LK_OUT_DIR/.capture_start_epoch" 2>/dev/null | tr -dc '0-9')"
+      [ -n "$_bt_t0" ] && _bt_t0="$(date -d "@$_bt_t0" '+%m-%d %H:%M:%S' 2>/dev/null)"
+      lk_bt_history_drops "$LK_OUT_DIR/bt_lifecycle_snapshots.txt" "$_bt_t0"
       echo "HFP audio detach is not a Bluetooth-device disconnect; A2DP profile disconnect is the media-profile evidence."
       echo "see bt_lifecycle_events.tsv for timestamped stack evidence and bt_lifecycle_context.tsv for nearest audio route context."
       echo "A route/context row alone is not counted as a reconnect."

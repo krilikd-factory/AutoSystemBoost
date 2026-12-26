@@ -498,11 +498,10 @@ be up to ten minutes old. `_wakelock_report.txt` and the full-day report print i
 "recorder overhead" line, with the kernel's `asb_logkit_*` total where `/sys/class/wakeup` is
 readable; the holder rankings still leave the recorder's own lock out.
 
-`wake_gpu_trace.tsv` (full-day recorder) is opt-in: with `ASB_LK_WAKE_GPU_TRACE=1` in the
-recorder's environment every screen-on writes 20 rows, one a second, from the background -
-seconds since the wake, `max_pwrlevel`, GPU busy %, governor state (tab-separated, no header).
-Without it the file holds at most one five-column row per wake (the last column is
-`thermal_cooldown`), when an ordinary tick happens to fall inside those 20 seconds.
+`wake_gpu_trace.tsv` (full-day recorder; columns in its own section above) is opt-in: with
+`ASB_LK_WAKE_GPU_TRACE=1` in the recorder's environment every screen-on writes 20 rows, one a
+second, from the background. Without it the file holds at most one row per wake, when an
+ordinary tick happens to fall inside those 20 seconds.
 
 `sampled_current_distribution.txt` maps each positive raw `battery_trace.txt` discharge-current sample to a concrete ledger interval, then groups the mapped samples by phase. It reports the number of samples, the mean sampled mA, and the **median sampled mA**. The median is intentionally resistant to brief outliers; neither figure is a physical whole-phase current average because suspend and gaps between recorder wake-ups are under-sampled. Charging/zero/invalid samples are excluded, and `current_now` values at or above 100000 are normalized from µA to mA for this derived report.
 
@@ -765,8 +764,9 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 
 | Tag | Keys | Meaning |
 |---|---|---|
-| `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates. |
-| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, sleep_wakes (successful suspends per screen-off hour on battery), sleep_awake (share of that time the CPU was awake, %), smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
+| `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates: the average of the screen-on rows of `battery_trace.txt` off the charger, else of the whole trace, else the one reading of the passport. |
+| `heat` | `p95 sensor` | Beside the peak: the temperature 95 % of the screen-on readings stay at or below, and the thermal zone the hottest of them came from. The zone sits elsewhere on every SoC, so compare models by `p95`, not by the peak. |
+| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, sleep_wakes (successful suspends per screen-off hour on battery), sleep_awake (share of that time the CPU was awake, %), smooth, smooth_wake, heat, throttle, asb_cost, stability, bt; `smooth_wake_apps` beside `smooth_wake` when SystemUI can be told apart: late frames at the wakes without the lock screen, always-on display and shade that SystemUI draws, the part to compare across models (the `jwake` row carries the split as `sysui_pct sysui_share rest_pct rest_frames`). `q`: ok, short, nosignal, none. |
 | `asbcoston` | `cpu_ms_onh on_min` | V67-test6: the governor's CPU time per screen-on hour. The clock-hour figure (`asb_cost`) also falls when the phone simply sleeps longer. |
 | `reccost` | `held_msh off_held_msh off_min ticks_h deferred` | The recorder's own wakelock in ms per hour of the capture, and with the screen off in ms per recorded screen-off hour (`off_min` is that window; `-` without one), samples per hour. |
 | `phys`, `physsum` | `rule a b`; `n rules` | Consistency checks between counters: drain_window, cover_sum, screen_counters, sleep_gt_off, phase_sum, temp_zero, current_zero. |
@@ -774,7 +774,8 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | `set`, `setsum`, `setchg` | `file key value stock`; `n schema src`; `at key old new` | Settings that differed from stock; changes during the capture (up to 20). |
 | `cfgrec` | `key value` | The capture's own value of each report setting (snapshot first, else the shipped default). |
 | `cfgna` | `key reason` | A report setting that had nothing to act on in this capture: `wifi_powersave` with `reason=no_wifi` when every network snapshot says Wi-Fi is disabled. `setverdict` leaves the capture out for that key; its history line carries `no_wifi:1` after the settings in the fingerprint. |
-| `epoch`, `epochcur` | `id start end reason from to min dir`; `id start` | Closed epochs of this capture and the current one. |
+| `jphase`, `jstate` | `phase`/`state intv frames pct jps`, `act_frames act_pct act_jps`, `still_frames still_pct` | Late frames by phase and by regulator state. The `act_*` fields count only the intervals that drew 20 frames a second or more, the `still_*` fields the rest; they are absent without `jank_trace.tsv`. |
+| `epoch`, `epochcur` | `id start end reason from to min dir on_min off_min on_pctph off_pctph night_pctph jank_pct`; `id start` | Closed epochs of this capture with the key numbers of `epoch_history.tsv` (`-` when absent), and the current one. |
 | `scen`, `nexttime` | `goal night screen charge media`; `do` | Which scenarios the capture covered; what to record next time (night, screen, longer, none). |
 | `tl` | `t on pct cpu chg ph` | 15-minute steps for the day strip (at most 400). |
 | `tev` | `tweak event n med max ok` | Tweak event journal aggregates. |
@@ -952,9 +953,9 @@ The recorder writes two complementary artifacts:
 | `bt_lifecycle_events.tsv` | Timestamped lifecycle evidence from a narrow Bluetooth stack-tag allowlist: `connect`, `disconnect`, or `reconnect_literal`. The latter is emitted only when the stack log literally says reconnect; a connection event is never promoted to a guessed reconnect. |
 | `bt_lifecycle_context.tsv` | Timestamped capture/phase/hourly/end context with `audio_playing` and `audio_route`. It helps correlate the nearest route/playback state, but is **not** itself an event. |
 
-Event kinds (fix131/fix178): `hfp_audio_connect` / `hfp_audio_disconnect` (the call link, SCO - not a device loss), `a2dp_profile_connect` / `a2dp_profile_disconnect` (including the one-step `2->0` of a lost link and the `A2dpStateMachine` transition), `hfp_profile_disconnect`, `acl_connect` / `acl_disconnect` (the radio link itself; the source column carries only the HCI reason, `ACL reason=<n>` - 8 lost link/timeout, 19 ended by the headset, 22 ended by this phone), `reconnect_literal`, and the generic fallbacks. The report prints the ACL drops by reason.
+Event kinds (fix131/fix178): `hfp_audio_connect` / `hfp_audio_disconnect` (the call link, SCO - not a device loss), `a2dp_profile_connect` / `a2dp_profile_disconnect` (including the one-step `2->0` of a lost link and the `A2dpStateMachine` transition), `hfp_profile_disconnect`, `acl_connect` / `acl_disconnect` (the radio link itself; the source column carries only the HCI reason, `ACL reason=<n>` - 8 lost link/timeout, 19 ended by the headset, 22 ended by this phone), `acl_disconnect_le` (a low-energy link of a watch, a tag or a sensor, counted apart), `reconnect_literal`, and the generic fallbacks. The report prints the ACL drops by reason.
 
-`bt_lifecycle_snapshots.txt` (fix178): hourly and phase snapshots of the Bluetooth service, at most 200 lines of 360 characters each, addresses, device names and app package names redacted (`<BT_ADDR> : <name> : <volume> : <state>`, `name:<name>`, `RouteClient: <uid>(<app>)`); the uid stays, `uid_map.txt` is the one place that names it. Each carries the last 20 state changes of every profile state machine on the phone's clock; the report reads them back as "media-profile drops in the Bluetooth service history" - deduplicated across snapshots, devices named A, B... in order of appearance, `what=101` (stack-reported: the headset or the radio link) told apart from `what=2` (asked for on the phone), and the call profile judged dropped / kept only where its own rows bracket the moment within 10 min in an unchanged state.
+`bt_lifecycle_snapshots.txt` (fix178): hourly and phase snapshots of the Bluetooth service, at most 200 lines of 360 characters each, addresses, device names and app package names redacted (`<BT_ADDR> : <name> : <volume> : <state>`, `name:<name>`, `RouteClient: <uid>(<app>)`); the uid stays, `uid_map.txt` is the one place that names it. Each carries the last 20 state changes of every profile state machine on the phone's clock; the report reads them back as "media-profile drops in the Bluetooth service history" - deduplicated across snapshots, devices named A, B... in order of appearance, `what=101` (stack-reported: the headset or the radio link) told apart from `what=2` (asked for on the phone), and the call profile judged dropped / kept only where its own rows bracket the moment within 10 min in an unchanged state. Drops from before the capture started are left out. The digest `bt` row splits them: `interrupt=` came back within three minutes and was not asked for on the phone, `session_end=` is every other one (the case closed, the car left); the key figure `bt` is `interrupt` per hour of Bluetooth playback, and the `btdrop` rows list the first four drops only.
 
 Addresses and device names are not written to either file. The event log has a conservative default cap of 240 records per UTC day (`ASB_BT_RECONNECT_MAX_EVENTS` may lower it). When it is spent the recorder writes `# budget_exhausted_epoch=<epoch>` and keeps only link and profile changes (`acl_*`, `a2dp_profile_*`, `hfp_profile_*`, `reconnect_literal`), up to 200 more that day; the report prints it as "lifecycle recorder limited from ...". Track starts and stops are not events: they go to `bt_lifecycle_stack_evidence.tsv` (second column `stream`; a repeat within 5 s has `dup` there), at most 2000 such lines a day, and `a2dp_session_config` has a row for every change of rate or bits, however soon after the last one, and for the first stream of a new connection, not for repeats. The narrow logcat tag list is intentional: an all-day unfiltered dump would be expensive and privacy-hostile, while the diagnostic question only needs Bluetooth lifecycle evidence. Absence of an event remains inconclusive because vendor builds may use unobserved tags.
 
@@ -1009,6 +1010,17 @@ policy0 (LITTLE)  total_ticks=1044
 ```
 
 Designed for the question *"who really controls the CPU caps during this session?"* If `vendor_clamp` dominates BIG, vendor thermal HAL is the real authority; if `asb`/`shell_applied` dominates, ASB writes are sticking.
+
+---
+
+## The WebUI archive: `asb_bundle.txt`
+
+One `key=value` per line beside the logs of `ASB_logs_*.tar.gz`: `bundle_id`, `created`,
+`asb_version`, `device`, `install_id`, `diag`, `log`, `log_kb`, `report`, `source_fingerprint`,
+`recorder_active`, and what the logs were made on: `kernel_stack` (the `stack_id` of the KRILIKD
+capability file, `absent` on another kernel), `zygisk_provider` and `zygisk_version` (from the
+provider registry, `unknown` when nothing is identified), `diag_pass`, `diag_fail`, `diag_held`
+(the totals of the diagnostic in the archive, empty without one).
 
 ---
 

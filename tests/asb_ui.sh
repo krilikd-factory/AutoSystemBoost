@@ -7096,6 +7096,29 @@ printf '%s\n' "$out" | grep '^radio	mib=17.5	on=16.4$'  >/dev/null || fail "radi
 printf '%s\n' "$out" | grep '^jank	pct=5.1	jps=2.50	frames=366481$'  >/dev/null || fail "jank headline"
 # fix220: wake smoothness, the per-phase and per-state jank tables and the gauge check.
 printf '%s\n' "$out" | grep '^jwake	wakes=23	pct=7.3	ord=5.1	frames=61234	top=com.android.systemui	top_pct=14.5$'  >/dev/null || fail "wake jank line: $(printf '%s\n' "$out" | grep '^jwake')"
+# The same wakes with their trace: SystemUI told apart from everything else (the ordinary row
+# between them is not a wake), and the figure without it as a key figure of its own.
+cp -r "$CAP" "$T/capw"
+{ echo '# epoch'
+  echo '1000|x|post_wake|MODERATE|60|-|-|1|30000|1500|0|0|0|-|-|com.example.app|com.android.systemui:900:6000,com.example.app:300:20000|wake'
+  echo '2000|x|active|MODERATE|60|0|0|1|9000|900|0|0|0|5|5|com.example.app|com.android.systemui:800:4000'
+  echo '3000|x|post_wake|MODERATE|60|-|-|1|30000|1500|0|0|0|-|-|com.example.app|com.example.app:400:20000,com.android.systemui:900:6000|wake'
+  i=0; while [ $i -lt 30 ]; do echo "$((4000 + i))|x|active|LIGHT_IDLE|50|0|0|0|550|44|0|0|0|5|5|com.example.app|-"; i=$((i + 1)); done
+  i=0; while [ $i -lt 20 ]; do echo "$((5000 + i))|x|active|MODERATE|50|0|0|1|3000|30|0|0|0|5|5|com.example.app|-"; i=$((i + 1)); done
+} > "$T/capw/jank_trace.tsv"
+outk="$(ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state0" ASB_CFG_FILE="$T/no-config" sh "$D" "$T/capw" 2>/dev/null)"
+printf '%s\n' "$outk" | grep '^jwake	wakes=23	.*	top_pct=14.5	sysui_pct=15.0	sysui_share=60	rest_pct=2.5	rest_frames=48000$' >/dev/null || fail "wake split: $(printf '%s\n' "$outk" | grep '^jwake')"
+printf '%s\n' "$outk" | grep '^kpi	id=smooth_wake_apps	v=2.5	unit=late_pct	.*	q=ok	' >/dev/null || fail "wake figure without SystemUI: $(printf '%s\n' "$outk" | grep 'smooth_wake')"
+printf '%s\n' "$out" | grep 'smooth_wake_apps' >/dev/null && fail "a wake figure without SystemUI from a capture that cannot tell it apart"
+# A screen that redraws a few frames a second and nobody touches: those frames stand apart, so
+# the state they gather in does not read as one with too tight a ceiling.
+printf '%s\n' "$outk" | grep '^jstate	state=LIGHT_IDLE	.*	act_frames=0	act_pct=-	act_jps=-	still_frames=16500	still_pct=8.0$' >/dev/null || fail "near-still frames by state: $(printf '%s\n' "$outk" | grep '^jstate')"
+printf '%s\n' "$outk" | grep '^jstate	state=MODERATE	.*	act_frames=69000	act_pct=2.2	act_jps=1.42	still_frames=0	still_pct=-$' >/dev/null || fail "active frames by state: $(printf '%s\n' "$outk" | grep '^jstate')"
+printf '%s\n' "$outk" | grep '^jphase	phase=active	.*	act_frames=69000	.*	still_frames=16500	' >/dev/null || fail "near-still frames by phase: $(printf '%s\n' "$outk" | grep '^jphase')"
+[ "$(printf '%s\n' "$outk" | grep -c '^jphase')" = 2 ] && [ "$(printf '%s\n' "$outk" | grep -c '^jstate')" = 3 ] || fail "the phase and state tables leaked into each other"
+mkdir -p "$T/capr"; cp "$T/capw/jank_trace.tsv" "$T/capr/"
+rj="$(LK_OUT_DIR="$T/capr" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_summary' "$ROOT/tools/logkit/_asb_logkit_common.sh")"
+printf '%s\n' "$rj" | grep '^  LIGHT_IDLE     - of 0 frames janky; near-still 8.0% of 16500$' >/dev/null || fail "the report does not set near-still frames apart: $rj"
 printf '%s\n' "$out" | grep '^jphase	phase=post_wake	intv=23	frames=61234	pct=7.3	jps=4.11$'  >/dev/null || fail "phase jank row: $(printf '%s\n' "$out" | grep '^jphase' | head -1)"
 printf '%s\n' "$out" | grep '^jphase	phase=active	intv=144	frames=305247	pct=4.6	jps=2.01$'  >/dev/null || fail "phase jank row 2"
 printf '%s\n' "$out" | grep '^jstate	state=LIGHT_IDLE	intv=100	frames=200000	pct=5.6	jps=2.60$'  >/dev/null || fail "state jank row: $(printf '%s\n' "$out" | grep '^jstate' | head -2 | tail -1)"
@@ -7494,7 +7517,7 @@ EOF
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
   for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportScreenOffSleep logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
-    logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
+    logReportSysuiSteady logReportWakeBad logReportWakeSysui logReportJankSplit logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportPhaseCoarse logReportChargeHealth logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
@@ -8240,6 +8263,15 @@ chk(allText(reportBody).indexOf(logReportT('lr_mwake_fmt', '', {n:'14',per:'2.6'
   const jw = [];
   (function walk(e) { if (String(e.className).indexOf('lgr-warn') >= 0) jw.push(e.textContent); e.children.forEach(walk); })(reportBody);
   chk(jw.indexOf('7.2%') >= 0 && jw.indexOf('10.4%') < 0 && jw.indexOf('8.5%') < 0, 'a jank share over a few hundred frames is flagged: ' + JSON.stringify(jw));
+  // With the near-still frames told apart the share is that of the intervals that draw: a calm
+  // LIGHT_IDLE carries no mark, a state that is late while drawing still does.
+  logReportRender(parseLogReport(['meta\telapsed_min=784\tprofile=smart', 'jank\tpct=2.4\tjps=0.98\tframes=407377',
+    'jstate\tstate=LIGHT_IDLE\tintv=30\tframes=16500\tpct=8.1\tjps=0.88\tact_frames=0\tact_pct=-\tact_jps=-\tstill_frames=16500\tstill_pct=8.1',
+    'jstate\tstate=MODERATE\tintv=20\tframes=5000\tpct=6.9\tjps=0.60\tact_frames=5000\tact_pct=7.0\tact_jps=0.60\tstill_frames=0\tstill_pct=-'].join('\n')));
+  jw.length = 0;
+  (function walk(e) { if (String(e.className).indexOf('lgr-warn') >= 0) jw.push(e.textContent); e.children.forEach(walk); })(reportBody);
+  chk(jw.indexOf('7%') >= 0 && jw.indexOf('8.1%') < 0, 'near-still frames flag a state, or an active one lost its mark: ' + JSON.stringify(jw));
+  chk(allText(reportBody).indexOf(logReportT('lr_jstill_note', '', { n: '16500', pct: '8.1' })) >= 0, 'the near-still frames are not mentioned');
 }
 logReportRender(mixDay);
 const mixText = allText(reportBody);
@@ -8580,6 +8612,23 @@ chk(woDx && woDx.owner === 'asb' && woDx.send && woDx.state === 'problem' && !lo
 chk(logReportAnalyze(wakeOwn).verdicts.find(v => v.domain === 'smoothness').state === 'problem', 'V66: wake stutter under ASB\'s caps no longer marks the tile');
 const wakeFew = parseLogReport(wakeRows.concat(['vcap\tn=6\tprime_vendor=6']).join('\n'));
 chk(logReportDiagnose(wakeFew).some(x => x.cause === 'lr_dx_smooth_wake'), 'V66: six cap checks are not enough to hand the wake stutter to the ROM');
+/* Wake stutter that is SystemUI's own drawing, with the apps as smooth as during the day, is not
+   put on ASB; apps late there too, or a digest that cannot tell them apart, keep the old card. */
+const wakeSplit = function (share, rest, more) { return parseLogReport(['meta\telapsed_min=600\ttarget_h=0\trunning=1\tprofile=smart', 'jank\tpct=2.4\tjps=1.10\tframes=405195',
+  'jwake\twakes=15\tpct=6.5\tord=3.1\tframes=90000\ttop=com.android.systemui\ttop_pct=15.0' + (share === null ? '' : '\tsysui_pct=15.0\tsysui_share=' + share + '\trest_pct=' + rest + '\trest_frames=60000')].concat(more || []).join('\n')); };
+const wsD = wakeSplit('54', '3.0'), wsI = logReportDiagnose(wsD).filter(x => x.area === 'smooth'), wsC = wsI.find(x => x.cause === 'lr_dx_smooth_wake_sysui');
+chk(wsC && wsC.owner === 'unknown' && wsC.state === 'normal' && !wsC.send && !wsI.some(x => x.owner === 'asb'), 'SystemUI wake stutter is put on ASB: ' + JSON.stringify(wsI));
+chk(logReportDxT('lr_dx_smooth_wake_sysui', wsC.cv).indexOf('{') < 0, 'the SystemUI wake card does not fill its placeholders');
+chk(logReportAnalyze(wsD).verdicts.find(v => v.domain === 'smoothness').state === 'normal', 'the smoothness tile turned red on SystemUI wake stutter');
+const wsH = logReportDiagnose(wakeSplit('54', '3.0', ['sysuidraw\tintv=2\tof=20\tpct=4.0\tnetspeed=0\tclocksec=0\tlivewp=0\thooks=com.example.hook'])).find(x => x.cause === 'lr_dx_smooth_wake_sysui');
+chk(wsH && wsH.owner === 'app', 'hook modules in SystemUI are not named as the side to look at: ' + JSON.stringify(wsH));
+[['54', '7.2'], ['30', '3.0'], [null, null]].forEach(function (c) {
+  const g = logReportDiagnose(wakeSplit(c[0], c[1])).find(x => x.cause === 'lr_dx_smooth_wake');
+  chk(g && g.owner === 'asb' && g.send, 'wake stutter beyond SystemUI lost its card: ' + c.join());
+});
+const heatRows = logReportKpiDetail('heat', parseLogReport(['meta\telapsed_min=600', 'thermal\tcpu=90\tsurf=38',
+  'heat\tpeak_phase=active\tpeak_c=90\twarm_min=5\tskin_min=0\twarm_episodes=1\twarm_run_min=5\tp95=48\tsensor=cpu-1-1-0'].join('\n'))).rows.map(r => r.join('|'));
+chk(heatRows.some(r => /90 °C$/.test(r)) && heatRows.some(r => /48 °C · cpu-1-1-0/.test(r)), 'the heat sheet does not name the usual temperature with its sensor, or puts that sensor on the peak: ' + JSON.stringify(heatRows));
 const capFairDay = parseLogReport('meta\telapsed_min=390\tprofile=battery\njank\tpct=6.6\tjps=3.35\tframes=1009444\njcap_main\tyes=5.6\tyes_f=188151\tyes_jps=2.90\tno=6.8\tno_f=821293\tno_jps=3.45\nvcap\tn=10\tprime_vendor=10\n');
 chk(logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_evidence') && !logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_bat'), 'measured at-cap evidence suppresses unsupported higher-ceiling advice');
 const thinDay = parseLogReport('meta\telapsed_min=180\tprofile=battery\nscr\ton_min=120\toff_min=60\ton_pctph=5\njank\tpct=6.0\tframes=1200\n');
@@ -8710,6 +8759,9 @@ logReportRender(btDay);
 const btText = allText(reportBody);
 chk(btText.indexOf(I18N.ru.lr_sec_sound) >= 0 && btText.indexOf(logReportT('lr_bt_streams', '', { n: '43' })) >= 0 &&
     btText.indexOf(I18N.ru.lr_bt_who_stack) >= 0 && btText.indexOf(I18N.ru.lr_bt_lost_note) >= 0, 'the Bluetooth section tells drops from stream pauses');
+btDay.sections.bt.media = '6'; btDay.sections.bt.interrupt = '2'; btDay.sections.bt.session_end = '4';
+logReportRender(btDay);
+chk(allText(reportBody).indexOf(logReportT('lr_bt_media_fmt', '', { n: '6', k: '2', m: '4' })) >= 0, 'drops that came back are told from sessions that ended');
 dataDay.sections.lte = { en: '1', light: '1', applies: '6', lte_min: '41', watch: '3', snaps: '8', unsup: '0', quiet: '4' };
 const ranDx = logReportDiagnose(dataDay);
 chk(!ranDx.some(x => x.area === 'lte') && ranDx.find(x => x.area === 'net').also.some(a => a.key === 'lr_dx_lte_ran' && a.v.n === '6'), 'a switch that ran is reported as working, not as a fault');
@@ -9117,7 +9169,7 @@ KEYS += ['lr_sec_dx','lr_dx_fix_label','lr_dx_send','lr_dx_send_btn','lr_dx_area
          'lr_dx_screen_hz','lr_dx_fix_screen_hz','lr_dx_also_hz','lr_dx_sysui_set','lr_dx_screen_unknown','lr_dx_smooth_sysui','lr_dx_src_netspeed','lr_dx_src_clocksec',
          'lr_dx_src_livewp','lr_dx_src_hooks','lr_dx_src_other','lr_dx_fix_netspeed','lr_dx_fix_clocksec','lr_dx_fix_livewp',
          'lr_dx_fix_hooks','lr_dx_fix_sysui','lr_dx_smooth_app','lr_dx_fix_smooth_app','lr_dx_smooth_ok','lr_dx_smooth_unknown',
-         'lr_dx_smooth_cap','lr_dx_smooth_cap_bat','lr_dx_fix_cap_bat','lr_dx_smooth_wake','lr_dx_smooth_wake_external','lr_dx_also_cap_ok','lr_dx_also_bhold','lr_dx_also_vendor',
+         'lr_dx_smooth_cap','lr_dx_smooth_cap_bat','lr_dx_fix_cap_bat','lr_dx_smooth_wake','lr_dx_smooth_wake_external','lr_dx_smooth_wake_sysui','lr_dx_also_cap_ok','lr_dx_also_bhold','lr_dx_also_vendor',
          'lr_dx_heat_long','lr_dx_fix_heat','lr_dx_fix_heat_set','lr_dx_heat_some','lr_dx_heat_ok','lr_dx_also_clamps','lr_dx_asb_crash',
          'lr_dx_fix_asbdiag','lr_dx_asb_cost','lr_dx_asb_ok','lr_dx_asb_norm','lr_dx_sysui_inj','lr_dx_fix_inj','lr_dx_crashes','lr_dx_fix_crashes',
          'lr_dx_gauge','lr_dx_short']
@@ -9130,7 +9182,7 @@ PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], '
       'lr_dx_screen_hz':['{pct}','{share}'], 'lr_dx_also_hz':['{share}','{hz}','{ms}'], 'lr_dx_sysui_set':['{n}','{m}'], 'lr_dx_screen_unknown':['{pct}'], 'lr_dx_smooth_sysui':['{pct}','{n}','{of}','{spct}','{src}'],
       'lr_dx_src_hooks':['{hooks}'], 'lr_dx_smooth_app':['{pct}','{app}','{apct}'], 'lr_dx_smooth_ok':['{pct}'], 'lr_dx_smooth_unknown':['{pct}'],
       'lr_dx_smooth_cap':['{cl}','{yes}','{no}'], 'lr_dx_smooth_cap_bat':['{cl}','{yes}','{no}','{prof}'], 'lr_dx_smooth_wake':['{pct}','{ord}'],
-      'lr_dx_smooth_wake_external':['{pct}','{ord}','{n}','{of}'], 'lr_dx_also_cap_ok':['{yes}','{no}'], 'lr_dx_also_bhold':['{k}','{r}','{t}'], 'lr_dx_also_vendor':['{n}','{of}'], 'lr_dx_heat_long':['{min}','{phase}','{cpu}'],
+      'lr_dx_smooth_wake_external':['{pct}','{ord}','{n}','{of}'], 'lr_dx_smooth_wake_sysui':['{pct}','{ord}','{share}','{rest}'], 'lr_dx_also_cap_ok':['{yes}','{no}'], 'lr_dx_also_bhold':['{k}','{r}','{t}'], 'lr_dx_also_vendor':['{n}','{of}'], 'lr_dx_heat_long':['{min}','{phase}','{cpu}'],
       'lr_dx_fix_heat_set':['{set}'], 'lr_dx_heat_some':['{min}','{cpu}'], 'lr_dx_heat_ok':['{cpu}'], 'lr_dx_also_clamps':['{n}'],
       'lr_dx_asb_crash':['{n}'], 'lr_dx_asb_cost':['{ms}','{per}'], 'lr_dx_asb_ok':['{ms}','{per}'], 'lr_dx_asb_norm':['{ms}','{lo}','{hi}','{per}','{wakes}'], 'lr_dx_sysui_inj':['{n}','{m}','{pkg}'],
       'lr_dx_fix_inj':['{pkg}'], 'lr_dx_crashes':['{n}'], 'lr_dx_gauge':['{x}'], 'lr_dx_short':['{min}']})
@@ -9522,8 +9574,12 @@ average brightness while on: 14%
 link drops (ACL disconnects): 5 - lost link (timeout): 3, ended by the headset: 1, ended by this phone: 1, other/unknown: 0
 media-profile drops in the Bluetooth service history (phone clock; last 20 changes per profile, kept across snapshots):
   10-29 19:29:01  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; not back within the kept history
-  10-29 20:01:10  device A  asked for on the phone; back within 2 min
-media drops: 2 (stack-reported 1, asked for on the phone 1); whole device (call profile too): 1; media only (call profile kept): 1
+  10-29 20:01:10  device A  asked for on this phone; call profile stayed connected; back after 40s
+  10-29 20:10:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 12s
+  10-29 20:20:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 20m00s
+  10-29 20:50:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 1m30s
+  10-29 21:10:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 3m01s
+media drops: 6 (stack-reported 5, asked for on the phone 1); whole device (call profile too): 5; media only (call profile kept): 1
 EOF
 # L12: a stop 1 s after its start (a key or notification sound) is not a music stop; one after
 # 30 s is, and so is one with no start seen before it. A row without an epoch is not counted.
@@ -9545,8 +9601,14 @@ _since="$(date -d "@$S0" '+%H:%M' 2>/dev/null || date -r "$S0" '+%H:%M')"
 [ "$(line hz | wc -l)" = 2 ] && line hz | grep 'mode=60' >/dev/null || fail "the refresh table stopped at the '?' row: $(line hz)"
 [ "$(line bright)" = "$(printf 'bright\tavg=14')" ] || fail "average brightness: $(line bright)"
 [ "$(line asbcost)" = "$(printf 'asbcost\tcpu_msh=4977\twrites_h=480\twakes_h=1628\twakes_on=1271\twakes_off=356\tnoalarm=1')" ] || fail "ASB wakes by screen: $(line asbcost)"
-[ "$(line bt)" = "$(printf 'bt\tacl=5\tlost=3\tby_dev=1\tby_phone=1\tmedia=2\twhole=1\tstreams=2')" ] || fail "Bluetooth drops and stream pauses: $(line bt)"
-[ "$(line btdrop)" = "$(printf 'btdrop\tat=10-29 19:29\twho=stack\twhole=1\tback=0\nbtdrop\tat=10-29 20:01\twho=phone\twhole=0\tback=1')" ] || fail "media drops by time: $(line btdrop)"
+[ "$(line bt)" = "$(printf 'bt\tacl=5\tlost=3\tby_dev=1\tby_phone=1\tmedia=6\twhole=5\tstreams=2\tinterrupt=2\tsession_end=4')" ] || fail "Bluetooth drops and stream pauses: $(line bt)"
+[ "$(line btdrop)" = "$(printf 'btdrop\tat=10-29 19:29\twho=stack\twhole=1\tback=0\nbtdrop\tat=10-29 20:01\twho=phone\twhole=0\tback=1\nbtdrop\tat=10-29 20:10\twho=stack\twhole=1\tback=1\nbtdrop\tat=10-29 20:20\twho=stack\twhole=1\tback=1')" ] || fail "media drops by time: $(line btdrop)"
+# The key figure is the drops that came back while listening, over every drop of the report and
+# not only the four listed ones: two in an hour of playback, not the sessions that simply ended.
+sed 's/^active\t/audio_bt\t/' "$CAP/phase_ledger.tsv" > "$CAP/pl" && mv "$CAP/phase_ledger.tsv" "$T/pl.keep" && mv "$CAP/pl" "$CAP/phase_ledger.tsv"
+kbt="$(ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP" | grep '^kpi	id=bt	')"
+mv "$T/pl.keep" "$CAP/phase_ledger.tsv"
+printf '%s\n' "$kbt" | grep '	v=1.00	unit=drops_per_h	win_min=120	q=ok	.*	n=2$' >/dev/null || fail "Bluetooth drops per hour: $kbt"
 rm -f "$CAP/snapshot_"*.txt
 out="$(ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP")"
 [ -z "$(line lte)" ] || fail "one snapshot is no activity window: $(line lte)"
@@ -10392,7 +10454,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportBuilds logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -11291,7 +11353,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportBuilds logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -18546,6 +18608,22 @@ for k in 1 2 3 4 5 6 7 8 9 10; do row MODERATE 3000 10 "com.instagram.android:10
 out="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$T/a3" 2>&1)"
 printf '%s\n' "$out" | grep 'missed deadlines in' >/dev/null && f "the app in front called a steady redraw: $out"
 
+# --- 1c. the same floor one band higher: ten redraws a second on a screen nobody touches ------
+# The same frames under a moving finger are lag of that interval, not a floor.
+for tch in 0 9; do
+  mkdir -p "$T/a4$tch"; J="$T/a4$tch/jank_trace.tsv"; i=0
+  echo "# header" > "$J"
+  for k in 1 2 3 4 5 6 7 8; do row LIGHT_IDLE 480 48 "com.android.systemui:46:400,com.example.app:2:80"; done
+  sed "s/|0|0|0|480|/|0|0|$tch|480|/" "$J" > "$J.n" && mv "$J.n" "$J"
+  for k in 1 2 3 4 5 6 7 8; do row MODERATE 3000 48 "com.example.app:48:3000"; done
+done
+sum() { sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$1" 2>&1; }
+out="$(sum "$T/a40")"
+printf '%s\n' "$out" | grep '^steady floor: 1.00 janky frames a second while almost nothing was drawn (untouched, under 20 frames/s),$' >/dev/null || f "a floor between 5 and 20 frames a second is not named: $out"
+printf '%s\n' "$out" | grep '^the floor: com.android.systemui drew 95.8% of the janky frames in the quiet intervals.$' >/dev/null || f "the source of that floor: $out"
+out="$(sum "$T/a49")"
+printf '%s\n' "$out" | grep '^steady floor' >/dev/null && f "touched intervals read as a floor: $out"
+
 # --- 2. no floor: janky frames only where much is drawn ---------------------------------------
 mkdir -p "$T/b"; J="$T/b/jank_trace.tsv"; i=0
 echo "# header" > "$J"
@@ -18736,6 +18814,7 @@ printf '%s\n' "$outw" | grep 'the wake itself: 1 wake(s), last screen-on poll be
 printf '%s\n' "$outw" | grep '  at the wakes, by app: com.android.systemui 1 of 100 janky (1.0%), com.google.android.youtube 1 of 100 janky (1.0%)' >/dev/null \
   || printf '%s\n' "$outw" | grep '  at the wakes, by app: com.google.android.youtube 1 of 100 janky (1.0%), com.android.systemui 1 of 100 janky (1.0%)' >/dev/null \
   || f "wake apps missing: $outw"
+printf '%s\n' "$outw" | grep '^  SystemUI 1 of 100 late (1.0%), everything else 1 of 100 late (1.0%)$' >/dev/null || f "SystemUI is not told apart at the wakes: $outw"
 
 # fix125: time at the ceiling from time_in_state, and the app in front from the top-app cgroup.
 mkdir -p "$T/cpufreq/policy0/stats" "$T/cpufreq/policy6/stats" "$T/proc/2001" "$T/proc/1000" "$T/out2"
@@ -22758,7 +22837,9 @@ for (let i = 0; i < body.length; i++) {
   let j = i;
   const fn = /^(async )?function/.test(l), open = /[\[{(]\s*$/.test(l);
   if (fn || open) while (j < body.length && !/^[}\])]/.test(body[j])) j++;
-  else while (j < body.length - 1 && !/;\s*(?:\/\/.*|\/\*.*\*\/\s*)?$/.test(body[j])) j++;
+  /* A list that goes on over several lines (the order of the key figures) ends at its semicolon;
+     skipping it left the constant undefined, and the section that uses it was never drawn. */
+  else while (j < body.length - 1 && !/;\s*(\/\/.*|\/\*.*\*\/\s*)?$/.test(body[j])) j++;
   try { vm.runInContext(body.slice(i, j + 1).join('\n').replace(/^(const|let) /, 'var '), ctx); } catch (e) {}
   i = j;
 }
@@ -22778,7 +22859,7 @@ async function render(lang, raw) {
 const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save_raw || I18N.en.page_save_raw) + ' =='));
 (async function () {
   const names = fs.readdirSync(FX).filter(f => /^report_.*\.digest$/.test(f)).sort();
-  chk(names.length === 3, 'three real digests: ' + names.join(','));
+  chk(names.length === 4, 'three real digests and one with the key figures: ' + names.join(','));
   for (const n of names) {
     const raw = fs.readFileSync(FX + '/' + n, 'utf8'), ref = FX + '/' + n.replace(/\.digest$/, '.ru.txt');
     const r = await render('ru', raw);
@@ -22786,6 +22867,7 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
     chk(!r.d._watch.length, n + ': the watchdog found ' + JSON.stringify(r.d._watch));
     chk(/\nrwatch\tschema=1\trules=6\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
     chk(/\nrfired\treport_schema=1\tverdicts=([a-z_]+:[a-z]+,?)+\tactions=[a-z0-9_,]*\n/.test(r.saved), n + ': the fired verdicts and actions are appended (I13)');
+    if (/^kpi\t/m.test(raw)) chk(pagePart(r.saved, 'ru').indexOf(I18N.ru.lr_sec_kpi) > 0 && pagePart(r.saved, 'ru').indexOf(I18N.ru.lr_kpin_asb_cost) > 0, n + ': the key figures are not drawn');
     if (MODE === 'update') fs.writeFileSync(ref, r.saved);
     else if (!fs.existsSync(ref)) chk(false, 'no reference file for ' + n);
     else {
@@ -22886,6 +22968,23 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
   chk(evoTr.indexOf(R.lr_chg_why_evo) > 0 && evoTr.indexOf(R.lr_chg_better) < 0 && evoTr.indexOf(R.lr_trend_unmatched) < 0, 'M13: an Evolution night is not compared: ' + evoTr);
   const stk = pagePart((await render('ru', base.replace(/^(stackx\t[^\n]*)$/m, '$1\tsid=k-aaaa') + histRow({ stack: 'k-bbbb' }))).saved, 'ru');
   chk(stk.indexOf(R.lr_chg_why_stack) > 0 && stk.indexOf('k-aaaa') > 0, 'M27: another kernel stack is not compared; the passport names the stack');
+  /* No strictly comparable recording: the newest one with the same device, ROM and scenario is
+     shown with its figures and the reason, never with a verdict; its build change is named. */
+  const secOf = (t) => t.slice(t.indexOf('== ' + R.lr_sec_trend + ' =='), t.indexOf('\n== ', t.indexOf('== ' + R.lr_sec_trend + ' ==') + 5));
+  const np0 = +nd.sections.night.pctph;
+  for (const [t, why] of [[evo, R.lr_chg_why_evo], [stk, R.lr_chg_why_stack]]) {
+    const c = secOf(t);
+    chk(c.indexOf(why) > 0 && c.indexOf((np0 + 0.6).toFixed(1)) > 0 && c.indexOf(np0.toFixed(1)) > 0 && c.indexOf(R.lr_chg_ctx) > 0 &&
+        c.indexOf('ASB x → ' + m2.mod) > 0, 'the figures of a recording under other conditions are shown: ' + c);
+    chk(c.indexOf(R.lr_chg_better) < 0 && c.indexOf(R.lr_chg_worse) < 0 && c.indexOf('(!)') < 0, 'other conditions carry no verdict: ' + c);
+  }
+  chk(two.indexOf(R.lr_chg_ctx) < 0 && two.indexOf(R.lr_chg_better) > 0, 'a comparable recording keeps the strict comparison');
+  /* The infinite recording: one row per build from the closed epochs; a rate over a short window is a dash. */
+  const ep = (id, from, min, on, off, p) => 'epoch\tid=' + id + '\tstart=1\tend=2\treason=identity_change\tfrom=' + from + '\tto=T9\tmin=' + min + '\tdir=epochs/epoch-00' + id +
+    '\ton_min=' + on + '\toff_min=' + off + '\ton_pctph=' + p + '\toff_pctph=1.5\tnight_pctph=-\tjank_pct=2.5\n';
+  const bl = secOf(pagePart((await render('ru', base + ep(1, 'T1', 600, 200, 380, '8.0') + ep(2, 'T2', 50, 10, 40, '18.0') + ep(3, 'T3', 5, '-', '-', '-'))).saved, 'ru'));
+  chk(bl.indexOf(R.lr_builds_title) > 0 && bl.indexOf('8.0') > 0 && bl.indexOf('T2') > 0 && bl.indexOf('T1') > bl.indexOf('T2') && bl.indexOf('T3') < 0 && bl.indexOf('18.0') < 0,
+    'the table of builds: ' + bl);
   /* Stage 4 acceptance (I4): who disturbed sleep comes from the screen-off checks only; Instagram,
      which held the CPU with the screen on, is listed with the recording's totals, labelled so. */
   const wkAt = np.indexOf('== ' + R.lr_sec_wake + ' =='), totAt = np.indexOf(R.lr_wake_total_head, wkAt);
@@ -24997,7 +25096,7 @@ printf 'goal=night\n' > "$CAP/capture_goal.txt"
 # L12: three ASB screen-off ceilings and one vendor clamp - the KPI counts only the vendor one.
 printf '%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=vendor\n' "$((B + 100))" "$((B + 1000))" "$((B + 2000))" "$((B + 3000))" > "$CAP/throttle_trace.txt"
 printf '%s\tdsp\tmusic_start_effect\t300\tok\n%s\tdsp\tmusic_start_effect\t500\tfail\n' "$((B + 100))" "$((B + 200))" > "$CAP/tweak_events.tsv"
-printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
+printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600,on_min=200,off_min=380,on_pctph=8.0,off_pctph=1.5,night_pctph=,jank_pct=2.5\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
 # L12: suspend_stats with the screen on (10 failures) and off (9 ok, 1 failed): the KPI window is
 # the screen-off time, so its ratio is 10%, not the whole capture's 55%.
 # V67-test15: the third column is the display at the tick before the row (where its interval
@@ -25011,6 +25110,23 @@ FIRST="$(ASB_LK_DIGEST_PASS=1 run sh "$D" "$CAP")"
 [ "$(printf '%s\n' "$OUT" | head -n "$(printf '%s\n' "$FIRST" | wc -l)")" = "$FIRST" ] || fail "the second pass changed the first pass's lines"
 has() { printf '%s\n' "$OUT" | grep -Eq "$1" || fail "missing digest line: $1"; }
 has '^units	cap_mah=5000	cap_src=passport'
+# Two phones that draw the same with the screen on, one started full and one started low, with a
+# different battery: the percent differ, the power does not. A single hot reading makes the
+# peak, not the figure to compare models by, and the row names its thermal zone.
+for m in "5000 4400 full" "7500 3700 low"; do
+  set -- $m; FC="$T/asb_log_full_day_fair_$3"; mkdir -p "$FC"
+  i=0; while [ $i -le 120 ]; do
+    c=48; z=cpu-1-1-0; [ $i -eq 60 ] && { c=90; z=cpu-9; }
+    echo "$((B + i * 60))|d|MODERATE|smart|1|80|450|4000000|300|$c|38|33|38|0|0|0||0|0|0|-|$z|none"; i=$((i + 1)); done > "$FC/battery_trace.txt"
+  printf 'full_capacity\tok\tsysfs\tmah=%s\nbattery_voltage\tok\tvoltage_now\tmv=%s\nbattery_current\tok\tcurrent_now\tsign=discharge_positive\n' "$1" "$2" > "$FC/signal_passport.tsv"
+  printf 'active\t%s\t%s\t90\t%s\t90\t33\t400\t0\t0\t0\t10\t45\t0\t0\t0\n' "$B" "$((B + 7200))" "$((90 - 900 * 100 / $1))" > "$FC/phase_ledger.tsv"
+  run sh "$D" "$FC" > "$T/fair_$3"
+done
+fair() { sed -n "s/^kpi	id=screen_use	v=\([0-9.]*\)	.*	mw=\([0-9]*\)	.*/\\$2/p" "$T/fair_$1"; }
+[ "$(fair full 1)" = 9.0 ] && [ "$(fair low 1)" = 6.0 ] && [ "$(fair full 2)" = 1800 ] && [ "$(fair low 2)" = 1800 ] ||
+  fail "the same draw on two batteries: $(grep -h '^kpi	id=screen_use' "$T/fair_full" "$T/fair_low")"
+grep -q '^units	cap_mah=5000	cap_src=passport	mv=4000	' "$T/fair_full" || fail "the voltage is the first reading, not the average: $(grep '^units' "$T/fair_full")"
+grep -q '^heat	.*	p95=48	sensor=cpu-1-1-0$' "$T/fair_full" && grep -q '^thermal	cpu=90	' "$T/fair_full" || fail "one hot reading moved the usual temperature, or the peak was lost: $(grep '^heat\|^thermal' "$T/fair_full")"
 # L12: the awake share over the whole screen-off time, time-weighted (one 5 h idle phase, 10%).
 has '^offawk	awake=10	min=300$'
 has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	q=ok	why=-	'
@@ -25031,6 +25147,7 @@ has '^blind	sig=gpu_load	why=no_node'
 has '^set	file=governor	key=DOZE_KEEP	value=list:4	stock=list:2'
 has '^setsum	n=3	'
 has '^epoch	id=1	.*from=V66-test35	to=V66-test36	.*dir=epochs/epoch-001'
+has '^epoch	id=1	.*	on_min=200	off_min=380	on_pctph=8\.0	off_pctph=1\.5	night_pctph=-	jank_pct=2\.5$'
 has '^scen	goal=night	'
 has '^nexttime	do=(night|screen|longer|none)'
 has '^tl	t=[0-9]+	on=[0-9]+	pct='

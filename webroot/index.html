@@ -27242,6 +27242,18 @@ window.addEventListener('resize', function () { asbCloseLogMenu(); });
 
 /* Session log report: tools/logkit/asb_fullday_digest.sh (awk over the recorder's own files, no
  * dumpsys) and the plain words for it. It reads a RUNNING capture too. */
+/* One row of the smoothness tables. Where the digest tells the intervals that drew 20 frames a
+ * second or more from the near-still ones, the row is about the first: a handful of frames a
+ * second on a nearly still screen miss their deadline in every state, and with them a calm
+ * LIGHT_IDLE read as a ceiling too tight. A digest without the split keeps its one share. */
+function logReportJankSplit(kv) {
+  const r = { intv: +kv.intv || 0, frames: +kv.frames || 0, pct: +kv.pct || 0, jps: +kv.jps || 0, still: 0, stillPct: 0 };
+  if (kv.act_frames !== undefined) {
+    r.frames = +kv.act_frames || 0; r.pct = +kv.act_pct || 0; r.jps = +kv.act_jps || 0;
+    r.still = +kv.still_frames || 0; r.stillPct = +kv.still_pct || 0;
+  }
+  return r;
+}
 function parseLogReport(txt) {
   const d = { ok: false, error: '', sections: {}, wl: [], wlive: [], wlt: [], wla: [], profs: [], phases: [], activities: [], kwk: [], japps: [], jphases: [], jstates: [], jwhys: [], hzs: [], hist: [], rapps: [], btdrops: [], cfg: {},
     /* eternal log plan: multi-row lines of the second digest pass */
@@ -27310,13 +27322,10 @@ function parseLogReport(txt) {
     } else if (tag === 'jphase') {
       /* fix220: smoothness by moment of the day (post_wake, active, audio) - where the
          day's stutter actually sits. */
-      if (kv.phase) d.jphases.push({ phase: kv.phase, intv: +kv.intv || 0, frames: +kv.frames || 0,
-        pct: +kv.pct || 0, jps: +kv.jps || 0 });
+      if (kv.phase) d.jphases.push(Object.assign({ phase: kv.phase }, logReportJankSplit(kv)));
     } else if (tag === 'jstate') {
-      /* fix220: smoothness by the governor's own state - a janky LIGHT_IDLE is the
-         signature of ceilings too tight for the moment. */
-      if (kv.state) d.jstates.push({ state: kv.state, intv: +kv.intv || 0, frames: +kv.frames || 0,
-        pct: +kv.pct || 0, jps: +kv.jps || 0 });
+      /* fix220: smoothness by the governor's own state. */
+      if (kv.state) d.jstates.push(Object.assign({ state: kv.state }, logReportJankSplit(kv)));
     } else if (tag === 'jwhy') {
       /* fix288: why the late frames were late, from Android's own per-frame times - GPU work
          over a frame, a slow UI thread, slow draw commands, or none of these (pacing). */
@@ -27370,7 +27379,8 @@ function parseLogReport(txt) {
           nb: +kv.nb || 0, na: +kv.na || 0, verdict: kv.verdict });
     } else if (tag === 'epoch') {
       if (kv.id && /^epochs\/epoch-\d{3,4}$/.test(kv.dir || '')) d.epochs.push({ id: +kv.id || 0, start: +kv.start || 0, end: +kv.end || 0,
-        reason: kv.reason || '', from: kv.from || '-', to: kv.to || '-', min: +kv.min || 0, dir: kv.dir });
+        reason: kv.reason || '', from: kv.from || '-', to: kv.to || '-', min: +kv.min || 0, dir: kv.dir,
+        onMin: +kv.on_min || 0, offMin: +kv.off_min || 0, onP: kv.on_pctph || '-', offP: kv.off_pctph || '-', jank: kv.jank_pct || '-' });
     } else if (tag === 'tl') {
       if (kv.t) d.tls.push({ t: +kv.t || 0, on: +kv.on || 0, pct: kv.pct === '-' ? null : +kv.pct, cpu: kv.cpu === '-' ? null : +kv.cpu,
         chg: kv.chg === '1', ph: kv.ph || '-' });
@@ -28069,6 +28079,14 @@ function logReportJwhyTop(d) {
 function logReportWakeBad(jw) {
   return !!(jw && (+jw.wakes || 0) >= 5 && (+jw.pct || 0) >= 6 && (+jw.pct || 0) >= (+jw.ord || 0) + 0.8);
 }
+/* Wake stutter that is SystemUI's own drawing: the lock animation, the always-on display and the
+ * shade make over half of the late frames there, while the apps opened after it are as smooth as
+ * during the day. Clocks that came up too late would show in both. A digest without the split
+ * (an older recording) keeps the plain rule. */
+function logReportWakeSysui(jw) {
+  if (!logReportWakeBad(jw) || jw.rest_pct === undefined || jw.rest_pct === '') return false;
+  return (+jw.sysui_share || 0) >= 50 && !((+jw.rest_pct || 0) >= 6 && (+jw.rest_pct || 0) >= (+jw.ord || 0) + 0.8);
+}
 /* V66: a prime-core cap the vendor power HAL holds in most checks is not ASB's ceiling, and ASB's
  * touch boost cannot lift it. Two release captures (OnePlus 15, ColorOS 16) flagged wake stutter
  * as ASB's problem while the firmware held the prime cores in 92 of 140 and 143 of 146 checks. */
@@ -28223,7 +28241,7 @@ function logReportAnalyze(d) {
 
   if (jank && (+jank.frames || 0) >= 20000) {
     const jp = +jank.pct || 0;
-    const wakeBad = logReportWakeBad(jwake), wakeOwn = wakeBad && !logReportVendorHeld(s.vcap || null);
+    const wakeBad = logReportWakeBad(jwake), wakeOwn = wakeBad && !logReportVendorHeld(s.vcap || null) && !logReportWakeSysui(jwake);
     /* test38: SystemUI missing frames in nearly every screen-on interval, or restarting with
        injected code, is the smoothness card's own action - the tile no longer reads "good" next
        to it (the report watchdog flagged good_vs_action smoothness:lr_tip_sysui_hooks). */
@@ -28232,7 +28250,7 @@ function logReportAnalyze(d) {
       !!(_sinj && _sinj.pkg && (+_sinj.n || 0) > 0 && _sysT && (+_sysT.count || 0) > 0);
     verdict('smoothness', wakeOwn || jp >= 6 ? 'problem' : jp <= 2 && !wakeBad && !sysuiBad ? 'good' : 'normal', jp.toFixed(1) + '%',
       'lr_sum_smooth_detail', { frames: String(jank.frames), wake: jwake ? String(jwake.pct) + '%' : '—' },
-      wakeOwn ? 'wake_jank_concentration' : wakeBad ? 'wake_jank_vendor_cap' : 'frame_deadlines');
+      wakeOwn ? 'wake_jank_concentration' : logReportWakeSysui(jwake) ? 'wake_jank_sysui' : wakeBad ? 'wake_jank_vendor_cap' : 'frame_deadlines');
   } else verdict('smoothness', 'unknown', '—', 'lr_sum_need_frames', {}, 'under_20000_frames');
 
   if (night && (+night.dur_min || 0) >= 120) {
@@ -28541,8 +28559,26 @@ function logReportWhatChanged(d, analysis) {
   const s = logReportSec(T('lr_sec_trend', '📈 What changed')); s.id = 'lgr-trend';
   d._trend = [];
   if (!comp.length) {
-    const why = logReportHistWhy(d, analysis, d.hist[0]);
-    s.appendChild(logReportNote(why && why !== 'device' ? T('lr_chg_why_' + why, '') : logReportAnalysisT('lr_trend_unmatched')));
+    /* A phone that gets a new kernel or test build every day never has a strictly comparable
+       recording. The newest one with the same device, ROM and scenario is still worth reading
+       next to this one: the figures are shown with the reason they are not a verdict, in no
+       colour, and they feed neither the watchdog nor the advice (no d._trend rows). */
+    const h = d.hist.filter(function (x) { return logReportHistWhy(d, analysis, x) !== 'device'; })[0];
+    if (!h) { s.appendChild(logReportNote(logReportAnalysisT('lr_trend_unmatched'))); return s; }
+    s.appendChild(logReportNote(T('lr_chg_why_' + logReportHistWhy(d, analysis, h), '')));
+    const nowMod = String((d.sections.meta2 || {}).mod || '-'), shown = [];
+    ms.forEach(function (m) {
+      const was = logReportHistVal(h, m), dig = m.id === 'cpu' ? 0 : 1;
+      if (was === null) return;
+      shown.push(logReportRow(logReportT(m.key, m.fb, { was: was.toFixed(dig), now: m.now.toFixed(dig) }),
+        logReportChgVerdict(m.now, was, m.tol || 0) === 'same' ? T('lr_chg_same', 'within the margin') : ''));
+    });
+    if (shown.length) {
+      s.appendChild(logReportRow(logReportT('lr_trend_vs', 'vs {when}', { when: String(h.started) }),
+        h.mod && h.mod !== '-' && nowMod !== '-' && h.mod !== nowMod ? 'ASB ' + h.mod + ' → ' + nowMod : ''));
+      shown.forEach(function (r) { s.appendChild(r); });
+      s.appendChild(logReportNote(T('lr_chg_ctx', 'The conditions differ, so these figures describe two recordings and are not a verdict on the build.')));
+    }
     return s;
   }
   let rows = 0;
@@ -28563,6 +28599,23 @@ function logReportWhatChanged(d, analysis) {
   s.appendChild(logReportNote(logReportAnalysisT('lr_trend_matched')));
   d._trendMatched = true;
   return s;
+}
+/* The infinite recording closes an epoch at every new build, so its own epochs already hold
+ * what each build showed. One row per build, newest first, this one on top; a rate over too
+ * short a window (screen on under 30 min, off under an hour) is a dash, and an epoch shorter
+ * than half an hour is left out. No colours: the days differ in use. */
+function logReportBuilds(d) {
+  if (d.epochView || !(d.epochs || []).length) return [];
+  const S = d.sections || {}, sc = S.scr || {}, cv = S.cover || {};
+  const cur = { from: String((S.meta2 || {}).mod || '-'), min: +(S.meta || {}).elapsed_min || 0, onMin: +(sc.on_min || cv.on_min) || 0, offMin: +(sc.off_min || cv.off_min) || 0,
+    onP: sc.on_pctph || '-', offP: sc.off_pctph || '-', jank: (S.jank || {}).pct || '-' };
+  const rows = [cur].concat(d.epochs.slice().sort(function (a, b) { return b.id - a.id; })).filter(function (e) { return e.min >= 30; }).slice(0, 9);
+  if (rows.length < 2) return [];
+  const p = function (v, ok, u) { return ok && v !== '-' && isFinite(+v) ? (+v).toFixed(1) + u : '—'; }, u = T('lr_per_hour', '%/h');
+  return [logReportRow(T('lr_builds_title', 'By build, in this recording'), '')].concat(rows.map(function (e) {
+    return logReportRow('↳ ' + (e.from === '-' ? '—' : e.from) + ' · ' + logReportDur(e.min), logReportT('lr_builds_fmt', 'screen on {on} · screen off {off} · late frames {j}',
+      { on: p(e.onP, e.onMin >= 30, u), off: p(e.offP, e.offMin >= 60, u), j: p(e.jank, e.onMin >= 30, '%') }));
+  }), [logReportNote(T('lr_builds_note', 'The days differ in how the phone was used: read it as a hint about a build, not as proof.'))]);
 }
 function logReportCfgName(k) {
   const it = (typeof CFG_ITEMS !== 'undefined' ? CFG_ITEMS : []).filter(function (x) { return x.key === k; })[0];
@@ -33552,6 +33605,7 @@ function logReportDxT(key, vars) {
     lr_dx_smooth_wake: "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day - the touch boost does not lift the clocks enough on this device.",
     lr_dx_also_cap_ok: "In this capture, at-cap jank is not higher: {yes}% at the ceiling versus {no}% below it. This is correlation, not controlled proof that ceilings never affect smoothness.",
     lr_dx_smooth_wake_external: "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day. The firmware held the prime cores below ASB's ceiling in {n} of {of} checks, so ASB's touch boost cannot lift them; this capture does not show that ASB caused these late frames.",
+    lr_dx_smooth_wake_sysui: "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day. {share}% of those late frames are drawn by the system interface (lock screen, always-on display, status bar), while apps are late in {rest}% of theirs, so this does not point to ASB's touch boost.",
     lr_dx_smooth_cap_external: "At the {cl} ceiling jank was {yes}% versus {no}% below it, but the ROM held that cluster in most checks. This correlation does not establish that an ASB ceiling caused the jank; do not raise it from this capture alone.",
     lr_dx_frames_thin: "Only {frames} HWUI frames were usable, so no stable smoothness verdict is made. A thin sample is unknown evidence, not proof of smoothness; GL/Vulkan game surfaces can be outside this metric.",
     lr_dx_frames_absent: "No usable HWUI frame sample was collected during substantial screen-on time. Smoothness remains unknown, not zero-jank; missing counters can reflect unsupported collection or non-HWUI surfaces.",
@@ -33817,7 +33871,11 @@ function logReportDiagnose(d) {
     if (wakeBad && vendorHeld)
       item('smooth', 'normal', 'lr_dx_smooth_wake_external', { pct: String(jwake.pct), ord: String(jwake.ord),
         n: String(vcap.prime_vendor), of: String(vcap.n) }, 'rom');
-    else if (wakeBad)
+    else if (logReportWakeSysui(jwake)) {
+      const wh = String((sinj && sinj.hooks) || (sdraw && sdraw.hooks) || '');
+      item('smooth', 'normal', 'lr_dx_smooth_wake_sysui', { pct: String(jwake.pct), ord: String(jwake.ord),
+        share: String(jwake.sysui_share), rest: String(jwake.rest_pct) }, wh ? 'app' : 'unknown', wh ? 'lr_dx_fix_hooks' : 'lr_dx_fix_sysui');
+    } else if (wakeBad)
       item('smooth', 'problem', 'lr_dx_smooth_wake', { pct: String(jwake.pct), ord: String(jwake.ord) }, 'asb', 'lr_dx_fix_send', {}, true);
     const bh = s.bhold || null;
     const bhIt = it || out.filter(function (x) { return x.area === 'smooth'; }).pop();
@@ -34431,6 +34489,8 @@ function logReportKpiDetail(id, d) {
   } else if (id === 'heat') {
     const he = logReportHeatEvidence(S), h = S.heat || {}, th = S.thermal || {};
     row('lr_kd_cpu_peak', 'CPU peak', (he.peak > 0 ? he.peak : +h.peak_c || 0) + ' °C');
+    /* The zone is that of the warmest twentieth of the readings; the single peak may be another one's. */
+    if (+h.p95 > 0) row('lr_kd_cpu_p95', '95% of screen-on readings up to', h.p95 + ' °C' + (h.sensor && h.sensor !== '-' ? ' · ' + h.sensor : ''));
     if (+th.surf > 0) row('lr_kd_surface', 'Surface peak', th.surf + ' °C');
     row('lr_kd_warm', 'Above 45 °C', logReportDur(he.wm || 0));
     if (+h.warm_episodes > 0) row('lr_kd_episodes', 'Warm episodes', h.warm_episodes);
@@ -35719,15 +35779,14 @@ function* logReportRenderSteps(d, body) {
         logReportT('lr_sysui_draw_fmt', 'janky in {n} of {of} intervals · {pct}% of its frames', {
           n: String(sdraw.intv), of: String(sdraw.of), pct: String(sdraw.pct) }), true));
     /* fix220: where the day's stutter sits - by moment (the wake phase, bluetooth audio,
-       ordinary use) and by the governor's own state. A janky LIGHT_IDLE next to a calm
-       MODERATE is the signature of ceilings too tight for the moment, not of a slow phone. */
+       ordinary use) and by the governor's own state, over the intervals that really draw. */
+    const jr = function (p) { return [String(p.frames), p.frames ? { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 } : '—', p.frames ? String(p.jps) : '—']; };
     if (d.jphases.length) {
       sd.appendChild(logReportNote(T('lr_jphase_head', 'By moment of the day:')));
       sd.appendChild(logReportTable(
         [T('lr_th_phase', 'Phase'), T('lr_th_frames', 'Frames'), T('lr_th_jank', 'Jank'), T('lr_th_jps', 'Janky/s')],
         d.jphases.map(function (p) {
-          return [T('lr_ph_' + p.phase, p.phase), String(p.frames),
-                  { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 }, String(p.jps)];
+          return [T('lr_ph_' + p.phase, p.phase)].concat(jr(p));
         }), [1, 2, 3]));
     }
     if (d.jstates.length) {
@@ -35735,9 +35794,11 @@ function* logReportRenderSteps(d, body) {
       sd.appendChild(logReportTable(
         [T('lr_th_state', 'ASB state'), T('lr_th_frames', 'Frames'), T('lr_th_jank', 'Jank'), T('lr_th_jps', 'Janky/s')],
         d.jstates.map(function (p) {
-          return [String(p.state), String(p.frames),
-                  { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 }, String(p.jps)];
+          return [String(p.state)].concat(jr(p));
         }), [1, 2, 3]));
+      const still = d.jstates.reduce(function (n, p) { return n + p.still; }, 0);
+      if (still > 0) sd.appendChild(logReportNote(logReportT('lr_jstill_note', 'Left out of both tables: {n} frames of near-still intervals (under 20 a second), {pct}% of them late. The few redraws of a nearly still screen miss their deadline in any state.',
+        { n: String(still), pct: (d.jstates.reduce(function (n, p) { return n + p.still * p.stillPct; }, 0) / still).toFixed(1) })));
     }
     /* fix288: why the late frames were late, per app and ASB state, and - for an app seen in
        two states - whether its GPU work ran over a frame more often under the lower ceiling. */
@@ -35947,7 +36008,10 @@ function* logReportRenderSteps(d, body) {
       s.appendChild(logReportRow(T('lr_bt_acl', 'Link drops'), logReportT('lr_bt_acl_fmt', '{n} · lost link {l} · by the device {d} · by the phone {p}', {
         n: String(+bt.acl || 0), l: String(+bt.lost || 0), d: String(+bt.by_dev || 0), p: String(+bt.by_phone || 0) }), (+bt.lost || 0) >= 3));
     if ((+bt.media || 0) > 0) {
-      s.appendChild(logReportRow(T('lr_bt_media', 'Audio profile disconnects'), String(+bt.media || 0)));
+      /* A closed case and a car left behind end a session; only a drop that came back within
+         three minutes broke into the music. A digest without the split keeps the bare count. */
+      s.appendChild(logReportRow(T('lr_bt_media', 'Audio profile disconnects'), bt.session_end === undefined ? String(+bt.media || 0)
+        : logReportT('lr_bt_media_fmt', '{n} \u00b7 back within 3 minutes {k} \u00b7 session ended {m}', { n: String(+bt.media || 0), k: String(+bt.interrupt || 0), m: String(+bt.session_end || 0) })));
       d.btdrops.forEach(function (x) {
         const v = [T(x.who === 'phone' ? 'lr_bt_who_phone' : 'lr_bt_who_stack', x.who === 'phone' ? 'turned off on the phone' : 'ended by the headset or the radio link')];
         if (x.whole) v.push(T('lr_bt_whole', 'calls dropped with it'));
@@ -36101,7 +36165,10 @@ function* logReportRenderSteps(d, body) {
   }
   /* fix213 (audit 8.2) -> report plan I6: what changed against the earlier finished recordings.
      fix248: only comparable recordings; fix242/fix338: day drain only from dm=3 lines. */
-  const chgSec = logReportWhatChanged(d, analysis);
+  let chgSec = logReportWhatChanged(d, analysis);
+  const bld = logReportBuilds(d);
+  if (bld.length && !chgSec) { chgSec = logReportSec(T('lr_sec_trend', '📈 What changed')); chgSec.id = 'lgr-trend'; }
+  bld.forEach(function (r) { chgSec.appendChild(r); });
   if (chgSec) body.appendChild(chgSec);
   yield;
   const advSec = logReportAdviceCheck(d, analysis);

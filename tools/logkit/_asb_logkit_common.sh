@@ -1788,6 +1788,7 @@ lk_emit_jank_summary() {
     { n++; F += $9; J += $10; D += $11; U += $12; I += $13; S += $5
       ph[$3] += $9; phj[$3] += $10; phn[$3]++; phs[$3] += $5
       st[$4] += $9; stj[$4] += $10; stn[$4]++; sts[$4] += $5
+      if ($5 + 0 > 0 && $9 / $5 >= 20) { sa[$4] += $9; saj[$4] += $10 }
       if ($6 == "1" || $6 == "0") { mc[$6] += $9; mcj[$6] += $10; mcn[$6]++; mcs[$6] += $5 }
       if ($7 == "1" || $7 == "0") { pc[$7] += $9; pcj[$7] += $10; pcn[$7]++; pcs[$7] += $5 }
       # fix125: share of the interval at the ceiling (time_in_state), and the app in front.
@@ -1802,6 +1803,7 @@ lk_emit_jank_summary() {
       if ($5 + 0 > 0) {
         fps = $9 / $5; fb = (fps < 5) ? 1 : (fps < 20) ? 2 : (fps < 60) ? 3 : 4
         bn[fb]++; bs[fb] += $5; bff[fb] += $9; bj[fb] += $10
+        still = (fb <= 2 && $8 + 0 == 0); if (still) { un++; us += $5; uj += $10 }
         # Who drew the janky frames (column 17, fix143): "pkg:janky:frames,..." - the four
         # packages with the most janky frames in the interval, whatever app was in front.
         if (NF >= 17 && $17 != "" && $17 != "-") {
@@ -1812,6 +1814,7 @@ lk_emit_jank_summary() {
             gj[z[1]] += z[2]; gf[z[1]] += z[3]; gn[z[1]]++
             if (NF >= 16 && $16 == z[1]) gfg[z[1]]++
             if (fb == 1) { qj[z[1]] += z[2]; QJ += z[2] }
+            if (still) { vj[z[1]] += z[2]; VJ += z[2] }
           }
         }
       } }
@@ -1845,6 +1848,11 @@ lk_emit_jank_summary() {
       for (p in ph) printf "%-16s %9d %9d %8s %8s\n", p, phn[p], ph[p], pct(phj[p], ph[p]), rate(phj[p], phs[p])
       printf "%-16s %9s %9s %8s %8s\n", "ASB state", "intervals", "frames", "janky", "janky/s"
       for (s in st) printf "%-16s %9d %9d %8s %8s\n", s, stn[s], st[s], pct(stj[s], st[s]), rate(stj[s], sts[s])
+      # A nearly still screen redraws a few frames a second and misses deadlines on them for
+      # pacing reasons in every state, and a state that draws little is made of such intervals
+      # almost alone (LIGHT_IDLE above all). The states compare by the intervals that really draw.
+      print "the same states, only intervals drawing 20 frames/s or more, the near-still ones apart:"
+      for (s in st) printf "  %-14s %s of %d frames janky; near-still %s of %d\n", s, pct(saj[s], sa[s]), sa[s], pct(stj[s] - saj[s], st[s] - sa[s]), st[s] - sa[s]
       # fix150: the wakes, apart. Janky share only - a wake row spans the screen-off time.
       if (wkn > 0) {
         printf "the wake itself: %d wake(s), last screen-on poll before each to the first after it - frames %d, janky %s (ordinary screen-on intervals: %s)\n", \
@@ -1858,6 +1866,12 @@ lk_emit_jank_summary() {
           line = line (line == "" ? "" : ", ") sprintf("%s %d of %d janky (%s)", best, wgj[best], wgf[best], pct(wgj[best], wgf[best])); shown++
         }
         if (line != "") print "  at the wakes, by app: " line
+        # The lock animation, the always-on display and the notification shade are all drawn by
+        # SystemUI, and a wake row is mostly that. Told apart from the rest, the line answers
+        # whether the apps were late after the unlock too - the part clocks could help.
+        sy = "com.android.systemui"
+        if (wgf[sy] > 0 && wF > wgf[sy] && wJ >= wgj[sy])
+          printf "  SystemUI %d of %d late (%s), everything else %d of %d late (%s)\n", wgj[sy], wgf[sy], pct(wgj[sy], wgf[sy]), wJ - wgj[sy], wF - wgf[sy], pct(wJ - wgj[sy], wF - wgf[sy])
         print "  (the unlock, the lock-screen swipe and the first seconds of use; an always-on display adds its few frames)"
       }
       # fix143: the frame-rate bands and, when the quiet intervals miss deadlines about as
@@ -1869,9 +1883,13 @@ lk_emit_jank_summary() {
         for (b = 1; b <= 4; b++) if (bn[b]) printf "  %-14s %9d %8s %8s\n", bl[b], bn[b], rate(bj[b], bs[b]), pct(bj[b], bff[b])
         qr = (bs[1] > 0) ? bj[1] / bs[1] : 0
         br = (bs[3] + bs[4] > 0) ? (bj[3] + bj[4]) / (bs[3] + bs[4]) : 0
-        if (bn[1] >= 5 && qr >= 0.5 && br > 0 && qr * 2 >= br) {
+        # A redraw ten times a second on a screen nobody touches is the same floor one band higher:
+        # asked only when the band under 5 does not show it, and only for untouched intervals.
+        fbn = bn[1]; fwh = "under 5 frames/s"
+        if (!(bn[1] >= 5 && qr >= 0.5 && qr * 2 >= br) && un >= 5 && us > 0) { fbn = un; qr = uj / us; fwh = "untouched, under 20 frames/s"; split("", qj); QJ = VJ; for (a in vj) qj[a] = vj[a] }
+        if (fbn >= 5 && qr >= 0.5 && br > 0 && qr * 2 >= br) {
           flr = 1
-          printf "steady floor: %.2f janky frames a second while almost nothing was drawn (under 5 frames/s),\n", qr
+          printf "steady floor: %.2f janky frames a second while almost nothing was drawn (%s),\n", qr, fwh
           printf "%.2f a second in the busy intervals (20 frames/s and more). Something misses a deadline about\n", br
           print "that often whatever is in front and whatever the ASB state. On such a floor an interval or a"
           print "state with few frames shows a high janky share by the count of frames alone:"
@@ -5125,6 +5143,10 @@ lk_bt_redact_addr() {
 # command on the phone (the user, an app or the system). The call profile (HFP) is checked only
 # where its own history brackets the moment closely; a hole in it is said, not guessed over.
 # Devices are named A, B... in order of appearance, never by address. $1 = the snapshots file.
+# $2 = the capture start on the phone's clock ("MM-DD HH:MM:SS"). The service keeps its last 20
+# changes for days, so without it one drop is listed again by every recording made since. The
+# rows carry no year, so a distance over half a year is New Year between the two: a January row is
+# newer than a start in late December, a December row older than a start in January.
 lk_bt_history_drops() {
   [ -r "${1:-}" ] || return 0
   awk '
@@ -5145,7 +5167,12 @@ lk_bt_history_drops() {
       d = $0; sub(/.*dest=/, "", d); sub(/ .*/, "", d)
       w = $0; sub(/.*what=/, "", w); sub(/[(].*/, "", w)
       printf "%012.3f\t%s\t%s\t%s\t%s\t%s\t%s\n", secs(t), substr(t, 1, 14), m, (m == "HFP" ? "-" : dev), p, d, w
-    }' "$1" 2>/dev/null | sort -u | awk -F'\t' '
+    }' "$1" 2>/dev/null | sort -u | awk -F'\t' -v from="${2:-}" '
+    function secs(t,   a, c) {
+      split(t, a, /[- :]/); c = substr("000031059090120151181212243273304334", (a[1] - 1) * 3 + 1, 3) + 0
+      return ((c + a[2]) * 86400) + a[3] * 3600 + a[4] * 60 + a[5]
+    }
+    BEGIN { t0 = (from ~ /^[0-9][0-9]-[0-9][0-9] [0-9][0-9]:/) ? secs(from) : 0 }
     {
       n++; S[n] = $1 + 0; T[n] = $2; M[n] = $3; D[n] = $4; P[n] = $5; X[n] = $6; W[n] = $7
       if ($3 == "A2DP" && !($4 in L)) { L[$4] = sprintf("%c", 64 + (++nd)) }
@@ -5168,6 +5195,7 @@ lk_bt_history_drops() {
     END {
       for (i = 1; i <= n; i++) {
         if (M[i] != "A2DP" || P[i] != "Connected" || (X[i] != "Disconnecting" && X[i] != "Disconnected")) continue
+        if (t0 && ((S[i] < t0 && t0 - S[i] < 15768000) || S[i] - t0 > 15768000)) continue
         if (!hdr) { print "media-profile drops in the Bluetooth service history (phone clock; last 20 changes per profile, kept across snapshots):"; hdr = 1 }
         nm++
         by = (W[i] == "101") ? "reported by the Bluetooth stack (the headset ended it or the radio link went)" : (W[i] == "2") ? "asked for on this phone" : "cause code " W[i]
@@ -5224,6 +5252,10 @@ lk_bt_lifecycle_kind() {
     # because a lost link goes CONNECTED -> DISCONNECTED (2->0) in one step and the state
     # machine, not A2dpService, says so. The ACL line carries the HCI reason: lost (timeout)
     # versus ended by the headset (e.g. a multipoint switch) versus ended by this phone.
+    # A low-energy link (a watch, a tag, a sensor) closes on its own schedule and says nothing
+    # about the headphones, so it is a kind of its own: counted apart, and never merged with the
+    # headset's own link going within the same five seconds.
+    *aclStateChangeCallback:*" LE "*isconnected*|*aclStateChangeCallback:*isconnected*"transportLinkType: 2"*) printf '%s' 'acl_disconnect_le' ;;
     *aclStateChangeCallback*isconnected*|*BluetoothRemoteDevices:*ACL*isconnected*) printf '%s' 'acl_disconnect' ;;
     *aclStateChangeCallback*onnected*) printf '%s' 'acl_connect' ;;
     *A2dpStateMachine*-\>DISCONNECTED*|*A2dpStateMachine*-\>Disconnected*|*A2dpService:*connectionStateChanged*state:*2-\>0*) printf '%s' 'a2dp_profile_disconnect' ;;

@@ -24,8 +24,11 @@
 #   jank     pct=<x.x>  jps=<x.x>  frames=<n>
 #   japp     pkg=<package>  frames=<n>  pct=<x.x>      (up to 4 rows, most frames first)
 #   jwake    wakes=<n>  pct=<x.x>  ord=<x.x>  frames=<n>  top=<pkg>  top_pct=<x.x>   (fix220)
+#            [sysui_pct=<x.x> sysui_share=<n> rest_pct=<x.x> rest_frames=<n>]   SystemUI and everything else
 #   jphase   phase=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
 #   jstate   state=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
+#            jphase and jstate also carry act_frames= act_pct= act_jps= (intervals of 20 frames/s or
+#            more) and still_frames= still_pct= (the near-still ones) when the trace is there
 #   jactive  intv=<n> frames=<n> pct=<x.x> jps=<x.xx>  (ordinary >=20 FPS intervals only)
 #   hz       mode=<60|90|120|..>  share=<n>  ma=<n>    (one row per refresh rate)
 #   idleq    min=<n> drop=<x> pieces=<n> longest_min=<n> cc_s=<n> cc_mah=<x>     (idle pieces of 30+ min)
@@ -69,6 +72,8 @@
 #   thermal  cpu=<n>  surf=<n>
 #   heat     peak_phase=<name>  peak_c=<n>  warm_min=<n>  skin_min=<n>
 #            warm_episodes=<n>  warm_run_min=<n>  (episode count and longest continuous run)
+#            p95=<n>  sensor=<zone>  (95 % of the screen-on readings are at or below p95; the zone
+#            the hottest of them came from; absent under 60 readings)
 #   throttle clamps=<n>  owner=<dominant>  by=<owner:n,...>   (per-owner split, fix219)
 #   radio    mib=<x.x>
 #   hist     started=<...>  night=<x.x>  drain=<x.x>  jank=<x.x>  cpu=<n>  clamps=<n>
@@ -133,6 +138,7 @@ fi
 #   setsum   n=<n> schema=<s> src=<capture|none>
 #   setchg   at=<HH:MM> key=<k> old=<v> new=<v>     changes inside the capture (up to 20)
 #   epoch    id=<n> start=<epoch s> end=<epoch s> reason=<code> from=<build> to=<build> min=<n> dir=<rel>  (R2)
+#            on_min= off_min= on_pctph= off_pctph= night_pctph= jank_pct=   its key numbers, "-" when absent
 #   epochcur id=<n> start=<epoch s>
 #   scen     goal=<night|day|game|check|-> night=<0|1> screen=<0|1> charge=<0|1> media=<0|1>  (C9)
 #   nexttime do=<night|screen|longer|none>                                       (R6)
@@ -170,7 +176,7 @@ _digest_post() {
   $1 == "sleepb" { hsb = 1; sbo = g("off_s"); sbk = g("ok"); sbs = g("sleep_s"); sba = g("awake_s") }
   $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); kook = g("ss_ok_off"); kofl = g("ss_fail_off"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
   $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv"); jout = g("out"); if (jout != "") { jap = g("rest_pct"); jaf = g("rest_frames") } }
-  $1 == "jwake" { jwp = g("pct"); jwn = g("wakes") }
+  $1 == "jwake" { jwp = g("pct"); jwn = g("wakes"); jwr = g("rest_pct"); jwrf = g("rest_frames") }
   $1 == "thermal" { tcpu = g("cpu") }
   $1 == "heat" { hwarm = g("warm_min"); hpk = g("peak_c") }
   # L12: the KPI is heat throttling. The ASB caps (screen-off ceilings, Battery) are policy,
@@ -181,7 +187,7 @@ _digest_post() {
   $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h"); abas = g("basis"); aws = g("win_s"); awc = g("win_cpu_ms"); awo = g("win_on_s") }
   $1 == "crash" { cra = g("count") }
   $1 == "sysui" { sui = g("crash"); if (sui == "") sui = g("count") }
-  $1 == "btdrop" { if (g("who") != "phone") btd++ }   # L12: a disconnect asked for on the phone is no drop
+  $1 == "bt" { btd = g("interrupt") + 0 }   # drops that came back while listening; the ends of a session are no fault
   $1 == "chg" { chs = g("sess") }
   $1 == "jank" { jpct = g("pct") }
   $1 == "cfgrec" { k = g("key"); if (k != "") { if (!(k in RV)) RK[++nrk] = k; RV[k] = g("value") } }
@@ -200,9 +206,15 @@ _digest_post() {
     if (!(cap > 0)) { f = dir "/charge_trace.txt"
       while ((getline l < f) > 0) { split(l, a, "|"); if (a[13] ~ /^[0-9]+$/ && a[13] + 0 > 0) { cap = int(a[13] / 1000); csrc = "charge_trace" } }
       close(f) }
-    if (!(mv > 0)) { f = dir "/battery_trace.txt"; vs = 0; vn = 0
-      while ((getline l < f) > 0) { split(l, a, "|"); if (a[8] ~ /^[0-9]+$/ && a[8] + 0 > 1000000) { vs += a[8] / 1000; vn++ } }
-      close(f); if (vn) mv = int(vs / vn) }
+    # The passport holds one reading from the start of the recording: 4.4 V on a phone started full,
+    # 3.7 V on one started low, a fifth apart for the same draw. The power uses the average of the
+    # trace, of the screen-on rows off the charger when there are enough of them; the single reading
+    # stays for a capture without the trace.
+    f = dir "/battery_trace.txt"; vs = 0; vn = 0; us = 0; un = 0
+    while ((getline l < f) > 0) { split(l, a, "|"); if (a[8] !~ /^[0-9]+$/ || a[8] + 0 <= 1000000) continue
+      vs += a[8] / 1000; vn++
+      if (a[5] == "1" && !(sgn == "discharge_positive" && a[7] + 0 < 0) && !(sgn == "discharge_negative" && a[7] + 0 > 0)) { us += a[8] / 1000; un++ } }
+    close(f); if (un >= 10) mv = int(us / un); else if (vn >= 10 || (vn && !(mv > 0))) mv = int(vs / vn)
     printf "units\tcap_mah=%s\tcap_src=%s\tmv=%s\tsign=%s\n", (cap > 0 ? cap : "-"), (cap > 0 ? csrc : "none"), (mv > 0 ? mv : "-"), (sgn == "" ? "-" : sgn)
     # U3: the twelve key metrics. A metric without data stays, with the reason.
     if (ndur == "") kpi("night", "", "pctph", "", "none", "no_3h_screen_off")
@@ -250,6 +262,9 @@ _digest_post() {
     else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? (jout == "" ? "" : "one_app_left_out") : "few_frames"), "", "gfxinfo", jaf)
     if (jwp == "") kpi("smooth_wake", "", "late_pct", "", "none", "no_wakes")
     else kpi("smooth_wake", jwp, "late_pct", "", (jwn + 0 >= 5 ? "ok" : "short"), (jwn + 0 >= 5 ? "" : "few_wakes"), "", "gfxinfo", jwn)
+    # Without SystemUI: its lock and always-on frames differ from model to model whatever ASB
+    # does, so only this part compares across phones. Printed only when the split is known.
+    if (jwr != "") kpi("smooth_wake_apps", jwr, "late_pct", "", (jwn + 0 >= 5 && jwrf + 0 >= 5000 ? "ok" : "short"), (jwn + 0 >= 5 ? (jwrf + 0 >= 5000 ? "" : "few_frames") : "few_wakes"), "", "gfxinfo", jwn)
     if (st["cpu_temp"] == "missing" || tcpu == "" || tcpu + 0 <= 0) kpi("heat", "", "c", "", "nosignal", (st["cpu_temp"] == "missing" ? "no_zone" : "no_temp_data"))
     else kpi("heat", tcpu, "c", el, "ok", "", "", "zones", hwarm)
     hon = (son != "" ? son : con) + 0
@@ -309,7 +324,11 @@ _digest_post() {
     f = dir "/epoch_history.tsv"
     while ((getline l < f) > 0) { if (l ~ /^#/) continue; split(l, a, "\t"); if (a[1] !~ /^[0-9]+$/) continue
       m = ""; if (match(a[9], /min=[0-9]+/)) m = substr(a[9], RSTART + 4, RLENGTH - 4)
-      printf "epoch\tid=%s\tstart=%s\tend=%s\treason=%s\tfrom=%s\tto=%s\tmin=%s\tdir=epochs/epoch-%03d\n", a[1], a[2], a[3], a[4], (a[7] == "" ? "-" : a[7]), (a[8] == "" ? "-" : a[8]), (m == "" ? int((a[3] - a[2]) / 60) : m), a[1] }
+      # The key numbers the recorder left at the close of the epoch, so the page can put the
+      # builds side by side without opening a single epoch directory.
+      ex = ""; ne2 = split("on_min off_min on_pctph off_pctph night_pctph jank_pct", ek, " ")
+      for (i = 1; i <= ne2; i++) { v = "-"; if (match("," a[9], "," ek[i] "=-?[0-9.]+")) v = substr("," a[9], RSTART + length(ek[i]) + 2, RLENGTH - length(ek[i]) - 2); ex = ex "\t" ek[i] "=" v }
+      printf "epoch\tid=%s\tstart=%s\tend=%s\treason=%s\tfrom=%s\tto=%s\tmin=%s\tdir=epochs/epoch-%03d%s\n", a[1], a[2], a[3], a[4], (a[7] == "" ? "-" : a[7]), (a[8] == "" ? "-" : a[8]), (m == "" ? int((a[3] - a[2]) / 60) : m), a[1], ex }
     close(f)
     f = dir "/.epoch_id"; if ((getline l < f) > 0 && l ~ /^[0-9]+$/) { cs = ""; g2 = dir "/.capture_start_epoch"; if ((getline cs < g2) <= 0) cs = "-"; close(g2); printf "epochcur\tid=%s\tstart=%s\n", l, cs }
     close(f)
@@ -955,7 +974,19 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       pe = $1; pc = $10 + 0; ps = $sc + 0
     }
     END { if (n >= 10) printf "%d %d %d %d\n", w / 60, k / 60, episodes, longest / 60 }' "$_DIR/battery_trace.txt" 2>/dev/null)"
-  _cat_ledger | awk -F'\t' -v th="$_h_trace_heat" '
+  # One sample of one sensor makes the peak, and the sensor ASB reads sits elsewhere on every SoC.
+  # Beside it: the temperature that 95 % of the screen-on readings stay under, and the zone the
+  # hottest of them came from, so two models are not ranked by a single spike.
+  _h_p95=""
+  [ -s "$_DIR/battery_trace.txt" ] && _h_p95="$(awk -F'|' '
+    $1 ~ /^[0-9]+$/ && $5 == "1" && $10 + 0 > 0 && $10 + 0 < 200 { t = int($10); n++; C[t]++
+      if ($22 ~ /^[A-Za-z0-9_.-]+$/ && $22 != "none") Z[t, $22]++ }
+    END { if (n < 60) exit
+      for (t = 199; t > 0; t--) { c += C[t]; if (c > n * 0.05) break }
+      for (k in Z) { split(k, a, SUBSEP); if (a[1] + 0 >= t) W[a[2]] += Z[k] }
+      for (z in W) if (W[z] > m || (W[z] == m && z < b)) { m = W[z]; b = z }
+      printf "\tp95=%d\tsensor=%s", t, (b == "" ? "-" : b) }' "$_DIR/battery_trace.txt" 2>/dev/null)"
+  _cat_ledger | awk -F'\t' -v th="$_h_trace_heat" -v pq="$_h_p95" '
     /^#/ { next }
     ($3 - $2) <= 0 { next }
     {
@@ -968,7 +999,7 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     END {
       if (th != "") { split(th, tv, " "); cm = tv[1] + 0; sm = tv[2] + 0; ce = tv[3] + 0; cl = tv[4] + 0 }
       if (mp == "") { mp = mpa; mcn = mc }
-      if (mc > 0) printf "heat\tpeak_phase=%s\tpeak_c=%d\twarm_min=%d\tskin_min=%d\twarm_episodes=%d\twarm_run_min=%d\n", mp, mcn, cm, sm, ce, cl
+      if (mc > 0) printf "heat\tpeak_phase=%s\tpeak_c=%d\twarm_min=%d\tskin_min=%d\twarm_episodes=%d\twarm_run_min=%d%s\n", mp, mcn, cm, sm, ce, cl, pq
     }' 2>/dev/null
 
   # ----- radio traffic -------------------------------------------------------
@@ -1142,10 +1173,26 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
     } END { print n + 0 }' "$_DIR/bt_lifecycle_stack_evidence.tsv" 2>/dev/null)"
   case "$_bt_st" in ''|*[!0-9]*) _bt_st=0 ;; esac
   if [ -n "$_bt_line" ] || [ "$_bt_st" -gt 0 ]; then
-    printf 'bt\t%s%sstreams=%s\n' "$_bt_line" "$([ -n "$_bt_line" ] && printf '\t')" "$_bt_st"
+    # The media profile also goes away when the case is closed or the car is left, and those are
+    # most of the drops. A listener is interrupted when the sound goes and comes back: the same
+    # device within three minutes, and not because someone asked for it on the phone. Everything
+    # else is the end of a session. A lost-link reason does not settle it - a car that switches
+    # off times out the same way - so it is not used here. Every drop of the report is counted;
+    # only the list below stops at four.
+    _bt_sum="$(awk '/^media-profile drops in the Bluetooth service history/ { t = 1; next }
+         t && /^  [0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]/ {
+           n++; g = -1
+           if (match($0, /back after [0-9]+m[0-9]+s/)) { split(substr($0, RSTART + 11, RLENGTH - 12), a, "m"); g = a[1] * 60 + a[2] }
+           else if (match($0, /back after [0-9]+s/)) g = substr($0, RSTART + 11, RLENGTH - 12) + 0
+           if (g >= 0 && g <= 180 && $0 !~ /asked for on th(e|is) phone/) k++
+           next
+         }
+         t { exit }
+         END { if (n) printf "\tinterrupt=%d\tsession_end=%d", k, n - k }' "$_DIR/_full_day_report.txt" 2>/dev/null)"
+    printf 'bt\t%s%sstreams=%s%s\n' "$_bt_line" "$([ -n "$_bt_line" ] && printf '\t')" "$_bt_st" "$_bt_sum"
     awk '/^media-profile drops in the Bluetooth service history/ { t = 1; next }
          t && /^  [0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]/ {
-           who = ($0 ~ /asked for on the phone|turned off on the phone|by this phone/) ? "phone" : "stack"
+           who = ($0 ~ /asked for on th(e|is) phone|turned off on the phone|by this phone/) ? "phone" : "stack"
            whole = ($0 ~ /call profile dropped with it/) ? 1 : 0
            back = ($0 ~ /not back within/) ? 0 : 1
            printf "btdrop\tat=%s %s\twho=%s\twhole=%d\tback=%d\n", $1, substr($2, 1, 5), who, whole, back
@@ -2010,26 +2057,46 @@ if [ -f "$_RPT" ]; then
     _wo="$(printf '%s\n' "$_wk" | sed -n 's/.*ordinary screen-on intervals: \([0-9.][0-9.]*\)%.*/\1/p')"
     _wt="$(sed -n 's/^  at the wakes, by app: \([a-z0-9._]*\) [0-9][0-9]* of [0-9][0-9]* janky (\([0-9.][0-9.]*\)%.*/\1 \2/p' "$_RPT" 2>/dev/null | head -n 1)"
     if [ -n "$_wn" ] && [ -n "$_wp" ]; then
-      printf 'jwake\twakes=%s\tpct=%s\tord=%s\tframes=%s\ttop=%s\ttop_pct=%s\n' \
-        "$_wn" "$_wp" "${_wo:-0}" "${_wf:-0}" "${_wt%% *}" "${_wt##* }"
+      # SystemUI apart from everything else, from the trace itself so a recording of an earlier
+      # build gets it too: how late SystemUI was, its share of the late frames, and the rest.
+      _ws=""
+      [ -s "$_DIR/jank_trace.tsv" ] && _ws="$(awk -F'|' '
+        !/^#/ && NF >= 18 && $18 == "wake" { F += $9; J += $10; m = split($17, kk, ",")
+          for (x = 1; x <= m; x++) if (split(kk[x], z, ":") == 3 && z[1] == "com.android.systemui") { sj += z[2]; sf += z[3] } }
+        END { if (sf > 0 && F > sf && J >= sj && J > 0) printf "\tsysui_pct=%.1f\tsysui_share=%d\trest_pct=%.1f\trest_frames=%d", 100 * sj / sf, 100 * sj / J + 0.5, 100 * (J - sj) / (F - sf), F - sf }' "$_DIR/jank_trace.tsv" 2>/dev/null)"
+      printf 'jwake\twakes=%s\tpct=%s\tord=%s\tframes=%s\ttop=%s\ttop_pct=%s%s\n' \
+        "$_wn" "$_wp" "${_wo:-0}" "${_wf:-0}" "${_wt%% *}" "${_wt##* }" "$_ws"
     fi
   fi
   # Smoothness by phase and by ASB state (fix220): the two small tables under the
   # smoothness headline - "phase  intervals  frames  janky  janky/s" and the same with
   # "ASB state". Headers are matched in full so the drain phase table (dur_min, pct/h)
   # further down cannot leak in.
-  awk '/^phase[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 1; next }
-       t && $1 ~ /^[a-z_]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9.]+%$/ {
-         p = $4; sub(/%$/, "", p)
-         printf "jphase\tphase=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s\n", $1, $2, $3, p, $5; next
-       }
-       t { exit }' "$_RPT" 2>/dev/null
-  awk '/^ASB state[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 1; next }
+  # The same rows split at 20 frames a second, the rule of jactive above: a few frames a second
+  # on a nearly still screen miss their deadline in every state, and LIGHT_IDLE is mostly made
+  # of them. Taken from the trace, so a recording of an earlier build is split too.
+  _jsp=""
+  [ -s "$_DIR/jank_trace.tsv" ] && _jsp="$(awk -F'|' '
+    /^#/ || NF < 13 || $18 == "wake" || $5 !~ /^[0-9]+$/ || $5 + 0 <= 0 || $9 !~ /^[0-9]+$/ || $10 !~ /^[0-9]+$/ { next }
+    { for (i = 1; i <= 2; i++) { k = (i == 1 ? "p:" $3 : "s:" $4); K[k] = 1
+        if ($9 / $5 >= 20) { af[k] += $9; aj[k] += $10; as[k] += $5 } else { sf[k] += $9; sj[k] += $10 } } }
+    END { for (k in K) printf "%s:%d:%s:%s:%d:%s ", k, af[k], (af[k] > 0 ? sprintf("%.1f", 100 * aj[k] / af[k]) : "-"), (as[k] > 0 ? sprintf("%.2f", aj[k] / as[k]) : "-"),
+        sf[k], (sf[k] > 0 ? sprintf("%.1f", 100 * sj[k] / sf[k]) : "-") }' "$_DIR/jank_trace.tsv" 2>/dev/null)"
+  awk -v SP="$_jsp" '
+       function split_of(k,   n, a, i, z) { n = split(SP, a, " ")
+         for (i = 1; i <= n; i++) if (index(a[i], k ":") == 1) { split(substr(a[i], length(k) + 2), z, ":")
+           return sprintf("\tact_frames=%s\tact_pct=%s\tact_jps=%s\tstill_frames=%s\tstill_pct=%s", z[1], z[2], z[3], z[4], z[5]) }
+         return "" }
+       !done && /^phase[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 1; done = 1; next }
+       /^ASB state[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 2; next }
        t && $1 ~ /^[A-Za-z_]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9.]+%$/ {
          p = $4; sub(/%$/, "", p)
-         printf "jstate\tstate=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s\n", $1, $2, $3, p, $5; next
+         if (t == 1 && $1 ~ /^[a-z_]+$/) printf "jphase\tphase=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s%s\n", $1, $2, $3, p, $5, split_of("p:" $1)
+         else if (t == 2) printf "jstate\tstate=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s%s\n", $1, $2, $3, p, $5, split_of("s:" $1)
+         next
        }
-       t { exit }' "$_RPT" 2>/dev/null
+       t == 2 { exit }
+       { t = 0 }' "$_RPT" 2>/dev/null
   # Late frames with a cluster at the ASB ceiling and below it. The split is by the share of
   # each interval spent at the ceiling (time_in_state, columns 14/15 of jank_trace.tsv; at the
   # ceiling = a fifth of the interval or more), with the intervals counted on both sides. The
