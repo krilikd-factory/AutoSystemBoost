@@ -1812,17 +1812,20 @@ lk_emit_jank_summary() {
         for (i = 1; i <= m; i++) if ("policy" pl[i] != LT && "policy" pl[i] != LP && "policy" pl[i] != LM) mids = mids " and policy" pl[i]
         printf "main cores below = %s%s (the middle clusters, under one ceiling), prime = %s; the little cluster (%s) runs no UI and is not in these lines.\n", LM, mids, LP, LT
       }
-      if (mcn["1"] + mcn["0"] > 0)
-        printf "main cores at the ASB ceiling (end of interval): yes %s of %d frames (%s/s), no %s of %d frames (%s/s)\n", \
-          pct(mcj["1"], mc["1"]), mc["1"], rate(mcj["1"], mcs["1"]), pct(mcj["0"], mc["0"]), mc["0"], rate(mcj["0"], mcs["0"])
-      if (pcn["1"] + pcn["0"] > 0)
-        printf "prime cores at the ASB ceiling (end of interval): yes %s of %d frames (%s/s), no %s of %d frames (%s/s)\n", \
-          pct(pcj["1"], pc["1"]), pc["1"], rate(pcj["1"], pcs["1"]), pct(pcj["0"], pc["0"]), pc["0"], rate(pcj["0"], pcs["0"])
+      # The time at the ceiling comes first: it covers the whole interval. The yes/no lines
+      # under it are one reading at the poll that ends an interval of a minute or more, so a
+      # cluster that touched the ceiling for a moment and one held there throughout read alike.
       split("<20% 20-60% >=60%", o, " ")
       line = ""; for (i = 1; i <= 3; i++) if (mbn[o[i]]) line = line sprintf("  %s: %s of %d (%s/s)", o[i], pct(mbj[o[i]], mb[o[i]]), mb[o[i]], rate(mbj[o[i]], mbs[o[i]]))
       if (line != "") print "main cores, share of the interval AT the ceiling ->" line
       line = ""; for (i = 1; i <= 3; i++) if (pbn[o[i]]) line = line sprintf("  %s: %s of %d (%s/s)", o[i], pct(pbj[o[i]], pb[o[i]]), pb[o[i]], rate(pbj[o[i]], pbs[o[i]]))
       if (line != "") print "prime cores, share of the interval AT the ceiling ->" line
+      if (mcn["1"] + mcn["0"] > 0)
+        printf "main cores at the ASB ceiling (point sample at the end of each interval): yes %s of %d frames (%s/s), no %s of %d frames (%s/s)\n", \
+          pct(mcj["1"], mc["1"]), mc["1"], rate(mcj["1"], mcs["1"]), pct(mcj["0"], mc["0"]), mc["0"], rate(mcj["0"], mcs["0"])
+      if (pcn["1"] + pcn["0"] > 0)
+        printf "prime cores at the ASB ceiling (point sample at the end of each interval): yes %s of %d frames (%s/s), no %s of %d frames (%s/s)\n", \
+          pct(pcj["1"], pc["1"]), pc["1"], rate(pcj["1"], pcs["1"]), pct(pcj["0"], pc["0"]), pc["0"], rate(pcj["0"], pcs["0"])
       # fix143: who drew them. The tables above credit every frame to the interval, and the
       # one below to the app in front - a steady source behind it lands on whatever is open.
       if (n17 > 0) {

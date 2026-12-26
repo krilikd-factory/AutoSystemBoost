@@ -7926,6 +7926,15 @@ const impactCard = logReportTweakEvidence(impactDay), impactText = asbPageText(i
 chk(impactCard && impactCard.id === 'lgr-impact', 'per-tweak evidence card renders');
 chk(impactText.indexOf('4/9') >= 0 && (impactText.indexOf('4 external overrides') >= 0 || impactText.indexOf('внешних переопределений: 4') >= 0), 'cap readback observations render: ' + impactText);
 chk(impactText.indexOf('2.5%') >= 0 && impactText.indexOf('3.6%') >= 0 && impactText.indexOf('50000') >= 0, 'at-cap association keeps both samples and frame count: ' + impactText);
+/* The at-cap row names its measure: time at the ceiling over each interval (src=tis) or the one
+   reading at the poll (src=snap); a digest without the source reads as before, and a time split
+   with under ten intervals on a side is not shown. */
+const capRowOf = extra => asbPageText(logReportTweakEvidence(parseLogReport(txt + '\njcap_main\tyes=2.5\tyes_f=20000\tyes_jps=1.68\tno=3.6\tno_f=30000\tno_jps=1.74' + extra)));
+const capVars = { yes: '2.5', no: '3.6', frames: '50000' };
+chk(impactText.indexOf(logReportT('lr_impact_cap_fmt', '', capVars)) >= 0, 'an older digest lost its at-cap sentence: ' + impactText);
+chk(capRowOf('\tyes_n=12\tno_n=30\tsrc=tis').indexOf(logReportT('lr_impact_cap_fmt_tis', '', capVars)) >= 0 && I18N.ru.lr_impact_cap_fmt_tis.indexOf('20%') >= 0, 'the time-at-ceiling split is not named: ' + capRowOf('\tyes_n=12\tno_n=30\tsrc=tis'));
+chk(capRowOf('\tsrc=snap').indexOf(logReportT('lr_impact_cap_fmt_snap', '', capVars)) >= 0, 'the point-sample split is not named: ' + capRowOf('\tsrc=snap'));
+chk(capRowOf('\tyes_n=7\tno_n=30\tsrc=tis').indexOf('2.5%') < 0 && capRowOf('\tyes_n=12\tno_n=9\tsrc=tis').indexOf('2.5%') < 0, 'a split with under ten intervals on a side is shown as evidence');
 /* dev20: the lifetime LTPO counter is not a measurement of this capture and stays out of this
    table; a capture delta (basis=capture) is shown. */
 chk(impactText.indexOf('1851') >= 0, 'ASB cost renders');
@@ -8318,6 +8327,14 @@ chk(capTxt.indexOf(I18N.ru.lr_dx_owner_asb) >= 0 && capTxt.indexOf(I18N.ru.lr_dx
 capDay.sections.meta.profile = 'battery';
 const bdx = logReportDiagnose(capDay).find(x => x.cause === 'lr_dx_smooth_cap_bat');
 chk(bdx && bdx.owner === 'user' && !bdx.send && bdx.state === 'normal', 'on Battery the low ceilings are the profile, not a fault');
+/* Seven intervals at the ceiling against forty below it are one busy stretch, not a pattern:
+   the ceilings are not blamed. Twelve are enough, as is an older digest without the counts. */
+const capThin = JSON.parse(JSON.stringify(capDay));
+capThin.sections.meta.profile = 'smart';
+Object.assign(capThin.sections.jcap_main, { yes_n: '7', no_n: '40', src: 'tis' });
+chk(!logReportDiagnose(capThin).some(x => x.cause === 'lr_dx_smooth_cap'), 'seven intervals at the ceiling blame the ceilings: ' + JSON.stringify(logReportDiagnose(capThin).filter(x => x.area === 'smooth')));
+capThin.sections.jcap_main.yes_n = '12';
+chk(logReportDiagnose(capThin).some(x => x.cause === 'lr_dx_smooth_cap'), 'twelve intervals on each side no longer count as measured');
 const capExternal = JSON.parse(JSON.stringify(capDay));
 capExternal.sections.meta.profile = 'smart';
 capExternal.sections.jcap_main = null;
@@ -8500,6 +8517,13 @@ chk(Object.keys(applyMap).length === Object.keys(applyExpected).length && Object
 chk(applyRecs.every(r => r.from !== r.value && LOG_REPORT_APPLY_WHITELIST[r.key].indexOf(r.value) >= 0), 'a recommendation escaped the value whitelist');
 chk(logReportRecommendationLine(logReportTips(applyDay, true).find(t => t.op && t.op.key === 'perf_ceiling_pct'), applyDay).indexOf('85') >= 0,
   'the report does not show the current value beside the recommended ceiling');
+/* The ceiling tip needs ten intervals on both sides of a split by time at the ceiling. */
+const applyThin = JSON.parse(JSON.stringify(applyDay));
+Object.assign(applyThin.sections.jcap_main, { yes_n: '7', no_n: '120', src: 'tis' });
+chk(!logReportRecommendations(applyThin).some(r => r.key === 'perf_ceiling_pct') && !logReportTips(applyThin, true).some(t => t.key === 'lr_tip_jank_cap_set'),
+  'seven intervals at the ceiling became a raise-the-ceiling tip: ' + JSON.stringify(logReportRecommendations(applyThin)));
+applyThin.sections.jcap_main.yes_n = '12';
+chk(logReportRecommendations(applyThin).some(r => r.key === 'perf_ceiling_pct' && r.value === '100'), 'twelve intervals on each side lost the ceiling tip');
 const trafficOnly = parseLogReport('meta\telapsed_min=200\nsradio\tmib=800\ncfg\tkey=net_screen_off_lte\tvalue=0\n');
 chk(!logReportRecommendations(trafficOnly).some(r => r.key === 'net_screen_off_lte'), 'traffic volume alone became an apply-worthy energy verdict');
 const manualHeat = parseLogReport('meta\telapsed_min=200\nheat\tpeak_phase=active\tpeak_c=50\twarm_min=40\tskin_min=0\twarm_episodes=1\twarm_run_min=40\nthermal\tcpu=50\tsurf=35\ncfg\tkey=sustained_temp_mode\tvalue=manual\ncfg\tkey=sustained_temp_enter\tvalue=70\n');
@@ -9069,9 +9093,22 @@ printf '%s\n' "$out" | grep '^nightd	.*	cpu_t=57	skin_t=42	' >/dev/null || fail 
 printf '%s\n' "$out" | grep -q '^nightw' && fail "the night window leaked into the digest"
 # fix247: the facts the causes card reads - whether the ASB ceiling costs frames, the jank
 # floor and who held the prime cores.
-printf '%s\n' "$out" | grep -q '^jcap_main	yes=5.8	yes_f=26813	yes_jps=2.25	no=5.7	no_f=50927	no_jps=2.06$' || fail "main ceiling split: $(printf '%s\n' "$out" | grep '^jcap_main')"
-printf '%s\n' "$out" | grep '^jcap_prime	yes=-	yes_f=0	yes_jps=-	no=5.7	no_f=77740	no_jps=2.12$' >/dev/null || fail "prime ceiling split: $(printf '%s\n' "$out" | grep '^jcap_prime')"
+printf '%s\n' "$out" | grep -q '^jcap_main	yes=5.8	yes_f=26813	yes_jps=2.25	no=5.7	no_f=50927	no_jps=2.06	src=snap$' || fail "main ceiling split: $(printf '%s\n' "$out" | grep '^jcap_main')"
+printf '%s\n' "$out" | grep '^jcap_prime	yes=-	yes_f=0	yes_jps=-	no=5.7	no_f=77740	no_jps=2.12	src=snap$' >/dev/null || fail "prime ceiling split: $(printf '%s\n' "$out" | grep '^jcap_prime')"
 printf '%s\n' "$out" | grep -q '^jfloor	quiet=1.33	busy=2.52	app=com.android.systemui	share=94.0$' || fail "jank floor: $(printf '%s\n' "$out" | grep '^jfloor')"
+# The split is by the time spent at the ceiling over each interval, not by the one reading at
+# the poll that ends it: three intervals flagged at the poll spent 2% of their time there, two
+# not flagged spent 40%. The wake row and a row without a time share are left out, both sides
+# carry their interval count, and a cluster without time shares keeps the report's line.
+{ echo '# epoch|iso_time|phase|fsm_state|interval_s|main_at_cap|prime_at_cap|touches|frames|janky|deadline_missed|slow_ui|high_input|main_cap_pct|prime_cap_pct|fg_pkg|jank_pkgs|wake'
+  for i in 1 2 3; do echo "$((S0 + i * 100))|t|active|MODERATE|100|0|1|5|10000|100|100|0|0|-|2|com.example.app|-"; done
+  for i in 4 5; do echo "$((S0 + i * 100))|t|active|MODERATE|100|0|0|5|5000|250|250|0|0|-|40|com.example.app|-"; done
+  echo "$((S0 + 700))|t|active|MODERATE|100|0|1|5|9000|900|900|0|0|-|-|com.example.app|-"
+  echo "$((S0 + 900))|t|active|MODERATE|200|-|-|5|7000|700|700|0|0|-|-|com.example.app|-|wake"
+} > "$CAP/jank_trace.tsv"
+outj="$(sh "$D" "$CAP" 2>/dev/null | grep '^jcap_')"
+[ "$outj" = "$(printf 'jcap_prime\tyes=5.0\tyes_f=10000\tyes_jps=2.50\tno=1.0\tno_f=30000\tno_jps=1.00\tyes_n=2\tno_n=3\tsrc=tis\njcap_main\tyes=5.8\tyes_f=26813\tyes_jps=2.25\tno=5.7\tno_f=50927\tno_jps=2.06\tsrc=snap')" ] || fail "ceiling split by time at the ceiling: $outj"
+rm -f "$CAP/jank_trace.tsv"
 printf '%s\n' "$out" | grep '^vcap	n=26	main_vendor=0	main_asb=0	prime_vendor=20	prime_asb=6$' >/dev/null || fail "ceiling holders: $(printf '%s\n' "$out" | grep '^vcap')"
 head -n 32 "$CAP/battery_trace.txt" > "$T/bt" && mv "$T/bt" "$CAP/battery_trace.txt"
 printf 'active\t%s\t%s\t80\t78\t44\t41\t1800\t20\t0\t0\t100\t300\t0\t0\t0\n' $((S0)) $((S0+1800)) > "$CAP/phase_ledger.tsv"
@@ -18107,7 +18144,7 @@ printf '%s\n' "$out" | grep -E '^  com\.android\.systemui +988 +1016 +1\.47   14
 printf '%s\n' "$out" | grep '^the floor: com.android.systemui drew 97.2% of the janky frames in the quiet intervals.$' >/dev/null || f "floor source not named: $out"
 printf '%s\n' "$out" | grep '^com.android.systemui missed deadlines in 14 of 14 screen-on intervals, whatever app was in front' >/dev/null || f "steady redraw line missing: $out"
 printf '%s\n' "$out" | grep '^(the app in front is credited with every app' >/dev/null || f "front-app caveat missing: $out"
-printf '%s\n' "$out" | grep -E 'main cores at the ASB ceiling \(end of interval\): yes - of 0 frames \(-/s\), no 3\.2% of 32720 frames \(1\.55/s\)' >/dev/null || f "ceiling line without janky/s: $out"
+printf '%s\n' "$out" | grep -E 'main cores at the ASB ceiling \(point sample at the end of each interval\): yes - of 0 frames \(-/s\), no 3\.2% of 32720 frames \(1\.55/s\)' >/dev/null || f "ceiling line without janky/s: $out"
 
 # --- 1b. fix271: the steady source is not the app with the most janky frames -----------------
 # A feed burst out-janks SystemUI in 4 intervals, while SystemUI janks in all 14. The steady
@@ -18285,7 +18322,7 @@ r2="$(printf '%s\n' "$out" | grep '|audio_bt_scr|' | sed -n '1p')"
 [ "$(printf '%s' "$r2" | cut -d'|' -f9-10)" = "200|2" ] || f "second interval deltas wrong: $r2"
 printf '%s\n' "$out" | grep 'all screen-on intervals: 2  frames 2200  janky 4.9%' >/dev/null || f "overall janky share wrong: $out"
 printf '%s\n' "$out" | grep -E '^MODERATE +1 +2000 +5.3%' >/dev/null || f "per-state line wrong: $out"
-printf '%s\n' "$out" | grep 'main cores at the ASB ceiling (end of interval): yes 4.9% of 2200 frames' >/dev/null || f "ceiling correlation missing: $out"
+printf '%s\n' "$out" | grep 'main cores at the ASB ceiling (point sample at the end of each interval): yes 4.9% of 2200 frames' >/dev/null || f "ceiling correlation missing: $out"
 
 # fix150: the wake itself. The last screen-on baseline survives the screen-off stretch and the
 # first screen-on poll after it writes one row marked "wake" (column 18); the report keeps
@@ -18344,6 +18381,9 @@ out2="$(LK_OUT_DIR="$T/out2" ASB_LK_CPUFREQ_ROOT="$T/cpufreq" ASB_LK_TOPAPP_PROC
 r3="$(printf '%s\n' "$out2" | grep '|active|' | sed -n '1p')"
 [ "$(printf '%s' "$r3" | cut -d'|' -f14-16)" = "80|0|com.instagram.android" ] || f "time-at-ceiling or app columns wrong: $r3"
 printf '%s\n' "$out2" | grep 'main cores, share of the interval AT the ceiling ->  >=60%: 5.3% of 2000' >/dev/null || f "time-at-ceiling split missing: $out2"
+# The time at the ceiling is printed before the one reading at the poll that ends the interval.
+printf '%s\n' "$out2" | grep 'cores, share of the interval AT the ceiling\|cores at the ASB ceiling (' | head -n 1 | grep 'share of the interval' >/dev/null || f "the point sample leads the time at the ceiling: $out2"
+printf '%s\n' "$out2" | grep 'main cores at the ASB ceiling (point sample at the end of each interval): yes ' >/dev/null || f "the point sample is not named as one: $out2"
 printf '%s\n' "$out2" | grep -E '^com.instagram.android +2000 +5.3%' >/dev/null || f "per-app line missing: $out2"
 printf '%s\n' "$out2" | grep 'high-input-latency events:' >/dev/null || f "input latency not shown as a count"
 printf '%s\n' "$out2" | grep 'high input latency [0-9.]*%' >/dev/null && f "input latency still shown as a share of frames"

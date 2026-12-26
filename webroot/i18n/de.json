@@ -2745,6 +2745,8 @@
   "lr_idle_fmt": "{pct} % über {min}",
   "lr_impact_ab_note": "Nur Beobachtungen, keine kausalen Gewinne. Zum Vergleich einen Schalter in ähnlichen Aufzeichnung ändern. Keine Zeile bedeutet keine Daten, nicht null Wirkung.",
   "lr_impact_cap_fmt": "{yes}% am Limit gegenüber {no}% darunter · {frames} Frames",
+  "lr_impact_cap_fmt_tis": "{yes}% bei 20%+ der Zeit am Limit gegenüber {no}% bei weniger · {frames} Frames",
+  "lr_impact_cap_fmt_snap": "{yes}% am Limit gegenüber {no}% darunter, eine Messung je Intervall · {frames} Frames",
   "lr_impact_cap_main": "CPU-Limit · Hauptcluster",
   "lr_impact_cap_prime": "CPU-Limit · Prime-Cluster",
   "lr_impact_cap_readback": "CPU-Limit-Wertprüfung",

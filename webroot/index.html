@@ -27673,7 +27673,10 @@ function logReportTips(d, all) {
         /* A measured at-cap comparison is correlation, not a controlled experiment. When
            at-cap frames are no worse - or the named cap is mostly ROM-owned - do not turn
            visible jank into automatic advice to raise ASB ceilings. */
-        const measuredCap = function (c) { return !!(c && (+c.yes_f || 0) >= 10000 && (+c.no_f || 0) >= 10000); };
+        /* A split by time at the ceiling counts its intervals: under ten on either side one
+           busy stretch decides the figure, which is no ground for a ceiling tip. */
+        const measuredCap = function (c) { return !!(c && (+c.yes_f || 0) >= 10000 && (+c.no_f || 0) >= 10000 &&
+          (c.yes_n === undefined || +c.yes_n >= 10) && (c.no_n === undefined || +c.no_n >= 10)); };
         const capWorse = function (c) { return measuredCap(c) && (+c.yes || 0) >= (+c.no || 0) + 1.5 && (+c.yes_jps || 0) >= (+c.no_jps || 0) * 1.2; };
         const cm = s.jcap_main || null, cp = s.jcap_prime || null;
         const badCap = capWorse(cm) ? ['main', cm] : capWorse(cp) ? ['prime', cp] : null;
@@ -33679,7 +33682,8 @@ function logReportDiagnose(d) {
     const jp = +jank.pct || 0;
     const pv = { pct: String(jank.pct) };
     const wakeBad = logReportWakeBad(jwake);
-    const measured = function (c) { return !!(c && (+c.yes_f || 0) >= 10000 && (+c.no_f || 0) >= 10000); };
+    const measured = function (c) { return !!(c && (+c.yes_f || 0) >= 10000 && (+c.no_f || 0) >= 10000 &&
+      (c.yes_n === undefined || +c.yes_n >= 10) && (c.no_n === undefined || +c.no_n >= 10)); };
     const worse = function (c) { return measured(c) && (+c.yes || 0) >= (+c.no || 0) + 1.5 && (+c.yes_jps || 0) >= (+c.no_jps || 0) * 1.2; };
     const cm = s.jcap_main || null, cp = s.jcap_prime || null;
     const capBad = worse(cm) ? ['main', cm] : worse(cp) ? ['prime', cp] : null;
@@ -34190,9 +34194,15 @@ function logReportTweakEvidence(d) {
    ['jcap_prime', 'lr_impact_cap_prime', 'CPU ceiling · prime cluster']].forEach(function (spec) {
     const c = s[spec[0]] || null;
     if (!c || (+c.yes_f || 0) < 10000 || (+c.no_f || 0) < 10000) return;
+    if ((c.yes_n !== undefined && +c.yes_n < 10) || (c.no_n !== undefined && +c.no_n < 10)) return;
+    /* The row says which measure split the frames: the share of each interval spent at the
+       ceiling (src=tis), or the one reading at the poll that ends it (src=snap). A digest
+       written before the source was named keeps its sentence. */
+    const cv = { yes: String(c.yes), no: String(c.no), frames: String((+c.yes_f || 0) + (+c.no_f || 0)) };
     rows.push([T(spec[1], spec[2]),
-      logReportT('lr_impact_cap_fmt', '{yes}% at cap vs {no}% below cap · {frames} frames', {
-        yes: String(c.yes), no: String(c.no), frames: String((+c.yes_f || 0) + (+c.no_f || 0)) }),
+      c.src === 'tis' ? logReportT('lr_impact_cap_fmt_tis', '{yes}% at cap for 20%+ of the time vs {no}% for less · {frames} frames', cv)
+        : c.src === 'snap' ? logReportT('lr_impact_cap_fmt_snap', '{yes}% at cap vs {no}% below cap, one reading per interval · {frames} frames', cv)
+          : logReportT('lr_impact_cap_fmt', '{yes}% at cap vs {no}% below cap · {frames} frames', cv),
       T('lr_impact_correlation', 'Observed together, different workloads · A/B required')]);
   });
   const z = s.zygisk || null, zg = s.zygov || null;

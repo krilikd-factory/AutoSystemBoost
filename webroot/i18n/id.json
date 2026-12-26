@@ -2745,6 +2745,8 @@
   "lr_idle_fmt": "{pct}% selama {min}",
   "lr_impact_ab_note": "Hanya pengamatan, bukan peningkatan kausal. Bandingkan dengan mengubah satu toggle pada rekaman serupa. Tanpa baris berarti tanpa data, bukan efek nol.",
   "lr_impact_cap_fmt": "{yes}% pada batas vs {no}% di bawah · {frames} frame",
+  "lr_impact_cap_fmt_tis": "{yes}% saat 20%+ waktu pada batas vs {no}% saat kurang · {frames} frame",
+  "lr_impact_cap_fmt_snap": "{yes}% pada batas vs {no}% di bawah, satu pembacaan per interval · {frames} frame",
   "lr_impact_cap_main": "Batas CPU · klaster utama",
   "lr_impact_cap_prime": "Batas CPU · klaster prime",
   "lr_impact_cap_readback": "pemeriksaan nilai batas CPU",

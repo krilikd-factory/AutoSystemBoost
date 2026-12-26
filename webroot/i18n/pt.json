@@ -2745,6 +2745,8 @@
   "lr_idle_fmt": "{pct}% em {min}",
   "lr_impact_ab_note": "Apenas observações, não ganhos causais. Compare mudando um ajuste em gravações semelhantes. Sem linha significa sem dados, não efeito zero.",
   "lr_impact_cap_fmt": "{yes}% no limite versus {no}% abaixo · {frames} quadros",
+  "lr_impact_cap_fmt_tis": "{yes}% com 20%+ do tempo no limite versus {no}% com menos · {frames} quadros",
+  "lr_impact_cap_fmt_snap": "{yes}% no limite versus {no}% abaixo, uma leitura por intervalo · {frames} quadros",
   "lr_impact_cap_main": "Limite de CPU · cluster principal",
   "lr_impact_cap_prime": "Limite de CPU · cluster prime",
   "lr_impact_cap_readback": "verificação de valores dos limites de CPU",

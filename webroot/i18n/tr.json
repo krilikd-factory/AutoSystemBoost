@@ -2745,6 +2745,8 @@
   "lr_idle_fmt": "{min} boyunca %{pct}",
   "lr_impact_ab_note": "Yalnızca gözlemler, nedensel kazanç değil. Karşılaştırmak için benzer kayıt’larda tek ayarı değiştirin. Satır yoksa veri yoktur; etki sıfır demek değildir.",
   "lr_impact_cap_fmt": "Sınırda %{yes}, sınır altında %{no} · {frames} kare",
+  "lr_impact_cap_fmt_tis": "Sürenin %20+'si sınırdayken %{yes}, daha azında %{no} · {frames} kare",
+  "lr_impact_cap_fmt_snap": "Sınırda %{yes}, sınır altında %{no}, aralık başına tek ölçüm · {frames} kare",
   "lr_impact_cap_main": "CPU sınırı · ana küme",
   "lr_impact_cap_prime": "CPU sınırı · prime kümesi",
   "lr_impact_cap_readback": "CPU sınırı değer kontrolü",

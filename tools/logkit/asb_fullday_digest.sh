@@ -1907,7 +1907,31 @@ if [ -f "$_RPT" ]; then
          printf "jstate\tstate=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s\n", $1, $2, $3, p, $5; next
        }
        t { exit }' "$_RPT" 2>/dev/null
-  awk '/^(main|little|prime) cores at the ASB ceiling \(end of interval\): yes / {
+  # Late frames with a cluster at the ASB ceiling and below it. The split is by the share of
+  # each interval spent at the ceiling (time_in_state, columns 14/15 of jank_trace.tsv; at the
+  # ceiling = a fifth of the interval or more), with the intervals counted on both sides. The
+  # report's yes/no line is one reading at the poll that ends an interval of a minute or more:
+  # it flagged intervals that spent a percent or two at the ceiling and missed ones held there.
+  # It stays the source (src=snap) only for a cluster whose rows carry no time share.
+  _jcap_tis=""
+  if [ -s "$_DIR/jank_trace.tsv" ]; then
+    _jcap_tis="$(awk -F'|' '
+      function add(cl, v,   b) { b = cl SUBSEP (v + 0 >= 20 ? "y" : "n"); f[b] += $9; j[b] += $10; s[b] += $5; c[b]++; have[cl] = 1 }
+      function pct(a, b) { return b > 0 ? sprintf("%.1f", 100.0 * a / b) : "-" }
+      function rate(a, b) { return b > 0 ? sprintf("%.2f", a / b) : "-" }
+      function row(cl,   y, n) { if (!(cl in have)) return; y = cl SUBSEP "y"; n = cl SUBSEP "n"
+        printf "jcap_%s\tyes=%s\tyes_f=%d\tyes_jps=%s\tno=%s\tno_f=%d\tno_jps=%s\tyes_n=%d\tno_n=%d\tsrc=tis\n", cl, pct(j[y], f[y]), f[y], rate(j[y], s[y]), pct(j[n], f[n]), f[n], rate(j[n], s[n]), c[y], c[n] }
+      /^#/ || NF < 13 { next }
+      NF >= 18 && $18 == "wake" { next }
+      { if (NF >= 14 && $14 ~ /^[0-9]+$/) add("main", $14)
+        if (NF >= 15 && $15 ~ /^[0-9]+$/) add("prime", $15) }
+      END { row("main"); row("prime") }' "$_DIR/jank_trace.tsv" 2>/dev/null)"
+    [ -n "$_jcap_tis" ] && printf '%s\n' "$_jcap_tis"
+  fi
+  _jcap_have=""
+  case "$_jcap_tis" in *jcap_main*) _jcap_have="main" ;; esac
+  case "$_jcap_tis" in *jcap_prime*) _jcap_have="$_jcap_have prime" ;; esac
+  awk -v have="$_jcap_have" '/^(main|little|prime) cores at the ASB ceiling \((end of interval|point sample at the end of each interval)\): yes / {
          cl = $1; y = ""; yf = ""; yj = ""; n = ""; nf = ""; nj = ""
          for (i = 1; i <= NF; i++) {
            if ($i == "yes") { y = $(i + 1); yf = $(i + 3); yj = $(i + 5) }
@@ -1915,7 +1939,8 @@ if [ -f "$_RPT" ]; then
          }
          gsub(/[%(),]/, "", y); gsub(/[%(),]/, "", n); gsub(/[()\/s,]/, "", yj); gsub(/[()\/s,]/, "", nj)
          if (cl == "little") cl = "main"
-         printf "jcap_%s\tyes=%s\tyes_f=%s\tyes_jps=%s\tno=%s\tno_f=%s\tno_jps=%s\n", cl, y, yf + 0, yj, n, nf + 0, nj
+         if (index(" " have " ", " " cl " ")) next
+         printf "jcap_%s\tyes=%s\tyes_f=%s\tyes_jps=%s\tno=%s\tno_f=%s\tno_jps=%s\tsrc=snap\n", cl, y, yf + 0, yj, n, nf + 0, nj
        }' "$_RPT" 2>/dev/null
   awk '/^steady floor: [0-9.]+ janky frames a second/ { q = $3; getline; b = $1 }
        /^the floor: [a-z0-9._]+ drew [0-9.]+% of the janky frames/ { a = $3; sh = $5; sub(/%$/, "", sh) }

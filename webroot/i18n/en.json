@@ -2557,6 +2557,8 @@
   "lr_idle_fmt": "{pct}% over {min}",
   "lr_impact_ab_note": "Observed data only, not causal gains. To compare, change one toggle in similar recordings. No row means no data in this recording, not zero effect.",
   "lr_impact_cap_fmt": "{yes}% at cap vs {no}% below cap · {frames} frames",
+  "lr_impact_cap_fmt_tis": "{yes}% at cap for 20%+ of the time vs {no}% for less · {frames} frames",
+  "lr_impact_cap_fmt_snap": "{yes}% at cap vs {no}% below cap, one reading per interval · {frames} frames",
   "lr_impact_cap_main": "CPU ceiling · main cluster",
   "lr_impact_cap_prime": "CPU ceiling · prime cluster",
   "lr_impact_cap_readback": "CPU ceiling value check",

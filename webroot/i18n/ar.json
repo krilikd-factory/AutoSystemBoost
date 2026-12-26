@@ -2745,6 +2745,8 @@
   "lr_idle_fmt": "{pct}٪ خلال {min}",
   "lr_impact_ab_note": "ملاحظات فقط، لا مكاسب سببية. للمقارنة غيّر مفتاحاً واحداً في لقطات متشابهة. لا يعني غياب الصف انعدام الدليل أو تأثيراً صفرياً.",
   "lr_impact_cap_fmt": "{yes}٪ عند الحد مقابل {no}٪ دونه · {frames} إطاراً",
+  "lr_impact_cap_fmt_tis": "{yes}٪ عند قضاء 20٪+ من الوقت عند الحد مقابل {no}٪ لأقل من ذلك · {frames} إطاراً",
+  "lr_impact_cap_fmt_snap": "{yes}٪ عند الحد مقابل {no}٪ دونه، بقراءة واحدة لكل فترة · {frames} إطاراً",
   "lr_impact_cap_main": "حد CPU · العنقود الرئيسي",
   "lr_impact_cap_prime": "حد CPU · عنقود prime",
   "lr_impact_cap_readback": "فحص القيم لحدود CPU",

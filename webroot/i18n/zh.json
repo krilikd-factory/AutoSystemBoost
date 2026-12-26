@@ -2745,6 +2745,8 @@
   "lr_idle_fmt": "{min} 内 {pct}%",
   "lr_impact_ab_note": "仅为观察证据，不代表因果收益。比较时请在相似 记录 中只改一个开关。没有行表示此 记录 无 数据，而非零效果。",
   "lr_impact_cap_fmt": "达到上限 {yes}% 对比低于上限 {no}% · {frames} 帧",
+  "lr_impact_cap_fmt_tis": "20%+ 的时间处于上限时 {yes}% 对比更少时 {no}% · {frames} 帧",
+  "lr_impact_cap_fmt_snap": "达到上限 {yes}% 对比低于上限 {no}%，每个区间一次读数 · {frames} 帧",
   "lr_impact_cap_main": "CPU 上限 · 主集群",
   "lr_impact_cap_prime": "CPU 上限 · prime 集群",
   "lr_impact_cap_readback": "CPU 上限回读",
