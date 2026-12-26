@@ -102,6 +102,7 @@ T_A_ON_NONE="atua em: %s · tocando agora em %s → não processado, efeito não
 T_A_HEAT="ganho reduzido pelo calor: bateria %s °C, alto-falante · completo de novo abaixo de 40 °C"
 T_A_SUSP="pausado pelo Android: um app tem o próprio efeito de som nesta saída"
 T_A_ON_STRAND="atua em: %s · tocando agora em %s → NÃO processado: o efeito ficou em outra saída (%s) e a música sai por %s a %s Hz; o ASB o reconecta alguns segundos após o início da reprodução"
+T_A_ON_STRAND_OS="atua em: %s · tocando agora em %s → NÃO processado: o Android mantém o efeito em outra saída (%s) e este som sai por %s a %s Hz; reconectar não mudou isso neste telefone"
 T_A_ON_DIRECT="atua em: %s · tocando agora em %s → NÃO processado: a música vai para uma saída direta de %s Hz (%s), onde o Android não aceita efeitos; ponha a taxa de saída do player em Auto / 48 kHz (Poweramp: driver Hi-Res, taxa Auto) - assim a música passa pelo mixer e pelo DSP; AAudio e a saída direta a 192 kHz o contornam, o codec Bluetooth continua em 192 kHz"
 T_A_ON_OFFLOAD="atua em: %s · tocando agora em %s → ainda NÃO processado: o player envia a música pelo caminho de offload por hardware (%s Hz), que não aceita efeitos; o ASB desliga o offload para música enquanto o DSP estiver ligado, e a próxima faixa (ou após pausar/tocar) passa pelo DSP"
 T_A_LAT_HEAD="DSP nos últimos inícios de música (mais recente primeiro; visto em = quanto tempo um início pode passar despercebido):"

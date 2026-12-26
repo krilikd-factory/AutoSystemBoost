@@ -3306,6 +3306,53 @@ grep -q 'elif \[ -n "\$_force" \]; then' "$SVC" || fail "a forced look does not 
 echo "PASS dsp route idle: one route look a minute into every idle stretch, none without PCM state"
 )
 
+t_audio_pcm_list_runtime() (
+# The route watcher reads the state of every playback substream every 5 s with the screen on. The
+# list of substreams is kept between looks: a card that comes or goes is seen at once, a stream
+# that opens or closes is seen as before, and a look walks the PCM directories only when the list
+# is made. The REAL asb_audio_sig over a fake /proc/asound, in every shell at hand.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL audio pcm list: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+pcm() { mkdir -p "$T/snd/$1/sub0"; echo "${2:-closed}" > "$T/snd/$1/sub0/status"; }
+cat > "$T/run.sh" <<'X'
+. "$ROOT/runtime/asb_audio_activity.sh"
+ASB_AUDIO_ASOUND="$T/snd"; ASB_AUDIO_PROC="$T/proc"
+look() { asb_audio_sig; echo "$1 mode=$_aa_mode sig=$_aa_sig" | sed "s|$T/snd/||g"; }
+st() { echo "$2" > "$T/snd/$1/sub0/status"; }
+look idle
+st card0/pcm3p 'state: RUNNING'; look one
+st card0/pcm5p 'state: RUNNING'; look two
+st card0/pcm3p closed; st card0/pcm5p closed; look closed
+mkdir -p "$T/snd/card1/pcm0p/sub0"; echo 'state: RUNNING' > "$T/snd/card1/pcm0p/sub0/status"; look usb_in
+rm -rf "$T/snd/card1"; look usb_out
+st card0/pcm3p 'state: RUNNING'; rm -rf "$T/snd/card0/pcm5p"; look gone
+rm -rf "$T/snd/card0"; look none
+X
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do
+  rm -rf "$T/snd"; for i in 0 1 2 3 4 5 6 7 8 9; do pcm card0/pcm${i}p; pcm card0/pcm${i}c 'state: RUNNING'; done
+  o="$(ROOT="$ROOT" T="$T" $sh "$T/run.sh" 2>&1)"
+  [ "$o" = "idle mode=pcm sig=
+one mode=pcm sig=card0/pcm3p/sub0/status 
+two mode=pcm sig=card0/pcm3p/sub0/status card0/pcm5p/sub0/status 
+closed mode=pcm sig=
+usb_in mode=pcm sig=card1/pcm0p/sub0/status 
+usb_out mode=pcm sig=
+gone mode=pcm sig=card0/pcm3p/sub0/status 
+none mode= sig=" ] || fail "$sh: $o"
+  rm -rf "$T/snd"; for i in 0 1 2 3 4 5 6 7 8 9; do pcm card0/pcm${i}p; pcm card0/pcm${i}c; done
+  if command -v strace >/dev/null 2>&1; then
+    if strace -f -qq -e trace=getdents64,execve -o "$T/tr" env ASB_AUDIO_ASOUND="$T/snd" $sh -c '. "$1"; i=0; while [ $i -lt 60 ]; do asb_audio_sig; i=$((i + 1)); done' x "$ROOT/runtime/asb_audio_activity.sh"; then
+      _n="$(grep -c getdents64 "$T/tr")"; [ "$_n" -le 300 ] || fail "$sh: 60 looks read directories $_n times"
+      [ "$(grep -c 'execve.*= 0' "$T/tr")" -le 2 ] || fail "$sh: a look starts a process"
+    fi
+  fi
+done
+echo "PASS audio pcm list: streams, cards that come and go and a kernel without PCM state are seen as before, and the PCM directories are walked once in 60 looks"
+)
+
 t_dsp_route_wake_runtime() (
 # Runtime (fix159): the DSP route watcher follows the route on phones whose kernel exposes no
 # PCM state, and the screen coming on is noticed in seconds.
@@ -14260,7 +14307,9 @@ t_ltpo_touch_native_wait_runtime() (
 # The REAL command over a FIFO, alone and under the REAL controller: a gesture of any length is one
 # process (two getevents a second before), the silence counts from the last report, a touch in the
 # decay goes back to the top at once, Smart's changed ceiling is taken up inside a gesture, the stop
-# file and a lost device end it, and a binary without the command keeps the old window.
+# file and a lost device end it, and a binary without the command keeps the old window. The
+# controller asks one process that stays for all of its waits (serve); with a build that has the
+# single waits only it goes on with those.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 W="$ROOT/runtime/asb_ltpo_touch.sh"
@@ -14274,6 +14323,7 @@ cat > "$T/tw.c" <<X
 #include "$ROOT/src/asb_touchwait.h"
 int main(int c, char **v) {
     FILE *f = fopen("$T/calls", "a"); if (f) { for (int i = 2; i < c && i < 5; i++) if (i != 3) fprintf(f, "%s ", v[i]); fputc('\n', f); fclose(f); }
+    if (c >= 3 && getenv("TW_OLD") && strstr(v[2], "serve")) return 2;
     return c >= 3 && !strcmp(v[1], "--touch-wait") ? asb_touchwait_cli(c - 2, v + 2) : 9;
 }
 X
@@ -14290,6 +14340,24 @@ rc event "$T/event0" 1 "$T/stop"; [ "$RC" = 1 ] && [ "$MS" -ge 950 ] || fail "no
 ( sleep 0.2; echo y > "$T/watch"; echo x >&5 ) & rc quiet "$T/event0" 5 "$T/stop" "$T/watch"; [ "$RC" = 0 ] && [ "$MS" -lt 3000 ] || fail "a changed ceiling file: rc=$RC after $MS ms"
 : > "$T/stop"; rc quiet "$T/event0" 5 "$T/stop"; [ "$RC" = 3 ] || fail "the stop file: rc=$RC"; rm -f "$T/stop"
 rc event "$T/none" 1 "$T/stop"; [ "$RC" = 2 ] || fail "a missing device: rc=$RC"
+# serve: the same answers on its stdout, with what the governor's state file says; it ends with its stdin
+[ "$("$B" --touch-wait probe-serve)" = touchserve1 ] || fail 'no probe answer for serve'
+srv() { printf '%s\n' "$@" | "$B" --touch-wait serve "$DV" "$T/stop" "$T/watch" "$T/rst" | tr '\n' ' '; }
+hold() { printf '%s\n' "$@" > "$T/rst"; }
+DV="$T/event0"; rm -f "$T/rst"
+ask() { { echo "$1"; sleep 1.5; } | "$B" --touch-wait serve "$DV" "$T/stop" "$T/watch" "$T/rst"; }
+[ "$(ask 'event 1')" = 1 ] || fail 'serve: time over without a state file'
+hold screen=1 camera_hold=0 state=IDLE; [ "$(ask 'event 1')" = 1 ] || fail 'serve: nothing holds the rate'
+hold screen=1 camera_hold=1; [ "$(ask 'event 1')" = 1h ] || fail 'serve: the camera hold'
+hold state=GAMING camera_stream=1; [ "$(ask 'quiet 1')" = 1hc ] || fail 'serve: a game and a camera stream'
+hold state=GAMING_X xcamera_hold=1; [ "$(ask 'quiet 1')" = 1 ] || fail 'serve: a longer value taken for the hold'
+echo x >&5; [ "$(ask 'event 1')" = 0 ] || fail 'serve: a touch between two waits was lost'
+[ "$(ask nonsense)" = 2 ] && [ "$(ask 'quiet 0')" = 2 ] || fail 'serve: a question it does not know'
+: > "$T/stop"; [ "$(ask 'event 1')" = 3 ] || fail 'serve: the stop file'; rm -f "$T/stop"
+DV="$T/none"; [ "$(ask 'event 1')" = 2 ] || fail 'serve: a missing device'
+DV="$T/event0"; _a="$(ms)"; { echo 'event 0'; sleep 0.5; } | "$B" --touch-wait serve "$DV" "$T/stop" "$T/watch" "$T/rst" >/dev/null
+[ $(( $(ms) - _a )) -lt 3000 ] || fail 'serve: it stayed after its controller was gone'
+rm -f "$T/rst" "$T/watch"
 # the controller
 cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
 printf 'ltpo_force=1\nltpo_idle_speed=fast\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
@@ -14301,13 +14369,17 @@ if [ "$1" = get ]; then cat "$ASB_TEST_CURRENT" 2>/dev/null || echo null; exit 0
 if [ "$1" = put ]; then printf '%s\n' "$4" > "$ASB_TEST_CURRENT"; printf '%s\n' "$4" >> "$ASB_TEST_WRITES"; fi
 X
 chmod +x "$T/bin/"*
-for shl in sh bash mksh; do
+_g="$(command -v grep)"; printf '#!/bin/sh\necho x >> "%s/greps"\nexec %s "$@"\n' "$T" "$_g" > "$T/bin/grep"; chmod +x "$T/bin/grep"
+for shl in sh bash mksh "sh old" "mksh old"; do
+  _old=""; case "$shl" in *old) _old=1 ;; esac; shl="${shl% old}"
   command -v "$shl" >/dev/null 2>&1 || continue
   rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/current"; : > "$T/writes"; : > "$T/spawns"; : > "$T/calls"; rm -f "$T/choice"
-  ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+  env ${_old:+TW_OLD=1} ASB_LTPO_STATS="$T/stats" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
     ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" "$shl" "$W" & P=$!
   _i=0; while [ "$_i" -lt 30 ]; do echo x >&5; sleep 0.1; _i=$((_i + 1)); done
-  [ "$(grep -c '^quiet' "$T/calls")" = 1 ] && [ ! -s "$T/spawns" ] || { kill $P; fail "$shl: a 3 s gesture started more than one wait: $(cat "$T/calls" "$T/spawns")"; }
+  if [ -n "$_old" ]; then _want="$(grep -c '^quiet' "$T/calls" || true)"; else _want="$(grep -c '^serve' "$T/calls" || true)"; [ "$(grep -c '^quiet\|^event' "$T/calls")" = 0 ] || _want=0; fi
+  : > "$T/greps"
+  [ "$_want" = 1 ] && [ ! -s "$T/spawns" ] || { kill $P; fail "$shl: a 3 s gesture started more than one wait: $(cat "$T/calls" "$T/spawns")"; }
   [ "$(cat "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: writes during the gesture: $(cat "$T/writes")"; }
   sleep 1.6; [ "$(tail -n 1 "$T/writes")" = 120.0 ] || { kill $P; fail "$shl: no first step down after the lift: $(cat "$T/writes")"; }
   echo x >&5; sleep 0.3; [ "$(tail -n 1 "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: a touch in the decay did not go back to the top"; }
@@ -14315,17 +14387,26 @@ for shl in sh bash mksh; do
   printf 'cap=90\n' > "$T/choice"; sleep 0.7   # a new ceiling while idle is not a touch
   [ "$(tail -n 1 "$T/writes")" = 60.0 ] || { kill $P; fail "$shl: Smart's file lifted an idle panel"; }
   _n="$(wc -l < "$T/calls")"; sleep 1.2; [ "$(wc -l < "$T/calls")" = "$_n" ] || { kill $P; fail "$shl: the idle wait starts processes"; }
-  kill -TERM $P; wait $P 2>/dev/null || true
-  [ ! -e "$T/state/ltpo_touch.pid" ] && [ ! -e "$T/state/ltpo_touch.nap" ] || fail "$shl: cleanup"
+  # Two taps and the pauses after them, no process but the rate writes; the counts for asbdiag.
+  if [ -z "$_old" ]; then
+    [ "$(wc -l < "$T/calls")" = 2 ] && [ ! -s "$T/greps" ] || { kill $P; fail "$shl: processes besides the rate writes: $(cat "$T/calls" "$T/greps")"; }
+    grep -qE '^since=[0-9]+ touches=1 writes=[45] holds=0$' "$T/stats" || { kill $P; fail "$shl: counts: $(cat "$T/stats" 2>&1)"; }
+  fi
+  _t="$(ms)"; kill -TERM $P; wait $P 2>/dev/null || true
+  [ $(( $(ms) - _t )) -lt 3000 ] || fail "$shl: the controller did not stop when asked"
+  [ ! -e "$T/state/ltpo_touch.pid" ] && [ ! -e "$T/state/ltpo_touch.nap" ] && [ ! -e "$T/state/ltpo_touch.ask" ] && [ ! -e "$T/state/ltpo_touch.answer" ] && [ ! -e "$T/stats" ] || fail "$shl: cleanup"
   pgrep -f "$T/mod/bin/asb --touch-wait" >/dev/null 2>&1 && fail "$shl: a wait survived the controller" || true
 done
 # the camera keeps the top rate without a new process every second
+for _old in "" 1; do
 printf 'camera_hold=1\n' > "$T/rstate"; rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/writes"; : > "$T/calls"
-ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+env ${_old:+TW_OLD=1} ASB_LTPO_STATS="$T/stats" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
   ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$W" & P=$!
 sleep 3.5; kill -TERM $P; wait $P 2>/dev/null || true
-[ "$(cat "$T/writes")" = 165.0 ] && [ "$(grep -c '^quiet\|^event' "$T/calls")" = 2 ] || fail "camera hold: $(cat "$T/writes" "$T/calls")"
-echo 'PASS LTPO native wait: one process per gesture, silence from the last report, instant return to the top, idle without processes, stop file, lost device and camera hold'
+_want=0; [ -z "$_old" ] || _want=2
+[ "$(cat "$T/writes")" = 165.0 ] && [ "$(grep -c '^quiet\|^event' "$T/calls")" = "$_want" ] || fail "camera hold: $(cat "$T/writes" "$T/calls")"
+done
+echo 'PASS LTPO native wait: one process for every wait (one per gesture with a build without serve), silence from the last report, instant return to the top, idle without processes, stop file, lost device and camera hold'
 )
 
 t_ltpo_touch_smart_ceiling_runtime() (
@@ -16671,6 +16752,47 @@ EOF
 node "$T/g.js" || fail "WebUI parse/format"
 grep -Fq "' ghost-restrict ' : ' ghost-release ') + shQuote(p)" "$H" || fail "the WebUI does not quote the package it sends"
 echo "PASS zygisk guard screen-on: background restart loops held 30 min while unseen, lifted on use or expiry and not by screen edges; cross-boot history, never-opened idle apps suggested, one-tap restriction released on open, release, off or uninstall"
+)
+
+t_zygisk_ticks_process_budget_runtime() (
+# The guard and the compile helper run on the service's five-minute pass, and most passes find
+# nothing to do. Such a pass reads its small files with the shell itself and the ledger with one
+# awk: the number of programs it starts is capped here, the history and the count it writes are
+# checked against the sums of the ledger, and only as many apps are kept as before (96 and 64).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL zygisk ticks: $*" >&2; exit 1; }
+T="$(mktemp -d)"; _gov=""; trap '[ -z "$_gov" ] || kill $_gov 2>/dev/null; rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/run" "$T/pw" "$T/mod/runtime"; cp "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+for b in pm dumpsys settings appops am; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$b"; done
+printf '#!/bin/sh\necho x >> "%s/logcat.calls"\n' "$T" > "$T/bin/logcat"; chmod +x "$T/bin/"*
+echo Discharging > "$T/pw/status"; echo 300 > "$T/pw/temp"; echo boot-1 > "$T/bootid"
+sleep 600 & _gov=$!; echo "$_gov" > "$T/govpid"
+# $1 rounds, so many apps: app N was started N * rounds times in all, half of it in each file.
+led() { awk -v r="$1" 'BEGIN { for (i = 1; i <= 100; i++) printf "L\tcom.example.app%d\t%d\t%d\t%d\t1\n", i, i * r, i * r, i * r; print "L\tcom.example.app1_zygote\t900\t900\t900\t1" }' > "$T/run/state.arm64-v8a.tsv"; cp "$T/run/state.arm64-v8a.tsv" "$T/run/state.armeabi-v7a.tsv"; }
+run() { _s="$1"; shift; "$@" env PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_ZG_MIN_STARTS=9999 ASB_ZG_DIR="$T/d" ASB_ZG_TMP="$T/tmp" ASB_ZG_STATE="$T/state" ASB_ZG_GOVPID="$T/govpid" ASB_ZG_BOOTID="$T/bootid" \
+  ASB_ZA_DIR="$T/d" ASB_ZA_POWER="$T/pw" ASB_ZA_BOOTID="$T/bootid" ASB_ZA_STATE="$T/state" ASB_ZA_GOVPID="$T/govpid" ASB_ZA_SYNC=1 ASB_ZYGISK_RUN_DIR="$T/run" "$sh" "$ROOT/runtime/$_s" tick; }
+TR=""; strace -f -qq -e trace=execve -o "$T/tr" true >/dev/null 2>&1 && TR="strace -f -qq -e trace=execve -o $T/tr"
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do for scr in 1 0; do
+  rm -rf "$T/d" "$T/tmp"; mkdir -p "$T/d" "$T/tmp"; echo loops > "$T/d/zygisk_guard"; : > "$T/d/zygisk_aot"; echo "screen=$scr" > "$T/state"
+  led 1; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; led 2
+  run asb_zygisk_guard.sh $TR || fail "$sh: guard tick"
+  if [ -n "$TR" ]; then _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -le 14 ] || fail "$sh: a guard tick with screen=$scr starts $_n programs"; fi
+  : > "$T/logcat.calls"
+  run asb_zygisk_aot.sh $TR || fail "$sh: aot tick"
+  if [ -n "$TR" ]; then _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -le 18 ] || fail "$sh: a compile tick with screen=$scr starts $_n programs"; fi
+  [ "$scr" = 1 ] || [ ! -s "$T/logcat.calls" ] || fail "$sh: the launch log is read with the screen off right after a scan"
+  h="$T/d/zygisk_guard_hist"; c="$T/d/zygisk_aot_count"
+  [ "$(grep -c '^com\.' "$h")" = 96 ] && grep -qx 'com.example.app100 400 400 400 400 400 400' "$h" && ! grep -q '^com.example.app[1-4] ' "$h" || fail "$sh: history: $(head -n 5 "$h")"
+  [ "$(grep -c '^com\.' "$c")" = 64 ] && grep -qx 'com.example.app100 400 400' "$c" && ! grep -q '^com.example.app36 ' "$c" || fail "$sh: count: $(head -n 5 "$c")"
+  grep -q '_zygote' "$h" "$c" && fail "$sh: an app zygote was counted"
+  head -n 1 "$h" | grep -qE '^b boot-1 [0-9]+$' && [ "$(head -n 1 "$c")" = 'b boot-1' ] || fail "$sh: boot lines"
+  # After a restart the ledger starts again, and its starts are added to what is stored.
+  echo boot-2 > "$T/bootid"; led 1; run asb_zygisk_guard.sh; run asb_zygisk_aot.sh; echo boot-1 > "$T/bootid"
+  grep -qx 'com.example.app100 600 600 600 200 200 200' "$h" && grep -qx 'com.example.app100 600 200' "$c" || fail "$sh: after a restart: $(grep app100 "$h" "$c")"
+done; done
+echo "PASS zygisk ticks: an ordinary five-minute tick of the guard and of the compile helper starts a handful of programs, and the history and count kept over restarts add up"
 )
 
 t_zygisk_aot_runtime() (
@@ -20569,6 +20691,49 @@ run stranded stranded 4
 [ "$(st stranded_stranded_4 result)" = limit ] || f "limit: result $(st stranded_stranded_4 result)"
 run stranded stranded 1
 [ "$(st stranded_stranded_1 result)" = reattached_still_stranded ] || f "still stranded: result $(st stranded_stranded_1 result)"
+# A placement the audio policy will not change: with the pid of audioserver known, two restarts
+# that leave the same pair stranded are enough. The third and later starts are recorded without a
+# restart, a kill or a second look, and the hourly budget stays for what a restart repairs.
+HR="$T/run_held"; mkdir -p "$HR/bin"
+again() { # $1 phase now, $2 phase a new attacher leaves
+  echo "$1" > "$HR/phase"; : > "$HR/launch"; : > "$HR/dumps"
+  printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$HR" "$2" "$HR" > "$HR/att"; chmod +x "$HR/att"
+  PATH="$HR/bin:$PATH" MODDIR="$HR/mod" ASB_DSP_FOLLOW_STATE="$HR/dev/follow" ASB_DSP_FOLLOW_HELD="$HR/dev/held" \
+    ASB_DSP_ATTACH_BIN="$HR/att" ASB_DSP_FOLLOW_LOG="$HR/events" ASB_DSP_OFFLOAD_STATE="$HR/dev/offload" \
+    sh "$HR/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+  wait
+  hres="$(sed -n 's/^result=//p' "$HR/dev/follow") $(sed -n 's/^restarts=//p' "$HR/dev/follow") $(wc -l < "$HR/launch" | tr -d ' ')"
+}
+run stranded stranded 0
+cp -r "$T/run_stranded_stranded_0/." "$HR/"; rm -f "$HR/dev/"* "$HR/events"
+printf '#!/bin/sh\necho x >> %s/dumps\ncat "%s/$(cat %s/phase)"\n' "$HR" "$T" "$HR" > "$HR/bin/dumpsys"
+printf '#!/bin/sh\n[ "$1" = audioserver ] && cat %s/aspid\n' "$HR" > "$HR/bin/pidof"; chmod +x "$HR/bin/pidof"
+echo 4000 > "$HR/aspid"
+again stranded stranded; [ "$hres" = "reattached_still_stranded 1 1" ] || f "held: first start $hres"
+again stranded stranded; [ "$hres" = "reattached_still_stranded 2 1" ] || f "held: second start $hres"
+grep -q ' result=reattached_still_stranded restarts=2 fails=2$' "$HR/events" || f "held: the count is not in the event line"
+again stranded stranded; [ "$hres" = "stranded_policy 2 0" ] || f "held: third start $hres (want no restart, budget untouched)"
+[ "$(wc -l < "$HR/dumps" | tr -d ' ')" = 1 ] || f "held: $(wc -l < "$HR/dumps") AudioFlinger dumps for a held pair, want 1"
+again stranded stranded; [ "$hres" = "stranded_policy 2 0" ] || f "held: fourth start $hres"
+# Music heard on the effect's own output leaves the record: it says nothing about the other one.
+sed -e '1,/Standby/s/Standby: yes/Standby: no/' -e '/name AudioOut_9D/,/Standby/s/Standby: no/Standby: yes/' "$T/stranded" > "$T/onother"
+sed -i 's/AUDIO_DEVICE_OUT_SPEAKER/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP/' "$T/onother"
+again onother onother; [ "$hres" = "ok 2 0" ] || f "held: music on the effect's own output: $hres"
+[ -f "$HR/dev/held" ] || f "held: music on another output cleared the record"
+# asbdiag and the action screen word the held pair through the same function.
+( . "$ROOT/runtime/asb_dsp_live.sh"; PATH="$HR/bin:$PATH"; ASB_DSP_FOLLOW_HELD="$HR/dev/held"
+  s="$(asb_dsp_live_where "$T/stranded" bt)"
+  asb_dsp_live_held "$s" bt || f "held: the record is not recognised"
+  asb_dsp_live_held "$s ring=moved ring_th=AudioOut_D" bt && f "held: a misplaced ringtone instance is held back too"
+  asb_dsp_live_held "$s" speaker && f "held: another route is held back"
+  : > "$HR/aspid"; asb_dsp_live_held "$s" bt && f "held: held back without knowing audioserver"
+  [ "$fail" = 0 ] ) || fail=1
+# A restarted audioserver places effects anew: one more try, counted from one.
+echo 5000 > "$HR/aspid"
+again stranded stranded; [ "$hres" = "reattached_still_stranded 3 1" ] || f "held: after an audioserver restart $hres"
+grep -q ' audioserver=5000 fails=1$' "$HR/dev/held" || f "held: record after an audioserver restart: $(cat "$HR/dev/held")"
+again onmusic onmusic; [ "$hres" = "ok 3 0" ] || f "held: the effect on the music $hres"
+[ -f "$HR/dev/held" ] && f "held: the record outlived the effect reaching that output"
 for ph in direct onmusic idle none; do
   run "$ph" onmusic 0
   [ -s "$T/run_${ph}_onmusic_0/launch" ] && f "$ph: the attacher was restarted"
@@ -20659,7 +20824,7 @@ grep -q 'where=none\*) _f "       $T_A_ON_NONE"' "$ROOT/action.sh" || f "action.
 grep -q 'where=idle\*) _f "       $T_A_ON_ROUTE"' "$ROOT/action.sh" || f "action.sh calls an idle route processed"
 grep -q '\[ "${_dsp_on:-0}" = "1" \] && \[ "$_dsp_attacher" = "✗" \] && _dsp_wh="where=none"' "$ROOT/action.sh" || f "action.sh calls processed with no attacher"
 grep -q '"✗:"\*|\*:where=none\*) _add_bad "$(_s "$T_B_DSP_AF"' "$ROOT/action.sh" || f "the Audio check list has no AudioFlinger registration item"
-for k in T_A_ON_STRAND T_A_ON_DIRECT T_A_ON_OFFLOAD T_A_ON_NONE T_B_DSP_AF; do
+for k in T_A_ON_STRAND T_A_ON_STRAND_OS T_A_ON_DIRECT T_A_ON_OFFLOAD T_A_ON_NONE T_B_DSP_AF; do
   want=5; [ "$k" = T_A_ON_DIRECT ] && want=4; [ "$k" = T_A_ON_OFFLOAD ] && want=3
   case "$k" in T_A_ON_NONE|T_B_DSP_AF) want=2 ;; esac
   for fl in "$ROOT/action.sh" "$ROOT"/runtime/i18n/action_*.sh; do

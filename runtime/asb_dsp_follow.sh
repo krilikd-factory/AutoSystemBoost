@@ -12,7 +12,10 @@
 # is restarted and Android places the new instance on the output that plays now. Bounded: one
 # look per playback start or route change (the route watcher asks), at most 4 restarts an hour.
 # A direct, bit-perfect or MMAP output takes no effect at all (an Android rule); that is
-# recorded, nothing is restarted. No instance at all (where=none) while the DSP is on and the
+# recorded, nothing is restarted. A placement two restarts did not change is Android's own choice
+# of output (asb_dsp_live_held): it is recorded as stranded_policy and the budget is left for the
+# cases a restart does repair, until audioserver restarts or the effect does reach that output.
+# No instance at all (where=none) while the DSP is on and the
 # route is selected starts the attacher, or restarts it (V66 test40), from the same budget.
 #
 # Music on a compress-offload output (V66 test36, 05.12 log: Bluetooth on AudioOut_9D type 4,
@@ -54,6 +57,7 @@ EVLOG="${ASB_DSP_FOLLOW_LOG:-/data/adb/asb/vendor_mounts.log}"
 WAIT="${ASB_DSP_FOLLOW_WAIT:-6}"
 MAXN="${ASB_DSP_FOLLOW_MAX:-4}"
 OFF="${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}"
+HELD="${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}"
 _rp() { resetprop -n "$1" "$2" >/dev/null 2>&1 || setprop "$1" "$2" >/dev/null 2>&1; }
 
 _release() {
@@ -182,6 +186,15 @@ _save() {
   } > "$ST.tmp" 2>/dev/null && mv -f "$ST.tmp" "$ST" 2>/dev/null
 }
 
+# The effect did reach the output it was held off from: forget the record. Music heard on another
+# output says nothing about that one.
+_held_reached() {
+  [ -f "$HELD" ] || return 0
+  _hp="$(_kv play "$1")"
+  grep -q " play=$_hp " "$HELD" 2>/dev/null && rm -f "$HELD" 2>/dev/null
+  return 0
+}
+
 # The journal's 2 s look (only when the effect was not on the music output at the start); the
 # decision below still comes WAIT seconds in, as without the journal.
 _jw=""
@@ -204,7 +217,8 @@ now="$(date +%s 2>/dev/null)"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
 # V66 test36: the ringtone instance (asb_dsp_live.sh, ring=) is placed again the same way when
 # the policy carried it off the primary output (moved) or the music moved onto it (shared).
 w="$(asb_dsp_live_where "" "$route")"
-case "$w" in where=on_music*) [ -n "$_j" ] && [ -z "$_jearly" ] && _jearly="$(_jsince)" ;; esac
+case "$w" in where=on_music*) [ -n "$_j" ] && [ -z "$_jearly" ] && _jearly="$(_jsince)"; _held_reached "$w" ;; esac
+if asb_dsp_live_held "$w" "$route"; then _save "$w" "stranded_policy"; exit 0; fi
 case "$w" in
   where=stranded*|where=offload*|*" ring=moved"*|*" ring=shared"*)
     sleep 4
@@ -242,7 +256,17 @@ case "$w" in
       *" ring=moved"*|*" ring=shared"*)
         case "$w" in *" ring=ok"*) _r="${_r}_ring_ok" ;; *" ring="*) _r="${_r}_ring_$(_kv ring "$w")" ;; esac ;;
     esac
-    echo "ts=$now action=dsp_follow from=$(_kv eff "$_was") play=$(_kv play "$_was")/$(_kv play_type "$_was")/$(_kv play_rate "$_was") result=$_r restarts=$n" >> "$EVLOG" 2>/dev/null
+    _hf=""
+    case "$w" in
+      where=on_music*) _held_reached "$w" ;;
+      where=stranded*)
+        _hk="$(asb_dsp_live_pair "$w" "$route")"
+        if [ -n "$_hk" ]; then
+          _hc=$(($(asb_dsp_live_fails "$w" "$route") + 1)); _hf=" fails=$_hc"
+          echo "$_hk fails=$_hc" > "$HELD.tmp" 2>/dev/null && mv -f "$HELD.tmp" "$HELD" 2>/dev/null
+        fi ;;
+    esac
+    echo "ts=$now action=dsp_follow from=$(_kv eff "$_was") play=$(_kv play "$_was")/$(_kv play_type "$_was")/$(_kv play_rate "$_was") result=$_r restarts=$n$_hf" >> "$EVLOG" 2>/dev/null
     _save "$w" "$_r"
     ;;
   where=direct*) _save "$w" "direct_output" ;;

@@ -25,7 +25,18 @@ REFRESH="${ASB_ZA_REFRESH_S:-21600}"
 HOT="${ASB_ZA_HOT:-400}"
 CTIME="${ASB_ZA_TIMEOUT:-900}"
 
-_now() { date +%s 2>/dev/null || echo 0; }
+# The tick runs every five minutes of awake time and mostly finds nothing to do: it reads the clock
+# once, and its small files with the shell's own read.
+_now() { [ -z "${_zn:-}" ] || { echo "$_zn"; return 0; }; date +%s 2>/dev/null || echo 0; }
+# The first word of file $1 into _V, empty when there is none.
+_first() { _V=""; [ -r "$1" ] && { read -r _V _vx < "$1"; } 2>/dev/null; return 0; }
+# The value of the first "$2=" line of file $1 into _V.
+_key() {
+  _V=""; [ -r "$1" ] || return 0
+  while IFS= read -r _kl || [ -n "$_kl" ]; do
+    case "$_kl" in "$2="*) _V="${_kl#*=}"; return 0 ;; esac
+  done < "$1"
+}
 _pkgok() {
   case "$1" in ''|*[!A-Za-z0-9_.]*|.*|*..*|*.) return 1 ;; *.*) return 0 ;; esac
   return 1
@@ -37,7 +48,7 @@ _gov_live() {
 }
 _screen_off() {
   if _gov_live; then
-    [ "$(grep -m1 '^screen=' "${ASB_ZA_STATE:-/dev/.asb/state}" 2>/dev/null | cut -d= -f2)" = 0 ]
+    [ "$(grep -m1 '^screen=' "${ASB_ZA_STATE:-/dev/.asb/state}" 2>/dev/null)" = screen=0 ]
     return
   fi
   case "$(dumpsys power 2>/dev/null | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//; s/[^A-Za-z].*//')" in
@@ -46,23 +57,24 @@ _screen_off() {
   return 1
 }
 _charging() {
-  case "$(tr -d ' \r\n' < "$POWER/status" 2>/dev/null)" in
+  _first "$POWER/status"
+  case "$_V" in
     Charging|Full) return 0 ;;
   esac
   return 1
 }
 _cool() {
-  _bt=""; [ -r "$POWER/temp" ] && _bt="$(tr -d ' \r\n' < "$POWER/temp" 2>/dev/null)"
+  _first "$POWER/temp"; _bt="$_V"
   # Missing thermal evidence is not permission to compile on a charger.
   case "$_bt" in ''|*[!0-9-]*) return 1 ;; esac
   [ "$_bt" -lt "$HOT" ]
 }
 _charge_session() {
   _cs_state=0; _charging && _cs_state=1
-  _cs_boot="$(tr -d ' \r\n' < "$BOOTID" 2>/dev/null)"; _cs_boot="${_cs_boot:-unknown}"
-  _cs_old="$(sed -n 's/^state=//p' "$CHARGE" 2>/dev/null | head -n 1)"
-  _cs_oboot="$(sed -n 's/^boot=//p' "$CHARGE" 2>/dev/null | head -n 1)"
-  _cs_batch="$(sed -n 's/^batch=//p' "$CHARGE" 2>/dev/null | head -n 1)"
+  _first "$BOOTID"; _cs_boot="${_V:-unknown}"
+  _key "$CHARGE" state; _cs_old="$_V"
+  _key "$CHARGE" boot; _cs_oboot="$_V"
+  _key "$CHARGE" batch; _cs_batch="$_V"
   case "$_cs_batch" in 0|1) ;; *) _cs_batch=0 ;; esac
   if [ "$_cs_state" != "$_cs_old" ] || [ "$_cs_boot" != "$_cs_oboot" ]; then
     _cs_batch=0
@@ -103,36 +115,43 @@ _observer_policy_sync() {
 }
 # "<pkg>_zygote" is an app zygote, not an app: a provider that does not flag child zygotes let
 # it into the ledger as a top-app start. Older counts carrying such names are dropped here too.
-_ledger_top() {
-  cat "$RUN"/state.*.tsv 2>/dev/null | awk -F'\t' '$1 == "L" && $2 ~ /^[A-Za-z0-9_.]+$/ && $2 !~ /_zygote$/ { t[$2] += $5 } END { for (p in t) if (t[p] > 0) print p, t[p] }'
-}
 _count_update() {
-  _bid="$(tr -d ' \r\n' < "$BOOTID" 2>/dev/null)"
-  _obid="$(sed -n '1s/^b //p' "$CUM" 2>/dev/null)"
-  _same=0; [ -n "$_bid" ] && [ "$_bid" = "$_obid" ] && _same=1
-  mkdir -p "$D" 2>/dev/null
-  _ledger_top | awk -v same="$_same" -v bid="${_bid:-none}" -v cf="$CUM" '
+  _first "$BOOTID"; _bid="$_V"
+  _obid=""; [ -r "$CUM" ] && { read -r _ok _obid _ox < "$CUM"; } 2>/dev/null
+  _same=0; [ -n "$_bid" ] && [ "$_bid" = "$_obid" ] && [ "$_ok" = b ] && _same=1
+  [ -d "$D" ] || mkdir -p "$D" 2>/dev/null
+  set -- "$RUN"/state.*.tsv
+  awk -v same="$_same" -v bid="${_bid:-none}" -v cf="$CUM" -v out="$CUM.tmp" '
     BEGIN {
       while ((getline ln < cf) > 0) {
         n = split(ln, f, " ")
         if (n == 3 && f[1] ~ /^[A-Za-z0-9_.]+$/ && f[1] !~ /_zygote$/) { tot[f[1]] = f[2] + 0; last[f[1]] = same ? f[3] + 0 : 0 }
       }
-    }
-    NF == 2 && $1 ~ /^[A-Za-z0-9_.]+$/ { c = $2 + 0; l = last[$1] + 0; d = (c >= l) ? c - l : c; tot[$1] += d; last[$1] = c }
-    END { print "b " bid; for (p in tot) print p, tot[p] + 0, last[p] + 0 }' > "$CUM.tmp" 2>/dev/null || return 0
-  { sed -n 1p "$CUM.tmp"; sed 1d "$CUM.tmp" | sort -k2,2nr | head -n 64; } > "$CUM.new" 2>/dev/null && mv -f "$CUM.new" "$CUM"
-  rm -f "$CUM.tmp" 2>/dev/null
+      for (i = 1; i < ARGC; i++) while ((getline ln < ARGV[i]) > 0) {
+        if (substr(ln, 1, 2) != "L\t") continue
+        split(ln, f, "\t"); if (f[2] ~ /^[A-Za-z0-9_.]+$/ && f[2] !~ /_zygote$/) top[f[2]] += f[5]
+      }
+      for (p in top) if (top[p] > 0) { c = top[p]; l = last[p] + 0; tot[p] += (c >= l) ? c - l : c; last[p] = c }
+      m = 0; for (p in tot) m++
+      # No more than 64 apps are kept: the least opened go.
+      while (m > 64) {
+        lp = ""; for (p in tot) if (lp == "" || tot[p] < ls || (tot[p] == ls && p > lp)) { lp = p; ls = tot[p] }
+        delete tot[lp]; m--
+      }
+      print "b " bid > out
+      for (p in tot) print p, tot[p] + 0, last[p] + 0 > out
+    }' "$@" 2>/dev/null && mv -f "$CUM.tmp" "$CUM" 2>/dev/null
+  return 0
 }
 _launch_scan() {
-  _since="$(sed -n 's/^scan=//p' "$SCAN" 2>/dev/null)"
+  _key "$SCAN" scan; _since="$_V"
   case "$_since" in ''|*[!0-9]*) _since=0 ;; esac
-  mkdir -p "$D" 2>/dev/null
-  _sf="$LAUNCH.scan.$$"
+  [ -d "$D" ] || mkdir -p "$D" 2>/dev/null
   # V67-test6: with a known last event the log is asked for what came after it instead of the whole
   # buffer every five minutes. An empty answer then means "nothing new", not "no events buffer".
   _evn=0; _evt=""
-  if [ "$_since" -gt 0 ] && [ "$(sed -n 's/^ev=//p' "$SCAN" 2>/dev/null)" = 1 ]; then _evt="$_since.000"; fi
-  if [ -n "$_evt" ]; then logcat -b events -d -v epoch -T "$_evt" -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null && echo 'ASB_LC_OK'
+  _key "$SCAN" ev; if [ "$_since" -gt 0 ] && [ "$_V" = 1 ]; then _evt="$_since.000"; fi
+  _new="$(if [ -n "$_evt" ]; then logcat -b events -d -v epoch -T "$_evt" -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null && echo 'ASB_LC_OK'
   else logcat -b events -d -v epoch -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null; fi | awk -v since="$_since" '
     {
       t = int($1 + 0); if (t <= since) next
@@ -150,13 +169,13 @@ _launch_scan() {
         if (p ~ /^[A-Za-z0-9_.]+$/ && ms > 0 && ms < 60000) printf "%d|%s|%d|%d\n", t, p, ms, cold
       }
     }
-    END { if (NR > 0) print "ASB_EV_END" }' > "$_sf" 2>/dev/null
-  if grep -qx 'ASB_EV_END' "$_sf" 2>/dev/null; then
-    _evn=1
-    grep -vx 'ASB_EV_END' "$_sf" > "$_sf.n" 2>/dev/null
-    mv -f "$_sf.n" "$_sf" 2>/dev/null
-  else
-    logcat -d -v epoch -s ActivityTaskManager:I ActivityManager:I 2>/dev/null | awk -v since="$_since" '
+    END { if (NR > 0) print "ASB_EV_END" }' 2>/dev/null)"
+  case "$_new" in
+  *ASB_EV_END)
+    # The marker goes, and the line break before it.
+    _evn=1; _new="${_new%ASB_EV_END}"; _new="${_new%?}" ;;
+  *)
+    _new="$(logcat -d -v epoch -s ActivityTaskManager:I ActivityManager:I 2>/dev/null | awk -v since="$_since" '
       {
         t = int($1 + 0); if (t <= since) next
         if (match($0, /Start proc [0-9]+:[A-Za-z0-9_.]+/) && $0 ~ /for [a-z-]*activity/) {
@@ -171,17 +190,15 @@ _launch_scan() {
           if (cold) delete ps[p]
           if (ms > 0 && ms < 60000) printf "%d|%s|%d|%d\n", t, p, ms, cold
         }
-      }' > "$_sf" 2>/dev/null
+      }' 2>/dev/null)" ;;
+  esac
+  _last="$_since"
+  if [ -n "$_new" ]; then
+    { [ -f "$LAUNCH" ] && cat "$LAUNCH"; printf '%s\n' "$_new"; } | tail -n 400 > "$LAUNCH.tmp" 2>/dev/null && mv -f "$LAUNCH.tmp" "$LAUNCH"
+    _last="$(tail -n 1 "$LAUNCH" | cut -d'|' -f1)"
   fi
-  if [ -s "$_sf" ]; then
-    { [ -f "$LAUNCH" ] && cat "$LAUNCH"; cat "$_sf"; } | tail -n 400 > "$LAUNCH.tmp" 2>/dev/null && mv -f "$LAUNCH.tmp" "$LAUNCH"
-    _last="$(tail -n 1 "$_sf" | cut -d'|' -f1)"
-  else
-    _last="$_since"
-  fi
-  rm -f "$_sf" "$_sf.n" 2>/dev/null
   case "$_last" in ''|*[!0-9]*) _last="$_since" ;; esac
-  printf 'scan=%s\nat=%s\nev=%s\n' "${_last:-0}" "$(_now)" "$_evn" > "$SCAN" 2>/dev/null
+  { echo "scan=${_last:-0}"; echo "at=$(_now)"; echo "ev=$_evn"; } > "$SCAN" 2>/dev/null
 }
 _filter() {
   _fx="$(dumpsys package "$1" 2>/dev/null | sed -n '/^Dexopt state:/,/^[^ ]/p')"
@@ -249,7 +266,7 @@ _refresh() {
 }
 _due() {
   [ -s "$APPS" ] || return 0
-  _ck="$(head -n 1 "$APPS" | cut -d'|' -f5)"
+  _ck=""; { IFS='|' read -r _d1 _d2 _d3 _d4 _ck _d6 < "$APPS"; } 2>/dev/null
   case "$_ck" in ''|*[!0-9]*) return 0 ;; esac
   [ $(( $(_now) - _ck )) -ge "$REFRESH" ]
 }
@@ -366,8 +383,9 @@ _include() {
 }
 _tick() {
   [ -f "$ON" ] || return 0
+  _zn=""; _zn="$(_now)"
   _charge_session
-  _sa="$(sed -n 's/^at=//p' "$SCAN" 2>/dev/null)"
+  _key "$SCAN" at; _sa="$_V"
   case "$_sa" in ''|*[!0-9]*) _sa=0 ;; esac
   if ! _screen_off || [ $(( $(_now) - _sa )) -ge 1800 ]; then _launch_scan; fi
   _count_update
@@ -377,6 +395,7 @@ _tick() {
   [ -n "$(_candidates)" ] || return 0
   [ "$_cs_batch" = 0 ] || return 0
   _charge_batch_consume || return 0
+  _zn=""   # a compile takes minutes: it reads the clock itself
   if [ "${ASB_ZA_SYNC:-0}" = 1 ]; then _compile_run; else MODDIR="$MODDIR" sh "$0" compile-run >/dev/null 2>&1 & fi
 }
 _status() {

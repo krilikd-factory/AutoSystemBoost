@@ -146,7 +146,11 @@ _nc_learned_end() {
       e = m - lead; if (e < 180) e = 180; if (e > 600) e = 600
       print e }' "$UNPLUG"
 }
-_nc_read() { cat "$1" 2>/dev/null | head -1 | tr -d ' \r\n'; }
+# Read by the shell itself: the authority desk asks for the status on every five-minute pass.
+_nc_read() {
+  _ncv=""; [ -r "$1" ] && { IFS= read -r _ncv < "$1"; } 2>/dev/null
+  case "$_ncv" in *[!A-Za-z0-9_./:,+-]*) printf '%s\n' "$_ncv" | tr -d ' \r\n' ;; *) echo "$_ncv" ;; esac
+}
 _nc_boot() {
   _b="$(_nc_read "$BOOTID_FILE")"
   case "$_b" in ''|*[!A-Za-z0-9-]*) NC_BOOT=unknown ;; *) NC_BOOT="$_b" ;; esac

@@ -37,7 +37,19 @@ case "$MINSESS" in ''|*[!0-9]*) MINSESS=2 ;; esac
 [ "$MINSESS" -ge 2 ] 2>/dev/null || MINSESS=2
 
 _has() { command -v "$1" >/dev/null 2>&1; }
-_now() { date +%s 2>/dev/null || echo 0; }
+# One clock reading serves a whole tick: it runs every five minutes of awake time, and most of
+# them find nothing to do. The other single values below are read by the shell itself, and a file
+# that is not there is not removed, for the same reason.
+_now() { [ -z "${_zn:-}" ] || { echo "$_zn"; return 0; }; date +%s 2>/dev/null || echo 0; }
+# The number after "<word> " on the first line of a sample file, into _V; empty when there is none.
+_first() {
+  _V=""; [ -r "$2" ] && { IFS= read -r _V < "$2"; } 2>/dev/null
+  case "$_V" in "$1 "*) _V="${_V#"$1 "}" ;; *) _V="" ;; esac
+}
+_drop() {
+  for _dx in "$@"; do [ ! -e "$_dx" ] || { rm -f "$@" 2>/dev/null; return 0; }; done
+  return 0
+}
 _pkgok() {
   case "$1" in ''|*[!A-Za-z0-9_.]*|.*|*..*) return 1 ;; esac
   return 0
@@ -54,8 +66,7 @@ _gov_live() {
 }
 _screen_on() {
   _gov_live || return 0
-  _so="$(grep -m1 '^screen=' "${ASB_ZG_STATE:-/dev/.asb/state}" 2>/dev/null | cut -d= -f2)"
-  [ "$_so" != 0 ]
+  [ "$(grep -m1 '^screen=' "${ASB_ZG_STATE:-/dev/.asb/state}" 2>/dev/null)" != screen=0 ]
 }
 _ledger_cols() {
   # An app zygote ("<pkg>_zygote") is not an app the guard could restrict.
@@ -181,7 +192,7 @@ _since_limit() {
   if [ "$_sc" -ge "$2" ]; then echo $(( _sc - $2 )); else echo "$_sc"; fi
 }
 _lift_rows() {
-  [ -s "$ACT" ] || { rm -f "$ACT" 2>/dev/null; return 0; }
+  [ -s "$ACT" ] || { _drop "$ACT"; return 0; }
   _lr="$1"; _lsel="$2"; _lpk="${3:-}"
   _lc="$(_ledger)"; _lb="$(_ledger_bg_on)"
   true > "$ACT.keep" 2>/dev/null || return 0
@@ -229,17 +240,22 @@ _session_end() {
   # The once-per-period notes are forgotten only when a screen-off period really closed: this
   # also runs on every screen-on tick, and then each verdict was logged again every 5 minutes.
   [ -s "$BASE" ] && rm -f "$SEEN" 2>/dev/null
-  rm -f "$BASE" 2>/dev/null
+  _drop "$BASE"
 }
+# Adds what the ledger counted since the last look to the history kept over reboots. One awk reads
+# the ledger and the history; the sums per app stay in _led (name, sends, wakes, top-app starts)
+# for the rest of the tick.
 _hist_update() {
-  _hb="$(tr -d ' \r\n' < "$BOOTID" 2>/dev/null)"; _hb="${_hb:-none}"
-  _hh="$(sed -n 1p "$HIST" 2>/dev/null)"
-  _hob="$(printf '%s' "$_hh" | awk '$1 == "b" { print $2 }')"
-  _hf="$(printf '%s' "$_hh" | awk '$1 == "b" { print $3 }')"
+  _hb=""; [ -r "$BOOTID" ] && { read -r _hb < "$BOOTID"; } 2>/dev/null
+  _hb="${_hb:-none}"
+  _hk=""; _hob=""; _hf=""; [ -r "$HIST" ] && { read -r _hk _hob _hf _hx < "$HIST"; } 2>/dev/null
+  [ "$_hk" = b ] || { _hob=""; _hf=""; }
   case "$_hf" in ''|*[!0-9]*) _hf="$(_now)" ;; esac
   _hs=0; [ "$_hb" = "$_hob" ] && _hs=1
-  mkdir -p "$D" 2>/dev/null
-  _ledger_cols | awk -v same="$_hs" -v bid="$_hb" -v first="$_hf" -v hf="$HIST" '
+  [ -d "$D" ] || mkdir -p "$D" 2>/dev/null
+  set -- "$RUN"/state.*.tsv
+  _led="$(awk -v same="$_hs" -v bid="$_hb" -v first="$_hf" -v hf="$HIST" -v out="$HIST.tmp" '
+    function add(cur, last) { return (cur >= last) ? cur - last : cur }
     BEGIN {
       while ((getline ln < hf) > 0) {
         n = split(ln, f, " ")
@@ -249,17 +265,26 @@ _hist_update() {
           lo[f[1]] = same ? f[5] + 0 : 0; lw[f[1]] = same ? f[6] + 0 : 0; lt[f[1]] = same ? f[7] + 0 : 0
         }
       }
-    }
-    function add(cur, last) { return (cur >= last) ? cur - last : cur }
-    NF == 4 && $1 ~ /^[A-Za-z0-9_.]+$/ {
-      p = $1
-      o[p] += add($2 + 0, lo[p] + 0); w[p] += add($3 + 0, lw[p] + 0); t[p] += add($4 + 0, lt[p] + 0)
-      lo[p] = $2 + 0; lw[p] = $3 + 0; lt[p] = $4 + 0
-    }
-    END { print "b " bid " " first; for (p in o) print p, o[p] + 0, w[p] + 0, t[p] + 0, lo[p] + 0, lw[p] + 0, lt[p] + 0 }' > "$HIST.tmp" 2>/dev/null || return 0
-  { sed -n 1p "$HIST.tmp"; sed 1d "$HIST.tmp" | awk '{ print $2 + $3, $0 }' | sort -k1,1nr | head -n 96 | cut -d' ' -f2-; } > "$HIST.new" 2>/dev/null \
-    && mv -f "$HIST.new" "$HIST"
-  rm -f "$HIST.tmp" 2>/dev/null
+      for (i = 1; i < ARGC; i++) while ((getline ln < ARGV[i]) > 0) {
+        if (substr(ln, 1, 2) != "L\t") continue
+        split(ln, f, "\t"); p = f[2]
+        if (p ~ /^[A-Za-z0-9_.]+$/ && p !~ /_zygote$/) { co[p] += f[3]; cn[p] += f[4]; ct[p] += f[5] }
+      }
+      for (p in co) {
+        o[p] += add(co[p], lo[p] + 0); w[p] += add(cn[p], lw[p] + 0); t[p] += add(ct[p], lt[p] + 0)
+        lo[p] = co[p]; lw[p] = cn[p]; lt[p] = ct[p]
+        print p, co[p], cn[p], ct[p]
+      }
+      m = 0; for (p in o) m++
+      # No more than 96 apps are kept: the ones with the fewest starts go.
+      while (m > 96) {
+        lp = ""; for (p in o) if (lp == "" || o[p] + w[p] < ls || (o[p] + w[p] == ls && p > lp)) { lp = p; ls = o[p] + w[p] }
+        delete o[lp]; m--
+      }
+      print "b " bid " " first > out
+      for (p in o) print p, o[p] + 0, w[p] + 0, t[p] + 0, lo[p] + 0, lw[p] + 0, lt[p] + 0 > out
+    }' "$@" 2>/dev/null)" && mv -f "$HIST.tmp" "$HIST" 2>/dev/null
+  return 0
 }
 _hist_days10() {
   _hf2="$(sed -n '1s/^b [^ ]* \([0-9]*\)$/\1/p' "$HIST" 2>/dev/null)"
@@ -268,7 +293,7 @@ _hist_days10() {
 }
 _hist_row() { awk -v p="$1" '$1 == p && NF == 7 { b = $2 + $3 - $4; if (b < 0) b = 0; print b, $4; exit }' "$HIST" 2>/dev/null; }
 _ghost_scan() {
-  _gt="$(sed -n '1s/^at //p' "$GHC" 2>/dev/null)"
+  _first at "$GHC"; _gt="$_V"
   case "$_gt" in ''|*[!0-9]*) _gt=0 ;; esac
   [ $(( $(_now) - _gt )) -ge "$GEVERY" ] || return 0
   _gd="$(_hist_days10)"
@@ -340,11 +365,11 @@ _ghost_release_all() {
   rm -f "$GHOST" "$GHOST.t" 2>/dev/null
 }
 _tick_on() {
-  _on_now="$(_now)"
+  _on_now="$_zn"
   if [ ! -s "$ONSESS" ]; then mkdir -p "$TMPD" 2>/dev/null; echo "$_on_now" > "$ONSESS" 2>/dev/null; fi
-  _ons="$(head -n 1 "$ONSESS" 2>/dev/null)"; case "$_ons" in ''|*[!0-9]*) _ons="$_on_now" ;; esac
+  _ons=""; { read -r _ons < "$ONSESS"; } 2>/dev/null; case "$_ons" in ''|*[!0-9]*) _ons="$_on_now" ;; esac
   _lift_rows screen_on off
-  rm -f "$PREV" 2>/dev/null
+  _drop "$PREV"
   _lift_rows expired expired
   if [ -s "$ACT" ] && grep -q '|loop_on|' "$ACT" 2>/dev/null; then
     [ -f "$MODDIR/runtime/asb_procstate.sh" ] && . "$MODDIR/runtime/asb_procstate.sh" 2>/dev/null
@@ -357,27 +382,26 @@ _tick_on() {
   fi
   # The sample keeps the top-app count next to the background count: a burst of an app's own
   # child processes right after the user opened it is not a background loop.
-  _on_cur="$(_ledger_cols | awk '{ b = $3 - $4; if (b < 0) b = 0; print $1, b, $4 }')"
-  [ -n "$_on_cur" ] || return 0
-  _on_pt="$(sed -n '1s/^t //p' "$PREVON" 2>/dev/null)"
-  sed '1d' "$PREVON" > "$PREVON.old" 2>/dev/null || rm -f "$PREVON.old" 2>/dev/null
-  mkdir -p "$TMPD" 2>/dev/null
-  { echo "t $_on_now"; printf '%s\n' "$_on_cur"; } > "$PREVON.tmp" 2>/dev/null && mv -f "$PREVON.tmp" "$PREVON"
-  case "$_on_pt" in ''|*[!0-9]*) rm -f "$PREVON.old"; return 0 ;; esac
-  _on_dt=$(( _on_now - _on_pt ))
-  { [ "$_on_dt" -gt 0 ] && [ "$_on_dt" -le 1800 ]; } || { rm -f "$PREVON.old"; return 0; }
-  _on_c="$(printf '%s\n' "$_on_cur" | awk -v pf="$PREVON.old" -v dt="$_on_dt" -v min="$MIN" '
+  [ -n "$_led" ] || return 0
+  _first t "$PREVON"; _on_pt="$_V"
+  _on_dt=0; case "$_on_pt" in ''|*[!0-9]*) ;; *) _on_dt=$(( _on_now - _on_pt )) ;; esac
+  [ "$_on_dt" -le 1800 ] || _on_dt=0
+  [ -d "$TMPD" ] || mkdir -p "$TMPD" 2>/dev/null
+  _on_c="$(printf '%s\n' "$_led" | awk -v pf="$PREVON" -v out="$PREVON.tmp" -v now="$_on_now" -v dt="$_on_dt" -v min="$MIN" '
     BEGIN {
       # A two-column sample left in tmpfs by an older build has no top-app count: -1 = not known.
+      getline l < pf
       while ((getline l < pf) > 0) { n = split(l, f, " "); if (n >= 2) { pv[f[1]] = f[2] + 0; pt[f[1]] = (n >= 3) ? f[3] + 0 : -1 } }
+      print "t " now > out
     }
-    NF >= 2 && ($1 in pv) {
+    { b = $3 - $4; if (b < 0) b = 0; print $1, b, $4 > out }
+    dt > 0 && ($1 in pv) {
       # Opened by the user in this window: the starts belong to that session. A top-app count
       # that went down (counters restarted) proves nothing and does not excuse the app.
-      if (NF >= 3 && pt[$1] >= 0 && $3 + 0 > pt[$1]) next
-      d = $2 - pv[$1]; if (d >= min && int(d * 300 / dt) >= min) print $1, d, $2
-    }')"
-  rm -f "$PREVON.old" 2>/dev/null
+      if (pt[$1] >= 0 && $4 + 0 > pt[$1]) next
+      d = b - pv[$1]; if (d >= min && int(d * 300 / dt) >= min) print $1, d, b
+    }' 2>/dev/null)"
+  mv -f "$PREVON.tmp" "$PREVON" 2>/dev/null
   [ -n "$_on_c" ] || return 0
   [ -f "$MODDIR/runtime/asb_procstate.sh" ] && . "$MODDIR/runtime/asb_procstate.sh" 2>/dev/null
   command -v asb_lru_load >/dev/null 2>&1 || return 0
@@ -394,37 +418,38 @@ _tick_on() {
 _tick() {
   [ -f "$ON" ] || return 0
   _has appops && _has pm && _has dumpsys || return 0
+  _zn=""; _zn="$(_now)"; _led=""
   _hist_update
   _ghost_check
   _ghost_scan
   if _screen_on; then _session_end; _tick_on; return 0; fi
-  rm -f "$PREVON" "$ONSESS" 2>/dev/null
+  _drop "$PREVON" "$ONSESS"
   _lift_rows expired expired
-  _now_t="$(_now)"
-  _cur="$(_ledger)"
-  [ -n "$_cur" ] || return 0
-  mkdir -p "$TMPD" 2>/dev/null
+  _now_t="$_zn"
+  [ -n "$_led" ] || return 0
+  [ -d "$TMPD" ] || mkdir -p "$TMPD" 2>/dev/null
   # A new screen-off period starts its own notes: what the screen-on session logged does not
   # silence the same verdict here.
-  [ -s "$BASE" ] || { rm -f "$SEEN" 2>/dev/null; { echo "t $_now_t"; printf '%s\n' "$_cur"; } > "$BASE" 2>/dev/null; }
-  _bs="$(sed -n '1s/^t //p' "$BASE" 2>/dev/null)"; case "$_bs" in ''|*[!0-9]*) _bs="$_now_t" ;; esac
-  _pt="$(sed -n '1s/^t //p' "$PREV" 2>/dev/null)"
-  sed '1d' "$PREV" > "$PREV.old" 2>/dev/null || rm -f "$PREV.old" 2>/dev/null
-  { echo "t $_now_t"; printf '%s\n' "$_cur"; } > "$PREV.tmp" 2>/dev/null && mv -f "$PREV.tmp" "$PREV"
+  [ -s "$BASE" ] || { _drop "$SEEN"; { echo "t $_now_t"; printf '%s\n' "$_led" | awk '{ print $1, $2 }'; } > "$BASE" 2>/dev/null; }
+  _first t "$BASE"; _bs="$_V"; case "$_bs" in ''|*[!0-9]*) _bs="$_now_t" ;; esac
+  _first t "$PREV"; _pt="$_V"
   _dt=0
   case "$_pt" in ''|*[!0-9]*) ;; *) _dt=$(( _now_t - _pt )); { [ "$_dt" -gt 0 ] && [ "$_dt" -le 1800 ]; } || _dt=0 ;; esac
   _wk=0; [ "$(_level)" = wakers ] && _wk=1
-  _cands="$(printf '%s\n' "$_cur" | awk -v pf="$PREV.old" -v bf="$BASE" -v dt="$_dt" -v min="$MIN" -v wmin="$WMIN" -v wk="$_wk" '
+  _cands="$(printf '%s\n' "$_led" | awk -v pf="$PREV" -v out="$PREV.tmp" -v now="$_now_t" -v bf="$BASE" -v dt="$_dt" -v min="$MIN" -v wmin="$WMIN" -v wk="$_wk" '
     BEGIN {
+      getline l < pf
       while ((getline l < pf) > 0) { n = split(l, f, " "); if (n == 2) pv[f[1]] = f[2] + 0 }
       while ((getline l < bf) > 0) { n = split(l, f, " "); if (n == 2 && f[1] != "t") bs[f[1]] = f[2] + 0 }
+      print "t " now > out
     }
-    NF == 2 {
+    {
+      print $1, $2 > out
       c = $2 + 0
       if (dt > 0 && ($1 in pv)) { d = c - pv[$1]; if (d >= min && int(d * 300 / dt) >= min) { print $1, d, "loop", c; next } }
       if (wk == 1) { d = c - (($1 in bs) ? bs[$1] : 0); if (d >= wmin) print $1, d, "waker", c }
-    }')"
-  rm -f "$PREV.old" 2>/dev/null
+    }' 2>/dev/null)"
+  mv -f "$PREV.tmp" "$PREV" 2>/dev/null
   [ -n "$_cands" ] || return 0
   _tu="$(_users)"
   printf '%s\n' "$_cands" | while read -r _cp _cn _cw _ct; do

@@ -184,6 +184,23 @@ This is **not** JSON despite logkit's `lk_status_json()` parsing it. Each line i
   `shell_cpu_max_prime` — the ceilings the shell recorded for slot 0 and the prime, 0 when not
   the owner or no record yet. In `shell` mode `desired_*` is a rail the writer does not send:
   compare live ceilings with `shell_cpu_max*` (fix182).
+- `/dev/.asb/dsp_follow_held` - written by `runtime/asb_dsp_follow.sh` after a restart of the
+  attacher that left the effect on another output than the music: one line
+  `route= eff= play= audioserver=<pid> fails=<n>`. From `fails=2` on the same pair is not
+  restarted for any more (`result=stranded_policy` in `/dev/.asb/dsp_follow` and in the latency
+  journal); removed once the effect is seen on `play=`, void after an audioserver restart.
+- `/dev/.asb/housekeeping_cpu` - CPU of the service's five-minute pass by helper, rewritten by
+  `service.sh` once a pass: `passes=<n> since=<uptime s> at=<uptime s>`, then `cpu|<helper>|<ms>`
+  (user + system time of its processes since boot, 10 ms steps; `periodic` is the half-hourly and
+  hourly work, `boot_and_governor` the first two passes' re-applies and the governor check).
+  asbdiag prints it as ms per hour, the largest first.
+- `/dev/.asb/route_watch_cpu` - CPU of service.sh's sound-route watcher, rewritten once a minute
+  while the AUDIO feature is installed: `since=<uptime s> at=<uptime s> ms=<n>` (user + system time
+  of the loop's shell and of the processes it started). asbdiag prints it as ms per hour.
+- `/dev/.asb/ltpo_touch_stats` - what the LTPO touch watcher did since it started, rewritten when
+  the panel reaches its idle rate: `since=<uptime s> touches=<n> writes=<n> holds=<n>` (touches
+  after a pause, refresh-rate writes, looks at which the camera or a game held the rate). Removed
+  when the watcher ends. asbdiag prints it with the hours it covers.
 - `/dev/.asb/shell_cpu_caps` (fix182) — written by service.sh `apply_cpufreq_caps` with mv:
   `profile=`, `screen_on=` (the rung used), `ts=`, then `policyN=kHz` per policy written (the
   request, or the read-back when the kernel rounded it up). The governor trusts it only for
@@ -783,6 +800,10 @@ listed here because Device diagnostics, the WebUI and host fixtures consume them
   `krizygisk_zygote32=unsupported (32-bit apps run without modules)` is information only and
   does not mark the runtime partial.
 
+- `/data/adb/asb/k4_probe.txt` keeps asbdiag's camera tuning-file probe (section 6a) for one firmware:
+  a first line `# firmware=<build fingerprint> sum=<cksum over the file names, ASB's bind list and the
+  keys looked for>`, then the lines as printed. Another firmware or sum reads the files again;
+  deleting the file does the same.
 - `/data/adb/asb/zygisk_observer/auto` is `version=2`, `mode=observe|launch|battery|auto` and
   `updated=<epoch>`. `asb_zygisk.sh status` exposes `automatic=on|off` and
   `automatic_profile=observe|launch|battery|auto`; an old marker without a recognized `mode` is

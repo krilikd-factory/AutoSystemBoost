@@ -2352,10 +2352,12 @@ while [ "${_asb_p:-0}" -gt 1 ] && [ "$_asb_i" -lt 8 ]; do
   _asb_p="$(sed 's/.*) //' "/proc/$_asb_p/stat" 2>/dev/null | cut -d' ' -f2)"
 done
 _asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v anc="$_asb_anc" -v gov="${_gov_pid:-x}" 'NR > 1 && $1 != me && $2 != me && !index(anc, " " $1 " ") && $3 !~ /(^|\/)(awk|ps)$/ &&
-    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach|asb_btcodec/) && !/asb_diag|asbdiag/ {
+    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach|asb_btcodec| --touch-wait /) && !/asb_diag|asbdiag/ {
   n = "";
   # V67: the resident codec helper (app_process --nice-name=asb_btcodec) counts too.
   for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/ || $i ~ /^asb_btcodec$/) { n = $i; break }
+  # The LTPO touch controller waits in ASB'"'"'s binary: the controller'"'"'s cost, not the governor'"'"'s.
+  if (n == "" && / --touch-wait /) n = "asb_ltpo_touch.sh";
   if (n == "") n = ($1 == gov || $3 ~ /\/asb$/) ? "governor" : $3;
   sub(/.*\//, "", n); print $1, n }')"
 if [ -n "$_asb_mem" ]; then
@@ -2391,6 +2393,31 @@ if [ -n "$_asb_mem" ]; then
     NF == 2 && $2 ~ /^[0-9]+$/ { if ($1 ~ /^asb_log_/) r += $2; else o += $2; n++ }
     END { if (n) printf "all_ms_h=%d recorder_ms_h=%d rest_ms_h=%d%s", r + o, r, o, (b ? " boot_inflated=1" : "") }')"
   [ -n "$_asb_all" ] && NOTE "ASB CPU, all resident processes (ms/h incl. children, the recorder apart): $_asb_all"
+  # The same figure in the unit of the governor's own overhead line above, which reads as if it
+  # were all of ASB.
+  _asb_gs="$(printf '%s\n' "$_asb_cpu $_asb_all" | tr ' ' '\n' | awk -F= '$1 == "rest_ms_h" { r = $2 } $1 == "governor" { g = $2 } $1 == "boot_inflated" { b = 1 }
+    END { if (r > 0 && !b) printf "%.1f s of CPU per hour, the governor %.1f s of it", r / 1000, g / 1000 }')"
+  [ -n "$_asb_gs" ] && NOTE "ASB CPU, everything but the recorder: $_asb_gs"
+  # Which helper of the service's five-minute pass the service.sh figure belongs to.
+  _hkf="${ASB_HK_FILE:-/dev/.asb/housekeeping_cpu}"
+  if [ -s "$_hkf" ]; then
+    _hkl="$(awk -F'|' '
+      NR == 1 { n = split($0, f, " "); for (i = 1; i <= n; i++) { split(f[i], q, "="); v[q[1]] = q[2] + 0 }; next }
+      $1 == "cpu" && $3 ~ /^[0-9]+$/ { m++; k[m] = $2; c[m] = $3 + 0; t += $3 }
+      END { h = (v["at"] - v["since"]) / 3600; if (h <= 0 || !m) exit
+        for (i = 2; i <= m; i++) { x = c[i]; y = k[i]; for (j = i - 1; j >= 1 && c[j] < x; j--) { c[j + 1] = c[j]; k[j + 1] = k[j] }; c[j + 1] = x; k[j + 1] = y }
+        printf "total=%d", t / h + 0.5; for (i = 1; i <= m; i++) printf " %s=%d", k[i], c[i] / h + 0.5
+        printf " (%d passes in %.1f h, %d ms each)", v["passes"], h, v["passes"] ? t / v["passes"] : 0 }' "$_hkf" 2>/dev/null)"
+    [ -n "$_hkl" ] && NOTE "ASB CPU, five-minute pass by helper (ms/h incl. children): $_hkl"
+  fi
+  # And the sound-route watcher's share of it.
+  _rwc="$(awk '{ for (i = 1; i <= NF; i++) { split($i, q, "="); v[q[1]] = q[2] + 0 }; h = (v["at"] - v["since"]) / 3600
+      if (h > 0) printf "%d (over %.1f h)", v["ms"] / h + 0.5, h; exit }' "${ASB_RW_FILE:-/dev/.asb/route_watch_cpu}" 2>/dev/null)"
+  [ -n "$_rwc" ] && NOTE "ASB CPU, sound-route watcher (ms/h incl. children): $_rwc"
+  # How much use the figure of asb_ltpo_touch.sh stands for.
+  _ltw="$(awk -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '{ for (i = 1; i <= NF; i++) { split($i, q, "="); v[q[1]] = q[2] + 0 }; h = (up - v["since"]) / 3600
+      if (h > 0.02) printf "%d touches after a pause, %d rate writes, %d looks held by the camera or a game in %.1f h (%d touches an hour)", v["touches"], v["writes"], v["holds"], h, v["touches"] / h + 0.5; exit }' "${ASB_LTPO_STATS:-/dev/.asb/ltpo_touch_stats}" 2>/dev/null)"
+  [ -n "$_ltw" ] && NOTE "LTPO touch watcher: $_ltw"
 else
   NOTE "ASB resident memory: no resident ASB process found"
 fi
@@ -3246,6 +3273,15 @@ fi
 grep -E 'action=dsp_attach_started|action=dsp_follow' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 3 \
   | while IFS= read -r _al; do NOTE "  $_al"; done
 [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
+# The output pair two restarts did not change (asb_dsp_live_held): starts on it read
+# path=failed result=stranded_policy below, and none of them restarts the attacher any more.
+if [ -r "${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}" ]; then
+  _dsp_hl="$(head -n 1 "${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}" 2>/dev/null)"
+  case "${_dsp_hl##* fails=}" in
+    ''|0|1|*[!0-9]*) NOTE "  effect placement: $_dsp_hl - a re-attach left it there once" ;;
+    *) NOTE "  effect placement: $_dsp_hl - on this phone Android keeps the effect on the first output, playback on the second is not processed; no more re-attaches for it until the audio service restarts" ;;
+  esac
+fi
 # DSP plan D1: the latency journal, one line per music start (asb_dsp_follow.sh keeps the last
 # 20). within = how long the start could go unseen, sig / landed = seconds from the moment it was
 # seen to the attacher's signal / to the effect on the music output, path = how it got there.
@@ -3344,7 +3380,8 @@ elif [ "$_dsp_on" = "1" ]; then
       NOTE "  effect vs music output: $_dsp_wh"
       case "$_dsp_wh" in
         where=on_music*) NOTE "    -> the effect sits on the output the music plays on" ;;
-        where=stranded*) P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)" ;;
+        where=stranded*) if asb_dsp_live_held "$_dsp_wh" "$(getprop persist.asb.dsp.route 2>/dev/null)"; then P "  [WARN] DSP not on the music output: Android keeps the effect on its own choice of output (deep buffer on most phones) and two re-attaches did not change it - what plays on the other output now (often the primary / fast one: short sounds, games, some apps) is not processed; ASB asks again after the audio service restarts"
+          else P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)"; fi ;;
         where=offload*) P "  [WARN] music plays on a compress-offload output (decoded in the audio DSP): Android admits no effect there, so nothing is processed; ASB turns offload off for music while the DSP is on - the next track, or pause/play, goes through the DSP (audio.offload.disable=$(getprop audio.offload.disable 2>/dev/null))" ;;
         where=direct*) P "  [WARN] music plays on a direct / bit-perfect / MMAP output: Android lets no effect into it, so the DSP cannot process this stream (a player's Hi-Res at 192 kHz or AAudio); a player rate of Auto / 48 kHz goes through the mixer and the DSP, the Bluetooth codec still carries 192 kHz" ;;
         where=idle*) NOTE "    -> nothing plays on this route now - start music and run asbdiag again to check" ;;
@@ -6389,39 +6426,70 @@ fi
 #   nothing to work on with the current mechanism (the idea is dropped or needs a new one).
 P "  K4 probe - per-camera / video tuning files:"
 _k4_keys='Rgb2YuvParams|BlendWeight|BnScale|QbcScale|addNoiseWeight|[Cc]ontrastScale|SatuColorScale'
-_k4_n=0; _k4_split=0; _k4_reach=0; _k4_video=0; _k4_vreach=0
-for _k4f in $(find /odm/etc/camera /vendor/etc/camera /my_product/etc/camera /odm/etc/camera/config -maxdepth 2 -type f 2>/dev/null | sort -u | head -n 300); do
-  _k4_n=$((_k4_n + 1))
-  _k4b="${_k4f##*/}"
-  _k4cam=0; _k4vid=0
-  printf '%s' "$_k4b" | grep -qiE 'front|rear|back|main|wide|uw|ultra|tele|macro|sensor|imx[0-9]|ov[0-9]|s5k|jn[0-9]|hp[0-9]|lyt|cam[0-9]|_[0-9]+[_.]' && _k4cam=1
-  printf '%s' "$_k4b" | grep -qiE 'video|record|movie|eis|hdr10|dolby|vid_|_vid' && _k4vid=1
-  [ "$_k4cam" = 1 ] || [ "$_k4vid" = 1 ] || continue
-  _k4sz="$(wc -c < "$_k4f" 2>/dev/null | tr -d ' ')"
-  _k4k=0
-  [ "${_k4sz:-0}" -le 8388608 ] 2>/dev/null && _k4k="$(grep -oE "\"[A-Za-z0-9_]*($_k4_keys)[A-Za-z0-9_]*\"" "$_k4f" 2>/dev/null | wc -l | tr -d ' ')"
-  case "$_k4f" in /odm/etc/camera/*) _k4in=1 ;; *) _k4in=0 ;; esac
-  _k4r=no
-  if [ "$_k4in" = 1 ] && [ "${_k4k:-0}" -gt 0 ] 2>/dev/null; then _k4r=yes
-  elif [ "$_k4in" = 0 ]; then _k4r='no (outside /odm/etc/camera)'
-  else _k4r='no (none of the graded keys)'; fi
-  [ "$_k4cam" = 1 ] && { _k4_split=$((_k4_split + 1)); [ "$_k4r" = yes ] && _k4_reach=$((_k4_reach + 1)); }
-  [ "$_k4vid" = 1 ] && { _k4_video=$((_k4_video + 1)); [ "$_k4r" = yes ] && _k4_vreach=$((_k4_vreach + 1)); }
-  [ $((_k4_split + _k4_video)) -le 40 ] && P "    $_k4f  size=${_k4sz:-?}  per_camera=$_k4cam video=$_k4vid graded_keys=${_k4k:-0} reachable=$_k4r"
-done
-_k4ct="$(firstf '/odm/etc/camera/conf_tuning_params.json' '/vendor/odm/etc/camera/conf_tuning_params.json')"
-if [ -n "$_k4ct" ]; then
-  # Inside the one table ASB already grades: per-camera key prefixes and video/record keys.
-  _k4pre=''
-  for _k4p in Main1x Main2x UW Tele1 Tele2 Front Macro; do
-    _k4c="$(grep -oE "\"${_k4p}_[A-Za-z0-9_]*\"" "$_k4ct" 2>/dev/null | wc -l | tr -d ' ')"
-    _k4pre="$_k4pre $_k4p=${_k4c:-0}"
-  done
-  _k4vk="$(grep -oE '"[A-Za-z0-9_]*([Vv]ideo|[Rr]ecord)[A-Za-z0-9_]*"' "$_k4ct" 2>/dev/null | sort -u)"
-  P "    conf_tuning_params.json per-camera key prefixes:$_k4pre"
-  P "    conf_tuning_params.json video/record keys: $(printf '%s\n' "$_k4vk" | grep -c .) $(printf '%s' "$_k4vk" | head -n 8 | tr '\n' ' ' | cut -c1-200)"
+_k4_files() { find /odm/etc/camera /vendor/etc/camera /my_product/etc/camera /odm/etc/camera/config -maxdepth 2 -type f 2>/dev/null | sort -u | head -n 300; }
+# "<per camera> <video> <path>" of every file whose name hints at either, then "n <files seen>":
+# one process for all the names instead of four for each.
+_k4_named() {
+  _k4_files | awk '{ b = $0; sub(/.*\//, "", b); b = tolower(b)
+      c = (b ~ /front|rear|back|main|wide|uw|ultra|tele|macro|sensor|imx[0-9]|ov[0-9]|s5k|jn[0-9]|hp[0-9]|lyt|cam[0-9]|_[0-9]+[_.]/)
+      v = (b ~ /video|record|movie|eis|hdr10|dolby|vid_|_vid/)
+      if (c || v) print c + 0, v + 0, $0 }
+    END { print "n", NR }'
+}
+_k4_probe() {
+  _k4_n=0; _k4_split=0; _k4_reach=0; _k4_video=0; _k4_vreach=0
+  while read -r _k4cam _k4vid _k4f; do
+    [ "$_k4cam" != n ] || { _k4_n="$_k4vid"; continue; }
+    [ -n "$_k4f" ] || continue
+    _k4sz="$(wc -c < "$_k4f" 2>/dev/null)"; _k4sz="${_k4sz##* }"
+    _k4k=0
+    [ "${_k4sz:-0}" -le 8388608 ] 2>/dev/null && { _k4k="$(grep -oE "\"[A-Za-z0-9_]*($_k4_keys)[A-Za-z0-9_]*\"" "$_k4f" 2>/dev/null | wc -l)"; _k4k="${_k4k##* }"; }
+    case "$_k4f" in /odm/etc/camera/*) _k4in=1 ;; *) _k4in=0 ;; esac
+    _k4r=no
+    if [ "$_k4in" = 1 ] && [ "${_k4k:-0}" -gt 0 ] 2>/dev/null; then _k4r=yes
+    elif [ "$_k4in" = 0 ]; then _k4r='no (outside /odm/etc/camera)'
+    else _k4r='no (none of the graded keys)'; fi
+    [ "$_k4cam" = 1 ] && { _k4_split=$((_k4_split + 1)); [ "$_k4r" = yes ] && _k4_reach=$((_k4_reach + 1)); }
+    [ "$_k4vid" = 1 ] && { _k4_video=$((_k4_video + 1)); [ "$_k4r" = yes ] && _k4_vreach=$((_k4_vreach + 1)); }
+    [ $((_k4_split + _k4_video)) -le 40 ] && printf '%s\n' "    $_k4f  size=${_k4sz:-?}  per_camera=$_k4cam video=$_k4vid graded_keys=${_k4k:-0} reachable=$_k4r"
+  done <<K4
+$(_k4_named)
+K4
+  _k4ct="$(firstf '/odm/etc/camera/conf_tuning_params.json' '/vendor/odm/etc/camera/conf_tuning_params.json')"
+  if [ -n "$_k4ct" ]; then
+    # Inside the one table ASB already grades: per-camera key prefixes and video/record keys.
+    _k4pre=''
+    for _k4p in Main1x Main2x UW Tele1 Tele2 Front Macro; do
+      _k4c="$(grep -oE "\"${_k4p}_[A-Za-z0-9_]*\"" "$_k4ct" 2>/dev/null | wc -l | tr -d ' ')"
+      _k4pre="$_k4pre $_k4p=${_k4c:-0}"
+    done
+    _k4vk="$(grep -oE '"[A-Za-z0-9_]*([Vv]ideo|[Rr]ecord)[A-Za-z0-9_]*"' "$_k4ct" 2>/dev/null | sort -u)"
+    printf '%s\n' "    conf_tuning_params.json per-camera key prefixes:$_k4pre"
+    printf '%s\n' "    conf_tuning_params.json video/record keys: $(printf '%s\n' "$_k4vk" | grep -c .) $(printf '%s' "$_k4vk" | head -n 8 | tr '\n' ' ' | cut -c1-200)"
+  fi
+  printf '%s\n' "    K4 verdict: files=$_k4_n split_per_camera=$_k4_split reachable=$_k4_reach video=$_k4_video video_reachable=$_k4_vreach"
+}
+# The answer belongs to the firmware, and reading up to 300 files took a good part of this
+# section in every report: it is kept with the firmware's fingerprint and a sum over the file
+# names, ASB's own list of bound files and the keys looked for, so a camera module or a changed
+# binding is read again.
+_k4_c="${ASB_K4_CACHE:-/data/adb/asb/k4_probe.txt}"
+_k4_fp="$(getprop ro.build.fingerprint 2>/dev/null)"
+_k4_sum="$({ _k4_files; cat /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; echo "$_k4_keys"; } | cksum 2>/dev/null)"
+_k4_id="# firmware=$_k4_fp sum=$_k4_sum"
+_k4_had=''; [ -n "$_k4_fp" ] && [ -n "$_k4_sum" ] && { IFS= read -r _k4_had < "$_k4_c"; } 2>/dev/null
+if [ -n "$_k4_had" ] && [ "$_k4_had" = "$_k4_id" ]; then
+  while IFS= read -r _k4l; do case "$_k4l" in '#'*) ;; *) P "$_k4l" ;; esac; done < "$_k4_c"
+  NOTE "K4 probe: read once for this firmware, from $_k4_c"
+else
+  _k4_out="$(_k4_probe)"
+  P "$_k4_out"
+  if [ -n "$_k4_fp" ] && [ -n "$_k4_sum" ]; then
+    mkdir -p "${_k4_c%/*}" 2>/dev/null
+    { printf '%s\n%s\n' "$_k4_id" "$_k4_out" > "$_k4_c.tmp"; } 2>/dev/null && mv -f "$_k4_c.tmp" "$_k4_c" 2>/dev/null || rm -f "$_k4_c.tmp" 2>/dev/null
+  fi
+  unset _k4_out
 fi
-P "    K4 verdict: files=$_k4_n split_per_camera=$_k4_split reachable=$_k4_reach video=$_k4_video video_reachable=$_k4_vreach"
 
 # =====================================================================
 SEC "7. PERFORMANCE / CPU / GPU"
@@ -6979,7 +7047,17 @@ if [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/asb_probe.sh" ]; then
 else
   NOTE "probe helper not present in this install"
 fi
-_s3h() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" ${_S3T:+timeout "$_S3T"} sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '; }
+# This section leads the collection time on most phones: each helper's own time goes to a file (the
+# helpers run in command substitutions, a variable would not come back), the end of the report
+# names the slowest.
+_s3tf="${TMPDIR:-/data/local/tmp}/asbdiag_s3t.$$"; rm -f "$_s3tf" 2>/dev/null
+_s3t() { _ms_now; { echo "$((_MS - _s3b)) $*" >> "$_s3tf"; } 2>/dev/null; }
+_s3h() {
+  _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] || return 1
+  _ms_now; _s3b=$_MS
+  MODDIR="$MODDIR" ${_S3T:+timeout "$_S3T"} sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '
+  _s3t "$_s3f" "$@"
+}
 NOTE "animation scales (I1): window=$(cfg anim_window) transition=$(cfg anim_transition) animator=$(cfg anim_animator) (-1 = as Animation Speed) · live $(settings get global window_animation_scale 2>/dev/null)/$(settings get global transition_animation_scale 2>/dev/null)/$(settings get global animator_duration_scale 2>/dev/null)"
 NOTE "screen size (I2): $(_s3h asb_ui_scale.sh status)"
 NOTE "vibration kinds (E3): ring=$(cfg haptic_ring_strength) notifications=$(cfg haptic_notif_strength) alarm=$(cfg haptic_alarm_strength) (-1 = as alerts)"
@@ -7018,7 +7096,7 @@ NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(printf '%s' "$_
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.
 # win|kind|ramp|queue|Smart applies ramp|queue; smart|1 = the Smart profile, then the link now and whether its tuned chain is in force.
 # Line by line: a refusal reason keeps its spaces.
-_s3l() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null; }
+_s3l() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] || return 1; _ms_now; _s3b=$_MS; MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null; _s3t "$_s3f" "$@"; }
 _s3nt="$(_s3l asb_net_tune.sh status)"
 NOTE "best network chain (N7): $(printf '%s\n' "$_s3nt" | grep -E '^nt\|(last|revertable|win|refused)\|' | tr '\n' ' ')· $(printf '%s\n' "$_s3nt" | sed -n 's/^nt|smart|1|\([a-z]*\)|1$/Smart applies the tuned chain now (\1)/p; s/^nt|smart|1|\([a-z]*\)|0$/Smart: no tuned chain in force for \1, profile value/p; s/^nt|smart|0|.*/not Smart: a tuned chain only where applied as a setting/p')"
 NOTE "charging pause and quiet night charging (B2/B6): $(_s3h asb_charge_extra.sh status)"
@@ -8030,6 +8108,18 @@ if [ -n "${_SEC_T:-}" ]; then
   printf '%s' "$_SEC_T" | sort -rn | head -n 6 | while read -r _st_ms _st_n; do
     P "    $((_st_ms / 1000)).$(( (_st_ms % 1000) / 100 )) s  $_st_n"
   done
+  if [ -s "${_s3tf:-}" ]; then
+    P "  slowest helpers of section 8b2:"
+    sort -rn "$_s3tf" 2>/dev/null | head -n 3 | while read -r _st_ms _st_n; do
+      P "    $((_st_ms / 1000)).$(( (_st_ms % 1000) / 100 )) s  $_st_n"
+    done
+  fi
+  rm -f "${_s3tf:-}" 2>/dev/null
+  # One model needs two to three times as long for nearly every section: which cores the report
+  # was allowed to use tells a report held on the small cores from slow commands.
+  _st_set=""; { read -r _st_set < "/proc/$$/cpuset"; } 2>/dev/null
+  _st_on=""; { read -r _st_on < /sys/devices/system/cpu/online; } 2>/dev/null
+  P "  this report ran on: cpuset=${_st_set:-unknown} allowed_cpus=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null) online_cpus=${_st_on:-unknown}"
 fi
 P ""
 P "  Report saved to:"

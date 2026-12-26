@@ -208,6 +208,36 @@ asb_dsp_live_where() {
     }'
 }
 
+# A stranded effect a new attach cannot place: the attacher asks for the global mix and leaves the
+# output to the audio policy, which on some phones always answers with the deep-buffer output, also
+# while the music plays on the primary (fast) one. A restart lands on the same thread again, so
+# after two of them under one audioserver asb_dsp_follow.sh stops asking for that pair.
+# /dev/.asb/dsp_follow_held keeps the last pair in one line:
+#   route= eff= play= audioserver=<pid> fails=<n>
+# asb_dsp_live_pair prints that line's key for a look ($1) and route ($2): nothing for a look that
+# is not stranded, for one where the ringtone instance is misplaced too (a restart does fix that),
+# or when audioserver's pid is not known.
+asb_dsp_live_pair() {
+  case "$1" in *" ring=moved"*|*" ring=shared"*) return 0 ;; "where=stranded eff="*) ;; *) return 0 ;; esac
+  _pe="${1#* eff=}"; _pe="${_pe%% *}"; _pp="${1#* play=}"; _pp="${_pp%% *}"
+  _pa="$(pidof audioserver 2>/dev/null)"; _pa="${_pa%% *}"
+  case "$_pa" in ''|*[!0-9]*) return 0 ;; esac
+  echo "route=${2:--} eff=$_pe play=$_pp audioserver=$_pa"
+}
+# asb_dsp_live_fails LOOK ROUTE - how many restarts in a row left this very pair stranded.
+asb_dsp_live_fails() {
+  _hn=0; _hl=""
+  [ -r "${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}" ] && \
+    { IFS= read -r _hl < "${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}"; } 2>/dev/null
+  if [ -n "$_hl" ]; then
+    _hk="$(asb_dsp_live_pair "$1" "${2:-}")"
+    [ -n "$_hk" ] && [ "${_hl% fails=*}" = "$_hk" ] && _hn="${_hl##* fails=}"
+  fi
+  case "$_hn" in ''|*[!0-9]*) _hn=0 ;; esac
+  echo "$_hn"
+}
+asb_dsp_live_held() { [ "$(asb_dsp_live_fails "$1" "${2:-}")" -ge 2 ]; }
+
 # Every output thread in one line each (V66 test36, for asbdiag): name, type, rate, standby,
 # devices, and how many ASB instances sit on it. The 05.12 capture had the effect ACTIVE on a
 # 48 kHz mixer with Bluetooth at 192 kHz and nothing audible; without the other threads there

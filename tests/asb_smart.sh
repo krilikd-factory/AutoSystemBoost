@@ -16703,18 +16703,34 @@ for sh in sh bash $_mk; do
   [ ! -e "$T/evil" ] || fail "$sh: a config value ran as a command"
 done
 sed -n '/^_tick() {/,/^}/p' "$A" | grep -qx '  _snap' || fail "tick takes no snapshot"
-grep -q '_AU_SNAP=0; _au_s6_snap=""' "$A" || fail "tick does not clear the snapshot"
+grep -q '_AU_SNAP=0; _au_tags=""' "$A" || fail "tick does not clear the snapshot"
 # V67-test6: in Android's mksh an unquoted | inside ${x#*|} is a pattern, not a character: the
 # field came back empty and every class looked as if it had no report days.
 grep -nE '\$\{[A-Za-z0-9_]+(##?|%%?)[^}"\\]*\|[^}]*\}' "$ROOT"/runtime/*.sh "$ROOT/service.sh" && fail "an unquoted | in a trim pattern: mksh reads it as an alternation"
-# A pass on an empty desk started 335 processes; it stays under 130.
-if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
-  mkdir -p "$T/m/config" "$T/au"; cp -r "$ROOT/runtime" "$T/m/"; cp "$ROOT/config/governor.conf" "$T/m/config/"
-  printf 'screen=1\nnight_auto_ready=1\nnight_sleep_min=60\nnight_wake_min=480\n' > "$T/st"
-  if strace -f -qq -e trace=execve -o "$T/tr" env MODDIR="$T/m" ASB_AU_DIR="$T/au" ASB_AU_STATE="$T/st" mksh "$T/m/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1; then
-    _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -lt 130 ] || fail "one pass starts $_n processes"
-    grep -q '^refresh|1|' "$T/au/ladder" || fail "the pass did not count the day: $(cat "$T/au/ladder" 2>&1)"
-  fi
+# The list of proposals stays at 60 lines when nothing in it ran out, and a grant of a class this
+# build does not know is not judged by the setting of the class before it.
+for sh in sh bash $_mk; do
+  rm -rf "$T/m" "$T/au"; mkdir -p "$T/m/config" "$T/au"; cp -r "$ROOT/runtime" "$T/m/"; echo 'smart_radio=1' > "$T/m/config/governor.conf"; echo 'screen=1' > "$T/st"
+  awk -v now="$(date +%s)" 'BEGIN { for (i = 1; i <= 70; i++) printf "%d|refresh|com.example.app%d|90|test|%d|declined\n", i, i, now - 60 }' > "$T/au/proposals"
+  printf 'radio|screen_off|on|user|1|1\ngone|x|on|user|1|2\n' > "$T/au/granted"
+  MODDIR="$T/m" ASB_AU_DIR="$T/au" ASB_AU_STATE="$T/st" ASB_AU_PSY="$T/psy" ASB_AU_NET="$T/net" ASB_AU_SAFE="$T/safe" ASB_AU_MIN=720 $sh "$T/m/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1 || true
+  [ "$(wc -l < "$T/au/proposals" | tr -d ' ')" = 60 ] && grep -q '^70|' "$T/au/proposals" || fail "$sh: the proposals list is not cut to its last 60: $(wc -l < "$T/au/proposals")"
+  grep -q '^gone|x|' "$T/au/granted" && ! grep -q '^radio|' "$T/au/granted" || fail "$sh: a grant was judged by another class's setting: $(cat "$T/au/granted")"
+done
+# A pass runs every five minutes of awake time. What it asks of the desk is answered from variables:
+# in the ordinary pass, when nothing changed since the last one, at most 20 programs are started,
+# and at most 60 processes in all, $(function) forks included.
+if command -v strace >/dev/null 2>&1; then
+  for sh in bash $_mk; do
+    rm -rf "$T/m" "$T/au"; mkdir -p "$T/m/config" "$T/au"; cp -r "$ROOT/runtime" "$T/m/"; cp "$ROOT/config/governor.conf" "$T/m/config/"
+    printf 'screen=1\nnight_auto_ready=1\nnight_sleep_min=60\nnight_wake_min=480\n' > "$T/st"
+    aup() { strace -f -qq -e trace=process -o "$T/tr" env MODDIR="$T/m" ASB_AU_DIR="$T/au" ASB_AU_STATE="$T/st" ASB_AU_PSY="$T/psy" ASB_AU_NET="$T/net" ASB_AU_SAFE="$T/safe" ASB_AU_MIN=720 "$sh" "$T/m/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1; }
+    aup || break
+    grep -q '^refresh|1|' "$T/au/ladder" || fail "$sh: the pass did not count the day: $(cat "$T/au/ladder" 2>&1)"
+    aup; aup || break
+    _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -le 20 ] || fail "$sh: an ordinary pass starts $_n programs"
+    _n="$(grep -cE '(clone3?|v?fork)\(.*= [0-9]+$' "$T/tr")"; [ "$_n" -le 60 ] || fail "$sh: an ordinary pass starts $_n processes"
+  done
 fi
 # V67-test10: with the Evolution autopilot on, the pass asks for a missing accuracy check again every
 # two hours of awake time (the boot waiter asks once, a minute after boot); not while one runs, not

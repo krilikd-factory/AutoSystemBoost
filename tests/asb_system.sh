@@ -15229,7 +15229,80 @@ mkdir -p "$T/proc/4400"; echo '4400 (sh) S 1 4400 4400 0 -1 4194560 10 0 0 0 600
 o="$(each rmc.sh)"
 printf '%s\n' "$o" | grep -q 'boot_inflated' && fail "CPU per script: boot_inflated after 2 h: $o"
 printf '%s\n' "$o" | grep -q 'ASB CPU, all resident processes (ms/h incl. children, the recorder apart): all_ms_h=41750 recorder_ms_h=40000 rest_ms_h=1750$' || fail "CPU of all processes: $o"
+printf '%s\n' "$o" | grep -q 'ASB CPU, everything but the recorder: 1.8 s of CPU per hour, the governor 1.5 s of it$' || fail "CPU of all processes in seconds: $o"
+printf '%s\n' "$o" | grep -q 'five-minute pass by helper' && fail "a pass split without its file: $o"
+printf '%s\n' "$o" | grep -q 'sound-route watcher' && fail "a watcher share without its file: $o"
+echo 'since=100 at=7300 ms=9000' > "$T/rw"
+printf 'passes=10 since=100 at=7300\ncpu|first|2000\ncpu|second|8000\ncpu|none|0\n' > "$T/hk"
+echo 'since=3600 touches=300 writes=900 holds=7' > "$T/lt"
+o="$(ASB_HK_FILE="$T/hk" ASB_RW_FILE="$T/rw" ASB_LTPO_STATS="$T/lt" each rmc.sh)"
+printf '%s\n' "$o" | grep -q 'LTPO touch watcher: 300 touches after a pause, 900 rate writes, 7 looks held by the camera or a game in 1.0 h (300 touches an hour)$' || fail "use of the touch watcher: $o"
+printf '%s\n' "$o" | grep -q 'ASB CPU, sound-route watcher (ms/h incl. children): 4500 (over 2.0 h)$' || fail "share of the sound-route watcher: $o"
+printf '%s\n' "$o" | grep -q 'ASB CPU, five-minute pass by helper (ms/h incl. children): total=5000 second=4000 first=1000 none=0 (10 passes in 2.0 h, 1000 ms each)$' || fail "five-minute pass by helper: $o"
+# The touch controller's wait runs in ASB's own binary and stays for hours: its CPU is the controller's.
+sed -i 's/"4400 1 sh [^"]*"/"4400 4300 asb --touch-wait serve \/dev\/input\/event5 \/data\/adb\/asb\/x.stop"/; s/asb_ltpo_video.sh watch/asb_ltpo_touch.sh/' "$T/rmc.sh"
+echo '4400 (asb) S 1 4400 4400 0 -1 4194560 10 0 0 0 40 10 0 0 20 0 1 0 0 1000 50' > "$T/proc/4400/stat"
+_cl="$(each rmc.sh | grep 'ASB CPU per script')"
+printf '%s\n' "$_cl" | grep -q ' asb_ltpo_touch.sh=500\( \|$\)' && printf '%s\n' "$_cl" | grep -q ' governor=1500\( \|$\)' || fail "CPU per script: the touch wait is not the controller's: $_cl"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
+)
+
+t_housekeeping_cpu_runtime() (
+# The five-minute pass counts its helpers' CPU itself: the children's time the kernel keeps for the
+# loop's shell, read with builtins before and after each helper, written once a pass. Checked with
+# a helper that burns CPU between two marks and one that does not, in every shell at hand, without
+# one process started by the counting, and that service.sh marks every helper of the pass.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL housekeeping cpu: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+S="$ROOT/service.sh"
+awk '/^# asb_hk_cpu_begin/ { f = 1 } f { print } /^# asb_hk_cpu_end/ { exit }' "$S" > "$T/hk.sh"
+grep -q '^asb_hk_write() {' "$T/hk.sh" || fail "block not found"
+cat > "$T/run.sh" <<'X'
+. "$T/hk.sh"
+asb_hk_start
+sh -c 'i=0; while [ $i -lt 400000 ]; do i=$((i + 1)); done'; asb_hk_add busy
+asb_hk_add quiet
+asb_hk_write
+sh -c 'i=0; while [ $i -lt 400000 ]; do i=$((i + 1)); done'; asb_hk_add busy
+asb_hk_add quiet
+asb_hk_write
+X
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do
+  rm -f "$T/out"
+  T="$T" ASB_HK_FILE="$T/out" $sh "$T/run.sh" || fail "$sh: exit"
+  head -n 1 "$T/out" | grep -qE '^passes=2 since=[0-9]+ at=[0-9]+$' || fail "$sh: head line: $(cat "$T/out")"
+  _b="$(sed -n 's/^cpu|busy|//p' "$T/out")"; _q="$(sed -n 's/^cpu|quiet|//p' "$T/out")"
+  [ "${_b:-0}" -ge 20 ] && [ "${_q:-x}" -le 10 ] || fail "$sh: the time went to the wrong helper: $(cat "$T/out")"
+  [ "$(wc -l < "$T/out" | tr -d ' ')" = 3 ] || fail "$sh: lines: $(cat "$T/out")"
+  # A name with spaces and a bracket must not shift the fields; a missing file counts nothing.
+  echo '10 (a) b) S 1 10 10 0 -1 4194560 10 0 0 0 100 50 7 5 20 0 1 0 0 1000 50' > "$T/stat"
+  [ "$(T="$T" ASB_HK_STAT="$T/stat" $sh -c '. "$T/hk.sh"; asb_hk_read; echo "$_hk_j"')" = 12 ] || fail "$sh: fields of the stat line"
+  [ -z "$(T="$T" ASB_HK_STAT="$T/none" $sh -c '. "$T/hk.sh"; asb_hk_start; asb_hk_add x; echo "$_hk_names"' 2>&1)" ] || fail "$sh: a missing stat file counted something"
+done
+if command -v strace >/dev/null 2>&1; then
+  sed '/^sh -c/s/^sh -c [^;]*;.*; asb_hk_add/asb_hk_add/' "$T/run.sh" > "$T/run0.sh"; grep -q '^sh -c' "$T/run0.sh" && fail "test: a helper is left in the bare run"
+  if T="$T" ASB_HK_FILE="$T/out" strace -f -qq -e trace=process -o "$T/tr" bash "$T/run0.sh"; then
+    _n="$(grep -cE '(clone3?|v?fork)\(' "$T/tr")"; [ "$_n" = 0 ] || fail "the counting starts $_n processes"
+  fi
+fi
+# The sound-route watcher writes its own share, its shell's time and its children's together.
+awk '/^  # asb_route_cpu_begin/ { f = 1 } f { print } /^  # asb_route_cpu_end/ { exit }' "$S" > "$T/rw.sh"
+grep -q '^      _rw_cpu$' "$S" || fail "the sound-route watcher never writes its share"
+for sh in sh bash $_mk; do
+  echo '10 (a) b) S 1 10 10 0 -1 4194560 10 0 0 0 100 50 7 5 20 0 1 0 0 1000 50' > "$T/stat"; echo '500.25 90.00' > "$T/up"
+  T="$T" ASB_HK_STAT="$T/stat" ASB_HK_UPTIME="$T/up" ASB_RW_FILE="$T/rw" $sh -c '. "$T/rw.sh"; _rw_cpu; echo "560.90 90.00" > "$T/up"; _rw_cpu'
+  [ "$(cat "$T/rw")" = 'since=500 at=560 ms=1620' ] || fail "$sh: the watcher's share: $(cat "$T/rw")"
+done
+# Every helper the pass starts has a mark of its own.
+awk '/^    sleep 300$/ { f = 1 } f { print } f && /asb_hk_write/ { exit }' "$S" > "$T/pass"
+grep -q asb_hk_write "$T/pass" || fail "the pass never writes the totals"
+for h in vendor_cap bt_codec wakeup_blocker readouts zygisk_guard zygisk_aot lsposed_lite smart7 smart_authority; do
+  awk -v h="$h" '/runtime\/asb_[a-z0-9_]*\.sh" [a-z-]+/ { l = $0 } $0 ~ "asb_hk_add " h "$" { exit !(index(l, "asb_" h ".sh")) } END { }' "$T/pass" && grep -q "asb_hk_add $h\$" "$T/pass" || fail "$h has no mark after it"
+done
+echo "PASS housekeeping cpu: the five-minute pass counts each helper's CPU with builtins alone and writes the totals once a pass"
 )
 
 t_asbdiag_evolution_plan_runtime() (
@@ -15570,6 +15643,67 @@ printf 'version=1\nkind=limit\noriginal=0\napplied=80\nowned=1\nboot=boot-a\n' >
 run restore >/dev/null 2>&1 || true
 [ "$(cat "$T/psy/charge_control_limit")" = 50 ] || fail "a value set outside ASB was overwritten"
 echo "PASS night charge node: only the percent end threshold is used as the limit interface; an older build's current-limit hold is given back"
+)
+
+t_diag_k4_probe_cache_runtime() (
+# The camera tuning-file probe of section 6a: the names are sorted out by one process, the answer
+# is kept per firmware and printed again without a grep or a wc, and a new firmware, a new camera
+# file or a changed list of ASB's own bound files reads it afresh. The timing block at the end
+# names the slowest helpers of section 8b2 and the cores the report ran on.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL diag camera probe: $*" >&2; exit 1; }
+O="$T/r/odm/etc/camera"; V="$T/r/vendor/etc/camera"; mkdir -p "$O/config" "$V" "$T/bin" "$T/r/data/adb/asb"
+for n in imx100_a front_1 plain Tele_b x_12.y record_z; do printf '{"BnScale_a":1,"FooBnScale":2}\n' > "$O/$n.json"; done
+echo '{"none":1}' > "$O/config/UW.json"; echo '{"BnScale":1}' > "$V/HDR10_x.json"; : > "$V/other"; : > "$V/a_12b"
+printf '{"Main1x_a":1,"Main1x_b":2,"UW_videoGain":3}\n' > "$O/conf_tuning_params.json"
+for c in grep wc; do printf '#!/bin/sh\necho %s >> "%s/runs"\nexec %s "$@"\n' "$c" "$T" "$(command -v "$c")" > "$T/bin/$c"; done
+printf '#!/bin/sh\ncat "%s/fp"\n' "$T" > "$T/bin/getprop"; chmod +x "$T/bin/"*
+{ printf '%s\n' 'P() { printf "%s\n" "$1"; }' 'NOTE() { P "  (i) $1"; }'
+  grep -m1 '^firstf() {' "$D"
+  awk '/^# Plan K4 probe \(read-only\)/ { f = 1 } f && /^# =====/ { exit } f { print }' "$D"; } \
+  | sed "s#/odm/etc#$T/r/odm/etc#g; s#/vendor/#$T/r/vendor/#g; s#$T/r/vendor/odm#$T/r/v2/odm#g; s#/my_product/#$T/r/my/#g; s#/data/adb/asb#$T/r/data/adb/asb#g" > "$T/k4.sh"
+grep -q '_k4_probe' "$T/k4.sh" || fail 'the probe is not in the report as expected'
+C="$T/r/data/adb/asb/k4_probe.txt"
+for shl in sh bash mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  rm -f "$C" "$O/imx200.json" "$T/r/data/adb/asb/odm_bind_manifest.txt"; echo 'brand/dev:1' > "$T/fp"; : > "$T/runs"
+  k4() { : > "$T/runs"; PATH="$T/bin:$PATH" "$shl" "$T/k4.sh"; }
+  o="$(k4)"; [ -s "$T/runs" ] && [ -s "$C" ] || fail "$shl: the first report did not read the files: $o"
+  # imx100_a front_1 Tele_b x_12.y UW.json are per camera, record_z and HDR10_x video.
+  printf '%s\n' "$o" | grep -q 'K4 verdict: files=11 split_per_camera=5 reachable=4 video=2 video_reachable=1$' || fail "$shl: verdict: $o"
+  printf '%s\n' "$o" | grep -q '/odm/etc/camera/front_1.json  size=31  per_camera=1 video=0 graded_keys=2 reachable=yes$' || fail "$shl: a row: $o"
+  printf '%s\n' "$o" | grep -q '/HDR10_x.json  size=14  per_camera=0 video=1 graded_keys=1 reachable=no (outside ' || fail "$shl: a file outside the bind root: $o"
+  printf '%s\n' "$o" | grep -q 'per-camera key prefixes: Main1x=2 Main2x=0 UW=1 ' && printf '%s\n' "$o" | grep -q 'video/record keys: 1 "UW_videoGain"' || fail "$shl: the keys of the graded table: $o"
+  o2="$(k4)"; [ ! -s "$T/runs" ] || fail "$shl: the second report read the files again: $(sort "$T/runs" | uniq -c)"
+  [ "$(printf '%s\n' "$o2" | grep -v '^  (i) K4 probe: read once')" = "$o" ] && [ "$o2" != "$o" ] || fail "$shl: the kept answer differs: $o2"
+  echo 'brand/dev:2' > "$T/fp"; k4 >/dev/null; [ -s "$T/runs" ] || fail "$shl: a new firmware was not read"
+  k4 >/dev/null; [ ! -s "$T/runs" ] || fail "$shl: the new firmware's answer was not kept"
+  echo x > "$T/r/data/adb/asb/odm_bind_manifest.txt"; k4 >/dev/null; [ -s "$T/runs" ] || fail "$shl: a changed list of bound files was not noticed"
+  echo '{}' > "$O/imx200.json"; k4 | grep -q 'files=12 split_per_camera=6 ' || fail "$shl: a new camera file was not noticed"
+  : > "$T/fp"; rm -f "$C"; k4 | grep -q 'K4 verdict: files=12 ' && [ ! -e "$C" ] || fail "$shl: without a fingerprint nothing may be kept"
+done
+# the helpers of 8b2 and the timing block
+mkdir -p "$T/mod/runtime"
+for n in 1 2 3 4; do echo "sleep 0.$((n * 2)); echo line$n; echo \$1" > "$T/mod/runtime/h$n.sh"; done
+{ awk '/^_ms_now\(\) \{/ { f = 1 } f { print } /^_ms_now; _SEC_MS/ { exit }' "$D"
+  printf '%s\n' 'P() { printf "%s\n" "$1"; }' "MODDIR='$T/mod'" "TMPDIR='$T'"
+  grep -m1 '^_s3tf=' "$D"; grep -m1 '^_s3t() {' "$D"
+  awk '/^_s3h\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$D"; grep -m1 '^_s3l() {' "$D"
+  printf '%s\n' 'echo "A $(_s3h h1.sh a) B $(_s3h h2.sh b) C $(_s3l h3.sh c | head -n 1) D $(_s3h h4.sh d | cut -c1-5) E $(_s3h none.sh)."'
+  awk '/^_sec_mark$/ { f = 1 } f && /^P "  Report saved to:"/ { exit } f { print }' "$D"
+  echo '[ ! -e "$_s3tf" ] && echo gone'; } > "$T/s3.sh"
+for shl in bash mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  o="$("$shl" "$T/s3.sh")"
+  printf '%s\n' "$o" | grep -q '^A line1 a  B line2 b  C line3 D line4 E \.$' || fail "$shl: what the helpers print changed: $o"
+  [ "$(printf '%s\n' "$o" | awk '/slowest helpers of section 8b2:/ { f = 1; next } f && n < 4 { n++; printf "%s ", $3 }')" = 'h4.sh h3.sh h2.sh ran ' ] || fail "$shl: the slowest helpers: $o"
+  printf '%s\n' "$o" | grep -q '^  this report ran on: cpuset=[^ ]* allowed_cpus=[0-9][0-9,-]* online_cpus=[^ ]' && printf '%s\n' "$o" | grep -qx gone || fail "$shl: cores of the report: $o"
+done
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo 'PASS diag camera probe: one answer per firmware, read again for a new firmware, camera file or binding; the slowest helpers of 8b2 and the cores of the report named'
 )
 
 t_diag_night_charge_effective_source() (

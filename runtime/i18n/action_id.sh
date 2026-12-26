@@ -141,6 +141,7 @@ T_A_ON_NONE="bekerja di: %s · sedang diputar di %s → tidak diproses, efek tid
 T_A_HEAT="gain diturunkan karena panas: baterai %s °C, speaker · penuh lagi di bawah 40 °C"
 T_A_SUSP="dijeda oleh Android: sebuah aplikasi memakai efek suaranya sendiri di output ini"
 T_A_ON_STRAND="bekerja di: %s · sedang diputar di %s → TIDAK diproses: efek tertinggal di output lain (%s), musik lewat %s pada %s Hz; ASB memasangnya ulang beberapa detik setelah pemutaran dimulai"
+T_A_ON_STRAND_OS="bekerja di: %s · sedang diputar di %s → TIDAK diproses: Android menahan efek di output lain (%s), suara ini lewat %s pada %s Hz; memasang ulang tidak mengubahnya di ponsel ini"
 T_A_ON_DIRECT="bekerja di: %s · sedang diputar di %s → TIDAK diproses: musik masuk ke output langsung %s Hz (%s), dan Android tidak mengizinkan efek apa pun di sana; atur laju output pemutar ke Auto / 48 kHz (Poweramp: driver Hi-Res, laju Auto) - musik lalu lewat mixer dan DSP; AAudio dan output langsung 192 kHz melewatinya, codec Bluetooth tetap 192 kHz"
 T_A_ON_OFFLOAD="bekerja di: %s · sedang diputar di %s → belum diproses: pemutar mengirim musik ke jalur offload perangkat keras (%s Hz) yang tidak menerima efek; ASB mematikan offload untuk musik selama DSP aktif, jadi lagu berikutnya (atau setelah jeda/putar) lewat DSP"
 T_A_LAT_HEAD="DSP pada awal musik terakhir (terbaru di atas; terlihat dalam = berapa lama awal musik bisa tidak terdeteksi):"
