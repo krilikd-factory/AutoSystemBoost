@@ -2950,8 +2950,20 @@ lk_epoch_prepare_resume() {
 }
 
 lk_epoch_runtime_guard() {
+  # The identity hashes about 2 MB in twenty processes, and it changes once per update. While
+  # inode, size, mtime and ctime of the files it reads are those of the last tick that found the
+  # current identity, it is still that one: one `stat` instead. Not mtime alone, an installer
+  # keeps the times of its archive; ctime cannot be carried over. Taken before the hash, so a
+  # change in between is seen next time; without a working stat every tick hashes.
+  _erg_mod="${LK_MODDIR:-${MODDIR:-$(lk_resolve_moddir 2>/dev/null)}}"
+  _erg_sig="$(stat -c '%i %s %Y %Z %n' "$_erg_mod/module.prop" "$_erg_mod/runtime/build_manifest.json" \
+    "$_erg_mod/build_manifest.json" "$_erg_mod/release-manifest.json" "$_erg_mod/bin/asb" \
+    "$_erg_mod/bin/arm64-v8a/asb" "$_erg_mod/service.sh" 2>/dev/null)"
+  [ -n "$_erg_sig" ] && [ "$_erg_sig" = "${LK_EPOCH_SIG:-}" ] && return 1
+  LK_EPOCH_SIG=""
   _erg_new="$(lk_epoch_identity)"
   if [ -z "$_erg_new" ] || [ "$_erg_new" = "${LK_CAPTURE_IDENTITY:-}" ]; then
+    [ -z "$_erg_new" ] || LK_EPOCH_SIG="$_erg_sig"
     LK_EPOCH_PENDING=""
     return 1
   fi
@@ -2959,7 +2971,6 @@ lk_epoch_runtime_guard() {
   # runs, so one tick can hash a half-copied module. That split the capture into a 157 s epoch
   # with the old identity on both sides. Rotate only once the same new identity is read on two
   # ticks in a row, with module.prop in place.
-  _erg_mod="${LK_MODDIR:-${MODDIR:-$(lk_resolve_moddir 2>/dev/null)}}"
   if [ "$_erg_new" != "${LK_EPOCH_PENDING:-}" ] || [ ! -f "$_erg_mod/module.prop" ]; then
     LK_EPOCH_PENDING="$_erg_new"
     return 1

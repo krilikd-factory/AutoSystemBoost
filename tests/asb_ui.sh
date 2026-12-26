@@ -19407,7 +19407,7 @@ guard_run() {
  LK_MODDIR="$T/mod" LK_CAPTURE_IDENTITY=old IDS="$1" sh -c '
   . "$1"
   for v in $IDS; do
-   ID_NOW="$v"; lk_epoch_identity() { printf "%s\n" "$ID_NOW"; }
+   ID_NOW="$v"; [ "$v" = old ] || LK_EPOCH_SIG=""; lk_epoch_identity() { printf "%s\n" "$ID_NOW"; }
    lk_epoch_runtime_guard; echo "rc=$?"
   done' sh "$T/guard.sh"
 }
@@ -19419,6 +19419,31 @@ rm -f "$T/mod/module.prop"
 out="$(guard_run 'new new new')"
 printf '%s\n' "$out" | grep -q ROTATE && fail "rotated while module.prop was missing: $out"
 printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
+# The hash runs only when one of its files changed (inode, size, mtime, ctime), and always while a
+# new identity waits for its second read: an installer that keeps old file times is still seen.
+n=0; for rel in $(sed -n '/^lk_epoch_identity() {$/,/^}$/p' "$FD" | sed -n '/for _ei_rel in module.prop/,/do$/p' | tr -s ' \\;' '\n' | grep -E '^[a-z][A-Za-z0-9_/-]*(\.(prop|json|sh)|/asb)$'); do
+ sed -n '/^lk_epoch_runtime_guard() {$/,/^}$/p' "$FD" | grep -Fq "\$_erg_mod/$rel\"" || fail "the guard does not watch $rel"
+ n=$((n + 1))
+done
+[ "$n" -ge 7 ] || fail "only $n identity files found"
+out="$(cd "$T" && cat epoch.sh > g2.sh && sed '/^lk_epoch_identity() {/,$d' guard.sh >> g2.sh &&
+ LK_MODDIR="$T/mod" ASB_LK_KERNEL_VERSION_FILE="$T/kernel_version" ASB_LK_KERNEL_RELEASE=6.12-test LOG="$T/hashes" sh -c '
+  . "$1"; sha256sum() { echo x >> "$LOG"; command sha256sum "$@"; }
+  LK_CAPTURE_IDENTITY="$(lk_epoch_identity)"
+  t() { : > "$LOG"; r="$(lk_epoch_runtime_guard; echo "rc=$?"; echo "sig=$LK_EPOCH_SIG" > "$LOG.sig"; echo "pend=${LK_EPOCH_PENDING:-}" >> "$LOG.sig")"
+        LK_EPOCH_SIG="$(sed -n "s/^sig=//p" "$LOG.sig")"; LK_EPOCH_PENDING="$(sed -n "s/^pend=//p" "$LOG.sig")"
+        echo "$1 $([ -s "$LOG" ] && echo hashed || echo still) $(echo $r)"; }
+  stat() { command stat "$@" | tr "\n" ";"; }
+  t first; t same; t same
+  printf "version=V66-test1\nversionCode=1\ndescription=on\n" > "$LK_MODDIR/module.prop"; t status; t same
+  echo binary-c > "$LK_MODDIR/bin/new"; touch -d "2001-01-01" "$LK_MODDIR/bin/new"; mv -f "$LK_MODDIR/bin/new" "$LK_MODDIR/bin/asb"; t new1; t new2' sh "$T/g2.sh")"
+[ "$out" = 'first hashed rc=1
+same still rc=1
+same still rc=1
+status hashed rc=1
+same still rc=1
+new1 hashed rc=1
+new2 hashed ROTATE' ] || fail "the module is hashed on the wrong ticks: $out"
 # Resume decides on two reads too: a different identity read once (a module being replaced) keeps
 # the resumed epoch and its identity; the same new identity read twice rotates; no identity keeps.
 sed -n '/^lk_epoch_prepare_resume() {$/,/^}$/p' "$FD" > "$T/resume.sh"
