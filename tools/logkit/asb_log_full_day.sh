@@ -356,11 +356,12 @@ lk_wake_gpu_row() {
   _wl=""; { read -r _wl < "$_wg/max_pwrlevel"; } 2>/dev/null
   _wf=""; { read -r _wf < "$_wg/devfreq/max_freq"; } 2>/dev/null
   case "$_wf" in ''|*[!0-9]*) _wf="" ;; *) _wf=$((_wf / 1000000)) ;; esac
-  _wst=""; _wtc=""
-  while IFS='=' read -r _wk _wv; do
-    case "$_wk" in state) _wst="$_wv" ;; thermal_cooldown) _wtc="$_wv" ;; esac
-  done 2>/dev/null < "${ASB_LK_STATE_FILE:-/dev/.asb/state}"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$_wl" "$2" "$_wst" "$_wtc" "$_wf" >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+  # One awk, not a read loop: mksh reads a file byte by byte, and the state file is long enough
+  # for that to cost more than a process, in the very second being measured.
+  _ws="$(awk -F= '$1 == "state" { s = $2 } $1 == "thermal_cooldown" { c = $2; exit }
+    END { printf "%s\t%s", s, c }' "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null)"
+  [ -n "$_ws" ] || _ws="$(printf '\t')"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$_wl" "$2" "$_ws" "$_wf" >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
 }
 
 lk_sample_gpu_busy() {

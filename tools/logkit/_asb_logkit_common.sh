@@ -5203,22 +5203,24 @@ lk_bt_lifecycle_record() {
     esac
     [ "${LK_BT_LINK_COUNT:-0}" -lt "$LK_BT_RECONNECT_LINK_EXTRA" ] || return 0
   fi
+  _bt_source="$(lk_bt_lifecycle_source "$_bt_raw")"
+  # The audio HAL repeats its configuration at every track change. A row is written when the
+  # rate or the bits differ from the last one, or for the first stream of a new connection.
+  # The 5 s rule below is not for it: a codec that settles writes two rates within seconds, and
+  # the second one is what plays.
+  if [ "$_bt_kind" = a2dp_session_config ]; then
+    [ "$_bt_source" != "${LK_BT_LAST_HAL:-}" ] || return 0
+    LK_BT_LAST_HAL="$_bt_source"
   # One state change, one row (fix131). A2DP logs "0->1", "1->2" and okToConnect for the same
   # connection, so a CPH2769 capture listed the same second two and three times and counted
   # "A2DP profile=11/0" for four connections. The same kind within 5 s is the same event;
   # the stack line itself still goes to the raw evidence file below.
-  if [ "$_bt_kind" = "${LK_BT_LAST_KIND:-}" ] && [ "$_bt_epoch" -ge "${LK_BT_LAST_EPOCH:-0}" ] 2>/dev/null \
+  elif [ "$_bt_kind" = "${LK_BT_LAST_KIND:-}" ] && [ "$_bt_epoch" -ge "${LK_BT_LAST_EPOCH:-0}" ] 2>/dev/null \
      && [ $(( _bt_epoch - ${LK_BT_LAST_EPOCH:-0} )) -le 5 ] 2>/dev/null; then
-    [ "$_bt_kind" = a2dp_session_config ] || lk_bt_raw_extra "$_bt_epoch" dup "$(printf '%s\n' "$_bt_raw" | lk_bt_redact_addr)"
+    lk_bt_raw_extra "$_bt_epoch" dup "$(printf '%s\n' "$_bt_raw" | lk_bt_redact_addr)"
     return 0
   fi
-  _bt_source="$(lk_bt_lifecycle_source "$_bt_raw")"
-  # The audio HAL repeats its configuration at every track change. A row is written when the
-  # rate or the bits differ from the last one, or for the first stream of a new connection.
-  case "$_bt_kind" in
-    a2dp_session_config) [ "$_bt_source" != "${LK_BT_LAST_HAL:-}" ] || return 0; LK_BT_LAST_HAL="$_bt_source" ;;
-    a2dp_profile_connect) LK_BT_LAST_HAL="" ;;
-  esac
+  [ "$_bt_kind" != a2dp_profile_connect ] || LK_BT_LAST_HAL=""
   LK_BT_LAST_KIND="$_bt_kind"; LK_BT_LAST_EPOCH="$_bt_epoch"
   _bt_iso="$(date -u -d "@$_bt_epoch" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%SZ')"
   # Preserve a bounded, address-redacted copy of the triggering stack line. This is the only

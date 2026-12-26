@@ -1011,6 +1011,10 @@ lk_bt_lifecycle_record '1787410100.1 I A2dpStateMachine: Enter Connected(AA:BB:C
 lk_bt_lifecycle_record "1787410110.1 I $_hal"
 lk_bt_lifecycle_record "1787410120.1 I $(printf '%s' "$_hal" | sed 's/48000/96000/')"
 [ "$(grep -c a2dp_session_config "$LK_BT_RECONNECT_EVENTS")" = 3 ] || fail "HAL configuration rows: $(cat "$LK_BT_RECONNECT_EVENTS")"
+# A codec that settles writes two rates within a second: the row that stays last is what plays.
+lk_bt_lifecycle_record "1787410130.1 I $_hal"
+lk_bt_lifecycle_record "1787410130.6 I $(printf '%s' "$_hal" | sed 's/48000/44100/')"
+[ "$(grep a2dp_session_config "$LK_BT_RECONNECT_EVENTS" | tail -n 1 | cut -f4)" = 'HAL rate=44100 bits=24' ] || fail "the rate that plays was taken for a repeat: $(cat "$LK_BT_RECONNECT_EVENTS")"
 LK_BT_RAW_EXTRA_COUNT=0; LK_BT_RAW_EXTRA_MAX=2; : > "$LK_BT_RECONNECT_RAW"
 for _i in 1 2 3 4 5; do lk_bt_lifecycle_record "178741020$_i.1 I A2dpStateMachine: Connected: started playing: x"; done
 [ "$(grep -vc '^#' "$LK_BT_RECONNECT_RAW")" = 2 ] && [ "$(grep -c '^# raw_lines_capped_epoch=' "$LK_BT_RECONNECT_RAW")" = 1 ] || fail "raw evidence cap: $(cat "$LK_BT_RECONNECT_RAW")"
