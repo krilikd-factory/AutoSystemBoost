@@ -7444,7 +7444,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportBuilds logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
     logReportKpiName logReportKpiValue logReportKpiQuality logReportKpiSec logReportGoalRow logReportBlindNote logReportSettingsSec logReportEpochWhen logReportEpochBar logReportTevSec logReportTimelineSec logReportSummaryText lrPrivacyOn; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
@@ -10199,7 +10199,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportBuilds logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -11098,7 +11098,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportBuilds logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -22420,6 +22420,23 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
   chk(evoTr.indexOf(R.lr_chg_why_evo) > 0 && evoTr.indexOf(R.lr_chg_better) < 0 && evoTr.indexOf(R.lr_trend_unmatched) < 0, 'M13: an Evolution night is not compared: ' + evoTr);
   const stk = pagePart((await render('ru', base.replace(/^(stackx\t[^\n]*)$/m, '$1\tsid=k-aaaa') + histRow({ stack: 'k-bbbb' }))).saved, 'ru');
   chk(stk.indexOf(R.lr_chg_why_stack) > 0 && stk.indexOf('k-aaaa') > 0, 'M27: another kernel stack is not compared; the passport names the stack');
+  /* No strictly comparable recording: the newest one with the same device, ROM and scenario is
+     shown with its figures and the reason, never with a verdict; its build change is named. */
+  const secOf = (t) => t.slice(t.indexOf('== ' + R.lr_sec_trend + ' =='), t.indexOf('\n== ', t.indexOf('== ' + R.lr_sec_trend + ' ==') + 5));
+  const np0 = +nd.sections.night.pctph;
+  for (const [t, why] of [[evo, R.lr_chg_why_evo], [stk, R.lr_chg_why_stack]]) {
+    const c = secOf(t);
+    chk(c.indexOf(why) > 0 && c.indexOf((np0 + 0.6).toFixed(1)) > 0 && c.indexOf(np0.toFixed(1)) > 0 && c.indexOf(R.lr_chg_ctx) > 0 &&
+        c.indexOf('ASB x → ' + m2.mod) > 0, 'the figures of a recording under other conditions are shown: ' + c);
+    chk(c.indexOf(R.lr_chg_better) < 0 && c.indexOf(R.lr_chg_worse) < 0 && c.indexOf('(!)') < 0, 'other conditions carry no verdict: ' + c);
+  }
+  chk(two.indexOf(R.lr_chg_ctx) < 0 && two.indexOf(R.lr_chg_better) > 0, 'a comparable recording keeps the strict comparison');
+  /* The infinite recording: one row per build from the closed epochs; a rate over a short window is a dash. */
+  const ep = (id, from, min, on, off, p) => 'epoch\tid=' + id + '\tstart=1\tend=2\treason=identity_change\tfrom=' + from + '\tto=T9\tmin=' + min + '\tdir=epochs/epoch-00' + id +
+    '\ton_min=' + on + '\toff_min=' + off + '\ton_pctph=' + p + '\toff_pctph=1.5\tnight_pctph=-\tjank_pct=2.5\n';
+  const bl = secOf(pagePart((await render('ru', base + ep(1, 'T1', 600, 200, 380, '8.0') + ep(2, 'T2', 50, 10, 40, '18.0') + ep(3, 'T3', 5, '-', '-', '-'))).saved, 'ru'));
+  chk(bl.indexOf(R.lr_builds_title) > 0 && bl.indexOf('8.0') > 0 && bl.indexOf('T2') > 0 && bl.indexOf('T1') > bl.indexOf('T2') && bl.indexOf('T3') < 0 && bl.indexOf('18.0') < 0,
+    'the table of builds: ' + bl);
   /* Stage 4 acceptance (I4): who disturbed sleep comes from the screen-off checks only; Instagram,
      which held the CPU with the screen on, is listed with the recording's totals, labelled so. */
   const wkAt = np.indexOf('== ' + R.lr_sec_wake + ' =='), totAt = np.indexOf(R.lr_wake_total_head, wkAt);
@@ -24531,7 +24548,7 @@ printf 'goal=night\n' > "$CAP/capture_goal.txt"
 # L12: three ASB screen-off ceilings and one vendor clamp - the KPI counts only the vendor one.
 printf '%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=vendor\n' "$((B + 100))" "$((B + 1000))" "$((B + 2000))" "$((B + 3000))" > "$CAP/throttle_trace.txt"
 printf '%s\tdsp\tmusic_start_effect\t300\tok\n%s\tdsp\tmusic_start_effect\t500\tfail\n' "$((B + 100))" "$((B + 200))" > "$CAP/tweak_events.tsv"
-printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
+printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600,on_min=200,off_min=380,on_pctph=8.0,off_pctph=1.5,night_pctph=,jank_pct=2.5\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
 # L12: suspend_stats with the screen on (10 failures) and off (9 ok, 1 failed): the KPI window is
 # the screen-off time, so its ratio is 10%, not the whole capture's 55%.
 # V67-test15: the third column is the display at the tick before the row (where its interval
@@ -24565,6 +24582,7 @@ has '^blind	sig=gpu_load	why=no_node'
 has '^set	file=governor	key=DOZE_KEEP	value=list:4	stock=list:2'
 has '^setsum	n=3	'
 has '^epoch	id=1	.*from=V66-test35	to=V66-test36	.*dir=epochs/epoch-001'
+has '^epoch	id=1	.*	on_min=200	off_min=380	on_pctph=8\.0	off_pctph=1\.5	night_pctph=-	jank_pct=2\.5$'
 has '^scen	goal=night	'
 has '^nexttime	do=(night|screen|longer|none)'
 has '^tl	t=[0-9]+	on=[0-9]+	pct='

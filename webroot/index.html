@@ -27370,7 +27370,8 @@ function parseLogReport(txt) {
           nb: +kv.nb || 0, na: +kv.na || 0, verdict: kv.verdict });
     } else if (tag === 'epoch') {
       if (kv.id && /^epochs\/epoch-\d{3,4}$/.test(kv.dir || '')) d.epochs.push({ id: +kv.id || 0, start: +kv.start || 0, end: +kv.end || 0,
-        reason: kv.reason || '', from: kv.from || '-', to: kv.to || '-', min: +kv.min || 0, dir: kv.dir });
+        reason: kv.reason || '', from: kv.from || '-', to: kv.to || '-', min: +kv.min || 0, dir: kv.dir,
+        onMin: +kv.on_min || 0, offMin: +kv.off_min || 0, onP: kv.on_pctph || '-', offP: kv.off_pctph || '-', jank: kv.jank_pct || '-' });
     } else if (tag === 'tl') {
       if (kv.t) d.tls.push({ t: +kv.t || 0, on: +kv.on || 0, pct: kv.pct === '-' ? null : +kv.pct, cpu: kv.cpu === '-' ? null : +kv.cpu,
         chg: kv.chg === '1', ph: kv.ph || '-' });
@@ -28486,8 +28487,26 @@ function logReportWhatChanged(d, analysis) {
   const s = logReportSec(T('lr_sec_trend', '📈 What changed')); s.id = 'lgr-trend';
   d._trend = [];
   if (!comp.length) {
-    const why = logReportHistWhy(d, analysis, d.hist[0]);
-    s.appendChild(logReportNote(why && why !== 'device' ? T('lr_chg_why_' + why, '') : logReportAnalysisT('lr_trend_unmatched')));
+    /* A phone that gets a new kernel or test build every day never has a strictly comparable
+       recording. The newest one with the same device, ROM and scenario is still worth reading
+       next to this one: the figures are shown with the reason they are not a verdict, in no
+       colour, and they feed neither the watchdog nor the advice (no d._trend rows). */
+    const h = d.hist.filter(function (x) { return logReportHistWhy(d, analysis, x) !== 'device'; })[0];
+    if (!h) { s.appendChild(logReportNote(logReportAnalysisT('lr_trend_unmatched'))); return s; }
+    s.appendChild(logReportNote(T('lr_chg_why_' + logReportHistWhy(d, analysis, h), '')));
+    const nowMod = String((d.sections.meta2 || {}).mod || '-'), shown = [];
+    ms.forEach(function (m) {
+      const was = logReportHistVal(h, m), dig = m.id === 'cpu' ? 0 : 1;
+      if (was === null) return;
+      shown.push(logReportRow(logReportT(m.key, m.fb, { was: was.toFixed(dig), now: m.now.toFixed(dig) }),
+        logReportChgVerdict(m.now, was, m.tol || 0) === 'same' ? T('lr_chg_same', 'within the margin') : ''));
+    });
+    if (shown.length) {
+      s.appendChild(logReportRow(logReportT('lr_trend_vs', 'vs {when}', { when: String(h.started) }),
+        h.mod && h.mod !== '-' && nowMod !== '-' && h.mod !== nowMod ? 'ASB ' + h.mod + ' → ' + nowMod : ''));
+      shown.forEach(function (r) { s.appendChild(r); });
+      s.appendChild(logReportNote(T('lr_chg_ctx', 'The conditions differ, so these figures describe two recordings and are not a verdict on the build.')));
+    }
     return s;
   }
   let rows = 0;
@@ -28508,6 +28527,23 @@ function logReportWhatChanged(d, analysis) {
   s.appendChild(logReportNote(logReportAnalysisT('lr_trend_matched')));
   d._trendMatched = true;
   return s;
+}
+/* The infinite recording closes an epoch at every new build, so its own epochs already hold
+ * what each build showed. One row per build, newest first, this one on top; a rate over too
+ * short a window (screen on under 30 min, off under an hour) is a dash, and an epoch shorter
+ * than half an hour is left out. No colours: the days differ in use. */
+function logReportBuilds(d) {
+  if (d.epochView || !(d.epochs || []).length) return [];
+  const S = d.sections || {}, sc = S.scr || {}, cv = S.cover || {};
+  const cur = { from: String((S.meta2 || {}).mod || '-'), min: +(S.meta || {}).elapsed_min || 0, onMin: +(sc.on_min || cv.on_min) || 0, offMin: +(sc.off_min || cv.off_min) || 0,
+    onP: sc.on_pctph || '-', offP: sc.off_pctph || '-', jank: (S.jank || {}).pct || '-' };
+  const rows = [cur].concat(d.epochs.slice().sort(function (a, b) { return b.id - a.id; })).filter(function (e) { return e.min >= 30; }).slice(0, 9);
+  if (rows.length < 2) return [];
+  const p = function (v, ok, u) { return ok && v !== '-' && isFinite(+v) ? (+v).toFixed(1) + u : '—'; }, u = T('lr_per_hour', '%/h');
+  return [logReportRow(T('lr_builds_title', 'By build, in this recording'), '')].concat(rows.map(function (e) {
+    return logReportRow('↳ ' + (e.from === '-' ? '—' : e.from) + ' · ' + logReportDur(e.min), logReportT('lr_builds_fmt', 'screen on {on} · screen off {off} · late frames {j}',
+      { on: p(e.onP, e.onMin >= 30, u), off: p(e.offP, e.offMin >= 60, u), j: p(e.jank, e.onMin >= 30, '%') }));
+  }), [logReportNote(T('lr_builds_note', 'The days differ in how the phone was used: read it as a hint about a build, not as proof.'))]);
 }
 function logReportCfgName(k) {
   const it = (typeof CFG_ITEMS !== 'undefined' ? CFG_ITEMS : []).filter(function (x) { return x.key === k; })[0];
@@ -35962,7 +35998,10 @@ function* logReportRenderSteps(d, body) {
   }
   /* fix213 (audit 8.2) -> report plan I6: what changed against the earlier finished recordings.
      fix248: only comparable recordings; fix242/fix338: day drain only from dm=3 lines. */
-  const chgSec = logReportWhatChanged(d, analysis);
+  let chgSec = logReportWhatChanged(d, analysis);
+  const bld = logReportBuilds(d);
+  if (bld.length && !chgSec) { chgSec = logReportSec(T('lr_sec_trend', '📈 What changed')); chgSec.id = 'lgr-trend'; }
+  bld.forEach(function (r) { chgSec.appendChild(r); });
   if (chgSec) body.appendChild(chgSec);
   yield;
   const advSec = logReportAdviceCheck(d, analysis);

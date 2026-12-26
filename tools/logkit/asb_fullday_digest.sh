@@ -126,6 +126,7 @@ fi
 #   setsum   n=<n> schema=<s> src=<capture|none>
 #   setchg   at=<HH:MM> key=<k> old=<v> new=<v>     changes inside the capture (up to 20)
 #   epoch    id=<n> start=<epoch s> end=<epoch s> reason=<code> from=<build> to=<build> min=<n> dir=<rel>  (R2)
+#            on_min= off_min= on_pctph= off_pctph= night_pctph= jank_pct=   its key numbers, "-" when absent
 #   epochcur id=<n> start=<epoch s>
 #   scen     goal=<night|day|game|check|-> night=<0|1> screen=<0|1> charge=<0|1> media=<0|1>  (C9)
 #   nexttime do=<night|screen|longer|none>                                       (R6)
@@ -302,7 +303,11 @@ _digest_post() {
     f = dir "/epoch_history.tsv"
     while ((getline l < f) > 0) { if (l ~ /^#/) continue; split(l, a, "\t"); if (a[1] !~ /^[0-9]+$/) continue
       m = ""; if (match(a[9], /min=[0-9]+/)) m = substr(a[9], RSTART + 4, RLENGTH - 4)
-      printf "epoch\tid=%s\tstart=%s\tend=%s\treason=%s\tfrom=%s\tto=%s\tmin=%s\tdir=epochs/epoch-%03d\n", a[1], a[2], a[3], a[4], (a[7] == "" ? "-" : a[7]), (a[8] == "" ? "-" : a[8]), (m == "" ? int((a[3] - a[2]) / 60) : m), a[1] }
+      # The key numbers the recorder left at the close of the epoch, so the page can put the
+      # builds side by side without opening a single epoch directory.
+      ex = ""; ne2 = split("on_min off_min on_pctph off_pctph night_pctph jank_pct", ek, " ")
+      for (i = 1; i <= ne2; i++) { v = "-"; if (match("," a[9], "," ek[i] "=-?[0-9.]+")) v = substr("," a[9], RSTART + length(ek[i]) + 2, RLENGTH - length(ek[i]) - 2); ex = ex "\t" ek[i] "=" v }
+      printf "epoch\tid=%s\tstart=%s\tend=%s\treason=%s\tfrom=%s\tto=%s\tmin=%s\tdir=epochs/epoch-%03d%s\n", a[1], a[2], a[3], a[4], (a[7] == "" ? "-" : a[7]), (a[8] == "" ? "-" : a[8]), (m == "" ? int((a[3] - a[2]) / 60) : m), a[1], ex }
     close(f)
     f = dir "/.epoch_id"; if ((getline l < f) > 0 && l ~ /^[0-9]+$/) { cs = ""; g2 = dir "/.capture_start_epoch"; if ((getline cs < g2) <= 0) cs = "-"; close(g2); printf "epochcur\tid=%s\tstart=%s\n", l, cs }
     close(f)
