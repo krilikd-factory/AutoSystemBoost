@@ -16392,6 +16392,16 @@ grep -q '_AU_SNAP=0; _au_tags=""' "$A" || fail "tick does not clear the snapshot
 # V67-test6: in Android's mksh an unquoted | inside ${x#*|} is a pattern, not a character: the
 # field came back empty and every class looked as if it had no report days.
 grep -nE '\$\{[A-Za-z0-9_]+(##?|%%?)[^}"\\]*\|[^}]*\}' "$ROOT"/runtime/*.sh "$ROOT/service.sh" && fail "an unquoted | in a trim pattern: mksh reads it as an alternation"
+# The list of proposals stays at 60 lines when nothing in it ran out, and a grant of a class this
+# build does not know is not judged by the setting of the class before it.
+for sh in sh bash $_mk; do
+  rm -rf "$T/m" "$T/au"; mkdir -p "$T/m/config" "$T/au"; cp -r "$ROOT/runtime" "$T/m/"; echo 'smart_radio=1' > "$T/m/config/governor.conf"; echo 'screen=1' > "$T/st"
+  awk -v now="$(date +%s)" 'BEGIN { for (i = 1; i <= 70; i++) printf "%d|refresh|com.example.app%d|90|test|%d|declined\n", i, i, now - 60 }' > "$T/au/proposals"
+  printf 'radio|screen_off|on|user|1|1\ngone|x|on|user|1|2\n' > "$T/au/granted"
+  MODDIR="$T/m" ASB_AU_DIR="$T/au" ASB_AU_STATE="$T/st" ASB_AU_PSY="$T/psy" ASB_AU_NET="$T/net" ASB_AU_SAFE="$T/safe" ASB_AU_MIN=720 $sh "$T/m/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1 || true
+  [ "$(wc -l < "$T/au/proposals" | tr -d ' ')" = 60 ] && grep -q '^70|' "$T/au/proposals" || fail "$sh: the proposals list is not cut to its last 60: $(wc -l < "$T/au/proposals")"
+  grep -q '^gone|x|' "$T/au/granted" && ! grep -q '^radio|' "$T/au/granted" || fail "$sh: a grant was judged by another class's setting: $(cat "$T/au/granted")"
+done
 # A pass runs every five minutes of awake time. What it asks of the desk is answered from variables:
 # in the ordinary pass, when nothing changed since the last one, at most 20 programs are started,
 # and at most 60 processes in all, $(function) forks included.

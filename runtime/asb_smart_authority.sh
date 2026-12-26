@@ -150,7 +150,7 @@ _Vfld() {
   _V="${_V%%"|"*}"
 }
 _Vkey() {
-  _V_def=2
+  _V_def=2; _V_key=""   # a class an older build left in a ledger has no setting
   case "$1" in
     refresh) _V_key=smart_refresh; _V_def=3 ;; background) _V_key=smart_bg_apps ;; doze) _V_key=smart_doze ;;
     radio) _V_key=smart_radio; _V_def=1 ;; charging) _V_key=smart_charge_wake ;; quiet_night) _V_key=smart_quiet_night ;;
@@ -979,11 +979,13 @@ _tick_levels() {
 }
 _expire() {
   [ -s "$D/proposals" ] || return 0
-  _Vnow; _xo=0
+  _Vnow; _xo=0; _xn=0
+  # Rewritten when one ran out or the list has outgrown the 60 lines kept.
   while IFS='|' read -r _xi _xc _xt _xv _xw _xs _xr; do
+    _xn=$((_xn + 1))
     [ "$_xr" = pending ] && _num "$_xs" && [ $((_V - _xs)) -gt 604800 ] && _xo=1
   done < "$D/proposals"
-  [ "$_xo" = 1 ] || return 0
+  [ "$_xo" = 1 ] || [ "$_xn" -gt 60 ] || return 0
   awk -F'|' -v OFS='|' -v now="$_V" '$7 == "pending" && now - $6 > 7 * 86400 { $7 = "expired" } { print }' "$D/proposals" | tail -n 60 > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
 }
 # V67-test14: the warm-return guard of the builds before could not tell a drop from the scatter of
