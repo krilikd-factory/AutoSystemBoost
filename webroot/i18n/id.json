@@ -5883,6 +5883,7 @@
   "evon_sk_not_applied": "setelan malam tidak berlaku sepanjang waktu",
   "evon_sk_short": "kurang dari 3 jam dengan layar mati",
   "evon_sk_music": "terlalu banyak pemutaran",
+  "evon_sk_no_mobile_data": "tidak ada data seluler, jadi peralihan LTE tidak berpengaruh",
   "evon_sk_no_meter": "penghitung baterai tidak memberi angka",
   "evon_sk_mixed": "setelan berubah di tengah malam",
   "evon_changed": "Anda mengubah setelan ini setelah percobaan dimulai. Pada malam hari pilihan Anda tetap berlaku; percobaan dimulai ulang dari pilihan itu setelah malam berikutnya.",

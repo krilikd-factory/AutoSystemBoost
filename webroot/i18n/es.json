@@ -5883,6 +5883,7 @@
   "evon_sk_not_applied": "el ajuste de la noche no estuvo activo todo el tiempo",
   "evon_sk_short": "menos de 3 h con la pantalla apagada",
   "evon_sk_music": "demasiada reproducción",
+  "evon_sk_no_mobile_data": "sin datos móviles, el cambio a LTE no tuvo nada que hacer",
   "evon_sk_no_meter": "el contador de la batería no dio lectura",
   "evon_sk_mixed": "el ajuste cambió a mitad de la noche",
   "evon_changed": "Cambiaste este ajuste después de empezar el experimento. Por la noche se mantiene tu elección; el experimento vuelve a empezar desde ella tras la próxima noche.",

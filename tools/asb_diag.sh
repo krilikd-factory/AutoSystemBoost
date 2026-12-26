@@ -4729,6 +4729,7 @@ if [ -r "$MODDIR/runtime/asb_evolution_night.sh" ]; then
       w["not_applied"] = "the night ran without its setting in at least one screen-off stretch"
       w["short"] = "under 3 h with the screen off between 00:00 and 06:00"
       w["music"] = "playback for a tenth of the night or more"
+      w["no_mobile_data"] = "no mobile data moved, so the LTE switch had nothing to act on"
       w["no_meter"] = "the charge counter gave no reading"
       w["mixed"] = "the setting changed in the middle of the night"
       if (n > 0) printf "    (i) nights of this plan that could not count: %d - the last one: %s\n", n, (why in w) ? w[why] : why

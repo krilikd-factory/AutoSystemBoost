@@ -5883,6 +5883,7 @@
   "evon_sk_not_applied": "die Nachteinstellung galt nicht die ganze Zeit",
   "evon_sk_short": "unter 3 Std. mit ausgeschaltetem Bildschirm",
   "evon_sk_music": "zu viel Wiedergabe",
+  "evon_sk_no_mobile_data": "keine mobilen Daten, der LTE-Wechsel hatte nichts zu tun",
   "evon_sk_no_meter": "der Akkuzähler lieferte keinen Wert",
   "evon_sk_mixed": "die Einstellung wechselte mitten in der Nacht",
   "evon_changed": "Sie haben diese Einstellung nach Beginn des Versuchs geändert. Nachts gilt Ihre Wahl; der Versuch beginnt nach der nächsten Nacht von ihr aus neu.",

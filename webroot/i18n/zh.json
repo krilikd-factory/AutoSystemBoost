@@ -5883,6 +5883,7 @@
   "evon_sk_not_applied": "夜间设置并非全程生效",
   "evon_sk_short": "熄屏不足 3 小时",
   "evon_sk_music": "播放时间过长",
+  "evon_sk_no_mobile_data": "没有移动数据流量，LTE 切换无从起作用",
   "evon_sk_no_meter": "电池计数器没有读数",
   "evon_sk_mixed": "设置在半夜发生了变化",
   "evon_changed": "实验开始后您更改了此设置。夜间以您的选择为准；下一个夜晚之后，实验将从该选择重新开始。",

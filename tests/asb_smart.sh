@@ -11770,7 +11770,8 @@ t_evolution_night_runtime() (
 #  - a clean 10 % saving wins after 4 pairs: applied in the autopilot mode, then 4 canary nights;
 #    in "ask" the win waits for "confirm allow", in "reports only" an allow is refused;
 #  - a dearer setting ends after 3 pairs and nothing is written; dirty nights never count;
-#  - nights too uneven to show 3 % make the knob "unmeasurable" before anything is tried;
+#  - nights too uneven to show 3 % make the knob "unmeasurable" before anything is tried, and
+#    end an experiment that began before they were known; an LTE night needs mobile data;
 #  - Safe mode refuses a start; stop removes the night's setting; start resumes a stopped run.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -11794,8 +11795,8 @@ night() { # night <mw for A> <mw for B> [segs applied h_x100 music_s]
   [ -n "$a" ] || fail "no night armed on day $DAY"
   if [ "$a" = B ]; then mw="$2"; else mw="$1"; fi
   DAY=$((DAY + 1))
-  printf 'n1|date=%s|exp=%s|knob=%s|arm=%s|h_x100=%s|mw=%s|pph_x100=0|awake_x1000=40|kibps_x10=5|suspends=12|temp_dc=300|soc0=80|soc1=75|segs=%s|applied=%s|music_s=%s|ksrc=none|ksleep_ms=0|kawake_ms=0|ksleep_uah=0|kawake_uah=0|ksleep_vms=0|kawake_vms=0\n' \
-    "$((20270100 + DAY))" "$e" "$k" "$a" "${5:-550}" "$mw" "${3:-2}" "${4:-2}" "${6:-0}" >> "$T/d/nights.tsv"
+  printf 'n1|date=%s|exp=%s|knob=%s|arm=%s|h_x100=%s|mw=%s|pph_x100=0|awake_x1000=40|kibps_x10=%s|suspends=12|temp_dc=300|soc0=80|soc1=75|segs=%s|applied=%s|music_s=%s|ksrc=none|ksleep_ms=0|kawake_ms=0|ksleep_uah=0|kawake_uah=0|ksleep_vms=0|kawake_vms=0\n' \
+    "$((20270100 + DAY))" "$e" "$k" "$a" "${5:-550}" "$mw" "${KB:-5}" "${3:-2}" "${4:-2}" "${6:-0}" >> "$T/d/nights.tsv"
   NOW=$((BASE + DAY * 86400 + 25200)) run close >/dev/null
 }
 verd() { tail -n 1 "$T/d/night_verdicts.tsv" 2>/dev/null | sed -n 's/.*|verdict=\([a-z_]*\)|.*/\1/p'; }
@@ -11855,6 +11856,23 @@ i=0; for mw in 1000 1300 800 1250 700 1100 900 1350; do i=$((i + 1)); printf 'n1
 out="$(run start)"; [ "$(echo "$out" | head -n 1)" = result=nothing_to_try ] || fail "noisy nights: $out"
 [ "$(grep -c '|verdict=unmeasurable|' "$T/d/night_verdicts.tsv")" = 2 ] && [ ! -f "$T/d/night_arm" ] || fail "unmeasurable not recorded for both knobs"
 run status | grep -q '^need_pairs=[0-9]*$' || fail "status lacks need_pairs"
+# 6b. Too few nights known at the start, so the experiment begins; its own champion nights then
+# show the phone to be too uneven: it ends there and the user's setting is no longer touched.
+fresh
+i=0; for mw in 1000 1300 800 1250 700; do i=$((i + 1)); printf 'n1|date=%s|exp=-|knob=-|arm=-|h_x100=550|mw=%s|segs=1|applied=0|music_s=0\n' "$((20261200 + i))" "$mw" >> "$T/d/nights.tsv"; done
+run start night_lte | grep -qx result=started || fail "four differences must not stop a start"
+night 1000 1000; night 1000 1000; night 1000 1000
+[ "$(pf state)" = running ] || fail "ended before the noise was known: $(cat "$T/d/night_verdicts.tsv")"
+night 1300 1300
+grep -q '|knob=night_lte|champ=0|chal=1|verdict=unmeasurable|nights=4|pairs=2|' "$T/d/night_verdicts.tsv" || fail "an uneven phone keeps its experiment: $(cat "$T/d/night_plan" "$T/d/night_verdicts.tsv" 2>&1)"
+[ ! -f "$T/d/night_arm" ] && [ ! -s "$T/d/night_plan" ] && [ "$(cf net_screen_off_lte)" = 0 ] || fail "a night is still armed on an unmeasurable phone"
+# 6c. A night without mobile data says nothing about the LTE switch: neither arm counts, the
+# plan stays at the same night and says why. Wi-Fi power save does not need mobile data.
+fresh; run start night_lte >/dev/null; KB=0; night 1000 900; night 1000 900
+[ "$(pf idx)|$(pf arm night_arm)|$(pf skipped)|$(pf last_skip)" = '0|A|2|no_mobile_data' ] || fail "a night without mobile data counted for the LTE switch: $(cat "$T/d/night_plan")"
+KB=5; night 1000 900; [ "$(pf idx)" = 1 ] || fail "a night with mobile data did not count"
+fresh; run start night_wifi_ps >/dev/null; KB=0; night 1000 900; KB=5
+[ "$(pf idx)" = 1 ] || fail "Wi-Fi power save asks for mobile data"
 # 7. The tuner's head: the override with the screen off inside the window, never otherwise.
 sed -n '1,/^_evn_set$/p' "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/tune.sh"
 echo 'echo "lte=$(_cfg net_screen_off_lte) wifi=$(_cfg wifi_powersave)"' >> "$T/tune.sh"
@@ -11900,8 +11918,8 @@ ASB_EVO_FLEET="$T/fleet.none"; run2() { TZ=UTC ASB_EVO_DIR="$T/d" ASB_CONF="$T/c
 out="$(run2 start night_lte)"; echo "$out" | grep -q '^knob=night_lte$' || fail "start night_lte: $out"
 grep -q '|champ=0$' "$T/d/night_arm" || fail "the night's line does not carry the user's value: $(cat "$T/d/night_arm")"
 night2() { a="$(pf arm night_arm)"; e="$(pf exp night_arm)"; DAY=$((DAY + 1))
-  printf 'n1|date=%s|exp=%s|knob=night_lte|arm=%s|h_x100=%s|mw=%s|pph_x100=0|awake_x1000=40|kibps_x10=5|suspends=12|temp_dc=300|soc0=80|soc1=75|segs=2|applied=%s|music_s=0|ksrc=none|ksleep_ms=0|kawake_ms=0|ksleep_uah=0|kawake_uah=0|ksleep_vms=0|kawake_vms=0\n' \
-    "$((20270100 + DAY))" "$e" "$a" "${3:-550}" "$1" "${2:-2}" >> "$T/d/nights.tsv"
+  printf 'n1|date=%s|exp=%s|knob=night_lte|arm=%s|h_x100=%s|mw=%s|pph_x100=0|awake_x1000=40|kibps_x10=%s|suspends=12|temp_dc=300|soc0=80|soc1=75|segs=2|applied=%s|music_s=0|ksrc=none|ksleep_ms=0|kawake_ms=0|ksleep_uah=0|kawake_uah=0|ksleep_vms=0|kawake_vms=0\n' \
+    "$((20270100 + DAY))" "$e" "$a" "${3:-550}" "$1" "${KB:-5}" "${2:-2}" >> "$T/d/nights.tsv"
   NOW=$((BASE + DAY * 86400 + 25200)) run2 close >/dev/null; }
 night2 100; night2 90                       # A then B: one pair
 night2 90 0                                 # the setting did not run: not counted

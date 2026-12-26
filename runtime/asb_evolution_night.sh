@@ -25,7 +25,10 @@
 # - a decision needs at least 4 pairs; at most 7. A win: median and mean of the pair
 #   differences 3 % or more cheaper and the t statistic beyond the 97.5 % point. Plainly dearer
 #   (5 %, same t) ends it at once. Where the phone's own night-to-night noise would need more
-#   than 7 pairs to show 3 %, the setting is "unmeasurable" here and not tried.
+#   than 7 pairs to show 3 %, the setting is "unmeasurable" here and not tried - and an
+#   experiment that began before enough nights were known ends as soon as they say so.
+# - the LTE switch acts only while mobile data moves, so a night without any tells nothing
+#   about it and does not count for that knob.
 # - a win changes governor.conf only in the autopilot mode (asb_config_safe.sh, the one writer),
 #   otherwise it waits (asb_evolution.sh's one mode); then 4 canary nights, rolled back if the night costs
 #   3 % more than the old setting did. Safe mode or "stop" removes the night's setting at once.
@@ -276,6 +279,10 @@ _take_night() {
   fi
   _i="$(_plan_get idx)"
   [ "$(_arm_at "${_i:-0}")" = "$_a" ] || { NWHY=other_plan; return 1; }
+  # Both arms of the LTE switch are the same phone on such a night (Wi-Fi, or mobile data off).
+  # Canary nights above still count: they only watch that nothing got dearer, and with no limit
+  # in days a phone that sleeps on Wi-Fi would otherwise stay in the canary for good.
+  [ "$(_plan_get knob)" != night_lte ] || [ "$(_f "$_l" kibps_x10)" != 0 ] || { NWHY=no_mobile_data; return 1; }
   printf 'nres|exp=%s|idx=%s|arm=%s|date=%s|mw=%s|awake_x1000=%s|kibps_x10=%s|h_x100=%s|ksleep_uah=%s|ksleep_vms=%s\n' "$_exp" "$_i" "$_a" \
     "$(_f "$_l" date)" "$_mw" "$(_f "$_l" awake_x1000)" "$(_f "$_l" kibps_x10)" "$_h" "$(_f "$_l" ksleep_uah)" "$(_f "$_l" ksleep_vms)" >> "$RES"
   return 0
@@ -354,7 +361,16 @@ cmd_close() {
     _plan_set last_date "$_dt"
   done
   case "$(_plan_get state)" in
-    running) _decide ;;
+    # A verdict the nights already carry stands. Without one, a phone whose champion nights
+    # have shown it to be too uneven stops here: _begin could not know with a few nights, and
+    # every further night would change the user's setting for an answer that cannot come.
+    running) _decide || {
+      _need_n="$(_need)"
+      if [ "${_need_n:-0}" -gt "$MAX_PAIRS" ] 2>/dev/null; then
+        set -- $(_stats)
+        _plan_set state done
+        _verdict unmeasurable "$(awk -v m="${3:-0}" 'BEGIN { printf "%d", m * 1000 }')" "${1:-0}"
+      fi; } ;;
     canary) _canary ;;
   esac
   if [ "$(_plan_get state)" = running ] && [ $((NOW - ${_started:-$NOW})) -gt $((MAX_DAYS * 86400)) ]; then
