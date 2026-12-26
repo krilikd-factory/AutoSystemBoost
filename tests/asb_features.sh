@@ -7212,6 +7212,15 @@ run on >/dev/null
 [ "$(cat "$NODE")" = 0 ] || fail 'stock did not restore initial 0'
 [ ! -e "$STATE" ] || fail 'successful restore kept stale baseline'
 
+# A record of an older build may hold a profile's 1. The boot drops it before the card runs, so
+# On records, and Stock gives back, what the kernel started with.
+grep '^rm -f .*net_mtu_probing\.prev' "$ROOT/post-fs-data.sh" | sed "s#/data/adb/asb/#$T/state/#g" > "$T/boot.sh"
+echo 1 > "$STATE"; echo 0 > "$NODE"; sh "$T/boot.sh"
+[ "$(run stock)" = 'mtu_probing=stock' ] && [ "$(cat "$NODE")" = 0 ] || fail "after a reboot Stock wrote an old build's $(cat "$NODE")"
+echo 1 > "$STATE"; echo 0 > "$NODE"; sh "$T/boot.sh"
+run on >/dev/null; [ "$(cat "$NODE")/$(cat "$STATE")" = 1/0 ] || fail "after a reboot On kept the old record: $(cat "$NODE")/$(cat "$STATE")"
+run stock >/dev/null; [ "$(cat "$NODE")" = 0 ] || fail 'Stock did not give back the value the kernel started with'
+
 # 2 is a valid pre-existing kernel policy too: hand it back, never flatten it to 0.
 echo 2 > "$NODE"
 run on >/dev/null
