@@ -9,6 +9,34 @@
 
 MODDIR=${0%/*}
 
+# The installer leaves a second copy of this script in service.d, for a manager that never runs
+# uninstall.sh itself. Where the manager did run it, that copy starts later in the same boot,
+# while the waiters below still hold the restores: a full second pass would throw away the staged
+# helpers, the queued commands and the ledgers. So every run leaves its boot id, and the copy
+# only finishes what a reboot cut off, or removes itself when nothing is left.
+_ASB_RUN=/data/adb/.asb_uninstall_boot
+_rt_stage=/data/local/tmp/asb_uninstall_rt
+_ASB_FWQ=/data/local/tmp/asb_uninstall_fw.sh
+_ASB_RESUME=0
+_asb_bid="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+case "$MODDIR" in
+  */service.d)
+    if [ -f "$_ASB_RUN" ]; then
+      [ "$(cat "$_ASB_RUN" 2>/dev/null)" = "$_asb_bid" ] && exit 0
+      if [ -d "$_rt_stage/runtime" ]; then
+        _ASB_RESUME=1
+        MODDIR="$_rt_stage"
+      elif [ -s "$_ASB_FWQ" ]; then
+        _ASB_RESUME=1
+      elif [ ! -d /data/adb/asb ]; then
+        rm -f "$_ASB_RUN" "$0" 2>/dev/null
+        exit 0
+      fi
+    fi
+    ;;
+esac
+printf '%s\n' "$_asb_bid" > "$_ASB_RUN" 2>/dev/null
+
 if [ -f "$MODDIR/runtime/asb_kernel_controls.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_kernel_controls.sh" restore >/dev/null 2>&1 || true
 fi
@@ -91,10 +119,13 @@ _asb_fw_helpers() {
   return 0
 }
 
-_ASB_FWQ=/data/local/tmp/asb_uninstall_fw.sh
-rm -f "$_ASB_FWQ" 2>/dev/null
+# A queue cut off by a reboot is kept: the ledgers behind its lines are already gone. Newer than
+# the manager's remove flag means it belongs to this very removal, not to an earlier install.
+if [ "$_ASB_RESUME" != "1" ] && ! { [ -f "$MODDIR/remove" ] && [ "$_ASB_FWQ" -nt "$MODDIR/remove" ]; }; then
+  rm -f "$_ASB_FWQ" 2>/dev/null
+fi
 _ASB_FW_LIVE=0
-[ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && _ASB_FW_LIVE=1
+[ "$_ASB_RESUME" != "1" ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && _ASB_FW_LIVE=1
 _fw() {
   if [ "$_ASB_FW_LIVE" = "1" ]; then
     "$@"
@@ -397,14 +428,15 @@ if [ "$_ASB_FW_LIVE" = "1" ]; then
 else
   # post-fs-data: stage the helpers outside the module tree (the manager deletes it right after
   # this script) and run them once the framework is up, reading their ledgers from /data/adb/asb.
-  _rt_stage=/data/local/tmp/asb_uninstall_rt
-  rm -rf "$_rt_stage" 2>/dev/null
+  # A resumed run already stands on that stage.
+  [ "$MODDIR" = "$_rt_stage" ] || rm -rf "$_rt_stage" 2>/dev/null
   # bin/ (LSPosed DB editor, the 2G and touch-rate dex), config/ and current_profile are read
   # by the helpers too; without them their restores fail and the ledgers go with /data/adb/asb.
-  if mkdir -p "$_rt_stage" 2>/dev/null && cp -a "$MODDIR/runtime" "$_rt_stage/runtime" 2>/dev/null \
+  if [ "$MODDIR" = "$_rt_stage" ] \
+    || { mkdir -p "$_rt_stage" 2>/dev/null && cp -a "$MODDIR/runtime" "$_rt_stage/runtime" 2>/dev/null \
     && { [ ! -d "$MODDIR/bin" ] || cp -a "$MODDIR/bin" "$_rt_stage/bin" 2>/dev/null; } \
     && { [ ! -d "$MODDIR/config" ] || cp -a "$MODDIR/config" "$_rt_stage/config" 2>/dev/null; } \
-    && { [ ! -f "$MODDIR/current_profile" ] || cp -a "$MODDIR/current_profile" "$_rt_stage/current_profile" 2>/dev/null; }; then
+    && { [ ! -f "$MODDIR/current_profile" ] || cp -a "$MODDIR/current_profile" "$_rt_stage/current_profile" 2>/dev/null; }; }; then
     _ASB_DEFER=1
     (
       exec </dev/null >/dev/null 2>&1
@@ -914,3 +946,7 @@ if [ -s "$_ASB_FWQ" ]; then
     rm -f "$_ASB_FWQ" /data/local/tmp/asb_uninstall_settings.sh 2>/dev/null
   ) &
 fi
+
+# The service.d copy ends with a line that deletes it. A resumed run stops short of that, so the
+# next boot can check once more and only then remove the copy.
+[ "$_ASB_RESUME" = "1" ] && exit 0

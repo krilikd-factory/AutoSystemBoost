@@ -26969,6 +26969,113 @@ done
 exit "$fail"
 )
 
+t_uninstall_service_d_copy_runtime() (
+# The installer template leaves a second copy of uninstall.sh in service.d. In the boot after a
+# removal the manager runs uninstall.sh (post-fs-data) and that copy starts minutes later, before
+# the waiters are done: it must not throw away what they still have to restore. The REAL template
+# code writes the copy here and the REAL script runs; only the paths are moved into a sandbox.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'touch "$T/gate_a" "$T/gate_b" "$T/gate_c" "$T/gate_d"; /bin/sleep 0.2; rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL uninstall service.d copy: $*" >&2; fail=1; }
+eval "$(sed -n '/^cp_ch() {/,/^}/p;/^install_script() {/,/^}/p' "$ROOT/common/functions.sh")"
+sed -n '/^for i in \$(find \$MODPATH -type f -name "\*.sh"/,/^done$/p' "$ROOT/common/functions.sh" > "$T/loop.sh"
+grep -q 'install_script' "$T/loop.sh" || f "the template loop was not found"
+prep() {
+  S="$T/$1"; NVBASE="$S/data/adb"; MODID=AutoSystemBoost; MODPATH="$NVBASE/modules/$MODID"
+  SERVICED="$NVBASE/service.d"; POSTFSDATAD="$NVBASE/post-fs-data.d"; INFO="$NVBASE/modules/.$MODID-files"
+  LIBDIR=/system; TMPDIR="$S/insttmp"; MODULEROOT="$S/none"; KSU=true
+  A="$NVBASE/asb"; COPY="$SERVICED/$MODID-uninstall.sh"
+  mkdir -p "$MODPATH/runtime" "$MODPATH/bin" "$MODPATH/config" "$SERVICED" "$A/app_card" "$S/bin" "$S/tmp" "$S/dev"
+  for h in asb_battery_saver asb_ui_scale asb_app_card asb_kernel_controls asb_settings; do
+    printf '#!/bin/sh\necho "%s $* $MODDIR" >> "%s/calls"\n' "$h" "$S" > "$MODPATH/runtime/$h.sh"
+  done
+  : > "$MODPATH/runtime/asb_settings.sh"
+  sed -e "s#/data/adb#$S/data/adb#g" -e "s#/data/local/tmp#$S/tmp#g" -e "s#/dev/\.asb#$S/dev/.asb#g" \
+    -e "s#/proc/sys/kernel/random/boot_id#$S/boot_id#g" "$ROOT/uninstall.sh" > "$MODPATH/uninstall.sh"
+  . "$T/loop.sh"
+  [ -f "$COPY" ] || f "$1: the template wrote no service.d copy"
+  echo 420 > "$A/ui_scale.orig"; echo 1 > "$A/battery_saver.ledger"; echo x > "$A/app_card/com.example.app"
+  echo 'com.example.app|allow' > "$A/wakelock_fitness_bg"
+  touch "$MODPATH/remove"
+  echo boot-1 > "$S/boot_id"; echo 0 > "$S/boot"
+  printf '#!/bin/sh\n[ "$1" = sys.boot_completed ] && cat "%s/boot"\nexit 0\n' "$S" > "$S/bin/getprop"
+  # A waiter of the boot that was cut off dies at its next step, as it would with the kernel.
+  printf '#!/bin/sh\nb="$(cat "%s/boot_id")"\nwhile [ ! -f "%s/gate_%s" ]; do /bin/sleep 0.05; [ "$b" = "$(cat "%s/boot_id")" ] || { kill -9 $PPID; exit 1; }; done\n' \
+    "$S" "$T" "$1" "$S" > "$S/bin/sleep"
+  for b in pkill resetprop setprop dumpsys; do printf '#!/bin/sh\nexit 0\n' > "$S/bin/$b"; done
+  for b in settings appops pm am cmd; do
+    printf '#!/bin/sh\n[ "$(cat "%s/boot")" = 1 ] || exit 20\necho "%s $*" >> "%s/fw"\n' "$S" "$b" "$S" > "$S/bin/$b"
+  done
+  chmod +x "$S/bin/"*
+}
+run() { PATH="$S/bin:$PATH" sh "$1" >/dev/null 2>&1; }
+finish() { # boot completes; wait for the waiters
+  echo 1 > "$S/boot"; touch "$T/gate_$1"; _i=0
+  while { [ -e "$S/tmp/asb_uninstall_rt" ] || [ -e "$S/tmp/asb_uninstall_fw.sh" ]; } && [ "$_i" -lt 200 ]; do
+    /bin/sleep 0.05; _i=$((_i + 1))
+  done
+}
+restored() {
+  for h in asb_battery_saver asb_ui_scale asb_app_card; do
+    grep -q "^$h .*/asb_uninstall_rt\$" "$S/calls" 2>/dev/null || f "$1: $h never ran from the stage"
+  done
+  grep -q '^appops set com.example.app RUN_ANY_IN_BACKGROUND allow' "$S/fw" 2>/dev/null || f "$1: a queued command never ran"
+  [ -e "$A" ] && f "$1: the state directory was left behind"
+  [ -e "$S/tmp/asb_uninstall_rt" ] && f "$1: the stage was left behind"
+}
+
+# a. The normal order: manager, module directory deleted, service.d copy, boot completed.
+prep a
+run "$MODPATH/uninstall.sh"; rm -rf "$MODPATH"
+run "$COPY"
+[ -d "$S/tmp/asb_uninstall_rt/runtime" ] || f "a: the copy deleted the staged helpers"
+[ -f "$A/battery_saver.ledger" ] || f "a: the copy deleted the ledgers"
+[ -s "$S/tmp/asb_uninstall_fw.sh" ] || f "a: the copy deleted the queued commands"
+finish a; restored a
+# The next boot: nothing is left to do, so the copy goes without touching anything.
+echo boot-2 > "$S/boot_id"; : > "$S/fw"; : > "$S/calls"
+run "$COPY"
+[ -e "$COPY" ] && f "a: the copy stayed after its job was done"
+[ -s "$S/fw" ] || [ -s "$S/calls" ] && f "a: the copy worked again on a finished uninstall"
+[ -e "$NVBASE/.asb_uninstall_boot" ] && f "a: the run marker stayed"
+
+# b. The phone goes down before boot completes: the next boot finishes the restore.
+prep b
+run "$MODPATH/uninstall.sh"; rm -rf "$MODPATH"
+run "$COPY"
+echo boot-2 > "$S/boot_id"; /bin/sleep 0.3
+run "$COPY"
+[ -f "$COPY" ] || f "b: a resumed run removed the copy before it was done"
+[ -f "$A/battery_saver.ledger" ] || f "b: the resumed run deleted the ledgers early"
+finish b; restored b
+echo boot-3 > "$S/boot_id"; run "$COPY"
+[ -e "$COPY" ] && f "b: the copy stayed after its job was done"
+
+# c. A manager that never runs uninstall.sh: the copy is the only cleanup there is.
+prep c
+touch "$T/gate_c"; rm -rf "$MODPATH"
+run "$COPY"
+[ -e "$A" ] && f "c: the fallback no longer cleans up"
+[ -e "$COPY" ] && f "c: the fallback did not remove itself"
+
+# d. Killed half way with the module directory still there: the manager runs the script again,
+#    and commands queued from ledgers that are already gone must survive that.
+prep d
+/bin/sleep 0.05; echo "appops set com.example.other RUN_IN_BACKGROUND allow" > "$S/tmp/asb_uninstall_fw.sh"
+touch -d '1 minute ago' "$MODPATH/remove"
+run "$MODPATH/uninstall.sh"; rm -rf "$MODPATH"
+finish d; restored d
+grep -q '^appops set com.example.other RUN_IN_BACKGROUND allow' "$S/fw" || f "d: the interrupted queue was dropped"
+
+# While the module is installed the copy does nothing at all.
+prep e
+run "$COPY"
+[ -f "$A/battery_saver.ledger" ] && [ -f "$COPY" ] || f "e: the copy acted with the module installed"
+[ "$fail" = 0 ] && echo "PASS uninstall service.d copy: waits for the manager's run, finishes a cut-off one, stays the fallback and removes itself"
+exit "$fail"
+)
+
 t_vendor_boot_counter_reset_ungated() (
 # test65 LIFECYCLE-02: the overlay boot fuse counts failed boots. Its reset sat inside the
 # AUDIO||CAMERA branch, so a VENDOR_OVERLAY-only setup never reset it and the fuse tore the

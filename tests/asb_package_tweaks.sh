@@ -521,7 +521,8 @@ EOF
   chmod 755 "$T/bin/pm" "$T/bin/sleep" "$T/bin/settings" "$T/bin/appops"
   echo 0 > "$BOOT_FILE"
   {
-    sed -n '/^_ASB_FWQ=/,/^}$/p' "$U"
+    sed -n '/^_ASB_FWQ=/p' "$U"
+    sed -n '/^_ASB_FW_LIVE=0/,/^}$/p' "$U"
     sed -n '/^if \[ "$(getprop sys.boot_completed)" = "1" \]; then$/,/rm -rf \/data\/adb\/asb 2>\/dev\/null$/p' "$U" \
       | sed '/rm -rf \/data\/adb\/asb 2>\/dev\/null$/d'
     sed -n '/^if \[ -f \/data\/adb\/asb\/multicast_restricted \]/,/^fi$/p' "$U"
