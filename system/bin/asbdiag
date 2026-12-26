@@ -1370,6 +1370,8 @@ if [ -f /data/adb/asb/ltpo_bind_manifest.txt ]; then
     else
       V "LTPO patch live (bound, but live content differs from payload)" "match" "differs"
     fi
+  elif grep 'action=ltpo_bind ' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 1 | grep -q 'result=restaged'; then
+    NOTE "the ROM's own file changed: it is in use for this boot, a new patched copy is ready for the next one"
   elif [ "$_lt_force" = "1" ]; then
     V "LTPO bind active (toggle is ON)" "bound" "not bound"
     NOTE " toggle is on but nothing is mounted - check vendor_mounts.log for ltpo_bind lines"
@@ -1437,6 +1439,8 @@ if [ -f /data/adb/asb/mmfeed_bind_manifest.txt ]; then
         *)       V "isOpen through the bind is false" "false" "${_mf_open:-<unreadable>}" ;;
       esac
     fi
+  elif grep 'action=mmfeed_bind ' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 1 | grep -q 'result=restaged'; then
+    NOTE "the ROM's own file changed: it is in use for this boot, a new patched copy is ready for the next one"
   elif [ "$_mf_off" = "1" ]; then
     V "MMFEED bind active (toggle is ON)" "bound" "not bound"
     NOTE " toggle is on but nothing is mounted - check vendor_mounts.log for mmfeed_bind lines"

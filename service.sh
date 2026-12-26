@@ -4858,6 +4858,11 @@ esac
   if [ -r "$MODDIR/runtime/asb_ltpo_apply.sh" ]; then
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ltpo_apply.sh" apply >/dev/null 2>&1 || true
   fi
+  # After a system update the two patched ROM files are made again from the new ones, for the
+  # next boot. Last, so that nothing in this boot binds a copy the display has not started with.
+  for _rs_s in asb_ltpo_apply.sh asb_mmfeed_apply.sh; do
+    [ -r "$MODDIR/runtime/$_rs_s" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_rs_s" restage >/dev/null 2>&1
+  done
   # HeyTap MCS package state persists in PackageManager; no ART job belongs to this tweak.
   asb_log "post_boot_tweaks: complete"
   asb_timeline_mark post_boot_tweaks_complete

@@ -5571,16 +5571,19 @@ if grep -q 'MODPATH/my_product' "$INSTALL"; then
   fail 'payload staged under a magic-mount path - that bypasses the toggle'
 fi
 
-# --- install patcher key set: grown from a real OP15 table, telemetry cut, no mvt ---
-grep -q 'pdfr' "$INSTALL" || fail 'patcher does not know the OP15 power-saving keys'
-grep -q 'refreshrate_director' "$INSTALL" || fail 'patcher misses refreshrate_director'
-grep -q 'limit_fps_when_app_exit' "$INSTALL" || fail 'patcher misses limit_fps_when_app_exit'
-grep -q 'vrr_info_record' "$INSTALL" || fail 'patcher does not cut display telemetry'
-grep -q 'big_data' "$INSTALL" || fail 'patcher does not cut big_data telemetry'
-grep -q 're_cache_miss' "$INSTALL" || fail 'patcher does not cut re_cache_miss telemetry'
+# --- patcher key set: grown from a real OP15 table, telemetry cut, no mvt. One patcher, used by
+# the installer and by the bind owner after a system update ---
+STAGE="$ROOT/runtime/asb_bind_stage.sh"
+sed -n '/^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL" | grep 'asb_bind_stage ltpo ' >/dev/null || fail 'the installer does not use the shared patcher'
+grep -q 'pdfr' "$STAGE" || fail 'patcher does not know the OP15 power-saving keys'
+grep -q 'refreshrate_director' "$STAGE" || fail 'patcher misses refreshrate_director'
+grep -q 'limit_fps_when_app_exit' "$STAGE" || fail 'patcher misses limit_fps_when_app_exit'
+grep -q 'vrr_info_record' "$STAGE" || fail 'patcher does not cut display telemetry'
+grep -q 'big_data' "$STAGE" || fail 'patcher does not cut big_data telemetry'
+grep -q 're_cache_miss' "$STAGE" || fail 'patcher does not cut re_cache_miss telemetry'
 # mvt reshapes render division and touch_frame_change buys feel with power: neither may
 # ever be force-flipped, so outside the comment block those names must not appear.
-if sed -n '/^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL" | grep -v '^  #' | grep -q 'mvt\|touch_frame_change'; then
+if { sed -n '/^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL"; cat "$STAGE"; } | grep -v '^ *#' | grep 'mvt\|touch_frame_change' >/dev/null; then
   fail 'patcher flips mvt/touch_frame_change - those are a power/feel trade, not a win'
 fi
 
@@ -5755,9 +5758,9 @@ printf 'ltpo_force=0\n' > "$TMP/mod/config/governor.conf"
 
 # --- executable install-patcher fixture: the REAL staging function against fixture
 # tables, with only the state root and live path rewritten to the sandbox ---
-LT_DIR="$TMP/installer"
+LT_DIR="$TMP/installer"; MODPATH="$ROOT"; getprop() { echo rom-a; }
 mkdir -p "$LT_DIR/asb" "$LT_DIR/live"
-sed -n '/^asb_odm_bound_by_asb()/,/^}/p; /^asb_keep_bound_patch()/,/^}/p; /^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL" |
+sed -n '/^asb_odm_bound_by_asb()/,/^}/p; /^asb_keep_bound_patch()/,/^}/p; /^asb_bind_stage_load()/,/^}/p; /^asb_prepare_ltpo_patch()/,/^}/p' "$INSTALL" |
   sed "s|/data/adb/asb|$LT_DIR/asb|g; s|/my_product/etc/oplus_vrr_config.json|$LT_DIR/live/oplus_vrr_config.json|" \
   > "$LT_DIR/func.sh"
 lt_patch() { # $1 = fixture table; prints the resulting ltpo_state
@@ -5841,6 +5844,105 @@ rm -rf "$LT_DIR/asb"; mkdir -p "$LT_DIR/asb"; rm -f "$LT_DIR/live/oplus_vrr_conf
 grep -qF '[ "$_was" = active ] && [ "$LASTW" = "$ACT.0" ] || _active' "$ROOT/runtime/asb_ltpo_touch.sh" || fail 'a continuous touch re-writes the active rate on every event'
 
 echo 'PASS: force-LTPO contract'
+)
+
+t_bind_payload_rom_runtime() (
+# The LTPO table and the feedback list that ASB binds are copies of one ROM's files. After a
+# system update the old copy must not go in front of the new file: the stock file stays for that
+# boot, a new copy is made after it, and the next boot binds that one. Real bind owners.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL bind payload rom: $*" >&2; fail=1; }
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/bin"
+echo id=AutoSystemBoost > "$T/mod/module.prop"
+cp "$ROOT/runtime/asb_bind_stage.sh" "$ROOT/runtime/asb_ltpo_apply.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$ROOT/runtime/asb_mmfeed_apply.sh" "$T/mod/runtime/"
+printf 'ltpo_force=1\nmmfeed_off=1\n' > "$T/mod/config/governor.conf"
+cat > "$T/bin/getprop" <<'S'
+#!/bin/sh
+[ "$1" = ro.build.fingerprint ] && cat "$FIX/rom"
+exit 0
+S
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/nsenter"
+# A bind the way the scripts see it: the live path shows the payload, the mount table lists it.
+cat > "$T/bin/mount" <<'S'
+#!/bin/sh
+cp "$2" "$3"; echo "$2 $3 f2fs rw 0 0" >> "$FIX/mounts"; echo "$3" >> "$FIX/binds"
+S
+chmod +x "$T/bin/"*
+export PATH="$T/bin:$PATH" FIX="$T"
+S="$T/asb"; LOG="$S/vendor_mounts.log"
+table() { printf '[ { "hw_enable": false, "big_data": true, "timeout": %s } ]\n' "$1"; }
+list() { printf '<filter-conf>\n  <version>%s</version>\n  <isOpen>true</isOpen>\n</filter-conf>\n' "$1"; }
+stock() { # what the ROM ships: $1
+  case "$K" in ltpo) table "$1" ;; mmfeed) list "$1" ;; esac > "$T/stock"
+}
+run() {
+  ASB_LTPO_STATE_DIR="$S" ASB_LTPO_LIVE_ROOT="$T/live" ASB_LTPO_PROC_MOUNTS="$T/mounts" ASB_LTPO_MODULES_ROOT="$T/none" ASB_LTPO_SUSFS=0 \
+  ASB_MMFEED_STATE_DIR="$S" ASB_MMFEED_LIVE_ROOT="$T/live" ASB_MMFEED_PROC_MOUNTS="$T/mounts" ASB_MMFEED_SUSFS=0 \
+  MODDIR="$T/mod" ${SHELL_UNDER_TEST:-sh} "$T/mod/runtime/asb_${K}_apply.sh" "$1" >/dev/null 2>&1
+}
+boot() { : > "$T/mounts"; : > "$T/binds"; cp "$T/stock" "$LIVE"; run apply; run apply; }
+bound() { [ -s "$T/binds" ]; }
+last() { grep "action=${K}_bind" "$LOG" 2>/dev/null | tail -n 1; }
+staged() { # an install: the real shared patcher and record, as the installer calls them
+  rm -rf "$S"; mkdir -p "$S"; cp "$T/stock" "$LIVE"; : > "$T/mounts"
+  sh -c '. "$1"; asb_bind_stage "$2" "$3" "$4/${2}_patched/f" && asb_bind_base_write "$4" "$2" "$3"' x \
+    "$T/mod/runtime/asb_bind_stage.sh" "$K" "$LIVE" "$S" || f "$K: not staged"
+  echo "$LIVE|$S/${K}_patched/f" > "$S/${K}_bind_manifest.txt"; echo ready > "$S/${K}_state"
+}
+for K in ltpo mmfeed; do
+  case "$K" in ltpo) n=oplus_vrr_config.json; ver() { grep -q "\"timeout\": $1" "$2"; } ;; *) n=Multimedia_Feedback_List.xml; ver() { grep -q "<version>$1<" "$2"; } ;; esac
+  mkdir -p "$T/live/etc"; LIVE="$T/live/etc/$n"; PAY="$S/${K}_patched/f"
+
+  # Same ROM: bound on every boot, nothing made again.
+  echo rom-1 > "$T/rom"; stock 100; staged; cp "$PAY" "$T/p0"
+  boot; bound || f "$K: same ROM not bound"
+  run restage; cmp -s "$PAY" "$T/p0" && ! grep -q restaged "$LOG" || f "$K: restaged on the same ROM"
+
+  # New build, same file: still ours. (Another module changing the build properties reads the same.)
+  echo rom-2 > "$T/rom"; boot; bound || f "$K: an update that left the file alone lost the bind"
+
+  # New build, new file: this boot keeps the stock file, the next one binds the new copy.
+  echo rom-3 > "$T/rom"; stock 200; boot
+  bound && f "$K: the old ROM's copy was bound over the new file"
+  cmp -s "$T/stock" "$LIVE" || f "$K: the live file is not the new ROM's"
+  last | grep -q 'result=skipped reason=rom_changed' || f "$K: no reason in the log: $(last)"
+  [ ! -e "$S/${K}_bind.active" ] || f "$K: still marked active"
+  # The phone goes down before the copy is made, then once more half way through it.
+  boot; bound && f "$K: bound after a reboot without a new copy"
+  cp "$PAY" "$T/old"; run restage
+  last | grep -q 'result=restaged reason=rom_changed' && ver 200 "$PAY" || f "$K: no new copy: $(last)"
+  bound && f "$K: restage bound in the running boot"
+  boot; bound && ver 200 "$LIVE" || f "$K: the new copy is not bound on the next boot"
+  printf 'rom=rom-1\nsum=1-1\n' > "$S/${K}_bind.base"     # new payload written, record not
+  boot; bound && f "$K: bound a payload whose record is another ROM's"
+  run restage; boot; bound || f "$K: an interrupted restage was not finished"
+
+  # A payload from a version without a record. It is this ROM's: bound at once and recorded.
+  rm -f "$S/${K}_bind.base"; boot; bound && [ -s "$S/${K}_bind.base" ] || f "$K: a matching payload without a record"
+  # It is not: stock for one boot, then a new copy.
+  rm -f "$S/${K}_bind.base"; stock 300; boot; bound && f "$K: an unknown old payload was bound"
+  last | grep -q 'reason=rom_unknown' || f "$K: unknown payload not named: $(last)"
+  run restage; boot; bound && ver 300 "$LIVE" || f "$K: unknown payload not replaced"
+  [ -z "$(find "$S" -name '*.new' -o -name '*.chk')" ] || f "$K: work files left behind"
+
+  # The new ROM ships a format nobody knows, or the fuse is set: nothing is bound or made.
+  echo rom-4 > "$T/rom"; echo '{ {' > "$T/stock"; [ "$K" = mmfeed ] || echo '{ { "hw_enable": false }' > "$T/stock"
+  boot; run restage; boot
+  bound && f "$K: an unknown format was bound"
+  [ "$(cat "$S/${K}_state")" = invalid ] && [ ! -e "$S/${K}_bind_manifest.txt" ] || f "$K: unknown format kept: $(cat "$S/${K}_state")"
+  stock 100; staged; echo rom-5 > "$T/rom"; stock 400; : > "$S/vendor_overlay_blocked"; cp "$PAY" "$T/p0"
+  boot; run restage; cmp -s "$PAY" "$T/p0" && ! bound || f "$K: worked against the fuse"
+done
+# Another module's table is in front: it is not taken for the ROM's.
+K=ltpo; LIVE="$T/live/etc/oplus_vrr_config.json"; echo rom-1 > "$T/rom"; stock 100; staged; rm -f "$S/ltpo_bind.base"; cp "$S/ltpo_patched/f" "$T/p0"
+mkdir -p "$T/none/other"; table 900 > "$LIVE"; echo "$T/none/other/t.json $LIVE ext4 rw 0 0" > "$T/mounts"
+run restage; cmp -s "$S/ltpo_patched/f" "$T/p0" || f "copied another module's table"
+grep -q '_rs_s" restage' "$ROOT/service.sh" || f "nothing makes the new copy after boot"
+grep -q 'result=restaged' "$ROOT/tools/asb_diag.sh" || f "asbdiag reads the stock boot as a failed bind"
+[ "$fail" = 0 ] && echo "PASS bind payload rom: a copy from another ROM is never bound; stock for one boot, a new copy after it, bound on the next"
+exit "$fail"
 )
 
 t_ltpo_range_runtime() (
@@ -6877,9 +6979,9 @@ printf 'mmfeed_off=0\n' > "$TMP/mod/config/governor.conf"
 
 # --- executable install-patcher fixture: the REAL staging function against fixture
 # files, with only the state root and live path rewritten to the sandbox ---
-MF_DIR="$TMP/installer"
+MF_DIR="$TMP/installer"; MODPATH="$ROOT"; getprop() { echo rom-a; }
 mkdir -p "$MF_DIR/asb" "$MF_DIR/live"
-sed -n '/^asb_odm_bound_by_asb()/,/^}/p; /^asb_keep_bound_patch()/,/^}/p; /^asb_prepare_mmfeed_patch()/,/^}/p' "$INSTALL" |
+sed -n '/^asb_odm_bound_by_asb()/,/^}/p; /^asb_keep_bound_patch()/,/^}/p; /^asb_bind_stage_load()/,/^}/p; /^asb_prepare_mmfeed_patch()/,/^}/p' "$INSTALL" |
   sed "s|/data/adb/asb|$MF_DIR/asb|g; s|/my_product/etc/Multimedia_Feedback_List.xml|$MF_DIR/live/Multimedia_Feedback_List.xml|" \
   > "$MF_DIR/func.sh"
 mf_patch() { # $1 = fixture file (or 'MISSING'); prints the resulting mmfeed_state

@@ -2885,6 +2885,11 @@ asb_keep_bound_patch() {
   return 0
 }
 
+asb_bind_stage_load() {
+  command -v asb_bind_stage >/dev/null 2>&1 && return 0
+  [ -r "$MODPATH/runtime/asb_bind_stage.sh" ] && . "$MODPATH/runtime/asb_bind_stage.sh"
+}
+
 # Force-LTPO patch staging.
 #
 # Borrowed from the standalone "Force ltpo" module, with its two structural mistakes
@@ -2922,62 +2927,19 @@ asb_prepare_ltpo_patch() {
 
   asb_keep_bound_patch "$_lt_live" ltpo && return 0
 
+  # The patch itself, and the record of which ROM file it was made from, are shared with the
+  # bind owner, which makes the copy again after a system update.
+  asb_bind_stage_load || return 0
   _lt_payload="/data/adb/asb/ltpo_patched${_lt_live}"
-  mkdir -p "$(dirname "$_lt_payload")" 2>/dev/null || return 0
-  cp -f "$_lt_live" "$_lt_payload" 2>/dev/null || return 0
-
-  # Flip only the switches this table actually carries: a flag absent from the file is
-  # one this display stack does not implement, and adding it would be the static-table
-  # mistake all over again. Direction one turns panel power-saving paths ON where the
-  # OEM left them off; the list is grown from real stock tables (OP15 verified), never
-  # from a foreign file. Direction two turns the display stack's own telemetry OFF -
-  # those flags feed only logging/collection paths (VRR info records, histogram data,
-  # big-data and shader cache-miss upload), so cutting them is free battery with zero
-  # rendering impact. mvt/touch_frame_change are deliberately untouched: they reshape
-  # the render pipeline and the touch boost, which is a power/feel trade, not a win.
-  _lt_n=0
-  for _lt_flag in hw_enable sw_enable adfr_enable touch_idle darkmode_enable \
-                  deferred_mode_change normalized_minfps cvt frtc pdfr \
-                  refreshrate_director histogram_enable feature_hybrid_acc \
-                  stablize_enable limit_fps_when_app_exit; do
-    if grep -q "\"$_lt_flag\"[[:space:]]*:[[:space:]]*false" "$_lt_payload" 2>/dev/null; then
-      sed -i "s/\"$_lt_flag\"[[:space:]]*:[[:space:]]*false/\"$_lt_flag\": true/g" "$_lt_payload" 2>/dev/null || continue
-      _lt_n=$((_lt_n + 1))
-    fi
-  done
-  for _lt_flag in vrr_info_record hist_data_enable big_data re_cache_miss \
-                  collect_re_shader_param; do
-    if grep -q "\"$_lt_flag\"[[:space:]]*:[[:space:]]*true" "$_lt_payload" 2>/dev/null; then
-      sed -i "s/\"$_lt_flag\"[[:space:]]*:[[:space:]]*true/\"$_lt_flag\": false/g" "$_lt_payload" 2>/dev/null || continue
-      _lt_n=$((_lt_n + 1))
-    fi
-  done
-
-  if [ "$_lt_n" -eq 0 ] || cmp -s "$_lt_payload" "$_lt_live" 2>/dev/null; then
-    # Everything was already enabled (or nothing patchable) - binding an identical file
-    # would be a mount with no effect, so honestly report there is nothing to toggle.
-    echo 'already' > /data/adb/asb/ltpo_state 2>/dev/null
-    rm -rf /data/adb/asb/ltpo_patched 2>/dev/null
-    rm -f /data/adb/asb/ltpo_bind_manifest.txt 2>/dev/null
-    return 0
-  fi
-
-  # Fail-closed JSON sanity, same rule as the overlay guard: an unbalanced patched
-  # table must never reach a bind mount in front of the display service.
-  _lt_open="$(tr -cd '{' < "$_lt_payload" 2>/dev/null | wc -c)"
-  _lt_close="$(tr -cd '}' < "$_lt_payload" 2>/dev/null | wc -c)"
-  if [ "${_lt_open:-0}" != "${_lt_close:-1}" ] || [ "${_lt_open:-0}" -eq 0 ] 2>/dev/null; then
-    echo 'invalid' > /data/adb/asb/ltpo_state 2>/dev/null
-    rm -rf /data/adb/asb/ltpo_patched 2>/dev/null
-    rm -f /data/adb/asb/ltpo_bind_manifest.txt 2>/dev/null
-    return 0
-  fi
-
-  chmod 0644 "$_lt_payload" 2>/dev/null
-  _lt_ctx="$(ls -Zd "$_lt_live" 2>/dev/null | awk '{print $1}')"
-  case "$_lt_ctx" in
-    ?*:?*:?*:?*) chcon "$_lt_ctx" "$_lt_payload" 2>/dev/null || true ;;
+  rm -f /data/adb/asb/ltpo_bind.base 2>/dev/null
+  asb_bind_stage ltpo "$_lt_live" "$_lt_payload"
+  case $? in
+    0) ;;
+    1) asb_bind_drop /data/adb/asb ltpo already; return 0 ;;
+    2) asb_bind_drop /data/adb/asb ltpo invalid; return 0 ;;
+    *) return 0 ;;
   esac
+  asb_bind_base_write /data/adb/asb ltpo "$_lt_live"
   echo "${_lt_live}|${_lt_payload}" > /data/adb/asb/ltpo_bind_manifest.txt 2>/dev/null
   echo 'ready' > /data/adb/asb/ltpo_state 2>/dev/null
   # Staged silently: the tweak ships off, so announcing a "patch ready" during install
@@ -3006,45 +2968,19 @@ asb_prepare_mmfeed_patch() {
     return 0
   fi
 
-  # Unknown format: without exactly one isOpen tag we do not know what we are holding,
-  # and fail-closed means leaving it alone.
-  if [ "$(grep -c '<isOpen>' "$_mf_live" 2>/dev/null)" != "1" ]; then
-    echo 'invalid' > /data/adb/asb/mmfeed_state 2>/dev/null
-    rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
-    rm -f /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null
-    return 0
-  fi
-  if ! grep -q '<isOpen>[[:space:]]*true[[:space:]]*</isOpen>' "$_mf_live" 2>/dev/null; then
-    asb_keep_bound_patch "$_mf_live" mmfeed && return 0
-    # Already closed by the OEM: nothing to bind.
-    echo 'already' > /data/adb/asb/mmfeed_state 2>/dev/null
-    rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
-    rm -f /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null
-    return 0
-  fi
-
+  asb_keep_bound_patch "$_mf_live" mmfeed && return 0
+  asb_bind_stage_load || return 0
   _mf_payload="/data/adb/asb/mmfeed_patched${_mf_live}"
-  mkdir -p "$(dirname "$_mf_payload")" 2>/dev/null || return 0
-  cp -f "$_mf_live" "$_mf_payload" 2>/dev/null || return 0
-  sed -i 's|<isOpen>[[:space:]]*true[[:space:]]*</isOpen>|<isOpen>false</isOpen>|' "$_mf_payload" 2>/dev/null || return 0
-
-  # Fail-closed XML sanity: the patch must change exactly the isOpen line and keep the
-  # filter-conf root intact, otherwise the payload must never reach a bind mount.
-  if [ "$(grep -c '<isOpen>' "$_mf_payload" 2>/dev/null)" != "1" ] \
-     || ! grep -q '<isOpen>false</isOpen>' "$_mf_payload" 2>/dev/null \
-     || ! grep -q '<filter-conf>' "$_mf_payload" 2>/dev/null \
-     || ! grep -q '</filter-conf>' "$_mf_payload" 2>/dev/null; then
-    echo 'invalid' > /data/adb/asb/mmfeed_state 2>/dev/null
-    rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
-    rm -f /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null
-    return 0
-  fi
-
-  chmod 0644 "$_mf_payload" 2>/dev/null
-  _mf_ctx="$(ls -Zd "$_mf_live" 2>/dev/null | awk '{print $1}')"
-  case "$_mf_ctx" in
-    ?*:?*:?*:?*) chcon "$_mf_ctx" "$_mf_payload" 2>/dev/null || true ;;
+  rm -f /data/adb/asb/mmfeed_bind.base 2>/dev/null
+  asb_bind_stage mmfeed "$_mf_live" "$_mf_payload"
+  case $? in
+    0) ;;
+    # Already closed by the OEM: nothing to bind.
+    1) asb_bind_drop /data/adb/asb mmfeed already; return 0 ;;
+    2) asb_bind_drop /data/adb/asb mmfeed invalid; return 0 ;;
+    *) return 0 ;;
   esac
+  asb_bind_base_write /data/adb/asb mmfeed "$_mf_live"
   echo "${_mf_live}|${_mf_payload}" > /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null
   echo 'ready' > /data/adb/asb/mmfeed_state 2>/dev/null
   ui_print "      + ${ASB_L_MMFEED_READY:-Multimedia telemetry: patch ready - off by default, toggle in WebUI (System)}"

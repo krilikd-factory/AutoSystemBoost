@@ -185,10 +185,10 @@ if [ -n "$_fuse_on" ] && [ "$_cur_ctr" -ge "$_fuse_max" ]; then
   rm -rf /data/adb/asb/odm_patched 2>/dev/null
   # The LTPO bind is the same class of file-in-front-of-the-system: if we are here, it
   # goes too, or a bad patched refresh table would keep landing on every boot.
-  rm -f /data/adb/asb/ltpo_bind_manifest.txt /data/adb/asb/ltpo_bind.active 2>/dev/null
+  rm -f /data/adb/asb/ltpo_bind_manifest.txt /data/adb/asb/ltpo_bind.active /data/adb/asb/ltpo_bind.base 2>/dev/null
   rm -rf /data/adb/asb/ltpo_patched 2>/dev/null
   # The multimedia-telemetry bind is the same class: it goes too.
-  rm -f /data/adb/asb/mmfeed_bind_manifest.txt /data/adb/asb/mmfeed_bind.active 2>/dev/null
+  rm -f /data/adb/asb/mmfeed_bind_manifest.txt /data/adb/asb/mmfeed_bind.active /data/adb/asb/mmfeed_bind.base 2>/dev/null
   rm -rf /data/adb/asb/mmfeed_patched 2>/dev/null
   # And the call-recording binds/staging are the same class again.
   rm -f /data/adb/asb/callrec_line_manifest.txt /data/adb/asb/callrec_line.active 2>/dev/null
