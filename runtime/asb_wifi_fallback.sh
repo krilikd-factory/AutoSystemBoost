@@ -632,6 +632,8 @@ _watch() {
   printf '%s\n' "$$" > "$PID" 2>/dev/null
   trap '_watch_cleanup; exit 0' EXIT HUP INT TERM
   _log 'watcher started'
+  # Counts left by a watcher that was killed, or by the last boot, say nothing about this link.
+  rm -f "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null
   # Arming gate: the fallback may only act on a link that has PROVEN it can validate.
   #
   # A watcher that starts at boot meets Wi-Fi mid-connect: the default route is up seconds
@@ -655,7 +657,7 @@ _watch() {
     # No Wi-Fi link at all: nothing can arm or act whatever the screen says, so neither the
     # screen nor the route is asked, and a minute is often enough to notice Wi-Fi coming back.
     if [ ! -f "$ACTION" ] && _wlan_down; then
-      [ "$_armed" = "1" ] && { _log 'fallback disarmed (Wi-Fi link gone)'; rm -f "$GW_OK" "$DEAD" 2>/dev/null; }
+      [ "$_armed" = "1" ] && { _log 'fallback disarmed (Wi-Fi link gone)'; rm -f "$GW_OK" "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null; }
       _armed=0; _arm_good=0; _fast=0
       sleep "$OFF_INTERVAL_S"
       continue
@@ -671,7 +673,8 @@ _watch() {
       if ! _wifi_default; then
         [ "$_armed" = "1" ] && _log 'fallback disarmed (Wi-Fi link gone)'
         _armed=0; _arm_good=0
-        rm -f "$GW_OK" "$DEAD" 2>/dev/null
+        # The readings counted so far belong to the link that is gone, not to the next one.
+        rm -f "$GW_OK" "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null
         # No Wi-Fi route: nothing can arm or act, so idle like screen off (mobile data, Wi-Fi off).
         _fast=0; sleep "$IDLE_INTERVAL_S"; continue
       elif [ "$_armed" = "0" ]; then

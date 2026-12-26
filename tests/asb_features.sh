@@ -11536,7 +11536,40 @@ grep -qx 3 "$T/sleeps" || fail "aggressive confirmation not fast: $(tr '\n' ' ' 
 # 3. unusable, strong link without internet (a captive portal, a dead router): the 8 s grace stays.
 watch_until_disable unusable -50 false || fail "unusable rung did not leave an unvalidated link"
 grep -qx 3 "$T/sleeps" && fail "unusable lost its captive-portal grace: $(tr '\n' ' ' < "$T/sleeps")"
-echo "PASS wifi leave fast confirm: 3 s between failing readings (out of range, aggressive), 8 s grace on unusable"
+# 4. The count belongs to one attachment: two weak readings of a link that then goes away, or two
+#    left in the file by an earlier watcher, must not make the first weak reading of a new link
+#    the third. The clock here is the watcher's own sleep: it moves only when the test lets it.
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+[ "$1" = route ] && [ "$2" = get ] && echo "1.1.1.1 via 192.168.1.1 dev $(cat "$ASB_DEVF") src 192.168.1.9"
+X
+cat > "$T/bin/sleep" <<X
+#!/bin/sh
+printf '%s\n' "\$1" >> "$T/sleeps"
+n="\$(wc -l < "$T/sleeps")"
+while [ "\$n" -gt "\$(cat "$T/allow" 2>/dev/null || echo 0)" ] && [ -d "$T/state" ]; do "$REAL_SLEEP" 0.02; done
+X
+export ASB_DEVF="$T/dev" ASB_NET_SYS="$T/nosys"
+step() {   # let the watcher run until it has asked for its $1-th sleep
+  echo "$(( $1 - 1 ))" > "$T/allow"
+  n=0; while [ "$(wc -l < "$T/sleeps" 2>/dev/null || echo 0)" -lt "$1" ] && [ "$n" -lt 200 ]; do "$REAL_SLEEP" 0.05; n=$((n + 1)); done
+}
+printf 'radio_policy_enable=0\nnet_wifi_leave=weak\nnet_wifi_leave_dbm=-80\n' > "$T/mod/config/governor.conf"
+printf 'mWifiInfo SSID: "home", RSSI: -81, Link speed: 6Mbps\nNetworkInfo: VALIDATED=true\n' > "$T/wifi.dump"
+rm -f "$T/svc.log" "$T/sleeps" "$T/state/"wifi_fallback.*  2>/dev/null; rm -rf "$T/state/wifi_fallback.watch.lock"
+: > "$T/sleeps"; echo wlan0 > "$T/dev"; echo 11 > "$T/state/wifi_fallback.confirm_rssi"
+MODDIR="$T/mod" sh "$T/mod/runtime/asb_wifi_fallback.sh" watch </dev/null >/dev/null 2>&1 &
+WPID=$!
+L="$T/state/wifi_fallback.log"
+step 1; [ ! -e "$T/svc.log" ] && grep -q 'pass 1/3' "$L" || fail "a count from an earlier watcher was used: $(tail -n 1 "$L")"
+step 2; grep -q 'pass 2/3' "$L" || fail "the second reading was not counted"
+echo rmnet_data0 > "$T/dev"; step 3; grep -q 'fallback disarmed (Wi-Fi link gone)' "$L" || fail "the lost link was not noticed"
+echo wlan0 > "$T/dev"; step 4
+[ ! -e "$T/svc.log" ] && [ "$(grep -c 'pass 1/3' "$L")" = 2 ] || fail "a new link inherited the old one's readings: $(tail -n 1 "$L")"
+step 6; n=0; while ! grep -qx 'wifi disable' "$T/svc.log" 2>/dev/null && [ "$n" -lt 100 ]; do "$REAL_SLEEP" 0.05; n=$((n + 1)); done
+grep -qx 'wifi disable' "$T/svc.log" 2>/dev/null || fail "three weak readings of the new link no longer leave it"
+echo 999999 > "$T/allow"; kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null || true; WPID=""
+echo "PASS wifi leave fast confirm: a new link counts from zero; 3 s between failing readings (out of range, aggressive), 8 s grace on unusable"
 )
 
 t_wifi_leave_marginal_runtime() (
