@@ -7378,6 +7378,43 @@ run shorter
 [ "$(cat "$T/net/wlan0/tx_queue_len")" = 128 ] || fail "shorter not applied"
 run stock
 [ "$(cat "$T/net/wlan0/tx_queue_len")" = 1024 ] || fail "stock did not give the queue back: $(cat "$T/net/wlan0/tx_queue_len")"
+# While the setting is on stock the profile owns the queue of wlan0: its value stays with RPS on,
+# comes back after "short" whatever profile was active then, and uninstall still gets the first one.
+W="$T/net/wlan0/tx_queue_len"
+mkdir -p "$T/mod/profiles" "$T/net/wifi-aware0/queues/rx-0"
+for p in battery balanced performance; do cp "$ROOT/profiles/$p.sh" "$T/mod/profiles/"; done
+plen() { sed -n 's/^WIFI_TXQLEN=//p' "$ROOT/profiles/$1.sh"; }
+echo WIFI=1 > "$T/mod/features.conf"; echo 3000 > "$T/net/wifi-aware0/tx_queue_len"; echo 0 > "$T/net/wifi-aware0/queues/rx-0/rps_cpus"
+for SH in sh $(command -v mksh || true); do
+  net() {   # profile rps txq [restore]
+    echo "$1" > "$T/mod/current_profile"; printf 'net_rps=%s\nnet_txqueue=%s\n' "$2" "$3" > "$T/mod/config/governor.conf"
+    PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_NET_SYSFS="$T/net" ASB_NET_OFFLOAD_STATE="$T/prev" ASB_PROFILE_BASELINE="$T/pbase" "$SH" "$SRC" ${4:-} >/dev/null 2>&1 || true
+  }
+  rm -f "$T/prev" "$T/pbase"
+  plen battery > "$W"; net battery little stock
+  plen balanced > "$W"; net smart little stock; net smart little stock
+  [ "$(cat "$W")" = "$(plen balanced)" ] || fail "$SH: with RPS alone Battery's queue followed the user into Smart: $(cat "$W")"
+  plen performance > "$W"; net performance little stock
+  [ "$(cat "$W")" = "$(plen performance)" ] || fail "$SH: with RPS alone Performance's queue does not stay: $(cat "$W")"
+  # The file of an older build that recorded both.
+  printf 'TXQ:wlan0=32\nTXQ:wifi-aware0=3000\n' >> "$T/prev"; plen balanced > "$W"; net smart little stock
+  [ "$(cat "$W")" = "$(plen balanced)" ] && ! grep -q '^TXQ:' "$T/prev" || fail "$SH: a queue recorded by an older build came back: $(cat "$W")"
+  # short chosen on Battery, given back on Smart; the other Wi-Fi interface gets its own value.
+  for rps in little stock; do
+    plen battery > "$W"; net battery $rps short; [ "$(cat "$W")/$(cat "$T/net/wifi-aware0/tx_queue_len")" = 256/256 ] || fail "$SH: short on Battery"
+    net smart $rps stock
+    [ "$(cat "$W")" = "$(plen balanced)" ] || fail "$SH: the queue of another profile came back ($rps): $(cat "$W")"
+    [ "$(cat "$T/net/wifi-aware0/tx_queue_len")" = 3000 ] || fail "$SH: wifi-aware0 did not get its own value"
+  done
+  # On the Stock profile, and at uninstall, the recorded value counts - the device's, as the profile noted it.
+  echo 'path|/sys/class/net/wlan0/tx_queue_len|2000' > "$T/pbase"
+  plen battery > "$W"; net battery stock short; net stock stock stock; [ "$(cat "$W")" = 2000 ] || fail "$SH: Stock profile got $(cat "$W")"
+  plen battery > "$W"; net battery stock short; net smart stock short restore; [ "$(cat "$W")" = 2000 ] || fail "$SH: uninstall got $(cat "$W")"
+  # Without the Wi-Fi feature no profile writes the queue.
+  rm -f "$T/pbase"; echo WIFI=0 > "$T/mod/features.conf"
+  echo 900 > "$W"; net battery stock short; net smart stock stock; [ "$(cat "$W")" = 900 ] || fail "$SH: a profile value written with the Wi-Fi feature off: $(cat "$W")"
+  echo WIFI=1 > "$T/mod/features.conf"
+done
 grep -qF '"$_tb" link set dev "$1" txqueuelen "$2"' "$SRC" || fail "no iproute2 fallback"
 grep -q '^  for _tb in /system/bin/ip /system/xbin/ip /vendor/bin/ip; do$' "$SRC" || fail "fallback takes ip from PATH"
 # test31: asbdiag resolves smart the way the script does (game phase of Smart, not safe mode)
@@ -7385,7 +7422,7 @@ grep -q '^  for _tb in /system/bin/ip /system/xbin/ip /vendor/bin/ip; do$' "$SRC
 D="$ROOT/tools/asb_diag.sh"
 grep -qF 'if [ "$_txq_pf" = smart ] && [ "$_txq_ph" = game ] && [ ! -e /dev/.asb/safe_mode ]; then' "$D" || fail "asbdiag does not resolve smart"
 grep -qF 'if [ "$_profile" = smart ] && [ "$_phase" = game ] && [ ! -e "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ]; then' "$SRC" || fail "the script's smart rule changed; update asbdiag with it"
-grep -qF '(${_txq_len:-driver default} on Wi-Fi)' "$D" || fail "asbdiag still prints ? for an unset length"
+grep -qF '(${_txq_len:-$_txq_def} on Wi-Fi)' "$D" && grep -q "stock) _txq_def='driver default' ;; \*) _txq_def='profile value'" "$D" || fail "asbdiag still prints ? for an unset length"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 echo "PASS net txqueue: Wi-Fi queue set through sysfs whatever ip is on PATH, mobile links untouched, stock restores, asbdiag resolves smart"
 )

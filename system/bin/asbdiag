@@ -4006,6 +4006,8 @@ if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
     _txq_how=" -> $_txq_eff now (profile ${_txq_pf:-?}, phase ${_txq_ph:-none})"
   fi
   case "$_txq_eff" in short) _txq_len=256 ;; shorter) _txq_len=128 ;; *) _txq_len="" ;; esac
+  # With this setting on stock the active profile sizes the wlan0 queue.
+  case "$(cat "$MODDIR/current_profile" 2>/dev/null | tr -d ' \t\r\n')" in ''|none|stock) _txq_def='driver default' ;; *) _txq_def='profile value' ;; esac
   for _td in /sys/class/net/*/tx_queue_len; do
     [ -r "$_td" ] || continue
     _tn="$(echo "$_td" | cut -d/ -f5)"
@@ -4018,7 +4020,7 @@ if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
          case "$_tn" in wlan*) [ -n "$_txq_len" ] && [ "$_tv" != "$_txq_len" ] && _txq_bad="$_txq_bad $_tn" ;; esac ;;
     esac
   done
-  NOTE "net_txqueue=$_txq_want$_txq_how (${_txq_len:-driver default} on Wi-Fi) - live:${_txq_seen:- unreadable}"
+  NOTE "net_txqueue=$_txq_want$_txq_how (${_txq_len:-$_txq_def} on Wi-Fi) - live:${_txq_seen:- unreadable}"
   [ -n "$_txq_mob" ] && NOTE "  mobile links left to the platform:$_txq_mob"
   if [ -n "$_txq_bad" ] && [ "${_prof_switching:-0}" = 1 ]; then
     NOTE "  $_txq_bad not at ${_txq_len} yet - the profile switch in progress re-applies the queue when it finishes"

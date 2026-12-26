@@ -24,12 +24,16 @@
 #   net_rps      = stock | little | all
 #   net_txqueue  = stock | short | shorter
 #
-# Everything here is restored to the values captured before the first change.
+# Everything here is restored to the values captured before the first change - with one
+# exception: the queue of wlan0 belongs to the power profile while this setting is on stock,
+# so "stock" gives it the length of the profile in use, not the one of the profile that
+# happened to be active when the user picked "short".
 
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_CONF:-$MODDIR/config/governor.conf}"
 STATE="${ASB_NET_OFFLOAD_STATE:-/data/adb/asb/net_offload_prev}"
 NETSYS="${ASB_NET_SYSFS:-/sys/class/net}"
+PBASE="${ASB_PROFILE_BASELINE:-/data/adb/asb/profile_runtime_baseline.v1}"
 
 _cfg() {
   grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'
@@ -47,6 +51,35 @@ _txq_set() {
     "$_tb" link set dev "$1" txqueuelen "$2" >/dev/null 2>&1 && return 0
   done
   return 1
+}
+
+# The queue length the profile in use writes to interface $1; fails when none does (Stock, no
+# profile chosen, the Wi-Fi feature off).
+_profile_txq() {
+  [ "$1" = wlan0 ] || return 1
+  grep -Eq '^[[:space:]]*WIFI=1' "$MODDIR/features.conf" 2>/dev/null || return 1
+  _pq="$(tr -d ' \t\r\n' < "$MODDIR/current_profile" 2>/dev/null)"
+  case "$_pq" in
+    ''|none|stock) return 1 ;;
+    battery|performance) : ;;
+    *) _pq=balanced ;;
+  esac
+  _pq="$(sed -n 's/^WIFI_TXQLEN=\([0-9][0-9]*\).*/\1/p' "$MODDIR/profiles/$_pq.sh" 2>/dev/null | head -n 1)"
+  [ -n "$_pq" ] && printf '%s' "$_pq"
+}
+# Give the queue of $1 back: to the profile, or to the recorded value $2 where no profile owns it.
+_txq_back() {
+  _tv="$(_profile_txq "$1")" || _tv="$2"
+  [ -n "$_tv" ] && _txq_set "$1" "$_tv"
+}
+# The device's own length of $1: under a profile the live one is the profile's, and the profile
+# has noted what was there before it.
+_txq_own() {
+  _to=""
+  _profile_txq "$1" >/dev/null && \
+    _to="$(sed -n "s#^path|/sys/class/net/$1/tx_queue_len|\([0-9][0-9]*\)\$#\1#p" "$PBASE" 2>/dev/null | head -n 1)"
+  [ -n "$_to" ] || _to="$(cat "$NETSYS/$1/tx_queue_len" 2>/dev/null)"
+  printf '%s' "$_to"
 }
 
 # Only real network interfaces, and only ones that are up. Writing to a down interface
@@ -126,12 +159,16 @@ _mask() {
   esac
 }
 
+# A resource is recorded only by the setting that is about to write it. With both recorded
+# whichever setting was on, choosing RPS alone filed the queue length of the profile in use as
+# the device's own, and the next run on another profile put it back.
 _save_once() {
   mkdir -p "$(dirname "$STATE")" 2>/dev/null
   [ -f "$STATE" ] || touch "$STATE" 2>/dev/null || return 1
   grep -q '^RFS_ENTRIES=' "$STATE" 2>/dev/null || printf 'RFS_ENTRIES=%s\n' "$(cat /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null)" >> "$STATE" || return 1
   for _i in $(_ifaces); do
-    grep -qF "TXQ:$_i=" "$STATE" 2>/dev/null || printf 'TXQ:%s=%s\n' "$_i" "$(cat "$NETSYS/$_i/tx_queue_len" 2>/dev/null)" >> "$STATE" || return 1
+    [ "$_txq" = stock ] || grep -qF "TXQ:$_i=" "$STATE" 2>/dev/null || printf 'TXQ:%s=%s\n' "$_i" "$(_txq_own "$_i")" >> "$STATE" || return 1
+    [ "$_rps" != stock ] || continue
     for _q in "$NETSYS/$_i"/queues/rx-*; do
       [ -r "$_q/rps_cpus" ] || continue
       grep -qF "RPS:$_q=" "$STATE" 2>/dev/null || printf 'RPS:%s=%s\n' "$_q" "$(cat "$_q/rps_cpus" 2>/dev/null)" >> "$STATE" || return 1
@@ -145,7 +182,7 @@ _save_once() {
 # the baseline so a later full restore does not try them twice.
 _restore_kind() {
   _rk="$1"
-  [ -f "$STATE" ] || return 0
+  grep -q "^$_rk:" "$STATE" 2>/dev/null || return 0
   _rk_keep=""
   while IFS= read -r _line; do
     [ -n "$_line" ] || continue
@@ -153,7 +190,7 @@ _restore_kind() {
       "$_rk":*)
         case "$_line" in
           TXQ:*) _if="${_line#TXQ:}"; _if="${_if%%=*}"; _v="${_line#*=}"
-                 [ -n "$_v" ] && _txq_set "$_if" "$_v" ;;
+                 _txq_back "$_if" "$_v" ;;
           RPS:*) _q="${_line#RPS:}"; _q="${_q%%=*}"; _v="${_line#*=}"
                  [ -w "$_q/rps_cpus" ] && echo "${_v:-0}" > "$_q/rps_cpus" 2>/dev/null ;;
         esac
@@ -163,16 +200,17 @@ _restore_kind() {
     esac
   done < "$STATE"
   printf '%s' "$_rk_keep" > "$STATE" 2>/dev/null
-  echo "net offload: ${_rk} restored to the value the device had"
+  echo "net offload: ${_rk} given back"
 }
 
-_restore() {
+_restore() {   # $1 = raw: the recorded values as they are (uninstall)
   [ -f "$STATE" ] || return 0
   while IFS= read -r _line; do
     case "$_line" in
       RFS_ENTRIES=*) echo "${_line#*=}" > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null ;;
       TXQ:*)  _if="${_line#TXQ:}"; _if="${_if%%=*}"; _v="${_line#*=}"
-              [ -n "$_v" ] && _txq_set "$_if" "$_v" ;;
+              if [ "${1:-}" = raw ]; then [ -n "$_v" ] && _txq_set "$_if" "$_v"
+              else _txq_back "$_if" "$_v"; fi ;;
       RPS:*)  _q="${_line#RPS:}"; _q="${_q%%=*}"; _v="${_line#*=}"
               [ -w "$_q/rps_cpus" ] && echo "${_v:-0}" > "$_q/rps_cpus" 2>/dev/null ;;
     esac
@@ -183,7 +221,7 @@ _restore() {
 # Explicit restore, used by uninstall.sh. Reading the config there would be wrong: the
 # module is being removed, so what the user last chose is no longer the question.
 if [ "${1:-}" = "restore" ] || [ "${ASB_FORCE_RESTORE:-0}" = "1" ]; then
-  _restore
+  _restore raw
   echo "net offload: restored to the values captured before ASB"
   exit 0
 fi
