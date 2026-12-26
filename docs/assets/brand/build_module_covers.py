@@ -215,18 +215,33 @@ def card_art(name):
 
 
 def card(name, inter):
-    c, (nx, ny, nw, nh), (mx, my, ms) = COVERS[name], CARD_NAME, CARD_MARK
+    mx, my, ms = CARD_MARK
+    mark = module_mark(HERE / f"icon_{name}.svg")
+    return card_scene(card_title(COVERS[name]["title"], inter), card_art(name), (mx, my),
+                      f'<g transform="translate({mx} {my}) scale({ms}) translate(-128 -128)">{mark}</g>')
+
+
+def card_title(text, inter, box=CARD_NAME, stretch=2.2, spacing=-3):
+    """The name in its box, in the glass lettering of the covers."""
+    nx, ny, nw, nh = box
     # the title as outlines, fitted into its box: the letters are stretched up, as on KriZygisk's card; its gradient
     # runs from y 1 to y 0, because the outlines are drawn upside down
     size = 100
-    width = inter.run(c["title"], size, -3)[1]
+    width = inter.run(text, size, spacing)[1]
     cap = inter.font["OS/2"].sCapHeight / inter.em * size
-    kx = min(nw / width, nh / cap / 2.2)
-    ky = min(nh / cap, kx * 2.2)
+    kx = min(nw / width, nh / cap / stretch)
+    ky = min(nh / cap, kx * stretch)
     x, base = nx + (nw - width * kx) / 2, ny + (nh + cap * ky) / 2
     def title(attrs):
-        return f'<g transform="translate({x:.1f} {base:.1f}) scale({kx:.4f} {ky:.4f})">{inter.line(c["title"], size, 0, 0, attrs, -3, 0)}</g>'
-    mark = module_mark(HERE / f"icon_{name}.svg")
+        return f'<g transform="translate({x:.1f} {base:.1f}) scale({kx:.4f} {ky:.4f})">{inter.line(text, size, 0, 0, attrs, spacing, 0)}</g>'
+    return (f'<g opacity=".5" filter="url(#lit)">{title('fill="#19e6a8"')}</g>'
+            + title('fill="url(#glass)" stroke="#fff" stroke-opacity=".6" stroke-width="16"'))
+
+
+def card_scene(title, art, centre, mark):
+    """The card cover: background, rays from the mark, the drawing under the description, name and mark.
+    AutoSystemBoost's docs/banner/build_card.py builds banner2.png from it too."""
+    mx, my = centre
     rays = "".join(f'<path d="M{mx} {my} L{mx + math.cos(a) * 1900:.0f} {my + math.sin(a) * 1900:.0f}" stroke="#00f0b4" stroke-opacity="{.05 + .05 * math.sin(i * 1.7):.3f}" stroke-width="2"/>'
                    for i, a in ((i, 2 * math.pi * i / 64) for i in range(64)))
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}"><defs>
@@ -240,10 +255,10 @@ def card(name, inter):
  <filter id="lit" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
 </defs>
 <rect width="{W}" height="{H}" fill="url(#bg)"/><rect width="{W}" height="{H}" fill="url(#under)"/>{rays}
-<g filter="url(#soft)" opacity=".5">{card_art(name)}</g>{card_art(name)}
-<g opacity=".5" filter="url(#lit)">{title('fill="#19e6a8"')}</g>{title('fill="url(#glass)" stroke="#fff" stroke-opacity=".6" stroke-width="16"')}
+<g filter="url(#soft)" opacity=".5">{art}</g>{art}
+{title}
 <circle cx="{mx}" cy="{my}" r="190" fill="url(#aura)"/>
-<g transform="translate({mx} {my}) scale({ms}) translate(-128 -128)">{mark}</g>
+{mark}
 </svg>'''
 
 

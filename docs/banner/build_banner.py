@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""ASB covers: one vector scene (HTML + SVG) rendered by Chromium (render.js).
+"""ASB's README hero: one vector scene (HTML + SVG) rendered by Chromium (render.js).
 
-usage: build_banner.py card|readme > banner.html     (run from this directory)
-card   1672x941  module card cover (banner2.png); the title keeps the old cover's box exactly
-readme 2560x1440 README hero (docs/assets/banner.png)
+usage: build_banner.py > banner.html     (2560x1440, docs/assets/banner.png)
+The module card cover (banner2.png) is built by build_card.py.
 
 The saucer is not drawn here: it is the WebUI's own symbol #asbUfoArt, read from
 webroot/index.html, so the covers, the header, the boot intro and the easter egg show one model.
-phone.png is the phone of the first cover (banner2.png), cut out along its rounded outline.
+phone.png is the phone of the first module card cover, cut out along its rounded outline.
 Palette: ASB's theme - near-black green, emerald #00f0b4, mint #65efc9, cyan #00d4ff.
 """
 import base64
@@ -16,8 +15,7 @@ import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-V = sys.argv[1] if len(sys.argv) > 1 else "card"
-W, H = (1672, 941) if V == "card" else (2560, 1440)
+W, H = 2560, 1440
 S = W / 1672
 CX = W / 2
 
@@ -34,7 +32,7 @@ PHONE = base64.b64encode((HERE / "phone.png").read_bytes()).decode()
 # ---- scene geometry (shared layout at 1672x941, scaled by S)
 SAUCER_W = 640 * S                       # the symbol's saucer is 82 of its 96 units
 K = SAUCER_W / 82
-ux, uy = CX, (H * 0.50 if V == "card" else H * 0.56)
+ux, uy = CX, H * 0.56
 ufo_left, ufo_top = ux - 48 * K, uy - 40 * K
 lens_y = uy + 11.4 * K
 fy = H * 0.905
@@ -62,20 +60,16 @@ ICONS = {
     "log": '<path d="M24 24c-3.500-5-6.500-7.500-10-7.500a7.500 7.500 0 0 0 0 15c3.500 0 6.500-2.500 10-7.500s6.500-7.500 10-7.500a7.500 7.500 0 0 1 0 15c-3.500 0-6.500-2.500-10-7.500z"/>',
     "camera": '<rect x="7" y="13" width="34" height="25" rx="6"/><path d="M17 13l3-5h8l3 5"/><circle cx="24" cy="25.5" r="7.5"/><circle cx="24" cy="25.5" r="2.5" fill="currentColor"/>',
 }
-if V == "card":
-    TILES = [("smart", "Smart", "adaptive mode", "l", 300), ("battery", "Battery", "&amp; sleep", "l", 560),
-             ("network", "Network", "&amp; Wi-Fi", "r", 300), ("dsp", "DSP", "built-in audio", "r", 560)]
-else:
-    # ten features, five tiles a side
-    ys = (266, 384, 502, 620, 738)
-    left = (("smart", "Smart mode", "learns your day"), ("governor", "Native governor", "limits from your chip"),
-            ("battery", "Battery &amp; sleep", "Doze, wakelocks, night"), ("thermal", "Thermal", "cooler under load"),
-            ("infirmary", "Infirmary", "one-tap repairs"))
-    right = (("network", "Network", "TCP &amp; Wi-Fi tuning"), ("dsp", "Built-in DSP", "loudness, bass, clarity"),
-             ("camera", "Camera", "grade &amp; sharpness"), ("display", "Display", "LTPO, DC dimming"),
-             ("log", "Infinite Log", "survives reboots"))
-    TILES = [(k, t, u, side, y) for side, col in (("l", left), ("r", right)) for y, (k, t, u) in zip(ys, col)]
-TW, TH, TX = (300 if V == "card" else 344) * S, 104 * S, 64 * S
+# ten features, five tiles a side
+ys = (266, 384, 502, 620, 738)
+left = (("smart", "Smart mode", "learns your day"), ("governor", "Native governor", "limits from your chip"),
+        ("battery", "Battery &amp; sleep", "Doze, wakelocks, night"), ("thermal", "Thermal", "cooler under load"),
+        ("infirmary", "Infirmary", "one-tap repairs"))
+right = (("network", "Network", "TCP &amp; Wi-Fi tuning"), ("dsp", "Built-in DSP", "loudness, bass, clarity"),
+         ("camera", "Camera", "grade &amp; sharpness"), ("display", "Display", "LTPO, DC dimming"),
+         ("log", "Infinite Log", "survives reboots"))
+TILES = [(k, t, u, side, y) for side, col in (("l", left), ("r", right)) for y, (k, t, u) in zip(ys, col)]
+TW, TH, TX = 344 * S, 104 * S, 64 * S
 tiles, traces = [], []
 for key, title, sub, side, ty in TILES:
     y = ty * S
@@ -106,14 +100,7 @@ ph_w = ph_h * 258 / 590
 ph_x, ph_y = ux - ph_w / 2, lens_y + (fy - lens_y) * 0.12
 beam_top, beam_bot = 140 * S, 460 * S
 
-if V == "card":
-    # The old cover's box: "ASB" ink 666..1003 x 62..161, "for ONEPLUS" 663..1003 x 183..219.
-    title = '''<div class="t g" id="t1" style="top:46px;font-size:132px;font-weight:900;letter-spacing:6px;padding-left:6px;transform:scaleX(1.19);--fs:132px;--sw:1.2px">ASB</div>
-<div class="t hl" style="top:46px;font-size:132px;font-weight:900;letter-spacing:6px;padding-left:6px;transform:scaleX(1.19)">ASB</div>
-<div class="t g" id="t2" style="top:177px;font-size:50px;font-weight:700;letter-spacing:4px;--fs:50px;--sw:.9px">for ONEPLUS</div>
-<div class="t hl" style="top:177px;font-size:50px;font-weight:700;letter-spacing:4px">for ONEPLUS</div>'''
-else:
-    title = f'''<div class="t g" id="t1" style="top:{f(58*S)}px;font-size:{f(112*S)}px;font-weight:900;letter-spacing:{f(2*S)}px;--fs:{f(112*S)}px;--sw:{f(1.6*S)}px">AutoSystemBoost</div>
+title = f'''<div class="t g" id="t1" style="top:{f(58*S)}px;font-size:{f(112*S)}px;font-weight:900;letter-spacing:{f(2*S)}px;--fs:{f(112*S)}px;--sw:{f(1.6*S)}px">AutoSystemBoost</div>
 <div class="t hl" style="top:{f(58*S)}px;font-size:{f(112*S)}px;font-weight:900;letter-spacing:{f(2*S)}px">AutoSystemBoost</div>
 <div class="t g" id="t2" style="top:{f(186*S)}px;font-size:{f(44*S)}px;font-weight:700;letter-spacing:{f(5*S)}px;--fs:{f(44*S)}px;--sw:{f(.9*S)}px">for ONEPLUS</div>
 <div class="t hl" style="top:{f(186*S)}px;font-size:{f(44*S)}px;font-weight:700;letter-spacing:{f(5*S)}px">for ONEPLUS</div>'''
