@@ -221,11 +221,11 @@ _digest_post() {
     if (!num(kok) || kok + kfail == 0) kpi("kernel_sleep", "", "fail_pct", "", (st["suspend_stats"] == "missing" ? "nosignal" : "none"), (st["suspend_stats"] == "missing" ? "no_suspend_stats" : "no_ksusp"))
     # L12: the window is the screen-off time, so the ratio is too (screen-on attempts left out);
     # an older capture without the screen-off counts keeps the whole-capture ratio, no window.
-    # Under half an hour of screen off the ratio is a handful of attempts: marked short, like
-    # the two sleep figures below.
-    else if (num(kook) && num(kofl) && kook + kofl > 0) { kq = (num(koff) && koff + 0 < 1800 ? "short" : "ok")
-      kpi("kernel_sleep", sprintf("%.1f", kofl * 100 / (kook + kofl)), "fail_pct", (num(koff) ? int(koff / 60) : ""), kq, (kq == "ok" ? "" : "screen_off_under_30m"), "", ksrc, kook + kofl) }
-    else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", "", "ok", "", "", ksrc, kok + kfail)
+    # The figure is rated like the two sleep figures below it: under half an hour of screen-off
+    # time a few short stretches decide the ratio, and without a window it cannot be rated at all.
+    else if (num(kook) && num(kofl) && kook + kofl > 0) { kq = (num(koff) && koff + 0 >= 1800 ? "ok" : "short")
+      kpi("kernel_sleep", sprintf("%.1f", kofl * 100 / (kook + kofl)), "fail_pct", (num(koff) ? int(koff / 60) : ""), kq, (kq == "short" ? "screen_off_under_30m" : ""), "", ksrc, kook + kofl) }
+    else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", "", "short", "no_screen_off_window", "", ksrc, kok + kfail)
     # 13R (24.12): two thirds of the suspends "failed" on every model - each wake costs one aborted
     # retry, so that ratio does not tell a good sleeper from a bad one, and time on the charger
     # (98 % awake) diluted it. Two figures from the screen-off rows on battery stand beside it:

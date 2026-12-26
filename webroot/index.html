@@ -36017,7 +36017,13 @@ function logReportKernelSleep(d) {
       logReportT('lr_ks_ma_fmt', '{sleep} mA / {awake} mA', { sleep: ((+ks.sleep_mah || 0) * 3600 / sv).toFixed(1), awake: String(Math.round((+ks.awake_mah || 0) * 3600 / av)) })));
   }
   const sf = +ks.ss_fail || 0;
-  s.appendChild(logReportRow(T('lr_ks_stats', 'suspend_stats: successful / failed'), String(+ks.ss_ok || 0) + ' / ' + String(sf), sf > 0));
+  /* Failed attempts alone are not a fault: every wake costs an aborted retry or two. The counts
+     are marked only when the screen was off for half an hour or more and that time was not a
+     good sleep (awake for more than 15% of it, or no awake share to go by). */
+  const sa = (d.kpis || []).find(function (k) { return k.id === 'sleep_awake'; });
+  const goodSleep = !!sa && sa.q === 'ok' && /^\d+$/.test(sa.v) && +sa.v <= 15;
+  s.appendChild(logReportRow(T('lr_ks_stats', 'suspend_stats: successful / failed'), String(+ks.ss_ok || 0) + ' / ' + String(sf),
+    sf > 0 && (+ks.off_s || 0) >= 1800 && !goodSleep));
   /* 14.12 (OP15): the kernel's own abort reasons, by subsystem - modem data called off 1821 of
      1911 sleeps while the last failed device read "alarmtimer". */
   const ws = (d.sections || {}).wsub || null, abt = ws ? +ws.ab_total || 0 : 0;

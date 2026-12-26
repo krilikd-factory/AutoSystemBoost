@@ -24330,6 +24330,17 @@ has '^tev	tweak=dsp	event=music_start_effect	n=2	med=300	max=500	ok=1'
 has '^physsum	n=[0-9]+	rules='
 ! printf '%s\n' "$OUT" | grep -q 'com\.' || fail "the settings snapshot leaked a package name"
 [ ! -e "$CAP/report_history.tsv" ] || fail "ASB_LK_DIGEST_NO_HISTORY=1 still wrote the history"
+# The failed-sleep ratio is rated by its window like the sleep figures beside it: ten minutes of
+# screen-off time are too little data, and attempts with no screen-off interval have no window.
+cp "$CAP/kstate_trace.tsv" "$T/kstate.keep"
+ksrows() { for r in "$@"; do set -- $r; printf '%s\tbbbbbbbb\t%s\t-\t-\t-\t-\t-\t%s\t%s\t0\t0\t-\t-\t-\t-\t-\t-\n' "$1" "$2" "$3" "$4"; done > "$CAP/kstate_trace.tsv"; }
+ksrows "$B - 0 0" "$((B + 600)) on 0 10" "$((B + 1200)) off 20 40"
+KS="$(run sh "$D" "$CAP" | grep '^kpi	id=kernel_sleep	' || :)"
+case "$KS" in "kpi	id=kernel_sleep	v=60.0	unit=fail_pct	win_min=10	q=short	why=screen_off_under_30m	"*) ;; *) fail "a ten-minute screen-off window is rated: $KS" ;; esac
+ksrows "$B - 0 0" "$((B + 600)) on 0 10"
+KS="$(run sh "$D" "$CAP" | grep '^kpi	id=kernel_sleep	' || :)"
+case "$KS" in "kpi	id=kernel_sleep	v=100.0	unit=fail_pct	win_min=-	q=short	why=no_screen_off_window	"*) ;; *) fail "attempts without a screen-off window are rated: $KS" ;; esac
+cp "$T/kstate.keep" "$CAP/kstate_trace.tsv"
 # The goal of a recording: saved for the next epochs and into the running capture.
 mkdir -p "$T/state/full_day_webui.lock"; printf '%s\n' "$CAP" > "$T/state/full_day_webui.lock/output_dir"
 G="$(ASB_DEBUG_SUPPORT_STATE_DIR="$T/state" ASB_DEBUG_SUPPORT_MODDIR="$ROOT" sh "$S" goal day 2>/dev/null || true)"
@@ -24679,7 +24690,10 @@ t_report_sleep_rows_windows_runtime() (
 # Sleep rows of the report on a day spent mostly with the screen on, synthetic digests only.
 # The recorder's own screen-off cost is a rate per screen-off hour: under half an hour of
 # screen-off time the page says it is too short to rate instead of printing a figure, and a
-# digest written before the window was named keeps its old sentence. Host Chromium.
+# digest written before the window was named keeps its old sentence.
+# Failed suspend attempts are normal (every wake costs a retry), so the suspend_stats counts
+# are marked only after half an hour of screen-off time that was not a good sleep.
+# Host Chromium.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
@@ -24700,6 +24714,12 @@ const rp = require(process.argv[2]); const WEB = process.argv[3];
       noOff: rec({ held_msh: '360000', off_held_msh: '-', off_min: '0', ticks_h: '60.0', deferred: '0' }),
       noCover: rec({ held_msh: '360000', off_held_msh: '-', off_min: '-', ticks_h: '60.0', deferred: '0' }),
       old: rec({ held_msh: '360000', off_held_msh: '1200', ticks_h: '60.0', deferred: '0' }),
+      ks: [['600', null], ['7200', { v: '40', q: 'ok' }], ['7200', { v: '6', q: 'ok' }], ['7200', null], ['7200', { v: '6', q: 'short' }]].map(c => {
+        const sec = logReportKernelSleep({ sections: { ksusp: { rows: '40', src: 'stats', ss_ok: '20', ss_fail: '30', off_s: c[0], off_susp: '20' } },
+          kpis: c[1] ? [{ id: 'sleep_awake', v: c[1].v, unit: 'pct', win: '120', q: c[1].q }] : [] });
+        const row = Array.from(sec.querySelectorAll('.lgr-row')).find(e => /^suspend_stats/.test(e.textContent));
+        return row ? row.textContent + (row.querySelector('.lgr-v').classList.contains('lgr-warn') ? ' WARN' : ' plain') : 'no row';
+      }),
     };
   });
   const bad = [];
@@ -24708,13 +24728,15 @@ const rp = require(process.argv[2]); const WEB = process.argv[3];
   if (!/about 360 s per hour \(18 s per hour with the screen off\)/.test(r.longWin)) bad.push('2 h of screen off not rated: ' + r.longWin.slice(-160));
   if (!short.test(r.noOff) || !short.test(r.noCover)) bad.push('no screen-off window still rated: ' + r.noOff.slice(-160) + ' | ' + r.noCover.slice(-160));
   if (!/about 360 s per hour \(1 s per hour with the screen off\)/.test(r.old)) bad.push('an older digest lost its sentence: ' + r.old.slice(-160));
+  const want = ['plain', 'WARN', 'plain', 'WARN', 'WARN'], what = ['10 min of screen off', '2 h off, 40% awake', '2 h off, 6% awake', '2 h off, no awake share', '2 h off, awake share on too little data'];
+  r.ks.forEach((t, i) => { if (!/20 \/ 30 (WARN|plain)$/.test(t) || t.slice(-want[i].length) !== want[i]) bad.push('suspend_stats row, ' + what[i] + ': ' + t); });
   if (s.errs.length) bad.push('page errors: ' + s.errs.slice(0, 2).join(' | '));
   await s.close();
   if (bad.length) { console.log('FAIL ' + bad.join('; ')); process.exit(1); }
 })().catch(e => { console.log('FAIL ' + e); process.exit(1); });
 JS
 node "$T/b.js" "$T/rp.js" "$WEB" || fail "page"
-echo "PASS report sleep rows: the recorder's screen-off cost is rated only over half an hour of screen-off time, older digests read as before"
+echo "PASS report sleep rows: the recorder's screen-off cost is rated only over half an hour of screen-off time, older digests read as before; failed suspends are marked only after half an hour of screen-off time that was not a good sleep"
 )
 
 t_gpu_cap_hw_max_test38() (
