@@ -71,6 +71,8 @@
 #   thermal  cpu=<n>  surf=<n>
 #   heat     peak_phase=<name>  peak_c=<n>  warm_min=<n>  skin_min=<n>
 #            warm_episodes=<n>  warm_run_min=<n>  (episode count and longest continuous run)
+#            p95=<n>  sensor=<zone>  (95 % of the screen-on readings are at or below p95; the zone
+#            the hottest of them came from; absent under 60 readings)
 #   throttle clamps=<n>  owner=<dominant>  by=<owner:n,...>   (per-owner split, fix219)
 #   radio    mib=<x.x>
 #   hist     started=<...>  night=<x.x>  drain=<x.x>  jank=<x.x>  cpu=<n>  clamps=<n>
@@ -197,9 +199,15 @@ _digest_post() {
     if (!(cap > 0)) { f = dir "/charge_trace.txt"
       while ((getline l < f) > 0) { split(l, a, "|"); if (a[13] ~ /^[0-9]+$/ && a[13] + 0 > 0) { cap = int(a[13] / 1000); csrc = "charge_trace" } }
       close(f) }
-    if (!(mv > 0)) { f = dir "/battery_trace.txt"; vs = 0; vn = 0
-      while ((getline l < f) > 0) { split(l, a, "|"); if (a[8] ~ /^[0-9]+$/ && a[8] + 0 > 1000000) { vs += a[8] / 1000; vn++ } }
-      close(f); if (vn) mv = int(vs / vn) }
+    # The passport holds one reading from the start of the recording: 4.4 V on a phone started full,
+    # 3.7 V on one started low, a fifth apart for the same draw. The power uses the average of the
+    # trace, of the screen-on rows off the charger when there are enough of them; the single reading
+    # stays for a capture without the trace.
+    f = dir "/battery_trace.txt"; vs = 0; vn = 0; us = 0; un = 0
+    while ((getline l < f) > 0) { split(l, a, "|"); if (a[8] !~ /^[0-9]+$/ || a[8] + 0 <= 1000000) continue
+      vs += a[8] / 1000; vn++
+      if (a[5] == "1" && !(sgn == "discharge_positive" && a[7] + 0 < 0) && !(sgn == "discharge_negative" && a[7] + 0 > 0)) { us += a[8] / 1000; un++ } }
+    close(f); if (un >= 10) mv = int(us / un); else if (vn >= 10 || (vn && !(mv > 0))) mv = int(vs / vn)
     printf "units\tcap_mah=%s\tcap_src=%s\tmv=%s\tsign=%s\n", (cap > 0 ? cap : "-"), (cap > 0 ? csrc : "none"), (mv > 0 ? mv : "-"), (sgn == "" ? "-" : sgn)
     # U3: the twelve key metrics. A metric without data stays, with the reason.
     if (ndur == "") kpi("night", "", "pctph", "", "none", "no_3h_screen_off")
@@ -943,7 +951,19 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       pe = $1; pc = $10 + 0; ps = $sc + 0
     }
     END { if (n >= 10) printf "%d %d %d %d\n", w / 60, k / 60, episodes, longest / 60 }' "$_DIR/battery_trace.txt" 2>/dev/null)"
-  _cat_ledger | awk -F'\t' -v th="$_h_trace_heat" '
+  # One sample of one sensor makes the peak, and the sensor ASB reads sits elsewhere on every SoC.
+  # Beside it: the temperature that 95 % of the screen-on readings stay under, and the zone the
+  # hottest of them came from, so two models are not ranked by a single spike.
+  _h_p95=""
+  [ -s "$_DIR/battery_trace.txt" ] && _h_p95="$(awk -F'|' '
+    $1 ~ /^[0-9]+$/ && $5 == "1" && $10 + 0 > 0 && $10 + 0 < 200 { t = int($10); n++; C[t]++
+      if ($22 ~ /^[A-Za-z0-9_.-]+$/ && $22 != "none") Z[t, $22]++ }
+    END { if (n < 60) exit
+      for (t = 199; t > 0; t--) { c += C[t]; if (c > n * 0.05) break }
+      for (k in Z) { split(k, a, SUBSEP); if (a[1] + 0 >= t) W[a[2]] += Z[k] }
+      for (z in W) if (W[z] > m || (W[z] == m && z < b)) { m = W[z]; b = z }
+      printf "\tp95=%d\tsensor=%s", t, (b == "" ? "-" : b) }' "$_DIR/battery_trace.txt" 2>/dev/null)"
+  _cat_ledger | awk -F'\t' -v th="$_h_trace_heat" -v pq="$_h_p95" '
     /^#/ { next }
     ($3 - $2) <= 0 { next }
     {
@@ -956,7 +976,7 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     END {
       if (th != "") { split(th, tv, " "); cm = tv[1] + 0; sm = tv[2] + 0; ce = tv[3] + 0; cl = tv[4] + 0 }
       if (mp == "") { mp = mpa; mcn = mc }
-      if (mc > 0) printf "heat\tpeak_phase=%s\tpeak_c=%d\twarm_min=%d\tskin_min=%d\twarm_episodes=%d\twarm_run_min=%d\n", mp, mcn, cm, sm, ce, cl
+      if (mc > 0) printf "heat\tpeak_phase=%s\tpeak_c=%d\twarm_min=%d\tskin_min=%d\twarm_episodes=%d\twarm_run_min=%d%s\n", mp, mcn, cm, sm, ce, cl, pq
     }' 2>/dev/null
 
   # ----- radio traffic -------------------------------------------------------

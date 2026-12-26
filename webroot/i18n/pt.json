@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "Atrasados por segundo",
   "lr_kd_worst_phase": "Fase mais irregular",
   "lr_kd_cpu_peak": "Pico de CPU",
+  "lr_kd_cpu_p95": "95% das leituras com tela ligada até",
   "lr_kd_surface": "Pico da carcaça",
   "lr_kd_warm": "Acima de 45 °C",
   "lr_kd_episodes": "Episódios de calor",

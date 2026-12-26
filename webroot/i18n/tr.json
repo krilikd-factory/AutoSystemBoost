@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "Saniyede geciken",
   "lr_kd_worst_phase": "En takılgan evre",
   "lr_kd_cpu_peak": "CPU zirvesi",
+  "lr_kd_cpu_p95": "Ekran açıkken ölçümlerin %95'i en çok",
   "lr_kd_surface": "Gövde zirvesi",
   "lr_kd_warm": "45 °C üstü",
   "lr_kd_episodes": "Isınma olayları",

@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "En retard par seconde",
   "lr_kd_worst_phase": "Phase la plus saccadée",
   "lr_kd_cpu_peak": "Pic CPU",
+  "lr_kd_cpu_p95": "95% des relevés écran allumé jusqu’à",
   "lr_kd_surface": "Pic de la coque",
   "lr_kd_warm": "Au-dessus de 45 °C",
   "lr_kd_episodes": "Épisodes de chaleur",

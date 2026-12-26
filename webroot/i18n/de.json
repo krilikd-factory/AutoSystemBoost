@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "Verspätete Frames pro Sekunde",
   "lr_kd_worst_phase": "Ruckligste Phase",
   "lr_kd_cpu_peak": "CPU-Spitze",
+  "lr_kd_cpu_p95": "95% der Werte bei Display an bis",
   "lr_kd_surface": "Gehäusespitze",
   "lr_kd_warm": "Über 45 °C",
   "lr_kd_episodes": "Wärmephasen",

@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "每秒掉帧",
   "lr_kd_worst_phase": "最卡的阶段",
   "lr_kd_cpu_peak": "CPU 峰值",
+  "lr_kd_cpu_p95": "亮屏读数的 95% 不超过",
   "lr_kd_surface": "机身峰值",
   "lr_kd_warm": "高于 45 °C",
   "lr_kd_episodes": "发热次数",

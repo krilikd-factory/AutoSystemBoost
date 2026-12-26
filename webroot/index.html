@@ -34413,7 +34413,8 @@ function logReportKpiDetail(id, d) {
     out.note = T('lr_kd_jank_n', 'Under 2% is smooth to the eye; spikes in one app point at that app, not at the phone.');
   } else if (id === 'heat') {
     const he = logReportHeatEvidence(S), h = S.heat || {}, th = S.thermal || {};
-    row('lr_kd_cpu_peak', 'CPU peak', (he.peak > 0 ? he.peak : +h.peak_c || 0) + ' °C');
+    row('lr_kd_cpu_peak', 'CPU peak', (he.peak > 0 ? he.peak : +h.peak_c || 0) + ' °C' + (h.sensor && h.sensor !== '-' ? ' · ' + h.sensor : ''));
+    if (+h.p95 > 0) row('lr_kd_cpu_p95', '95% of screen-on readings up to', h.p95 + ' °C');
     if (+th.surf > 0) row('lr_kd_surface', 'Surface peak', th.surf + ' °C');
     row('lr_kd_warm', 'Above 45 °C', logReportDur(he.wm || 0));
     if (+h.warm_episodes > 0) row('lr_kd_episodes', 'Warm episodes', h.warm_episodes);

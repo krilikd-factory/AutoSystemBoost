@@ -5419,6 +5419,7 @@
   "lr_kd_jps": "Late frames per second",
   "lr_kd_worst_phase": "Roughest phase",
   "lr_kd_cpu_peak": "CPU peak",
+  "lr_kd_cpu_p95": "95% of screen-on readings up to",
   "lr_kd_surface": "Surface peak",
   "lr_kd_warm": "Above 45 °C",
   "lr_kd_episodes": "Warm episodes",

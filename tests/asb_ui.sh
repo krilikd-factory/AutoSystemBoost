@@ -8524,6 +8524,9 @@ chk(wsH && wsH.owner === 'app', 'hook modules in SystemUI are not named as the s
   const g = logReportDiagnose(wakeSplit(c[0], c[1])).find(x => x.cause === 'lr_dx_smooth_wake');
   chk(g && g.owner === 'asb' && g.send, 'wake stutter beyond SystemUI lost its card: ' + c.join());
 });
+const heatRows = logReportKpiDetail('heat', parseLogReport(['meta\telapsed_min=600', 'thermal\tcpu=90\tsurf=38',
+  'heat\tpeak_phase=active\tpeak_c=90\twarm_min=5\tskin_min=0\twarm_episodes=1\twarm_run_min=5\tp95=48\tsensor=cpu-1-1-0'].join('\n'))).rows.map(r => r.join('|'));
+chk(heatRows.some(r => /90 °C · cpu-1-1-0/.test(r)) && heatRows.some(r => /48 °C/.test(r)), 'the heat sheet names neither the sensor nor the usual temperature: ' + JSON.stringify(heatRows));
 const capFairDay = parseLogReport('meta\telapsed_min=390\tprofile=battery\njank\tpct=6.6\tjps=3.35\tframes=1009444\njcap_main\tyes=5.6\tyes_f=188151\tyes_jps=2.90\tno=6.8\tno_f=821293\tno_jps=3.45\nvcap\tn=10\tprime_vendor=10\n');
 chk(logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_evidence') && !logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_bat'), 'measured at-cap evidence suppresses unsupported higher-ceiling advice');
 const thinDay = parseLogReport('meta\telapsed_min=180\tprofile=battery\nscr\ton_min=120\toff_min=60\ton_pctph=5\njank\tpct=6.0\tframes=1200\n');
@@ -24609,6 +24612,23 @@ FIRST="$(ASB_LK_DIGEST_PASS=1 run sh "$D" "$CAP")"
 [ "$(printf '%s\n' "$OUT" | head -n "$(printf '%s\n' "$FIRST" | wc -l)")" = "$FIRST" ] || fail "the second pass changed the first pass's lines"
 has() { printf '%s\n' "$OUT" | grep -Eq "$1" || fail "missing digest line: $1"; }
 has '^units	cap_mah=5000	cap_src=passport'
+# Two phones that draw the same with the screen on, one started full and one started low, with a
+# different battery: the percent differ, the power does not. A single hot reading makes the
+# peak, not the figure to compare models by, and the row names its thermal zone.
+for m in "5000 4400 full" "7500 3700 low"; do
+  set -- $m; FC="$T/asb_log_full_day_fair_$3"; mkdir -p "$FC"
+  i=0; while [ $i -le 120 ]; do
+    c=48; z=cpu-1-1-0; [ $i -eq 60 ] && { c=90; z=cpu-9; }
+    echo "$((B + i * 60))|d|MODERATE|smart|1|80|450|4000000|300|$c|38|33|38|0|0|0||0|0|0|-|$z|none"; i=$((i + 1)); done > "$FC/battery_trace.txt"
+  printf 'full_capacity\tok\tsysfs\tmah=%s\nbattery_voltage\tok\tvoltage_now\tmv=%s\nbattery_current\tok\tcurrent_now\tsign=discharge_positive\n' "$1" "$2" > "$FC/signal_passport.tsv"
+  printf 'active\t%s\t%s\t90\t%s\t90\t33\t400\t0\t0\t0\t10\t45\t0\t0\t0\n' "$B" "$((B + 7200))" "$((90 - 900 * 100 / $1))" > "$FC/phase_ledger.tsv"
+  run sh "$D" "$FC" > "$T/fair_$3"
+done
+fair() { sed -n "s/^kpi	id=screen_use	v=\([0-9.]*\)	.*	mw=\([0-9]*\)	.*/\\$2/p" "$T/fair_$1"; }
+[ "$(fair full 1)" = 9.0 ] && [ "$(fair low 1)" = 6.0 ] && [ "$(fair full 2)" = 1800 ] && [ "$(fair low 2)" = 1800 ] ||
+  fail "the same draw on two batteries: $(grep -h '^kpi	id=screen_use' "$T/fair_full" "$T/fair_low")"
+grep -q '^units	cap_mah=5000	cap_src=passport	mv=4000	' "$T/fair_full" || fail "the voltage is the first reading, not the average: $(grep '^units' "$T/fair_full")"
+grep -q '^heat	.*	p95=48	sensor=cpu-1-1-0$' "$T/fair_full" && grep -q '^thermal	cpu=90	' "$T/fair_full" || fail "one hot reading moved the usual temperature, or the peak was lost: $(grep '^heat\|^thermal' "$T/fair_full")"
 # L12: the awake share over the whole screen-off time, time-weighted (one 5 h idle phase, 10%).
 has '^offawk	awake=10	min=300$'
 has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	q=ok	why=-	'

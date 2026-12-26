@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "Пропусків за секунду",
   "lr_kd_worst_phase": "Найрваніша фаза",
   "lr_kd_cpu_peak": "Пік CPU",
+  "lr_kd_cpu_p95": "95% вимірів з екраном: до",
   "lr_kd_surface": "Пік корпусу",
   "lr_kd_warm": "Понад 45 °C",
   "lr_kd_episodes": "Епізодів нагрівання",

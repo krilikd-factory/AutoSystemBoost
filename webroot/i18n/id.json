@@ -5608,6 +5608,7 @@
   "lr_kd_jps": "Terlambat per detik",
   "lr_kd_worst_phase": "Fase paling tersendat",
   "lr_kd_cpu_peak": "Puncak CPU",
+  "lr_kd_cpu_p95": "95% bacaan saat layar menyala hingga",
   "lr_kd_surface": "Puncak bodi",
   "lr_kd_warm": "Di atas 45 °C",
   "lr_kd_episodes": "Episode panas",
