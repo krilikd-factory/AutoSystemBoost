@@ -27518,6 +27518,17 @@ function logReportAudioBase(d) {
   const v = (+scr.on_pctph * (+scr.on_min) - (au ? (+au.pctph || 0) * (+au.spk_min || 0) : 0)) / rest;
   return v > 0 ? v : 0;
 }
+/* ASB's own cost, read the same way by the advice, the causes and the tile. 'problem' is the
+ * runaway: an outright spin, or a wakeup that costs too much. 'above_norm' is an ordinary
+ * price per wakeup whose hourly total still sits above the range usual for this model - no
+ * fault, yet not "cheap" next to a figure the key-figures table marks. A capture without the
+ * wake count cannot explain its total that way and keeps the plain rule. */
+function logReportAsbCostState(cost, norm) {
+  const ms = +cost.cpu_msh || 0, wk = +cost.wakes_h || 0;
+  const per = wk > 0 ? ms / wk : null;
+  if (ms > 10000 || (ms > 2500 && (per === null || per > 8))) return 'problem';
+  return norm && per !== null && ms > +norm.hi ? 'above_norm' : 'ok';
+}
 function logReportTips(d, all) {
   const tips = [];
   const s = d.sections || {};
@@ -27814,10 +27825,14 @@ function logReportTips(d, all) {
        a runaway is the price of ONE wakeup: 3-4 ms across every field capture; past 8 ms is the
        "send the log" case, and an outright spin (10 s of CPU an hour) trips on its own. */
     const ms = logReportT('lr_ms', '{n} ms', { n: String(cost.cpu_msh) });
-    const _wk = +cost.wakes_h || 0;
-    const _msPerWake = _wk > 0 ? (+cost.cpu_msh || 0) / _wk : 99;
-    if ((+cost.cpu_msh || 0) <= 2500 || _msPerWake <= 8) tips.push({ ic: 'ok', key: 'lr_tip_cost_ok', vars: { ms: ms } });
-    else tips.push({ ic: 'info', key: 'lr_tip_cost_hi', vars: { ms: ms } });
+    const _wk = +cost.wakes_h || 0, _norm = (d.kpinorm || {}).asb_cost;
+    const _cst = logReportAsbCostState(cost, _norm);
+    if (_cst === 'problem') tips.push({ ic: 'info', key: 'lr_tip_cost_hi', vars: { ms: ms } });
+    /* Above the model's usual range at an ordinary price per wakeup: said plainly, with the
+       wake count that explains it. It is an observation, never a "send the log" action. */
+    else if (_cst === 'above_norm') tips.push({ ic: 'info', key: 'lr_tip_cost_norm', vars: { ms: ms, lo: String(_norm.lo), hi: String(_norm.hi),
+      per: ((+cost.cpu_msh || 0) / _wk).toFixed(1), wakes: String(Math.round(_wk)) } });
+    else tips.push({ ic: 'ok', key: 'lr_tip_cost_ok', vars: { ms: ms } });
   }
   /* fix248: a switch that was on and never ran is the first thing to fix - it is ASB's own
      fault; heavy mobile data comes next, with the app that moved the most. */
@@ -27888,7 +27903,7 @@ const LOG_REPORT_TIP_WEIGHTS = {
   lr_tip_lte_idle: 94, lr_tip_net_heavy: 74
 };/* test49: findings acted on by hand (an app's setting, AOD, a sync), shown under the setting changes. */
 function logReportManualTips(d) {
-  const quiet = { lr_tip_ok: 1, lr_tip_wait: 1, lr_tip_cost_ok: 1, lr_tip_heat_scattered: 1, lr_tip_jank_ok: 1, lr_tip_heat_calm: 1, lr_tip_smart_help: 1, lr_tip_smart_help_manual: 1, lr_tip_prof_save: 1, lr_tip_hz_high: 1 };
+  const quiet = { lr_tip_ok: 1, lr_tip_wait: 1, lr_tip_cost_ok: 1, lr_tip_cost_norm: 1, lr_tip_heat_scattered: 1, lr_tip_jank_ok: 1, lr_tip_heat_calm: 1, lr_tip_smart_help: 1, lr_tip_smart_help_manual: 1, lr_tip_prof_save: 1, lr_tip_hz_high: 1 };
   if (!d || !d.ok) return [];
   return logReportTips(d, true).filter(function (t) { return t && !t.op && !quiet[t.key] && (t.ic === 'warn' || t.ic === 'info'); });
 }
@@ -33247,6 +33262,7 @@ function logReportTipText(tip) {
     lr_tip_heat_calm: 'No sustained heat or throttling detected; peak CPU temperature was {cpu}°C.',
     lr_tip_cost_ok: 'ASB itself is cheap: {ms} of CPU per hour.',
     lr_tip_cost_hi: 'ASB used {ms} of CPU per hour - more than usual; worth sending this log to the developer.',
+    lr_tip_cost_norm: 'ASB used {ms} of CPU per hour, above the usual {lo}\u2013{hi} ms for this model. One wakeup cost {per} ms, within its budget; the total comes from {wakes} wakeups an hour.',
     lr_tip_smart_help: "Smart's measured comparisons favored extra headroom for {n} apps, and it is kept only for them; this is not a guarantee for every workload.",
     lr_tip_smart_help_manual: 'Recorded Smart comparisons favored extra headroom for {n} apps. This capture used a manual profile, so those records do not show Smart actively controlling it.',
     lr_tip_smart_nohelp: "Smart's comparisons did not favor extra headroom for {n} apps, so their previous ceilings were kept. This does not identify another cause of their late frames.",
@@ -33463,6 +33479,7 @@ function logReportDxT(key, vars) {
     lr_dx_fix_asbdiag: "Run asbdiag in the Logs menu and send it to the developer together with this report.",
     lr_dx_asb_cost: "ASB used {ms} ms of CPU per hour ({per} ms per wakeup) - more than its usual budget.",
     lr_dx_asb_ok: "ASB itself costs little: {ms} ms of CPU per hour, {per} ms per wakeup.",
+    lr_dx_asb_norm: "The ASB regulator used {ms} ms of CPU per hour, above the usual {lo}\u2013{hi} ms for this model. One wakeup cost {per} ms, within its budget; the total comes from {wakes} wakeups an hour.",
     lr_dx_sysui_inj: "SystemUI restarted {n} times; the stack for {m} recorded restarts points to code injected by {pkg}. Stack attribution is a lead, not proof of the sole cause.",
     lr_dx_fix_inj: "Update or disable {pkg} - every restart rebuilds the status bar, drops frames and costs battery.",
     lr_dx_crashes: "{n} native crashes during the capture, none in ASB code.",
@@ -33768,9 +33785,12 @@ function logReportDiagnose(d) {
     const ms = +cost.cpu_msh || 0, wk = +cost.wakes_h || 0;
     const per = wk > 0 ? ms / wk : null;
     const cv = { ms: String(ms), per: per === null ? '—' : per.toFixed(1) };
-    const ait = (ms > 10000 || (ms > 2500 && (per === null || per > 8)))
+    const norm = (d.kpinorm || {}).asb_cost, cst = logReportAsbCostState(cost, norm);
+    const ait = cst === 'problem'
       ? item('asb', 'problem', 'lr_dx_asb_cost', cv, 'asb', 'lr_dx_fix_send', {}, true)
-      : item('asb', 'good', 'lr_dx_asb_ok', cv);
+      : cst === 'above_norm'
+        ? item('asb', 'normal', 'lr_dx_asb_norm', Object.assign({ lo: String(norm.lo), hi: String(norm.hi), wakes: String(Math.round(wk)) }, cv))
+        : item('asb', 'good', 'lr_dx_asb_ok', cv);
     /* fix248: the absolute figure next to the per-wakeup one - a day 92 % on screen ticks
        often, and "4977 ms an hour" alone reads like a lot. It is a share of one core's time. */
     if (ms > 0) {
@@ -34467,9 +34487,9 @@ function logReportDashboard(d) {
   if (radio && (+radio.mib || 0) > 0) logReportKpi(g, T('lr_kpi_data', 'Mobile data'), logReportMiB(radio.mib).replace(/ .*/, ''), logReportMiB(radio.mib).replace(/^[^ ]* /, ' '),
     sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null, 'data');
   if (cost && (+cost.cpu_msh || 0) > 0) {
-    const pw = (+cost.wakes_h || 0) > 0 ? (+cost.cpu_msh) / (+cost.wakes_h) : 99;
     logReportKpi(g, T('lr_kpi_asb', 'ASB regulator'), String(cost.cpu_msh), ' ' + T('unit_ms', 'ms') + '/' + T('unit_h', 'h'),
-      logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }), ((+cost.cpu_msh) <= 2500 || pw <= 8) ? 'good' : 'mid', null, 'asb');
+      logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }),
+      logReportAsbCostState(cost, (d.kpinorm || {}).asb_cost) === 'ok' ? 'good' : 'mid', null, 'asb');
   }
   const mw = S.mwake || null;
   if (mw && (+mw.per_night || 0) > 0) logReportKpi(g, T('lr_kpi_wake', 'Night wake-ups'), String(mw.per_night), T('lr_kpi_wake_u', ' /night'),

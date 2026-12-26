@@ -4657,7 +4657,8 @@ grep -qF 'fix211: the drain carry and reset inside the block above' "$G" || fail
 #    owner to mail the developer. The tip now judges the per-wake price: cheap at or
 #    under 8 ms a wake, high only above that, with the absolute figure kept for a
 #    capture that has no wake count.
-grep -qF '_msPerWake' "$H" || fail "the asbcost tip does not judge the per-wake price"
+grep -qF "if (ms > 10000 || (ms > 2500 && (per === null || per > 8))) return 'problem';" "$H" || fail "the asbcost rule does not judge the per-wake price"
+grep -qF 'const _cst = logReportAsbCostState(cost, _norm);' "$H" || fail "the asbcost tip does not use the per-wake rule"
 grep -qF 'a busy day at 3 ms a tick reads cheap' "$U" || fail "the per-wake cost tip is not exercised"
 # 4) Noise gates from the same captures: a 5.2 %/h screen-off figure off 11 minutes and
 #    an AOD verdict off 1 of 4 checks read red. The screen-off warn now needs 30+

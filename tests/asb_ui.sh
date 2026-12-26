@@ -7337,7 +7337,7 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -7566,6 +7566,38 @@ const dc2 = dcost({ cpu_msh: '9000', writes_h: '52', wakes_h: '300' });
 chk(dc2.indexOf('lr_tip_cost_hi') >= 0, 'a 30 ms tick is the runaway: ' + dc2.join(','));
 const dc3 = dcost({ cpu_msh: '12000', writes_h: '52' });
 chk(dc3.indexOf('lr_tip_cost_hi') >= 0, 'a spin without wake data still trips on the absolute figure: ' + dc3.join(','));
+/* Above the range usual for the model at an ordinary price per wakeup the report says
+   neither "cheap" nor "send the log": one neutral line with the wake count, the causes read
+   "normal" and the tile is amber, like the marked row of the key figures. */
+const dcostN = function (cost, norm) {
+  const dc = JSON.parse(JSON.stringify(d));
+  dc.sections = { asbcost: cost, scr: { on_pctph: '9.0', off_pctph: '0.5', on_min: '300', off_min: '60' } };
+  dc.cfg = {}; dc.wl = []; dc.wlive = []; dc.wla = []; dc.wlt = []; dc.kwk = []; dc.profs = []; dc.hist = []; dc.phases = []; dc.kpis = [];
+  dc.kpinorm = norm ? { asb_cost: norm } : {};
+  return dc;
+};
+const usualCost = { lo: '1000', hi: '2500', n: '20' }, busyCost = { cpu_msh: '5000', writes_h: '50', wakes_h: '1200', wakes_on: '1190', wakes_off: '40', noalarm: '1' };
+const cn1 = logReportTips(dcostN(busyCost, usualCost), true), cn1t = cn1.find(function (t) { return t.key === 'lr_tip_cost_norm'; });
+chk(cn1t && cn1t.ic === 'info' && !cn1.some(function (t) { return t.key === 'lr_tip_cost_ok' || t.key === 'lr_tip_cost_hi'; }),
+  'a cost above the model norm is neither cheap nor a runaway: ' + cn1.map(function (t) { return t.key; }).join(','));
+chk(cn1t && cn1t.vars.lo === '1000' && cn1t.vars.hi === '2500' && cn1t.vars.per === '4.2' && cn1t.vars.wakes === '1200' &&
+  !/\{[a-z]+\}/.test(logReportTipText(cn1t)), 'the above-norm line carries the range, the price of one wakeup and the wake count: ' + (cn1t && logReportTipText(cn1t)));
+const cn1a = logReportAnalyze(dcostN(busyCost, usualCost));
+chk(cn1a.actions.every(function (t) { return t.key !== 'lr_tip_cost_norm'; }) && logReportManualTips(dcostN(busyCost, usualCost)).every(function (t) { return t.key !== 'lr_tip_cost_norm'; }) &&
+  cn1a.verdicts.find(function (v) { return v.domain === 'asb'; }).state === 'normal', 'the above-norm line is an observation, never an action');
+const cn1x = logReportDiagnose(dcostN(busyCost, usualCost)).find(function (x) { return x.area === 'asb'; });
+chk(cn1x && cn1x.state === 'normal' && cn1x.cause === 'lr_dx_asb_norm' && !cn1x.send && !cn1x.fix && cn1x.also[0].key === 'lr_dx_asb_core' &&
+  !/\{[a-z]+\}/.test(logReportDxT(cn1x.cause, cn1x.cv)), 'the causes read normal with the same explanation: ' + JSON.stringify(cn1x));
+const cn2 = logReportTips(dcostN(busyCost, null), true).map(function (t) { return t.key; });
+chk(cn2.indexOf('lr_tip_cost_ok') >= 0 && cn2.indexOf('lr_tip_cost_norm') < 0 &&
+  logReportDiagnose(dcostN(busyCost, null)).find(function (x) { return x.area === 'asb'; }).cause === 'lr_dx_asb_ok',
+  'without a model norm the per-wakeup rule alone decides: ' + cn2.join(','));
+const cn3 = logReportTips(dcostN({ cpu_msh: '2000', writes_h: '50', wakes_h: '500' }, usualCost), true).map(function (t) { return t.key; });
+chk(cn3.indexOf('lr_tip_cost_ok') >= 0 && cn3.indexOf('lr_tip_cost_norm') < 0, 'a cost inside the model norm stays cheap: ' + cn3.join(','));
+const cn4 = logReportTips(dcostN({ cpu_msh: '9000', writes_h: '50', wakes_h: '300' }, usualCost), true).map(function (t) { return t.key; });
+chk(cn4.indexOf('lr_tip_cost_hi') >= 0 && cn4.indexOf('lr_tip_cost_norm') < 0 &&
+  logReportDiagnose(dcostN({ cpu_msh: '9000', writes_h: '50', wakes_h: '300' }, usualCost)).find(function (x) { return x.area === 'asb'; }).cause === 'lr_dx_asb_cost',
+  'the runaway keeps its own wording above the norm: ' + cn4.join(','));
 /* fix213 (audit 8.3/К9): the heat advice. A long hot stretch advises (and names the
    thermal switch when the protection is on Stock); a cool day without a single throttle
    says so; a day WITH throttles never claims calm; a short warm spell stays quiet. */
@@ -8573,6 +8605,13 @@ chk(dashTiles(['scr\ton_pctph=9.0\toff_pctph=0.6\ton_min=120\toff_min=360', 'dra
   'the share comes from the phase ledger when the coverage row is missing');
 chk(dashTiles(['drain\tpctph=4.0\thours=6\ttotal_drop=24']).by.drain._kpiState === 'mid' &&
   dashTiles(['drain\tpctph=6.0\thours=6\ttotal_drop=36']).by.drain._kpiState === 'bad', 'a capture without a screen split keeps the fixed band');
+const costTile = function (dc) {
+  const sec = logReportDashboard(dc);
+  const grid = (function find(e) { if (e._kpiTiles) return e; for (const c of e.children) { const h = find(c); if (h) return h; } return null; })(sec);
+  return grid._kpiTiles.find(function (t) { return t._kpiId === 'asb'; })._kpiState;
+};
+chk(costTile(dcostN(busyCost, usualCost)) === 'mid', 'the tile of a governor cost above the model norm is amber');
+chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same cost keeps a green tile');
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
 function toast(msg, kind) { exportToasts.push({msg:msg, kind:kind}); }
 globalThis.MD = '/md';
@@ -8642,7 +8681,7 @@ KEYS = ['lr_menu','lr_refresh','lr_loading','lr_none_title','lr_none_body','lr_f
         'lr_sm_helped','lr_sm_nothelped','lr_sm_fresh','lr_sec_asb','lr_cost_cpu',
         'lr_cost_writes','lr_cost_wakes','lr_ms_h','lr_charge_types','lr_audio_spk',
         'lr_tip_wl_enable','lr_tip_night_modem','lr_tip_jank_bad','lr_tip_jank_ok',
-        'lr_tip_audio','lr_tip_cost_ok','lr_tip_cost_hi','lr_tip_smart_help','lr_tip_ltpo',
+        'lr_tip_audio','lr_tip_cost_ok','lr_tip_cost_hi','lr_tip_cost_norm','lr_tip_smart_help','lr_tip_ltpo',
         'lr_sec_profiles','lr_th_profile','lr_th_time','lr_th_onscreen','lr_th_idle',
         'lr_prof_note','lr_charging','lr_chg_fmt','lr_aod','lr_aod_fmt','lr_ltpo',
         'lr_ltpo_fmt','lr_wlive_fmt','lr_tip_awake_who',
@@ -8696,7 +8735,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_saved': ['{when}', '{profile}'], 'lr_jank_all': ['{frames}'], 'lr_ms_h': ['{n}'],
       'lr_tip_wl_enable': ['{app}', '{dur}', '{set}'], 'lr_tip_night_modem': ['{pct}', '{set}'],
       'lr_tip_jank_bad': ['{pct}'], 'lr_tip_jank_ok': ['{pct}'], 'lr_tip_audio': ['{pct}'],
-      'lr_tip_cost_ok': ['{ms}'], 'lr_tip_cost_hi': ['{ms}'], 'lr_tip_smart_help': ['{n}'],
+      'lr_tip_cost_ok': ['{ms}'], 'lr_tip_cost_hi': ['{ms}'], 'lr_tip_cost_norm': ['{ms}', '{lo}', '{hi}', '{per}', '{wakes}'], 'lr_tip_smart_help': ['{n}'],
       'lr_tip_ltpo': ['{set}'], 'lr_chg_fmt': ['{min}', '{gain}', '{sess}'],
       'lr_aod_fmt': ['{lit}', '{of}'], 'lr_ltpo_fmt': ['{n}', '{min}'],
       'lr_wlive_fmt': ['{pct}', '{dur}'], 'lr_tip_awake_who': ['{awake}', '{dur}', '{who}'],
@@ -8747,7 +8786,7 @@ KEYS += ['lr_sec_dx','lr_dx_fix_label','lr_dx_send','lr_dx_send_btn','lr_dx_area
          'lr_dx_fix_hooks','lr_dx_fix_sysui','lr_dx_smooth_app','lr_dx_fix_smooth_app','lr_dx_smooth_ok','lr_dx_smooth_unknown',
          'lr_dx_smooth_cap','lr_dx_smooth_cap_bat','lr_dx_fix_cap_bat','lr_dx_smooth_wake','lr_dx_smooth_wake_external','lr_dx_also_cap_ok','lr_dx_also_bhold','lr_dx_also_vendor',
          'lr_dx_heat_long','lr_dx_fix_heat','lr_dx_fix_heat_set','lr_dx_heat_some','lr_dx_heat_ok','lr_dx_also_clamps','lr_dx_asb_crash',
-         'lr_dx_fix_asbdiag','lr_dx_asb_cost','lr_dx_asb_ok','lr_dx_sysui_inj','lr_dx_fix_inj','lr_dx_crashes','lr_dx_fix_crashes',
+         'lr_dx_fix_asbdiag','lr_dx_asb_cost','lr_dx_asb_ok','lr_dx_asb_norm','lr_dx_sysui_inj','lr_dx_fix_inj','lr_dx_crashes','lr_dx_fix_crashes',
          'lr_dx_gauge','lr_dx_short']
 PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], 'lr_dx_idle_sync':['{pct}','{awake}','{app}','{what}','{hpct}'],
       'lr_dx_idle_aod':['{pct}','{awake}','{lit}','{of}'], 'lr_dx_idle_worker':['{pct}','{awake}','{app}','{name}','{hpct}'],
@@ -8760,7 +8799,7 @@ PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], '
       'lr_dx_smooth_cap':['{cl}','{yes}','{no}'], 'lr_dx_smooth_cap_bat':['{cl}','{yes}','{no}','{prof}'], 'lr_dx_smooth_wake':['{pct}','{ord}'],
       'lr_dx_smooth_wake_external':['{pct}','{ord}','{n}','{of}'], 'lr_dx_also_cap_ok':['{yes}','{no}'], 'lr_dx_also_bhold':['{k}','{r}','{t}'], 'lr_dx_also_vendor':['{n}','{of}'], 'lr_dx_heat_long':['{min}','{phase}','{cpu}'],
       'lr_dx_fix_heat_set':['{set}'], 'lr_dx_heat_some':['{min}','{cpu}'], 'lr_dx_heat_ok':['{cpu}'], 'lr_dx_also_clamps':['{n}'],
-      'lr_dx_asb_crash':['{n}'], 'lr_dx_asb_cost':['{ms}','{per}'], 'lr_dx_asb_ok':['{ms}','{per}'], 'lr_dx_sysui_inj':['{n}','{m}','{pkg}'],
+      'lr_dx_asb_crash':['{n}'], 'lr_dx_asb_cost':['{ms}','{per}'], 'lr_dx_asb_ok':['{ms}','{per}'], 'lr_dx_asb_norm':['{ms}','{lo}','{hi}','{per}','{wakes}'], 'lr_dx_sysui_inj':['{n}','{m}','{pkg}'],
       'lr_dx_fix_inj':['{pkg}'], 'lr_dx_crashes':['{n}'], 'lr_dx_gauge':['{x}'], 'lr_dx_short':['{min}']})
 KEYS += ['lr_sec_brief','lr_brief_drain','lr_brief_drain_short','lr_brief_split','lr_brief_idle_bad','lr_brief_idle_ok',
          'lr_brief_cause','lr_brief_cause_radio','lr_brief_cause_none','lr_brief_night_hot','lr_brief_smooth_ok',
