@@ -352,7 +352,9 @@ _tick_on() {
       done
     fi
   fi
-  _on_cur="$(_ledger_bg_on)"
+  # The sample keeps the top-app count next to the background count: a burst of an app's own
+  # child processes right after the user opened it is not a background loop.
+  _on_cur="$(_ledger_cols | awk '{ b = $3 - $4; if (b < 0) b = 0; print $1, b, $4 }')"
   [ -n "$_on_cur" ] || return 0
   _on_pt="$(sed -n '1s/^t //p' "$PREVON" 2>/dev/null)"
   sed '1d' "$PREVON" > "$PREVON.old" 2>/dev/null || rm -f "$PREVON.old" 2>/dev/null
@@ -362,8 +364,16 @@ _tick_on() {
   _on_dt=$(( _on_now - _on_pt ))
   { [ "$_on_dt" -gt 0 ] && [ "$_on_dt" -le 1800 ]; } || { rm -f "$PREVON.old"; return 0; }
   _on_c="$(printf '%s\n' "$_on_cur" | awk -v pf="$PREVON.old" -v dt="$_on_dt" -v min="$MIN" '
-    BEGIN { while ((getline l < pf) > 0) { n = split(l, f, " "); if (n == 2) pv[f[1]] = f[2] + 0 } }
-    NF == 2 && ($1 in pv) { d = $2 - pv[$1]; if (d >= min && int(d * 300 / dt) >= min) print $1, d, $2 }')"
+    BEGIN {
+      # A two-column sample left in tmpfs by an older build has no top-app count: -1 = not known.
+      while ((getline l < pf) > 0) { n = split(l, f, " "); if (n >= 2) { pv[f[1]] = f[2] + 0; pt[f[1]] = (n >= 3) ? f[3] + 0 : -1 } }
+    }
+    NF >= 2 && ($1 in pv) {
+      # Opened by the user in this window: the starts belong to that session. A top-app count
+      # that went down (counters restarted) proves nothing and does not excuse the app.
+      if (NF >= 3 && pt[$1] >= 0 && $3 + 0 > pt[$1]) next
+      d = $2 - pv[$1]; if (d >= min && int(d * 300 / dt) >= min) print $1, d, $2
+    }')"
   rm -f "$PREVON.old" 2>/dev/null
   [ -n "$_on_c" ] || return 0
   [ -f "$MODDIR/runtime/asb_procstate.sh" ] && . "$MODDIR/runtime/asb_procstate.sh" 2>/dev/null

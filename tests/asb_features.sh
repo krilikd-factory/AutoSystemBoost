@@ -16108,6 +16108,7 @@ t_zygisk_guard_screen_on_runtime() (
 # are never opened. (1) A user app whose BACKGROUND process starts (screen-on starts minus
 # top-app starts) grow by 6+ in 5 minutes while nothing of it is visible is restricted for 30
 # minutes - lifted early when the app comes into use, never by the screen-on/off edges.
+# Starts in a window in which the user opened the app are its own child processes, not a loop.
 # (2) Start counts are kept across boots; after 3 days an app with 30+ background starts, no
 # top-app start and Android calling it idle is suggested; one tap restricts it until the user
 # opens it, releases it or switches the guard off, and the background starts per day before and
@@ -16119,9 +16120,9 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL zygisk guard screen-on: $*" >&2; exit 1; }
 mkdir -p "$T/bin" "$T/d" "$T/run" "$T/tmp" "$T/mod/runtime"
 cp "$ROOT/runtime/asb_procstate.sh" "$T/mod/runtime/"
-printf 'com.spin.app\ncom.seen.app\ncom.open.app\ncom.ghost.app\ncom.busy.app\ncom.whatsapp\ncom.own.app\n' > "$T/users"
+printf 'com.spin.app\ncom.seen.app\ncom.open.app\ncom.ghost.app\ncom.busy.app\ncom.whatsapp\ncom.own.app\ncom.kid.app\n' > "$T/users"
 : > "$T/ops"; : > "$T/wl"; echo boot-1 > "$T/bootid"
-printf '  #1: fg     TOP  LCM 2001:com.seen.app/u0a301 act:activities\n  #5: cch+5 CEM ---- 2002:com.spin.app/u0a302\n  #6: cch+5 CEM ---- 2003:com.whatsapp/u0a303\n' > "$T/lru"
+printf '  #1: fg     TOP  LCM 2001:com.seen.app/u0a301 act:activities\n  #5: cch+5 CEM ---- 2002:com.spin.app/u0a302\n  #6: cch+5 CEM ---- 2003:com.whatsapp/u0a303\n  #7: cch+5 CEM ---- 2004:com.kid.app/u0a304\n' > "$T/lru"
 printf 'com.ghost.app true\ncom.busy.app false\ncom.whatsapp true\ncom.own.app true\n' > "$T/idle"
 cat > "$T/bin/pm" <<'X'
 #!/bin/sh
@@ -16151,17 +16152,19 @@ chmod +x "$T/bin/"*
 sleep 3600 & _gov=$!; echo "$_gov" > "$T/govpid"
 trap 'kill $_gov 2>/dev/null; rm -rf "$T"' EXIT
 led() { printf 'L\tcom.spin.app\t0\t%s\t0\t0\nL\tcom.seen.app\t0\t%s\t0\t0\nL\tcom.open.app\t0\t%s\t%s\t0\nL\tcom.whatsapp\t0\t%s\t0\t0\nL\tcom.ghost.app\t%s\t%s\t0\t0\nL\tcom.busy.app\t%s\t%s\t0\t0\nL\tcom.own.app\t0\t%s\t0\t0\n' "$@" > "$T/run/state.arm64-v8a.tsv"; }
+# com.kid.app lives in a second ledger file: screen-on starts, top-app starts.
+kid() { printf 'L\tcom.kid.app\t0\t%s\t%s\t0\n' "$1" "$2" > "$T/run/state.armeabi-v7a.tsv"; }
 run() { PATH="$T/bin:$PATH" ZG_T="$T" MODDIR="$T/mod" ASB_ZG_DIR="$T/d" ASB_ZYGISK_RUN_DIR="$T/run" ASB_ZG_TMP="$T/tmp" ASB_ZG_STATE="$T/state" ASB_ZG_GOVPID="$T/govpid" ASB_ZG_BOOTID="$T/bootid" ASB_ZG_GHOST_EVERY_S=0 sh "$S" "$@"; }
 mode() { awk -F'|' -v p="$1" '$1 == p && $2 == "RUN_ANY_IN_BACKGROUND" { print $3 }' "$T/ops"; }
 age() { sed -i "1s/^t .*/t $(( $(date +%s) - $2 ))/" "$T/tmp/zygisk_guard.$1"; }
 [ "$(run ghost-restrict com.ghost.app)" = result=disabled ] || fail "a ghost was restricted with the guard off"
 run enable loops >/dev/null
 echo screen=1 > "$T/state"
-led 2 2 2 2 2 1 1 1 1 2; run tick
+led 2 2 2 2 2 1 1 1 1 2; kid 2 1; run tick
 [ -s "$T/tmp/zygisk_guard.prev_on" ] || fail "no screen-on sample"
 printf 'com.spin.app|1|0|0|loop_on|0|0\ncom.own.app|1|0|0|loop_on|0|0\n' > "$T/d/zygisk_guard_pending"
 run approve com.spin.app >/dev/null; run approve com.own.app >/dev/null
-led 10 10 12 12 9 1 1 1 1 9; age prev_on 300; run tick
+led 10 10 12 12 9 1 1 1 1 9; kid 11 2; age prev_on 300; run tick
 [ "$(mode com.spin.app)" = ignore ] || fail "a background restart loop with the screen on was not restricted"
 grep -Eq '^com.spin.app\|default\|default\|[0-9]+\|8\|loop_on\|10\|[0-9]+$' "$T/d/zygisk_guard_active" || fail "screen-on loop record: $(cat "$T/d/zygisk_guard_active")"
 until_s="$(grep '^com.spin.app|' "$T/d/zygisk_guard_active" | cut -d'|' -f8)"; [ $(( until_s - $(date +%s) )) -ge 1700 ] || fail "hold shorter than 30 min"
@@ -16169,6 +16172,16 @@ until_s="$(grep '^com.spin.app|' "$T/d/zygisk_guard_active" | cut -d'|' -f8)"; [
 [ "$(mode com.open.app)" = ignore ] && fail "an app the user keeps opening was restricted (top starts are not background)"
 grep -q '|com.whatsapp|7|protected|$' "$T/d/zygisk_guard_log" || fail "protected app not logged: $(cat "$T/d/zygisk_guard_log")"
 [ "$(mode com.own.app)" = ignore ] || fail "a looping unprotected app was skipped"
+# com.kid.app was opened once in that window and started 8 processes of its own behind it.
+grep -q '^com.kid.app|' "$T/d/zygisk_guard_pending" 2>/dev/null && fail "the child processes of an app the user just opened were counted as a background loop: $(cat "$T/d/zygisk_guard_pending")"
+grep -q '|com.kid.app|' "$T/d/zygisk_guard_log" && fail "an app the user just opened was logged as a loop candidate: $(grep kid "$T/d/zygisk_guard_log")"
+grep -q '^com.kid.app 9 2$' "$T/tmp/zygisk_guard.prev_on" || fail "the screen-on sample does not keep the top-app count: $(cat "$T/tmp/zygisk_guard.prev_on")"
+# A sample an older build left behind has no top-app count; the same 8 starts with no new
+# opening are a loop, and are found from that sample too.
+awk 'NR == 1 { print; next } { print $1, $2 }' "$T/tmp/zygisk_guard.prev_on" > "$T/po" && mv "$T/po" "$T/tmp/zygisk_guard.prev_on"
+kid 19 2; age prev_on 300; run tick
+grep -Eq '^com.kid.app\|1\|[0-9]+\|8\|loop_on\|17\|[0-9]+$' "$T/d/zygisk_guard_pending" || fail "a loop with no new opening was missed after a two-column sample: $(cat "$T/d/zygisk_guard_pending" 2>/dev/null)"
+grep -q '^com.kid.app 17 2$' "$T/tmp/zygisk_guard.prev_on" || fail "the two-column sample was not replaced: $(cat "$T/tmp/zygisk_guard.prev_on")"
 run status | grep -Ex 'active\|com.spin.app\|[0-9]+\|8\|loop_on\|0\|[0-9]+' >/dev/null || fail "status row: $(run status | grep '^active')"
 led 13 10 12 12 12 1 1 1 1 9; age prev_on 4000; run tick
 [ "$(grep -c '|limited|loop_on$' "$T/d/zygisk_guard_log")" = 2 ] || fail "a stale screen-on sample acted"
