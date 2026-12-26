@@ -5,13 +5,13 @@ usage: python3 build_brand.py            (run from this directory)
 
 Writes factory_banner.svg (organization page) and profile_hero.svg (personal page), both with
 the five projects in the order of projects.py (the layers of the phone, bottom to top), and
-the linked cells of both in links/ (factory5_*.svg, hero6_*.svg; the markup is printed).
+the linked cells of both in links/ (factory6_*.svg, hero6_*.svg; the markup is printed).
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
 icon_kernel.png, icon_krisufs.png, icon_krizygisk.png and icon_krintegrity.png (the marks, see
-build_marks.py and build_icons.py) and seal.svg (the KRILIKD FACTORY seal, the same drawing as the avatar; on
-these two pages its ring names the five layers).
-The seal and the headline use Inter Display and JetBrains Mono, embedded as small WOFF2
+build_marks.py and build_icons.py) and seal.svg (the KRILIKD FACTORY seal, see
+build_seal.py, the same drawing as the avatar).
+The headline uses Inter Display and JetBrains Mono, embedded as small WOFF2
 subsets, so the text looks the same on every device. Needs Pillow and fontTools (+ brotli).
 """
 import base64
@@ -50,8 +50,6 @@ INTER = "/usr/share/fonts/opentype/inter/"
 JBM = "/usr/share/fonts/truetype/jetbrains-mono/"
 DISPLAY = "KFD, 'Inter Display', " + FONT
 MONO_K = "KFM, " + MONO
-RING3 = "KERNEL ✦ ZYGISK ✦ ASB ✦ " * 5          # the ring of seal.svg, the avatar
-RING = (EYEBROW + " ✶ ") * 3                  # the same ring naming the five layers
 
 
 def font_face(path, family, weight, text):
@@ -77,32 +75,20 @@ def text_width(path, text, size, spacing=0.0):
 
 
 def seal(cx, cy, r):
-    """seal.svg drawn as a circle of radius r at (cx, cy): ids prefixed, the square backdrop
-    cut to a disc, its fonts mapped to the embedded subsets, ✦ (missing in JetBrains Mono) as ✶."""
+    """seal.svg (build_seal.py) as a circle of radius r at (cx, cy): ids prefixed, the square backdrop left out.
+    Its words are outlines, so it brings no fonts."""
     with open("seal.svg", encoding="utf-8") as fh:
         src = fh.read()
     body = src[src.index("<defs>"):src.rindex("</svg>")]
     body = re.sub(r'id="([^"]+)"', r'id="av-\1"', body)
     body = re.sub(r"url\(#([^)]+)\)", r"url(#av-\1)", body)
-    body = re.sub(r'href="#([^"]+)"', r'href="#av-\1"', body).replace("xlink:href", "href")
-    body = body.replace('<rect width="1024" height="1024" fill="url(#av-bg)"/>',
-                        '<circle cx="512" cy="512" r="508" fill="url(#av-bg)"/>')
-    assert RING3 in body
-    body = body.replace(RING3, RING)
-    ring_text = '<text font-family="JetBrains Mono" font-weight="700" font-size="25"'      # keep the last space, where the ring closes
-    assert ring_text in body
-    body = body.replace(ring_text, ring_text.replace("<text", '<text xml:space="preserve"'))
-    body = body.replace('font-family="Inter Display"', f'font-family="{DISPLAY}"')
-    body = body.replace('font-family="JetBrains Mono"', f'font-family="{MONO_K}"').replace("✦", "✶")
-    assert 'r="508" fill="url(#av-bg)"' in body
-    s = r / 508
+    body = re.sub(r'href="#([^"]+)"', r'href="#av-\1"', body)
+    square = '<rect width="1024" height="1024" fill="url(#av-bg)"/>'
+    assert square in body
+    body = body.replace(square, "")
+    s = r / 504                                           # the outer edge of the gold rim
     box = f"{cx - r:g} {cy - r:g} {cx + r:g} {cy + r:g}"  # lets slicer.py drop it from cells it misses
     return f'<!--seal {box}--><g transform="translate({cx - 512 * s:.2f} {cy - 512 * s:.2f}) scale({s:.4f})">{body}</g><!--/seal-->'
-
-
-SEAL_FACES = "/*seal*/" + (font_face(INTER + "InterDisplay-Black.otf", "KFD", 900, "KRILIKD")
-              + font_face(INTER + "InterDisplay-ExtraBold.otf", "KFD", 800, "FACTORY")
-              + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + "KF")) + "/*/seal*/"
 
 COMMON_DEFS = """
     <filter id="glow" x="-300%" y="-300%" width="700%" height="700%">
@@ -181,7 +167,7 @@ def factory_banner():
     faces = (font_face(INTER + "InterDisplay-Black.otf", "KFD", 900, "KRILIKD")
              + font_face(INTER + "InterDisplay-ExtraBold.otf", "KFD", 800, "FACTORY" + names)
              + font_face(INTER + "InterDisplay-Medium.otf", "KFD", 500, tag_en + tag_ru + lines)
-             + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + eyebrow + "KF" + foot))
+             + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, eyebrow + foot))
     hx = 488
     pill_x = hx + text_width(INTER + "InterDisplay-Black.otf", "KRILIKD", 94, 3) + 40
     pill_w = text_width(INTER + "InterDisplay-ExtraBold.otf", "FACTORY", 30, 11) + 34
@@ -218,7 +204,10 @@ def factory_banner():
       <stop offset="0" stop-color="#0e2c23"/>
       <stop offset=".4" stop-color="#061b15"/>
       <stop offset="1" stop-color="#010302"/>
-    </radialGradient>{COMMON_DEFS}
+    </radialGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0fffa"/><stop offset=".4" stop-color="#86f7d5"/><stop offset=".65" stop-color="#3ee6b0"/><stop offset="1" stop-color="#0f9e73"/>
+    </linearGradient>{COMMON_DEFS}
     <filter id="glow3" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <clipPath id="frame"><rect width="{W}" height="{H}" rx="26"/></clipPath>
     <style>{faces}{COMMON_CSS}
@@ -260,7 +249,7 @@ def factory_banner():
   <!-- text: KRILIKD and the FACTORY pill, as on the seal -->
   <g class="fade"><text class="m" x="{hx + 6}" y="92" font-size="15" font-weight="700" fill="#7ff6d2" fill-opacity=".85" letter-spacing="5">{eyebrow}</text></g>
   <g class="fade d1">
-    <text class="f" x="{hx}" y="178" font-size="94" font-weight="900" fill="url(#av-txt)" letter-spacing="3" filter="url(#glow3)">KRILIKD</text>
+    <text class="f" x="{hx}" y="178" font-size="94" font-weight="900" fill="url(#head)" letter-spacing="3" filter="url(#glow3)">KRILIKD</text>
     <g transform="translate({pill_x:.1f} 145)">
       <path d="M-22 0h14" stroke="#5ff0c2" stroke-width="2.4" stroke-linecap="round"/><path d="M-30 0l6-6 6 6-6 6Z" fill="#5ff0c2"/>
       <rect x="0" y="-24" width="{pill_w:.1f}" height="48" rx="24" fill="#03100c" stroke="#5ff0c2" stroke-width="2.4" filter="url(#glow3)"/>
@@ -343,7 +332,7 @@ def profile_hero():
     <clipPath id="typeclip"><rect x="90" y="520" width="600" height="34">
       <animate attributeName="width" values="600;600;0;0;600;600" keyTimes="0;.46;.6;.68;.96;1" dur="4s" repeatCount="indefinite"/>
     </rect></clipPath>
-    <style>{SEAL_FACES}{COMMON_CSS}
+    <style>{COMMON_CSS}
       .spin {{ transform-origin: {cx}px {cy}px; animation: spin 34s linear infinite; }}
       .spinr {{ transform-origin: {cx}px {cy}px; animation: spin 52s linear infinite reverse; }}
       @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
@@ -456,7 +445,7 @@ def factory_links(svg):
         (y0, y1, [(0, xs[0], "l", ORG, "KRILIKD FACTORY")]
                  + [(xs[i], xs[i + 1], name.get(k, k), PROJECTS[k]["repo"], PROJECTS[k]["name"]) for i, k in enumerate(ORDER)]),
         (y1, y2, [(0, 1280, "foot", ORG, "KRILIKD FACTORY")]),
-    ], LINKS_DIR, "factory5", LINKS_RAW)
+    ], LINKS_DIR, "factory6", LINKS_RAW)
 
 
 if __name__ == "__main__":
