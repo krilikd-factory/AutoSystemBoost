@@ -1022,6 +1022,23 @@ printf '%s\n' "$_nm" | grep 'BMW\|OnePlus' >/dev/null && fail "a device name sur
 printf '%s\n' "$_nm" | grep '^      <BT_ADDR> : <name> :   0 : NotConnected$' >/dev/null || fail "AVRCP row lost its volume/state: $_nm"
 printf '%s\n' "$_nm" | grep '<name> : 160 : Connected$' >/dev/null || fail "second AVRCP row: $_nm"
 [ "$(printf 'mCodecConfig: {codecName:LHDC}\n' | lk_bt_redact_addr)" = 'mCodecConfig: {codecName:LHDC}' ] || fail "redaction touched a non-AVRCP line"
+# The same names in the words of `dumpsys audio`, and the app behind a player or a route client.
+_nm="$(printf '%s\n' \
+  '      [DeviceInfo: type:0x80 (bt_a2dp) name:[AV] Test Buds X (Home) addr:XX:XX:XX:XX:00:01 identity addr:XX:XX:XX:XX:00:01 codec: 1f000000 group:-1]' \
+  '  Active communication device: AudioDeviceAttributes: role:output type:bt_sco_hs addr:null name:Car 123 profiles:[{ENCODING_PCM_16BIT, sampling rates=[8000]}] descriptors:[]' \
+  '  Preferred: AudioDeviceAttributes: role:output type:bt_a2dp addr:null name:Cut Off Na' \
+  'addClient: [RouteClient: 10123(com.example.app) mDevice: Optional[AudioDeviceAttributes: role:output type:speaker addr:null name:Phone 1 profiles:[]] mIsPrivileged: false] -> [10123(com.example.app):speaker]' \
+  'new player piid:7 uid/pid:10124/900 package:com.example.player type:android.media.AudioTrack usage=USAGE_MEDIA' \
+  'pid: 900 uid: 10125 mode: MODE_IN_COMMUNICATION package: com.example.calls' \
+  'GattOrSocketApp: com.example.band:com.example.watch' \
+  'state: GATT_CH_OPEN, ACL holders gatt_if: com.example.gatt[scan] (4), BatteryService (5)' | lk_bt_redact_addr)"
+printf '%s\n' "$_nm" | grep 'Test Buds\|Car 123\|Cut Off\|Phone 1\|com\.example' >/dev/null && fail "a device or app name survived redaction: $_nm"
+for _w in '(bt_a2dp) name:<name> addr:' 'codec: 1f000000' 'type:bt_sco_hs addr:null name:<name> profiles:\[{ENCODING_PCM_16BIT, sampling rates=\[8000\]' \
+          'RouteClient: 10123(<app>)' '\[10123(<app>):speaker\]' '10124/900 package:<app> type:android.media.AudioTrack' 'uid: 10125 .*package: <app>$' 'BatteryService (5)'; do
+  printf '%s\n' "$_nm" | grep "$_w" >/dev/null || fail "redaction lost [$_w]: $_nm"
+done
+[ "$(sed -n '/^lk_snapshot_audio() {/,/^}/p' "$COMMON" | grep -c 'head -20 | lk_bt_redact_addr$')" = 2 ] || fail "the audio trace's player and routing lines are not redacted"
+grep -q 'audio.mode_owner: .*| lk_bt_redact_addr$' "$COMMON" || fail "the call-mode owner is written with its package"
 
 # fix178: profile drops from the service's own state history, deduplicated across snapshots.
 # Device A: a whole-device drop (call profile with it) back in 2 s, then a media-only drop

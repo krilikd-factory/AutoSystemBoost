@@ -4564,9 +4564,9 @@ lk_snapshot_audio() {
       echo "  offload.state = unknown"
     fi
     echo "# active players"
-    lk_dumpsys audio 2>/dev/null | grep -iE 'state:started|usage=|content Type|piid:|AudioPlaybackConfiguration' | head -20
+    lk_dumpsys audio 2>/dev/null | grep -iE 'state:started|usage=|content Type|piid:|AudioPlaybackConfiguration' | head -20 | lk_bt_redact_addr
     echo "# routing / devices"
-    lk_dumpsys audio 2>/dev/null | grep -iE 'Devices for|Device for|Sink:|Communication device|mConnectedDevices|routed|BLE_|A2DP|SPEAKER|WIRED' | head -20
+    lk_dumpsys audio 2>/dev/null | grep -iE 'Devices for|Device for|Sink:|Communication device|mConnectedDevices|routed|BLE_|A2DP|SPEAKER|WIRED' | head -20 | lk_bt_redact_addr
     echo "# stream volumes"
     lk_dumpsys audio 2>/dev/null | grep -iE 'STREAM_MUSIC|Current:|Muted:|- STREAM_' | head -14
     # What Android itself does to the level on headphones and Bluetooth (fix145): the safe
@@ -4848,6 +4848,7 @@ LK_BT_RECONNECT_CONTEXT=""
 LK_BT_RECONNECT_RAW=""
 LK_BT_RECONNECT_EVENT_COUNT=0
 LK_BT_RECONNECT_MAX_EVENTS="${ASB_BT_RECONNECT_MAX_EVENTS:-240}"
+LK_REDACT_MARK="$(printf '\001')"
 
 lk_bt_redact_addr() {
   # Device addresses are unnecessary for reconnect diagnosis and must not leave
@@ -4857,8 +4858,22 @@ lk_bt_redact_addr() {
   # and it matched the snapshot filter by its "NotConnected" - capture 30423 carried the user's
   # headphone model and his car's name in 38 snapshots, under a header saying addresses are
   # redacted. The name column is replaced; the volume and state stay, they are the evidence.
+  #
+  # `dumpsys audio` prints the same names in its own words ("name:<device> addr:", "name:<device>
+  # profiles:") and the app behind each player, route client and call-mode owner. A device name
+  # can hold spaces and brackets, so it ends at the next " addr:" / " profiles:" field: those are
+  # marked first with a byte no name contains. The uid stays, it is what the analysis joins on.
   sed -E 's/([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}/<BT_ADDR>/g
-          s/^([[:space:]]*<BT_ADDR> : ).*( : +-?[0-9]+ : [A-Za-z]+[[:space:]]*)$/\1<name>\2/'
+          s/^([[:space:]]*<BT_ADDR> : ).*( : +-?[0-9]+ : [A-Za-z]+[[:space:]]*)$/\1<name>\2/
+          s/ (addr|profiles):/'"$LK_REDACT_MARK"'&/g
+          s/ name:[^'"$LK_REDACT_MARK"']*'"$LK_REDACT_MARK"'/ name:<name>/g
+          s/'"$LK_REDACT_MARK"'//g
+          /AudioDeviceAttributes|DeviceInfo/s/ name:[^<].*$/ name:<name>/
+          s/ (package: ?|-- pack: )[^ ,]+/ \1<app>/g
+          s/( -- client: )[^ ]+/\1<client>/g
+          s/([0-9])\([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+\)/\1(<app>)/g
+          s/(GattOrSocketApp: ).*/\1<app>/
+          s/[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+(\[[^]]*\])? (\([0-9]+\))/<app> \3/g'
 }
 
 # Profile drops in the Bluetooth service's own history (fix178).
@@ -5103,7 +5118,7 @@ lk_bt_reconnect_snapshot() {
     echo "===== BLUETOOTH [$_bt_tag] $_bt_iso ====="
     echo "adapter.service=$(lk_get_prop init.svc.bluetooth) bluetooth_on=$(settings get global bluetooth_on 2>/dev/null)"
     echo "audio.playing=${LK_AUDIO_PLAY:-unknown} audio.route=${LK_AUDIO_ROUTE:-unknown} audio.mode=${LK_AUDIO_MODE:-unknown}"
-    [ -n "${LK_AUDIO_MODE_OWNER:-}" ] && echo "audio.mode_owner: $LK_AUDIO_MODE_OWNER"
+    [ -n "${LK_AUDIO_MODE_OWNER:-}" ] && echo "audio.mode_owner: $LK_AUDIO_MODE_OWNER" | lk_bt_redact_addr
     echo "# connection/profile evidence (MAC addresses and device names redacted)"
     # 200 lines of at most 360 characters (fix178): all 34 snapshots of capture 30423 hit the old
     # 120-line cap, some halfway through the call profile's history, while 41% of the bytes were
