@@ -2374,8 +2374,49 @@ need "$F" 'int _tr_wake = (m->misc.screen_on && _tr_prev_screen == 0);' 'screen-
 need "$F" 'fsm->warm_anchor_c = m->therm.cpu_max_c;' 'warm anchor not re-seeded on wake'
 # Short ticks keep their tuning: the scale may only shrink a delta.
 grep -Fq 'delta * 6L / _tr_gap' "$F" && ! grep -Eq 'delta \* _tr_gap' "$F" || fail 'deltas can be scaled up'
-# The slow-climb rule itself is unchanged.
-need "$F" 'if (m->therm.cpu_max_c >= 50 && _rise >= 6 && fsm->thermal_trend < 6)' 'slow-climb rule changed'
+# The slow-climb rule: a 6 C net rise counts as a trend while the die is still climbing, and only
+# then. The anchor used to go back at 45 C alone, so a die that had warmed up once and then sat
+# still read as rising for hours. The REAL helper is cut out and driven over synthetic series.
+grep -Fq 'fsm->thermal_trend = asb_slow_climb_trend(m->therm.cpu_max_c, _tr_now_s,' "$F" || fail 'slow-climb rule not wired'
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP slow-climb series: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+sed -n '/^#define ASB_CLIMB_STALL_S/,/^}/p' "$F" > "$T/h.c"
+grep -q 'asb_slow_climb_trend' "$T/h.c" || fail 'slow-climb helper not found'
+cat > "$T/t.c" <<'X'
+#include <stdio.h>
+#include "h.c"
+static int bad, anchor, peak, lull;
+static long peak_s, now;
+static int at(int die, int dt, int raw) { now += dt; return asb_slow_climb_trend(die, now, raw, &anchor, &peak, &peak_s, &lull); }
+static void chk(int c, const char *m) { if (!c) { printf("FAIL %s\n", m); bad++; } }
+int main(void) {
+    int i, on = 0, t = 0;
+    now = 1000;
+    at(40, 2, 0);
+    for (i = 41; i <= 56; i++) { t = at(i, 30, 1); if (i >= 51 && t == 6) on++; if (i < 50) chk(t == 1, "a cool climb is no trend"); }
+    chk(on == 6, "a 1 C per 30 s climb counts from 51 C up");
+    for (i = 0; i < 9; i++) t = at(56, 6, 0);
+    chk(t == 0, "a die flat at 56 C for 54 s is no longer a climb");
+    for (i = 0; i < 200; i++) t |= at(56 - (i % 5), 6, 0);
+    chk(t == 0, "an uneven load between 52 and 56 C is a plateau, not a new climb at each return");
+    for (i = 57; i <= 63; i++) t = at(i, 20, 0);
+    chk(t == 6, "a climb resumed from the plateau counts again once it is 6 C over it");
+    chk(at(60, 6, 0) == 0, "3 C under the peak the climb is over");
+    chk(at(60, 6, 9) == 9, "a fast rise by the deltas is passed through as it is");
+    for (i = 0; i < 40; i++) t = at(52, 6, 0);
+    chk(t == 0 && anchor == 52, "cooled to a flat 52 C: no trend, and the anchor followed the die down");
+    at(44, 6, 0);
+    chk(anchor == 44, "a cool die re-seeds the anchor at once");
+    chk(at(58, 6, 0) == 6, "a warm-up from there counts");
+    now = 0; anchor = peak = lull = 0; peak_s = 0;
+    at(40, 0, 0); at(56, 0, 0);
+    chk(at(56, 0, 0) == 6, "without a clock the climb has no end, as before");
+    return bad ? 1 : 0;
+}
+X
+"$CC" -O1 -Wall -Wextra -I"$T" "$T/t.c" -o "$T/t" 2> "$T/cc.log" || { cat "$T/cc.log" >&2; fail 'slow-climb harness does not compile'; }
+out="$("$T/t")" || fail "$out"
 echo "PASS thermal trend gap contract"
 
 ) || { echo "FAIL in bundled contract: thermal_trend_gap_contract" >&2; exit 1; }

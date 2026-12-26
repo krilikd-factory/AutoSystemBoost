@@ -3408,27 +3408,7 @@ static int asb_ma_real(int raw_ma) {
     return (int)((long)raw_ma * 100L / g_curscale_x100);
 }
 
-/* A fast trend on a cool body is a burst, not heat (fix160).
- *
- * The trend sums the last rises of the hottest CPU sensor, and that hotspot follows load, not
- * the phone: an app launch, a camera start or a feed full of video lifts it past the warm mark
- * in a couple of ticks. The owner's OP15 day (31599) has every trend trim of the captured log
- * tails at a skin of 28-31 C with the HAL headroom at 83-100% - stage 3, CPU and GPU ceilings
- * cut by 34% for the next dwell window, exactly while the burst wanted them - and "cool" 30-60 s
- * later. The trend exists to get ahead of heat the user will feel, so it now also needs the
- * skin in the same pre-lean band the light headroom stage uses: within 8 C of thermal_skin_c.
- * A die that really runs away is still caught by SUSTAINED, the hot guard, the junction guard
- * and the headroom stages, none of which read this. No usable skin keeps the old behaviour.
- *
- * A winter phone is a usable skin too (test51 diag, 04.12): battery 20.7 C, the board at about
- * 21 C, CPU 33 C - and a stage-3 thermal_trend_fast trim of 34% with "held on a cool body: 0",
- * because readings of 20 C and below were treated as no sensor. 0 is what an unread zone
- * gives; anything from 5 C up is a real, cold body. */
-static unsigned long g_trend_held_cool = 0;
-static int asb_trend_body_cool(int temp_valid, int skin_c, int skin_limit_c) {
-    if (!temp_valid || skin_c < 5 || skin_c >= 70 || skin_limit_c <= 0) return 0;
-    return skin_c < skin_limit_c - 8;
-}
+static unsigned long g_trend_held_cool = 0;   /* budget trims asb_trend_body_cool held back */
 
 /* Discharge current for the comfort trims, smoothed - and a band to leave them (fix121).
  *
@@ -5792,7 +5772,8 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_thermal_surface_type[0] ? g_thermal_surface_type : "-");
     fprintf(f, "vendor_ceiling_ticks=%lu\nvendor_ceiling_used_ticks=%lu\nown_ceiling_ticks=%lu\n",
             g_leak_ceiling_ticks, g_leak_used_ticks, g_own_ceiling_ticks);
-    fprintf(f, "trend_trim_held_cool=%lu\n", g_trend_held_cool);
+    fprintf(f, "trend_trim_held_cool=%lu\nsustained_trend_held_cool=%lu\n",
+            g_trend_held_cool, g_sus_trend_held_cool);
     fprintf(f, "comfort_trim_burst_skips=%lu\n", g_comfort_burst_skips);
     fprintf(f, "fg_guard_fixes=%lu\n", g_fg_fix_total);
     fprintf(f, "cap_owner=%s\ncap_owner_since=%ld\ncap_vendor_holddown=%d\n",
@@ -13040,7 +13021,10 @@ int main(int argc, char **argv) {
                                      !fsm_perf_skin_deferred(fsm.profile_idx, &metrics)) ? "thermal" :
                                     metrics.therm.hard_clamp       ? "hard_clamp" :
                                     fsm.perf_hot_guard_active      ? "perf_hot_guard" :
-                                    (fsm.thermal_trend >= 6)       ? "thermal_trend" :
+                                    fsm.sus_by_trend               ? "thermal_trend" :
+                                    /* the own-temperature path; a known-hot app moves its mark
+                                     * a few degrees under the printed threshold */
+                                    (fsm.own_temp_ticks >= 2)      ? "thermal_floor" :
                                     (metrics.therm.cpu_max_c >= _sus_thresh)
                                                                    ? "thermal_floor" :
                                                                      "other";

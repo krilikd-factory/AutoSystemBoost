@@ -1000,8 +1000,12 @@ typedef struct {
 
     int             prev_temp; 
     /* Die temperature at the start of the current warm stretch, for the net-rise view
-     * of the thermal trend. Reset whenever the phone is cool again. */
+     * of the thermal trend. Reset whenever the phone is cool again, and moved up to the
+     * plateau once the climb has stopped (asb_slow_climb_trend). */
     int             warm_anchor_c;
+    int             warm_peak_c;            /* highest reading of the climb being measured */
+    long            warm_peak_s;            /* boottime seconds of that reading */
+    int             warm_lull_c;            /* highest reading since then */
     /* Set while the screen-off cooldown clamp holds the caps down. Reported only - nothing
        reads it back to make a decision. Named thermal_cooldown, not cooldown_active: that
        name is already a local in the gaming-retry logic and shadowing it would compile
@@ -1117,6 +1121,8 @@ typedef struct {
      * Separate from throttle_cap_ticks, which counts the vendor's signal - the two answer
      * different questions and sharing a counter would let one reset the other. */
     int             own_temp_ticks;
+    time_t          own_temp_read_ts;       /* g_last_thermal_read_ts of the reading counted last */
+    int             sus_by_trend;           /* this tick's SUSTAINED came from the trend path; for the log line */
     int             gpu_video_ticks;        /* consecutive ticks of sustained-high GPU at low CPU load = likely video; gates GPU-ceiling trim */
     time_t          recovery_cautious_until; /* after clamp lift, stay cautious */
     int             perf_hot_guard_ticks;
@@ -2211,6 +2217,88 @@ static int fsm_perf_skin_deferred(int profile_idx, const asb_metrics_t *m) {
     return m->therm.skin_temp_c < asb_config_profile_skin_line_c(&g_asb_cfg, profile_idx);
 }
 
+/* A fast trend on a cool body is a burst, not heat (fix160).
+ *
+ * The trend sums the last rises of the hottest CPU sensor, and that hotspot follows load, not
+ * the phone: an app launch, a camera start or a feed full of video lifts it past the warm mark
+ * in a couple of ticks and lets it fall just as fast. Trims taken on it cut the CPU and GPU
+ * ceilings by a third exactly while the burst wanted them. The trend exists to get ahead of
+ * heat the user will feel, so it also needs the skin in the same pre-lean band the light
+ * headroom stage uses: within 8 C of thermal_skin_c. A die that really runs away is still
+ * caught by the own-temperature entry, the hot guard, the junction guard and the headroom
+ * stages, none of which read this. No usable skin keeps the trend-only behaviour.
+ *
+ * A winter phone is a usable skin too: 0 is what an unread zone gives, anything from 5 C up
+ * is a real, cold body.
+ *
+ * Asked by the thermal budget (asb_governor.c) and by the trend entry into SUSTAINED below. */
+static int asb_trend_body_cool(int temp_valid, int skin_c, int skin_limit_c) {
+    if (!temp_valid || skin_c < 5 || skin_c >= 70 || skin_limit_c <= 0) return 0;
+    return skin_c < skin_limit_c - 8;
+}
+static unsigned long g_sus_trend_held_cool = 0;   /* SUSTAINED entries it held back, in ticks */
+
+/* Where the trend may enter SUSTAINED: up to five degrees early, never within three of the
+ * mark that releases it (ASB_GAME_SUS_HYST_C, the same band a game leaves by). With the known-hot
+ * lead, or on a model whose whole band is shifted, enter - 5 lands on the exit mark or under
+ * it, and the state was entered and left again every half minute at the same temperature. */
+static int asb_trend_enter_c(int enter_c, int exit_c) {
+    int t = enter_c - 5;
+    if (t < exit_c + ASB_GAME_SUS_HYST_C) t = exit_c + ASB_GAME_SUS_HYST_C;
+    return t > enter_c ? enter_c : t;
+}
+
+/* A slow climb is still a climb - and it ends when the die stops climbing.
+ *
+ * The trend sums three consecutive deltas, so it only sees heat that arrives fast: 1 C per
+ * tick sums to 3 and never reaches the threshold of 6, however long it continues. A capture
+ * shows the cost - 62 upward steps across an evening, 45 C to 63 C, with the trend never
+ * firing on the climb itself.
+ *
+ * Second view: how far the die has risen since this warm stretch began. Once the phone is
+ * warm at all, a 6 C net rise counts the same as a fast one - it is heading somewhere hot
+ * either way, and reacting at 55 on the way up costs far less than reacting at 63 on arrival.
+ *
+ * Without an end the rule stayed on for as long as the phone was warm: the anchor went back
+ * only at 45 C, so a die that had risen to 56 C and then sat there read as a rising trend for
+ * hours, and SUSTAINED was entered on it again after every exit. So the rise counts only while
+ * the die still makes new highs (one in the last ASB_CLIMB_STALL_S) and is not falling back
+ * from its peak. When the highs stop, the anchor moves to the highest reading of the stalled
+ * stretch - not to the current one, which in the dip of an uneven load would turn the return
+ * to the same plateau into a new climb. A plateau that is too hot in itself is the
+ * own-temperature entry's to catch.
+ *
+ * The anchor resets whenever the phone is genuinely cool, so an ordinary warm-up from cold
+ * does not carry a stale baseline into the next session. now_s is boottime; 0 (no clock)
+ * leaves the climb without an end, as it was. */
+#define ASB_CLIMB_STALL_S  45
+#define ASB_CLIMB_FALL_C    3
+static int asb_slow_climb_trend(int die_c, long now_s, int trend,
+                                int *anchor, int *peak, long *peak_s, int *lull) {
+    if (die_c <= 0) return trend;
+    if (die_c <= 45 || *anchor <= 0) {
+        *anchor = *peak = die_c;
+        *peak_s = now_s;
+        *lull = 0;
+        return trend;
+    }
+    if (die_c > *peak) {
+        *peak = die_c;
+        *peak_s = now_s;
+        *lull = 0;
+    } else {
+        if (die_c > *lull) *lull = die_c;
+        if (now_s - *peak_s >= ASB_CLIMB_STALL_S) {
+            *anchor = *peak = *lull;
+            *peak_s = now_s;
+            *lull = 0;
+        }
+    }
+    if (die_c >= 50 && die_c - *anchor >= 6 && die_c > *peak - ASB_CLIMB_FALL_C && trend < 6)
+        return 6;
+    return trend;
+}
+
 static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
     fsm->state_changed = 0;
     fsm->caps_changed  = 0;
@@ -2387,11 +2475,21 @@ static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
          * that would otherwise be HEAVY or above - throttling an idle phone because a
          * sensor read high once helps nobody.
          */
+        /* The two ticks have to be two readings of the same heat. The count used to go back only
+         * under the exit mark, so one spike and another one minutes later, with the die well
+         * under the threshold in between, made a pair; now a reading three degrees under the
+         * threshold starts over (a die wavering right at it still counts). And a pass that did
+         * not read the zones again - some skip them, some follow another within the second -
+         * holds the first reading, not a second one: the read time tells them apart. */
         if (sustained_temp_enter > 0 && m->therm.cpu_max_c >= sustained_temp_enter
             && desired >= ASB_STATE_HEAVY) {
-            fsm->own_temp_ticks++;
+            if (fsm->own_temp_ticks == 0 || g_last_thermal_read_ts == 0 ||
+                g_last_thermal_read_ts != fsm->own_temp_read_ts)
+                fsm->own_temp_ticks++;
+            fsm->own_temp_read_ts = g_last_thermal_read_ts;
             if (fsm->own_temp_ticks >= 2) throttle_signal = 1;
-        } else if (m->therm.cpu_max_c < sustained_temp_exit) {
+        } else if (m->therm.cpu_max_c < sustained_temp_exit ||
+                   m->therm.cpu_max_c <= sustained_temp_enter - 3) {
             fsm->own_temp_ticks = 0;
         }
 
@@ -2621,16 +2719,27 @@ static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
                                   m->misc.app_hint >= ASB_APP_GAMING &&
                                   sustained_temp_enter > 0 &&
                                   m->therm.cpu_max_c < sustained_temp_enter);
+        fsm->sus_by_trend = 0;
         if (!thermal_to_sustained && !sustained_reentry_blocked &&
             !_trend_game_exempt &&
             fsm->thermal_trend >= 6 &&
-            m->therm.cpu_max_c >= (sustained_temp_enter - 5) &&
+            m->therm.cpu_max_c >= asb_trend_enter_c(sustained_temp_enter, sustained_temp_exit) &&
             fsm->state >= ASB_STATE_HEAVY &&
             desired >= ASB_STATE_HEAVY)
         {
-            desired = ASB_STATE_SUSTAINED;
-            thermal_to_sustained = 1;
-            fsm->sustained_reason = 0;
+            /* Early means before the threshold, and on a cool body there is nothing to be early
+             * for: a phone whose die runs 45-60 C on every app start was sent to SUSTAINED by
+             * ordinary bursts. At the threshold itself the skin has no say. */
+            if (m->therm.cpu_max_c < sustained_temp_enter &&
+                asb_trend_body_cool(m->therm.temp_valid, m->therm.skin_temp_c,
+                                    g_asb_cfg.thermal_skin_c)) {
+                if (fsm->state != ASB_STATE_SUSTAINED) g_sus_trend_held_cool++;
+            } else {
+                desired = ASB_STATE_SUSTAINED;
+                thermal_to_sustained = 1;
+                fsm->sus_by_trend = 1;
+                fsm->sustained_reason = 0;
+            }
         }
         /* removed legacy headroom<50 shortcut.
          * All SUSTAINED entries go through unified path:
@@ -3592,6 +3701,9 @@ if (floor_hz <= 0) floor_hz = hw / 3;
             fsm->thermal_trend = 0;
             fsm->prev_temp = m->therm.cpu_max_c;
             fsm->warm_anchor_c = m->therm.cpu_max_c;
+            fsm->warm_peak_c = m->therm.cpu_max_c;
+            fsm->warm_peak_s = _tr_now_s;
+            fsm->warm_lull_c = 0;
         } else if (fsm->prev_temp == 0) {
             fsm->prev_temp = m->therm.cpu_max_c;
         } else {
@@ -3602,27 +3714,9 @@ if (floor_hz <= 0) floor_hz = hw / 3;
             fsm->trend_idx++;
             fsm->thermal_trend = fsm->trend_buf[0] + fsm->trend_buf[1] + fsm->trend_buf[2];
 
-            /* A slow climb is still a climb.
-             *
-             * The trend sums three consecutive deltas, so it only sees heat that arrives
-             * fast: 1 C per tick sums to 3 and never reaches the threshold of 6, however
-             * long it continues. A capture shows the cost - 62 upward steps across an
-             * evening, 45 C to 63 C, with the trend never firing on the climb itself.
-             *
-             * Second view: how far the die has risen since this warm stretch began. Once
-             * the phone is warm at all, a 6 C net rise counts the same as a fast one -
-             * it is heading somewhere hot either way, and reacting at 55 on the way up
-             * costs far less than reacting at 63 on arrival.
-             *
-             * The anchor resets whenever the phone is genuinely cool, so an ordinary
-             * warm-up from cold does not carry a stale baseline into the next session. */
-            if (m->therm.cpu_max_c > 0) {
-                if (m->therm.cpu_max_c <= 45 || fsm->warm_anchor_c <= 0)
-                    fsm->warm_anchor_c = m->therm.cpu_max_c;
-                int _rise = m->therm.cpu_max_c - fsm->warm_anchor_c;
-                if (m->therm.cpu_max_c >= 50 && _rise >= 6 && fsm->thermal_trend < 6)
-                    fsm->thermal_trend = 6;
-            }
+            fsm->thermal_trend = asb_slow_climb_trend(m->therm.cpu_max_c, _tr_now_s,
+                fsm->thermal_trend, &fsm->warm_anchor_c, &fsm->warm_peak_c,
+                &fsm->warm_peak_s, &fsm->warm_lull_c);
         }
     }
 

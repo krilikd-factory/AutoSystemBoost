@@ -1987,6 +1987,8 @@ if [ -r "$_state" ]; then
     fi
   fi
   [ -n "$_thc" ] && NOTE "  thermal-trend trims held on a cool body: $_thc ticks (skin more than 8 C under thermal_skin_c=$(cfg thermal_skin_c) - a burst, not heat)"
+  _sthc="$(_rget sustained_trend_held_cool /dev/.asb/state 2>/dev/null)"
+  [ -n "$_sthc" ] && NOTE "  early SUSTAINED entries held on a cool body: $_sthc ticks (the die rose fast but stayed under the entry temperature - at that temperature it still enters)"
   _cbs="$(_rget comfort_trim_burst_skips /dev/.asb/state 2>/dev/null)"
   [ -n "$_cbs" ] && NOTE "  screen-on comfort trims held back on a die burst: $_cbs (the die read warm for less than 10 s - the heat of a lift, not of the use)"
   # Say what the two numbers count, because they do not count the same thing.
@@ -7294,6 +7296,7 @@ fi
 # --- 10e. Thermal zones + cooling (why OP12 throttles differently) ---
 P ""
 P "  THERMAL zones (live temps; governor reads these to back off):"
+_tsh_n=0; _tsh_v=""; _tsh_b=""
 for _tz in /sys/class/thermal/thermal_zone*; do
   [ -d "$_tz" ] || continue
   _ty=$(cat "$_tz/type" 2>/dev/null)
@@ -7302,7 +7305,26 @@ for _tz in /sys/class/thermal/thermal_zone*; do
     *cpu*|*gpu*|*skin*|*shell*|*soc*|*battery*|*modem*|*ddr*)
       P "    $(basename $_tz) [$_ty] = $_tp" ;;
   esac
+  case "$_ty" in
+    shell_front|shell_frame|shell_back)
+      case "$_tp" in
+        ''|*[!0-9]*) : ;;
+        *) if [ "$_tsh_n" = 0 ]; then _tsh_v="$_tp"; _tsh_n=1
+           elif [ "$_tp" = "$_tsh_v" ]; then _tsh_n=$((_tsh_n + 1))
+           else _tsh_n=99; fi ;;
+      esac ;;
+    battery) case "$_tp" in ''|*[!0-9]*) : ;; *) _tsh_b="$_tp" ;; esac ;;
+  esac
 done
+# Three shell sensors that agree to the last digit and sit on the battery's own reading are one
+# battery thermistor under three names: some ROMs fill the zones that way. The skin limit and
+# "cool body" are then judged by the battery, which follows the case minutes late - worth
+# knowing before reading any skin figure in this report. Real shell sensors differ by tenths.
+if [ "$_tsh_n" = 3 ] && [ -n "$_tsh_b" ] && [ "$_tsh_v" -ge 1000 ]; then
+  _tsh_d=$((_tsh_v - _tsh_b)); [ "$_tsh_d" -lt 0 ] && _tsh_d=$((0 - _tsh_d))
+  [ "$_tsh_d" -le 300 ] && \
+    NOTE "the three shell sensors all read what the battery sensor reads ($_tsh_v / $_tsh_b): on this ROM they look like the battery thermistor, so skin figures here are the battery's temperature and lag behind the case"
+fi
 # thermal config / mitigation
 [ -d /sys/class/thermal/cooling_device0 ] && \
   P "  cooling devices present: $(ls -d /sys/class/thermal/cooling_device* 2>/dev/null | wc -l)"

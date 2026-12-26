@@ -7931,6 +7931,7 @@ fail() { echo "FAIL governor sustained reason: $*" >&2; exit 1; }
 b="$(sed -n '/const int _sus_thresh = asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx);/,/fsm.perf_hot_guard_active);/p' "$G")"
 [ -n "$b" ] || fail 'the profile threshold is not computed once for the reason'
 printf '%s\n' "$b" | grep '(metrics.therm.cpu_max_c >= _sus_thresh)' >/dev/null || fail 'the floor test does not use the profile threshold'
+printf '%s\n' "$b" | grep '(fsm.own_temp_ticks >= 2) .*"thermal_floor"' >/dev/null || fail 'a known-hot app entering at its lowered mark is labelled "other"'
 printf '%s\n' "$b" | grep 'g_asb_cfg.sustained_temp_enter' >/dev/null && fail 'the global threshold is still used for the reason'
 printf '%s\n' "$b" | grep '^ *_sus_thresh,$' >/dev/null || fail 'the printed threshold is not the one tested'
 echo "PASS governor sustained reason: one profile threshold feeds both the reason and the printed thresh"
