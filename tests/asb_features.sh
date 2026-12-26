@@ -1071,6 +1071,8 @@ printf '%s\n' "$_hd" | grep '^media drops: 2 (stack-reported 1, asked for on the
 printf '%s\n' "$_hd" | grep '^  10-18' >/dev/null && fail "a drop from before the capture is listed: $_hd"
 sed 's/time=10-1[89]/time=01-01/' "$_sn" > "$_sn.3"
 lk_bt_history_drops "$_sn.3" '12-31 22:00:00' | grep '^media drops: 3 ' >/dev/null || fail "drops after New Year are taken for old ones"
+sed 's/time=10-1[89]/time=12-30/' "$_sn" > "$_sn.4"
+[ -z "$(lk_bt_history_drops "$_sn.4" '01-02 08:00:00')" ] || fail "drops from before New Year are counted in a capture started after it"
 grep -Fq 'lk_bt_history_drops "$LK_OUT_DIR/bt_lifecycle_snapshots.txt" "$_bt_t0"' "$FULL" || fail "full-day report does not read the service history"
 # fix178: the network trace's Wi-Fi link - band, signal and speed, never the SSID/BSSID.
 _wl="$(printf '%s\n' 'WifiInfo: SSID: "home", BSSID: 11:22:33:44:55:66, Wi-Fi standard: 11be, RSSI: -58, Link speed: 2882Mbps, Tx Link speed: 2882Mbps, Rx Link speed: 1441Mbps, Frequency: 6115MHz' | lk_wifi_link)"

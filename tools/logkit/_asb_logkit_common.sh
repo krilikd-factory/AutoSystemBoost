@@ -1771,9 +1771,9 @@ lk_emit_jank_summary() {
       for (p in ph) printf "%-16s %9d %9d %8s %8s\n", p, phn[p], ph[p], pct(phj[p], ph[p]), rate(phj[p], phs[p])
       printf "%-16s %9s %9s %8s %8s\n", "ASB state", "intervals", "frames", "janky", "janky/s"
       for (s in st) printf "%-16s %9d %9d %8s %8s\n", s, stn[s], st[s], pct(stj[s], st[s]), rate(stj[s], sts[s])
-      # A screen nobody touches redraws a few frames a second and misses deadlines on them for
-      # pacing reasons in every state; those intervals gather in LIGHT_IDLE because that is where
-      # an untouched screen is. The states compare by the intervals that really draw.
+      # A nearly still screen redraws a few frames a second and misses deadlines on them for
+      # pacing reasons in every state, and a state that draws little is made of such intervals
+      # almost alone (LIGHT_IDLE above all). The states compare by the intervals that really draw.
       print "the same states, only intervals drawing 20 frames/s or more, the near-still ones apart:"
       for (s in st) printf "  %-14s %s of %d frames janky; near-still %s of %d\n", s, pct(saj[s], sa[s]), sa[s], pct(stj[s] - saj[s], st[s] - sa[s]), st[s] - sa[s]
       # fix150: the wakes, apart. Janky share only - a wake row spans the screen-off time.
@@ -4893,8 +4893,9 @@ lk_bt_redact_addr() {
 # where its own history brackets the moment closely; a hole in it is said, not guessed over.
 # Devices are named A, B... in order of appearance, never by address. $1 = the snapshots file.
 # $2 = the capture start on the phone's clock ("MM-DD HH:MM:SS"). The service keeps its last 20
-# changes for days, so without it one drop is listed again by every recording made since. A row
-# older by more than half a year is a start late in December read in January, not an old drop.
+# changes for days, so without it one drop is listed again by every recording made since. The
+# rows carry no year, so a distance over half a year is New Year between the two: a January row is
+# newer than a start in late December, a December row older than a start in January.
 lk_bt_history_drops() {
   [ -r "${1:-}" ] || return 0
   awk '
@@ -4943,7 +4944,7 @@ lk_bt_history_drops() {
     END {
       for (i = 1; i <= n; i++) {
         if (M[i] != "A2DP" || P[i] != "Connected" || (X[i] != "Disconnecting" && X[i] != "Disconnected")) continue
-        if (t0 && S[i] < t0 && t0 - S[i] < 15768000) continue
+        if (t0 && ((S[i] < t0 && t0 - S[i] < 15768000) || S[i] - t0 > 15768000)) continue
         if (!hdr) { print "media-profile drops in the Bluetooth service history (phone clock; last 20 changes per profile, kept across snapshots):"; hdr = 1 }
         nm++
         by = (W[i] == "101") ? "reported by the Bluetooth stack (the headset ended it or the radio link went)" : (W[i] == "2") ? "asked for on this phone" : "cause code " W[i]
