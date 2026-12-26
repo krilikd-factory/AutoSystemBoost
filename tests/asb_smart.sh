@@ -10133,14 +10133,14 @@ printf '#!/bin/sh\nexit 0\n' > "$T/nobin/getprop"; printf '#!/bin/sh\nexit 0\n' 
 out="$(PATH="$T/nobin:$PATH" run status)"
 printf '%s\n' "$out" | grep -x 'identity_complete=0' >/dev/null && printf '%s\n' "$out" | grep -x 'identity=aaaaaaaaaaaa:111111111111:unknown' >/dev/null \
   || fail "no ROM/kernel source still made a complete identity: $(printf '%s\n' "$out" | grep '^identity')"
-# A uname spoof is not the kernel: the generation follows /proc/version and the stack id, and on
-# an unspoofed kernel it is the one uname gave.
+# A uname spoof is not the kernel: the generation follows /proc/version, and on an unspoofed kernel
+# it is the one uname gave. A rebuild of one version keeps it, as the lab keeps its verdicts.
 printf '#!/bin/sh\necho rom-1\n' > "$T/bin/getprop"; printf '#!/bin/sh\necho 6.6.1-a\n' > "$T/bin/uname"; chmod +x "$T/bin/getprop" "$T/bin/uname"
 gen() { PATH="$T/bin:$PATH" ASB_PROC_VERSION="$T/version" ASB_KRILIKD_CAPS="$T/caps" run status | sed -n 's/^identity=.*://p'; }
 g0="$(gen)"; cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"
 printf 'Linux version 6.6.1-a (b@h) (clang) #1 SMP\n' > "$T/version"; [ -n "$g0" ] && [ "$(gen)" = "$g0" ] || fail "an unspoofed kernel started a new generation: $g0 $(gen)"
 printf 'Linux version 6.6.1-b (b@h) (clang) #1 SMP\n' > "$T/version"; g1="$(gen)"; [ "$g1" != "$g0" ] || fail "a spoofed uname hid a kernel change"
-printf 'stack_id=k-aaaaaaaaaaaa\n' > "$T/caps"; [ "$(gen)" != "$g1" ] || fail "the stack id is not part of the generation"
+printf 'stack_id=k-aaaaaaaaaaaa\n' > "$T/caps"; [ "$(gen)" = "$g1" ] || fail "a rebuild of one kernel version dropped the pairs measured on it"
 rm -f "$T/caps" "$T/version" "$T/mod/runtime/asb_kernel_id.sh"
 # (2) Head mark deleted together with the tail.
 rm -rf "$T/d"; lab 0 0 0 0; run record >/dev/null; lab 8 -0.06 0.0004 4; run record >/dev/null; lab 9 -0.06 0.0004 5; run record >/dev/null
