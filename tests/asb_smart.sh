@@ -1343,6 +1343,21 @@ static void test_bucket_learn_climate(void) {
     EXPECT(h.alpha_battery_x1000 > 500, "heat still teaches with the climate flag set");
 }
 
+/* A pack that only loses the heat of earlier use is not a pack cooled by its surroundings. */
+static void test_session_climate_class(void) {
+    printf("test_session_climate_class\n");
+    EXPECT(asb_smart_session_climate(360, 300, 360, 290, 0) == 0, "a warm pack cooling to its resting level teaches");
+    EXPECT(asb_smart_session_climate(350, 260, 350, 290, 0) == 0, "3 C under the resting level is still the room");
+    EXPECT(asb_smart_session_climate(290, 200, 290, 290, 0) == 3, "a pack taken below its resting level is set aside");
+    EXPECT(asb_smart_session_climate(250, 230, 250, 290, 0) == 0, "a cool pack that did not fall teaches");
+    EXPECT(asb_smart_session_climate(350, 210, 350, -1, 0) == 0, "no resting level yet: 21 C teaches");
+    EXPECT(asb_smart_session_climate(300, 190, 300, -1, 0) == 3, "no resting level yet: 19 C is set aside");
+    EXPECT(asb_smart_session_climate(300, 40, 300, 290, 1) == 1, "under 5 C comes first");
+    EXPECT(asb_smart_session_climate(90, 90, 130, 290, 0) == 2, "a cold pack warming up");
+    EXPECT(asb_smart_session_climate(360, 300, 360, 290, 1) == 4, "right after the charger stays set aside");
+    EXPECT(asb_smart_session_climate(-10000, 10000, -10000, 290, 0) == 0, "no battery reading, nothing set aside");
+}
+
 static void test_bucket_learn_thermal_hit(void) {
     printf("test_bucket_learn_thermal_hit\n");
     asb_smart_bucket_t b = {0};
@@ -1511,6 +1526,7 @@ int main(void) {
     test_bucket_learn_cool();
     test_bucket_learn_thermal_hit();
     test_bucket_learn_climate();
+    test_session_climate_class();
     test_bucket_learn_clamping();
     test_bucket_learn_sleep_quality();
 
