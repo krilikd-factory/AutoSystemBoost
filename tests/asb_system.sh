@@ -16122,6 +16122,70 @@ if [ -n "$CC" ]; then "$CC" -std=gnu11 -fsyntax-only -I"$ROOT/src" "$G" || f "go
 exit "$fail"
 )
 
+t_frozen_apps_readout_runtime() (
+# The report counted only cgroup.freeze = 1 on the process, so an app frozen through its uid, or
+# one that only cgroup.events shows as frozen, read as "0 of N"; and "freezer on, none frozen"
+# passed without a word. The recorder keeps the same count per display state.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"; L="$ROOT/tools/logkit/_asb_logkit_common.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail=0; f() { echo "FAIL frozen apps readout: $*" >&2; fail=1; }
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+awk '/^_fz_live=/ { g = 1 } /^if \[ -r \/proc\/sys\/kernel\/sched_schedstats/ { exit } g' "$D" \
+  | sed "s#/sys/fs/cgroup#$T/cg#g; s#/dev/freezer#$T/v1#g; s#/proc/uptime#$T/uptime#g" > "$T/diag.sh"
+grep -q '^_fz_live=' "$T/diag.sh" || { f "freezer block not found"; exit 1; }
+sed -n '/^LK_FRZ_ON=0/,/^}/p' "$L" > "$T/rec.sh"
+tree() {  # processes, one per uid, nothing frozen
+  rm -rf "$T/cg"; i=0
+  while [ "$i" -lt "$1" ]; do
+    d="$T/cg/apps/uid_$((10100 + i))"; mkdir -p "$d/pid_$((2000 + i))"
+    echo 0 > "$d/cgroup.freeze"; echo 0 > "$d/pid_$((2000 + i))/cgroup.freeze"
+    printf 'populated 1\nfrozen 0\n' > "$d/pid_$((2000 + i))/cgroup.events"
+    i=$((i + 1))
+  done
+}
+diag() { "$1" -c 'settings() { echo enabled; }; device_config() { :; }; cfg() { echo "$FZ"; }
+  NOTE() { echo "NOTE $1"; }; P() { echo "$1"; }; . "$1"' x "$T/diag.sh"; }
+rec() { LK_OUT_DIR="$T" ASB_LK_FREEZER_ROOTS="$T/cg $T/cg/apps" "$1" -c '. "$1"
+  LK_LAST_SCREEN=unknown; lk_freezer_row 100000; LK_LAST_SCREEN=Awake; lk_freezer_row 101000; lk_freezer_row 102000
+  LK_LAST_SCREEN=Asleep; LK_WKS_OFF=102100; lk_freezer_row 102200; lk_freezer_row 102800; lk_freezer_row 102900
+  LK_LAST_SCREEN=Awake; LK_WKS_OFF=0; lk_freezer_row 104600' x "$T/rec.sh"; }
+echo "90000.00 1.00" > "$T/uptime"; export FZ=on
+for sh in bash dash mksh "busybox sh"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  [ "$sh" = "busybox sh" ] && { printf '#!/bin/sh\nexec busybox sh "$@"\n' > "$T/bb"; chmod 755 "$T/bb"; sh="$T/bb"; }
+  tree 50; FZ=on
+  o="$(diag "$sh")"
+  case "$o" in *"frozen now: 0 of 50 app processes (cgroup v2 /apps; on the process 0, on its uid 0, by cgroup.events 0)"*) : ;; *) f "$sh none frozen: $o" ;; esac
+  case "$o" in *"  [WARN] app_freezer is on, but no frozen app was seen among 50 "*) : ;; *) f "$sh: on with none frozen gave no warning" ;; esac
+  FZ=stock; case "$(diag "$sh")" in *WARN*) f "$sh: stock must not warn" ;; esac
+  FZ=on; echo "600.00 1.00" > "$T/uptime"; case "$(diag "$sh")" in *WARN*) f "$sh: warned ten minutes after a boot" ;; esac
+  echo "90000.00 1.00" > "$T/uptime"
+  echo 1 > "$T/cg/apps/uid_10100/pid_2000/cgroup.freeze"
+  o="$(diag "$sh")"; case "$o" in *WARN*) f "$sh: warned with a frozen process" ;; *"frozen now: 1 of 50 "*"on the process 1, on its uid 0, by cgroup.events 0)"*) : ;; *) f "$sh process freeze: $o" ;; esac
+  tree 50; echo 1 > "$T/cg/apps/uid_10101/cgroup.freeze"
+  o="$(diag "$sh")"; case "$o" in *WARN*) f "$sh: warned with a frozen uid" ;; *"frozen now: 1 of 50 "*"on the process 0, on its uid 1, by cgroup.events 0)"*) : ;; *) f "$sh uid freeze: $o" ;; esac
+  tree 50; printf 'populated 1\nfrozen 1\n' > "$T/cg/apps/uid_10102/pid_2002/cgroup.events"
+  o="$(diag "$sh")"; case "$o" in *WARN*) f "$sh: warned with cgroup.events frozen" ;; *"frozen now: 1 of 50 "*"on the process 0, on its uid 0, by cgroup.events 1)"*) : ;; *) f "$sh events freeze: $o" ;; esac
+  # One app frozen on two signals is one app.
+  echo 1 > "$T/cg/apps/uid_10102/cgroup.freeze"
+  case "$(diag "$sh")" in *"frozen now: 1 of 50 "*) : ;; *) f "$sh: one app counted twice" ;; esac
+  # Recorder: one row an hour per display state, a dark one after ten minutes of darkness.
+  rm -f "$T/freezer_trace.tsv"; rec "$sh"
+  [ "$(grep -v '^#' "$T/freezer_trace.tsv" 2>/dev/null | tr '\t' ' ' | tr '\n' ';')" = "101000 on 50 1 0 1 1;102800 off 50 1 0 1 1;104600 on 50 1 0 1 1;" ] \
+    || f "$sh recorder rows: $(cat "$T/freezer_trace.tsv" 2>/dev/null)"
+  tree 8; case "$(diag "$sh")" in *WARN*) f "$sh: warned on eight processes" ;; esac
+done
+rm -rf "$T/cg"; rm -f "$T/freezer_trace.tsv"; rec bash
+[ ! -e "$T/freezer_trace.tsv" ] || f "a phone without the cgroups got a freezer file"
+case "$(diag bash)" in *WARN*) f "warned without a freezer cgroup" ;; *"not exposed"*) : ;; *) f "missing cgroup not named" ;; esac
+grep -q 'lk_freezer_row "$_now"' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "the recorder never counts"
+grep -q 'freezer_trace.tsv' "$ROOT/docs/log_schemas.md" || f "freezer_trace.tsv is not documented"
+[ "$fail" = 0 ] && echo "PASS frozen apps readout: process, uid and cgroup.events freezes counted once each; on with none seen among 40+ warns, stock never; the recorder keeps the count per display state"
+exit "$fail"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

@@ -7484,18 +7484,13 @@ static void session_history_append_ex(const asb_fsm_t *fsm, const char *reason) 
                       ? (int)(g_ses_net_kib_sum / g_ses_net_samples) : 0;
         /* fix185: climate. A pack under 5 C (the gauge's percentage shrinks in the cold and
          * comes back when warm), a cold pack warming or cooling by 3 C (outdoors <-> indoors),
-         * a pack ending 3 C below where it started (use only heats it: the surroundings did
-         * that, or the charger's warmth leaving), or a session in the first 20 minutes after
-         * the charger. Decided from the session's own battery readings. */
+         * a pack the surroundings cooled below the level this phone rests at, or a session in
+         * the first 20 minutes after the charger. Decided from the session's own battery
+         * readings (asb_smart_session_climate). */
         {
-            int _cl = 0;
-            if (g_ses_bat_t0_dc > -10000) {
-                int _rg = g_ses_bat_tmax_dc - g_ses_bat_tmin_dc;
-                if (g_ses_bat_tmin_dc < 50) _cl = 1;
-                else if (g_ses_bat_tmin_dc < 100 && _rg >= 30) _cl = 2;
-                else if (g_ses_bat_t0_dc - g_ses_bat_tmin_dc >= 30) _cl = 3;
-            }
-            if (!_cl && g_ses_post_unplug) _cl = 4;
+            int _cl = asb_smart_session_climate(g_ses_bat_t0_dc, g_ses_bat_tmin_dc, g_ses_bat_tmax_dc,
+                          g_un.temp_days >= ASB_UN_NORM_DAYS ? (int)(g_un.norm_rest_dc + 0.5f) : -1,
+                          g_ses_post_unplug);
             sin.climate = _cl ? 1 : 0;
             sin.env_shift_c = g_smart_env_shift_c;   /* Smart V8 stage 6 (A7): a warm or hot environment */
             g_ses_climate_last = _cl;

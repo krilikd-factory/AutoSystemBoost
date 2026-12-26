@@ -2511,6 +2511,42 @@ lk_wake_stretch_tick() {
   esac
   return 0
 }
+# How many app processes are frozen (freezer_trace.tsv). asbdiag counts them with the screen on,
+# when the least is frozen; a cached-apps freezer earns its keep in the dark. One row an hour for
+# each display state, a dark one only after ten minutes of darkness: before that it still shows
+# the phone in use. The same three signals as asbdiag: cgroup.freeze of the process, of its uid,
+# and "frozen 1" in cgroup.events. $1 = now.
+LK_FRZ_ON=0; LK_FRZ_OFF=0
+lk_freezer_row() {
+  [ -n "${LK_OUT_DIR:-}" ] || return 0
+  case "${LK_LAST_SCREEN:-}" in
+    Asleep|Dozing)
+      [ "${LK_WKS_OFF:-0}" != 0 ] && [ $(( ${1:-0} - LK_WKS_OFF )) -ge "${LK_FREEZER_DARK_S:-600}" ] || return 0
+      [ $(( ${1:-0} - LK_FRZ_OFF )) -ge "${LK_FREEZER_ROW_S:-3600}" ] || return 0
+      LK_FRZ_OFF="${1:-0}"; _fzr_s=off ;;
+    ''|unknown) return 0 ;;
+    *)
+      [ $(( ${1:-0} - LK_FRZ_ON )) -ge "${LK_FREEZER_ROW_S:-3600}" ] || return 0
+      LK_FRZ_ON="${1:-0}"; _fzr_s=on ;;
+  esac
+  for _fzr_r in ${ASB_LK_FREEZER_ROOTS:-/sys/fs/cgroup /sys/fs/cgroup/apps}; do
+    _fzr_o="$(grep -H '[01]' "$_fzr_r"/uid_*/cgroup.freeze "$_fzr_r"/uid_*/pid_*/cgroup.freeze "$_fzr_r"/uid_*/pid_*/cgroup.events 2>/dev/null | awk -F: '
+      { d = $1; sub(/\/[^\/]*$/, "", d) }
+      d !~ /\/pid_[^\/]*$/ { if ($2 == "1") U[d] = 1; next }
+      { P[d] = 1 }
+      $1 ~ /cgroup\.freeze$/ && $2 == "1" { F[d] = 1 }
+      $2 == "frozen 1" { E[d] = 1 }
+      END { for (d in P) { u = d; sub(/\/pid_[^\/]*$/, "", u); r++
+          if (d in F) f++; if (u in U) q++; if (d in E) e++
+          if ((d in F) || (u in U) || (d in E)) n++ }
+        if (r) printf "%d\t%d\t%d\t%d\t%d", r, n, f, q, e }')"
+    [ -n "$_fzr_o" ] || continue
+    [ -s "$LK_OUT_DIR/freezer_trace.tsv" ] || printf '#epoch\tscreen\tprocesses\tfrozen\tby_process\tby_uid\tby_events\n' > "$LK_OUT_DIR/freezer_trace.tsv" 2>/dev/null
+    printf '%s\t%s\t%s\n' "${1:-0}" "$_fzr_s" "$_fzr_o" >> "$LK_OUT_DIR/freezer_trace.tsv" 2>/dev/null
+    return 0
+  done
+  return 0
+}
 # $1 = now, $2 = why the stretch ends here (screen_on | epoch_close | stop).
 lk_wake_stretch_close() {
   _wsc_off="${LK_WKS_OFF:-0}"

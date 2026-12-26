@@ -24,6 +24,8 @@ RETRY_UPD="${ASB_ZA_RETRY_UPD_S:-86400}"
 REFRESH="${ASB_ZA_REFRESH_S:-21600}"
 HOT="${ASB_ZA_HOT:-400}"
 CTIME="${ASB_ZA_TIMEOUT:-900}"
+AGE_S="${ASB_ZA_AGE_S:-1209600}"
+AGE_TOP="${ASB_ZA_AGE_TOP:-200}"
 
 # The tick runs every five minutes of awake time and mostly finds nothing to do: it reads the clock
 # once, and its small files with the shell's own read.
@@ -115,17 +117,32 @@ _observer_policy_sync() {
 }
 # "<pkg>_zygote" is an app zygote, not an app: a provider that does not flag child zygotes let
 # it into the ledger as a top-app start. Older counts carrying such names are dropped here too.
+#
+# The totals fade: every AGE_S they are halved ("h <epoch>" is the last time), and a halved total
+# above AGE_TOP is set to it. A total that only grew kept the first place for good - an app that
+# once restarted thousands of times in front stayed ahead of the ones opened every day. A count
+# without that line has collected for an unknown time and is halved at once. The order of the
+# others does not change, and what an app started in this boot (the third field) is never touched,
+# so no start is counted twice.
 _count_update() {
   _first "$BOOTID"; _bid="$_V"
   _obid=""; [ -r "$CUM" ] && { read -r _ok _obid _ox < "$CUM"; } 2>/dev/null
   _same=0; [ -n "$_bid" ] && [ "$_bid" = "$_obid" ] && [ "$_ok" = b ] && _same=1
   [ -d "$D" ] || mkdir -p "$D" 2>/dev/null
   set -- "$RUN"/state.*.tsv
-  awk -v same="$_same" -v bid="${_bid:-none}" -v cf="$CUM" -v out="$CUM.tmp" '
+  awk -v same="$_same" -v bid="${_bid:-none}" -v cf="$CUM" -v out="$CUM.tmp" -v now="$(_now)" -v age="$AGE_S" -v top_max="$AGE_TOP" '
     BEGIN {
       while ((getline ln < cf) > 0) {
         n = split(ln, f, " ")
+        if (n == 2 && f[1] == "h" && f[2] ~ /^[0-9]+$/) at = f[2]
         if (n == 3 && f[1] ~ /^[A-Za-z0-9_.]+$/ && f[1] !~ /_zygote$/) { tot[f[1]] = f[2] + 0; last[f[1]] = same ? f[3] + 0 : 0 }
+      }
+      # A clock not set yet (1970 after a boot) says nothing about the age; one set back restarts it.
+      if (now + 0 > 1600000000) {
+        if (at == "" || now - at >= age) {
+          for (p in tot) { tot[p] = int(tot[p] / 2); if (tot[p] > top_max) tot[p] = top_max }
+          at = now
+        } else if (now + 0 < at + 0) at = now
       }
       for (i = 1; i < ARGC; i++) while ((getline ln < ARGV[i]) > 0) {
         if (substr(ln, 1, 2) != "L\t") continue
@@ -139,6 +156,7 @@ _count_update() {
         delete tot[lp]; m--
       }
       print "b " bid > out
+      if (at != "") print "h " at > out
       for (p in tot) print p, tot[p] + 0, last[p] + 0 > out
     }' "$@" 2>/dev/null && mv -f "$CUM.tmp" "$CUM" 2>/dev/null
   return 0

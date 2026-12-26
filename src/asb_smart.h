@@ -2601,6 +2601,29 @@ typedef struct {
     int env_shift_c;
 } asb_smart_session_input_t;
 
+/* Why a session's drain is set aside (asb_smart_session_input_t.climate), from the battery's own
+ * readings in 0.1 C: 0 = it teaches, 1 = a pack under 5 C, 2 = a cold pack warming or cooling by
+ * 3 C, 3 = a pack its surroundings cooled, 4 = right after the charger.
+ *
+ * Class 3 asks for a pack 3 C below its start AND below the level this phone rests at. Learner
+ * sessions follow each other every twenty minutes, so the one after a game or a long video starts
+ * with that heat and loses it in an ordinary room; the fall alone set aside exactly the sessions
+ * after heavy use. Cold air takes the pack below its resting level, lost heat does not.
+ * norm_rest_dc is that learned level, 0 or less = not learned yet: then 20 C decides. */
+#define ASB_SMART_CLIMATE_FALL_DC  30
+#define ASB_SMART_CLIMATE_BELOW_DC 30
+#define ASB_SMART_CLIMATE_ABS_DC   200
+static inline int asb_smart_session_climate(int t0_dc, int tmin_dc, int tmax_dc,
+                                            int norm_rest_dc, int post_unplug) {
+    if (t0_dc > -10000) {
+        int cool = norm_rest_dc > 0 ? norm_rest_dc - ASB_SMART_CLIMATE_BELOW_DC : ASB_SMART_CLIMATE_ABS_DC;
+        if (tmin_dc < 50) return 1;
+        if (tmin_dc < 100 && tmax_dc - tmin_dc >= 30) return 2;
+        if (t0_dc - tmin_dc >= ASB_SMART_CLIMATE_FALL_DC && tmin_dc < cool) return 3;
+    }
+    return post_unplug ? 4 : 0;
+}
+
 static void asb_smart_bucket_update_from_session_ex(
         asb_smart_bucket_t *b,
         const asb_smart_session_input_t *s,
