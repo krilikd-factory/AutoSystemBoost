@@ -28744,9 +28744,11 @@ function asbPageText(root) {
   function walk(e) {
     /* Navigation is useful on screen but is not report content. */
     if (asbPageHas(e, 'lgr-ref') || asbPageHas(e, 'lgr-jump')) return;
+    if (e._fileSkip) return;
+    /* A chart has no text of its own: the section that draws it leaves the lines to save. */
+    if (e._fileLines) { e._fileLines.forEach(function (l) { out.push('  ' + l); }); return; }
     if (asbPageHas(e, 'lgr-kpis')) { asbPageKpiText(e).forEach(function (l) { out.push(l); }); return; }
     if (asbPageHas(e, 'lgr-barblk') && e._bar) {
-      if (e._fileSkip) return;
       out.push('');
       if (e._fileInline) { out.push('  ' + e._bar.title + ':  ' + e._bar.parts.map(function (p) { return p.name + ' ' + p.label; }).join('   ')); return; }
       asbPageBarText(e._bar).forEach(function (l) { out.push(l); });
@@ -28776,6 +28778,14 @@ function asbPageText(root) {
       const k = asbPageTxt(pick(e, 'lgr-k')), v = asbPageTxt(pick(e, 'lgr-v'));
       const line = k ? k + (v ? ': ' + v : '') : v;
       if (line) out.push('  ' + line + mark(e));
+      return;
+    }
+    /* A key figure is one line, the value next to its name; only a figure above the usual range
+       of the model is marked, "too little data" says itself. */
+    if (asbPageHas(e, 'lgr-kf')) {
+      const a = asbPageKids(pick(e, 'lgr-kf-a')), b = asbPageKids(pick(e, 'lgr-kf-b')).map(asbPageTxt).filter(function (x) { return x; });
+      const over = a.some(function (c) { return asbPageHas(c, 'lgr-kf-norm') && asbPageHas(c, 'lgr-warn'); });
+      out.push('  ' + asbPageTxt(a[0]) + ': ' + b.concat(a.slice(1).map(asbPageTxt)).join(' · ') + (over ? '  (!)' : ''));
       return;
     }
     if (asbPageHas(e, 'lgr-hero')) {
@@ -28890,6 +28900,7 @@ function asbPageText(root) {
  * and the one that built the report - and a plain save date instead of the Date string. */
 function logReportKzName(kz) {
   let t = String(kz || '');
+  if (t === 'absent') return 'KriZygisk: ' + T('lr_stx_no', 'not detected');
   if (t.normalize) t = t.normalize('NFKC');
   t = t.replace(/[^\x20-\x7e]/g, '').replace(/^[\s-]+/, '').replace(/\s+/g, ' ').trim();
   const m = /^(.*?)\s+v?(\d[\w.]*)\s+code=(\d+)$/.exec(t);
@@ -28923,7 +28934,7 @@ function logReportSaveHead(d, now, statusText, deviceText) {
   const stack = [];
   if (m2.mod) stack.push('ASB ' + m2.mod);
   if (stx && stx.krilikd === 'yes') stack.push(T('lr_hdr_krilikd', 'KRILIKD kernel') + (stx.sid && stx.sid !== '-' ? ' ' + stx.sid : ''));
-  if (stx && stx.kz) stack.push(logReportKzName(stx.kz) + (stx.mode && stx.mode !== '-' ? ', ' + String(stx.mode).replace(/_/g, ' ') : ''));
+  if (stx && stx.kz) stack.push(logReportKzName(stx.kz) + (stx.mode && !/^(-|unknown)$/.test(stx.mode) ? ', ' + String(stx.mode).replace(/_/g, ' ') : ''));
   rows.push([T('lr_hdr_stack', 'Stack'), stack.join(' · ')]);
   const builder = logReportBuilder();
   if (builder) rows.push([T('lr_hdr_built', 'Report built by'), 'ASB ' + builder.replace(/^ASB\s*/, '')]);
@@ -34198,7 +34209,7 @@ function logReportZygisk(d) {
     const loops = logReportRestartLoops(z.ledger_restart_loops);
     const title = T('dev_zygisk_observer_ledger_restart_loops', 'Restart loops with the screen off (peak starts per 5 min)');
     if (loops.length) loops.forEach(function (m) { sec.appendChild(logReportPackageRow(title, m[1], m[2] + '/5min', true)); });
-    else sec.appendChild(logReportRow(title, String(z.ledger_restart_loops), z.ledger_restart_loops !== 'none'));
+    else { const none = z.ledger_restart_loops === 'none'; sec.appendChild(logReportRow(title, none ? T('dev_zygisk_value_none', 'none') : String(z.ledger_restart_loops), !none)); }
   }
   const launchRows = ['launch_long', 'launch_short', 'launch_class_fallback', 'launch_vetoed', 'launch_screen_off', 'launch_unavailable', 'launch_throttled'].filter(function (k) { return numericDelta(k) !== null; });
   if (z.launch_hints === '1' && launchRows.length) {
@@ -35134,9 +35145,31 @@ function logReportTimelineSec(d) {
     e.textContent = logReportEpochWhen(t).slice(6);
   };
   lab(t0, 'start'); lab(t0 + span / 2, 'middle'); lab(t1, 'end');
+  svg._fileLines = logReportTimelineText(tl);
   s.appendChild(svg);
-  s.appendChild(logReportNote(T('lr_tl_legend', 'Line: battery level (0-100%). Dashed: CPU temperature (20-90 °C). Shaded columns: screen on. Green band: charging.')));
+  const lg = logReportNote(T('lr_tl_legend', 'Line: battery level (0-100%). Dashed: CPU temperature (20-90 °C). Shaded columns: screen on. Green band: charging.'));
+  lg._fileSkip = true;   /* the legend explains a drawing the file does not have */
+  s.appendChild(lg);
   return s;
+}
+/* The strip in the saved file: the battery level at six points and the share of screen-on time
+ * between them. A recording over a day long names the date with the hour. */
+function logReportTimelineText(tl) {
+  const lv = tl.filter(function (r) { return r.pct !== null && !isNaN(r.pct); });
+  if (lv.length < 2) return [];
+  const t0 = lv[0].t, t1 = lv[lv.length - 1].t, when = function (t) { const w = logReportEpochWhen(t); return t1 - t0 > 86400 ? w : w.slice(6); };
+  const at = [];
+  for (let i = 0; i < 6; i++) {
+    const t = t0 + (t1 - t0) * i / 5;
+    const r = lv.reduce(function (a, b) { return Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a; });
+    if (at.indexOf(r) < 0) at.push(r);
+  }
+  const on = at.slice(1).map(function (r, i) {
+    const x = tl.filter(function (y) { return y.t >= at[i].t && y.t < r.t; });
+    return when(at[i].t) + '–' + when(r.t) + ' ' + Math.round(x.reduce(function (n, y) { return n + y.on; }, 0) / x.length) + '%';
+  });
+  return [T('lr_light_drain', 'Battery') + ': ' + at.map(function (r) { return when(r.t) + ' ' + r.pct + '%'; }).join(' · '),
+    T('lr_kpi_on', 'Screen on') + ': ' + on.join(' · ')];
 }
 /* P4: a short text summary for a Telegram message, copied to the clipboard. */
 function logReportSummaryText(d) {
@@ -35879,7 +35912,9 @@ function* logReportRenderSteps(d, body) {
       if (idle && (+idle.awake || 0) > 15)
         s.appendChild(logReportNote(T('lr_wake_gap', 'No holders were recorded even though idle was restless - the counters stayed flat; see the full report for the live samples.'), true));
       else
-        s.appendChild(logReportNote(T('lr_wake_none', 'No app wakelocks recorded - excellent.')));
+        s.appendChild(logReportNote(+((scr && scr.off_min !== undefined ? scr : d.sections.cover) || {}).off_min < 30
+          ? T('lr_wake_none_short', 'No app wakelocks recorded; the screen was off for under half an hour, too short to judge.')
+          : T('lr_wake_none', 'No app wakelocks recorded - excellent.')));
     }
     /* fix207: kernel holders on the charger - on a charging day they are the ONLY
        holders with names (batterystats counts no app wakelock while charging). */
@@ -35920,11 +35955,13 @@ function* logReportRenderSteps(d, body) {
   /* V66 test36: the codec / sample-rate timeline of the infinite log (asb_log_stack.sh) - the
      "192 kHz does not always hold" question, across playback starts, route changes and boots. */
   const btc = d.sections.btcodec || null;
-  if (btc && (+btc.rows || 0) > 0) {
+  /* The recorder writes a row at every boot and route change: rows alone, without playback or
+     anything seen going wrong, are a section of zeros. */
+  if (btc && (+btc.rows || 0) > 0 && ['bt_s', 'low_s', 'rearm_ok', 'rearm_wait', 'rearm_fail', 'nowatch_s', 'mism'].some(function (k) { return (+btc[k] || 0) > 0; })) {
     const s = logReportSec(T('lr_sec_btcodec', '🎚️ Bluetooth: codec and sample rate')); s.id = 'lgr-btcodec';
     const mins = function (sec) { return logReportDur(Math.round((+sec || 0) / 60)); };
-    s.appendChild(logReportRow(T('lr_btc_now', 'Codec at the last change'),
-      String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' ' + T('lr_hz_unit', 'Hz') + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
+    if (btc.codec && !/^(-|none)$/.test(btc.codec)) s.appendChild(logReportRow(T('lr_btc_now', 'Codec at the last change'),
+      String(btc.codec) + (+btc.rate > 0 ? ' \u00b7 ' + String(btc.rate) + ' ' + T('lr_hz_unit', 'Hz') : '') + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
     s.appendChild(logReportRow(T('lr_btc_play', 'Playback over Bluetooth'), mins(btc.bt_s)));
     s.appendChild(logReportRow(T('lr_btc_low', 'Below the link maximum'),
       logReportT('lr_btc_low_fmt', '{t} in {n} sampled episode(s)', { t: mins(btc.low_s), n: String(+btc.low_eps || 0) }),
@@ -35949,8 +35986,8 @@ function* logReportRenderSteps(d, body) {
     const s = logReportSec(T('lr_sec_stackx', '🧬 Kernel + KriZygisk')); s.id = 'lgr-stackx';
     s.appendChild(logReportRow(T('lr_stx_kernel', 'KRILIKD kernel'), stx.krilikd === 'yes' ? T('lr_stx_yes', 'detected') : T('lr_stx_no', 'not detected')));
     s.appendChild(logReportRow(T('lr_stx_gate', 'Exec gate'), logReportT('lr_stx_gate_fmt', 'present in {g} of {n} snapshots', { g: String(+stx.gate || 0), n: String(+stx.snaps || 0) })));
-    s.appendChild(logReportRow(T('lr_stx_mode', 'Monitor mode'), String(stx.mode || '-')));
-    s.appendChild(logReportRow('KriZygisk', stx.kz ? logReportKzName(stx.kz) : '-'));
+    if (stx.mode && !/^(-|unknown)$/.test(stx.mode)) s.appendChild(logReportRow(T('lr_stx_mode', 'Monitor mode'), String(stx.mode)));
+    s.appendChild(logReportRow('KriZygisk', stx.kz === 'absent' ? T('lr_stx_no', 'not detected') : stx.kz ? logReportKzName(stx.kz) : '-'));
     const bad = (+stx.noinj || 0) + (+stx.crash || 0) + (+stx.safe || 0) + (+stx.susp || 0);
     s.appendChild(logReportRow(T('lr_stx_problems', 'Problems seen'),
       logReportT('lr_stx_problems_fmt', 'Zygote not injected {a} \u00b7 daemon crashed {b} \u00b7 Safe mode {c} \u00b7 suspended modules {d}', {
@@ -36302,7 +36339,8 @@ function logReportZygiskSum(d) {
       n: String(n('launch_events')), ok: String(n('launch_accepted') || 0), veto: String(n('launch_vetoed') || 0), cap: String(n('launch_throttled') || 0) })));
   if (stx && (+stx.snaps || 0) > 0) {
     const bad = (+stx.noinj || 0) + (+stx.crash || 0) + (+stx.safe || 0);
-    s.appendChild(logReportNote(logReportT('lr_zy_sum_stack', '{kz}: Zygote not injected {a} · daemon crashes {b} · safe mode {c}.', {
+    /* Without KriZygisk there is nothing its three counters could have counted. */
+    if (stx.kz !== 'absent' || bad > 0) s.appendChild(logReportNote(logReportT('lr_zy_sum_stack', '{kz}: Zygote not injected {a} · daemon crashes {b} · safe mode {c}.', {
       kz: logReportKzName(stx.kz) || 'KriZygisk', a: String(+stx.noinj || 0), b: String(+stx.crash || 0), c: String(+stx.safe || 0) }), bad > 0));
   }
   return s;

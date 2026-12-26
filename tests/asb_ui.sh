@@ -7445,7 +7445,7 @@ EOF
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
-    logReportKpiName logReportKpiValue logReportKpiQuality logReportKpiSec logReportGoalRow logReportBlindNote logReportSettingsSec logReportEpochWhen logReportEpochBar logReportTevSec logReportTimelineSec logReportSummaryText lrPrivacyOn; do
+    logReportKpiName logReportKpiValue logReportKpiQuality logReportKpiSec logReportGoalRow logReportBlindNote logReportSettingsSec logReportEpochWhen logReportEpochBar logReportTevSec logReportTimelineText logReportTimelineSec logReportSummaryText lrPrivacyOn; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   # eternal log plan VL2-VL5: the KPI table, the epoch bar and the settings verdicts.
@@ -8933,7 +8933,7 @@ root = pathlib.Path(sys.argv[1])
 KEYS = ['lr_menu','lr_refresh','lr_loading','lr_none_title','lr_none_body','lr_failed',
         'lr_running','lr_running_open','lr_done','lr_early','lr_sec_drain','lr_overall','lr_temp_surf',
         'lr_screen_on','lr_screen_off','lr_night','lr_idle','lr_radio','lr_sec_wake',
-        'lr_wake_none','lr_sec_crash','lr_crash_none','lr_crash_n','lr_crash_latest',
+        'lr_wake_none','lr_wake_none_short','lr_sec_crash','lr_crash_none','lr_crash_n','lr_crash_latest',
         'lr_crash_asb','lr_sysui','lr_sec_thermal','lr_clamp_none',
         'lr_clamp_some','lr_sec_tips','lr_tip_ok','lr_tip_night','lr_tip_awake',
         'lr_tip_crash','lr_tip_crashes','lr_tip_app','lr_tip_app_kept','lr_min','lr_secs','lr_h','lr_per_hour',
@@ -22440,7 +22440,7 @@ for (let i = 0; i < body.length; i++) {
   let j = i;
   const fn = /^(async )?function/.test(l), open = /[\[{(]\s*$/.test(l);
   if (fn || open) while (j < body.length && !/^[}\])]/.test(body[j])) j++;
-  else if (!/;\s*$/.test(l)) continue;
+  else while (j < body.length - 1 && !/;\s*(?:\/\/.*|\/\*.*\*\/\s*)?$/.test(body[j])) j++;
   try { vm.runInContext(body.slice(i, j + 1).join('\n').replace(/^(const|let) /, 'var '), ctx); } catch (e) {}
   i = j;
 }
@@ -22485,6 +22485,35 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
       chk(!wide.length, n + ' ' + lang + ': a page line over 100 characters: ' + wide[0]);
     }
   }
+  /* A digest of the current format (synthetic): every key figure is one line of the file with the
+     mark of a figure above the model's range, the strip leaves numbers, no raw token of the
+     recorder is printed and a codec section without playback is not opened. */
+  const kp = (id, v, unit, q, x) => 'kpi\tid=' + id + '\tv=' + v + '\tunit=' + unit + '\twin_min=300\tq=' + q + '\twhy=-\tma=' + (x || '-') + '\tmw=-\tsrc=-\tn=-';
+  const t0 = Date.UTC(2026, 11, 5, 6, 0, 0) / 1000;
+  const cur0 = ['meta\telapsed_min=600\ttarget_h=24\trunning=0\tstarted=2026-12-05 08:00\tprofile=smart', 'meta2\tmodel=TEST1\tsoc=SM8850\trom=TESTBUILD\tmod=V67-test1',
+    'cover\ton_min=580\toff_min=20\ton_pct=97', 'scr\ton_pctph=6.0\toff_pctph=1.0\ton_min=580\toff_min=20\tidle_pctph=1.0\tidle_min=20\tmusic_min=0',
+    'drain\tpctph=5.0\ttotal_drop=50\thours=10\tma=300\tsegments=1', kp('night', '-', 'pctph', 'none'), kp('idle', '0.8', 'pctph', 'short', '50'), kp('screen_use', '6.0', 'pctph', 'ok', '350'),
+    kp('sleep_awake', '40', 'pct', 'ok'), kp('heat', '70', 'c', 'ok'), kp('asb_cost', '5000', 'ms_per_h', 'ok'), 'kpinorm\tid=asb_cost\tn=9\tlo=1000\tmed=2000\thi=3000', 'kpinorm\tid=screen_use\tn=9\tlo=5\tmed=7\thi=9',
+    'btcodec\trows=10\tboots=1\tbt_s=0\tlow_s=0\tlow_eps=0\tnowatch_s=0\tmism=0\tcodec=none\trate=-\tcaps=-\trearm_ok=0\trearm_wait=0\trearm_fail=0',
+    'stackx\tsnaps=4\tboots=1\tkrilikd=yes\tgate=4\tmode=unknown\tkz=absent\tnoinj=0\tcrash=0\tsafe=0\tsusp=0\tsid=k-1', 'zygisk\tcoverage=full\tstate=connected\tlaunch_events_delta=3']
+    .concat(Array.from({ length: 41 }, (_, i) => 'tl\tt=' + (t0 + i * 900) + '\ton=' + (i < 20 ? 100 : 50) + '\tpct=' + (90 - i) + '\tcpu=40\tchg=0\tph=active'), '');
+  for (const lang of Object.keys(I18N)) {
+    const x = await render(lang, cur0.join('\n')), L = I18N[lang], ls = pagePart(x.saved, lang).split('\n'), all = ls.join('\n'), txt = all.replace(/\n    +/g, ' ');
+    const kAt = txt.indexOf('== ' + L.lr_sec_kpi + ' =='), kSec = txt.slice(kAt, txt.indexOf('\n== ', kAt));
+    const line = id => kSec.split('\n').filter(l => l.indexOf('  ' + L['lr_kpin_' + id] + ': ') === 0);
+    ['night', 'idle', 'screen_use', 'sleep_awake', 'heat', 'asb_cost'].forEach(id => chk(line(id).length === 1, lang + ': the key figure ' + id + ' is not one line: ' + JSON.stringify(line(id))));
+    chk(/5000/.test(line('asb_cost')[0]) && /\(!\)$/.test(line('asb_cost')[0]) && !/\(!\)/.test(line('screen_use')[0] + line('idle')[0]), lang + ': only a figure above the range is marked: ' + line('asb_cost')[0] + ' / ' + line('idle')[0]);
+    const raw = ls.filter(l => /\babsent\b/.test(l) || (l.indexOf(L.lr_hdr_stack) === 0 || l.indexOf('  ' + L.lr_stx_mode) === 0) && /\bunknown\b/.test(l));
+    chk(!raw.length && all.indexOf('KriZygisk: ' + L.lr_stx_no) > 0, lang + ': a raw token of the recorder in the saved page: ' + raw.join(' | '));
+    chk(all.indexOf(L.lr_btc_play) < 0, lang + ': a codec section without playback');
+    const st = txt.slice(txt.indexOf('== ' + L.lr_sec_timeline + ' ==')).split('\n').slice(1, 4);
+    chk((st[0].match(/\d+%/g) || []).length === 6 && st[0].indexOf('90%') > 0 && st[0].indexOf('50%') > 0 && /100%/.test(st[1]) && st[2] === '', lang + ': the strip in the file: ' + st.join(' | '));
+    chk(all.indexOf(L.lr_wake_none) < 0 && txt.indexOf(L.lr_wake_none_short) > 0, lang + ': twenty minutes of screen off are called excellent');
+    const wide = ls.filter(l => Array.from(l).length > 100), left = /\{[a-z_]+\}|undefined|NaN/.exec(all);
+    chk(!wide.length && !left, lang + ': the current format breaks the page rules: ' + wide[0] + ' ' + left);
+  }
+  const played = pagePart((await render('ru', cur0.join('\n').replace('bt_s=0\t', 'bt_s=600\t'))).saved, 'ru');
+  chk(played.indexOf(I18N.ru.lr_btc_play) > 0 && played.indexOf(I18N.ru.lr_btc_now) < 0, 'ten minutes of playback keep the codec section, without a codec name nobody read');
   /* Stage 0 acceptance on the 04.12 night. */
   const night = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8')), np = pagePart(night.saved, 'ru'), R = I18N.ru;
   ['lr_kpi_drain', 'lr_kpi_on', 'lr_kpi_off', 'lr_kpi_night', 'lr_kpi_jank', 'lr_kpi_heat', 'lr_kpi_evo', 'lr_kpi_data', 'lr_kpi_asb', 'lr_kpi_wake'].forEach(k =>

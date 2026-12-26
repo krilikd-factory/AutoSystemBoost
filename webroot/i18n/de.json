@@ -3058,6 +3058,7 @@
   "lr_unknown_open": "Recorder-Fortschritt unbekannt · nur gespeicherte Messwerte",
   "lr_wake_gap": "Keine Halter aufgezeichnet, obwohl der Leerlauf unruhig war - die Zähler blieben flach; Live-Messungen stehen im vollständigen Bericht.",
   "lr_wake_none": "Keine App-Wakelocks aufgezeichnet - ausgezeichnet.",
+  "lr_wake_none_short": "Keine App-Wakelocks aufgezeichnet; das Display war weniger als eine halbe Stunde aus, zu kurz für ein Urteil.",
   "lr_wlive_none": "In {n} Messungen bei ausgeschaltetem Bildschirm wurde kein Wakelock in 10 % davon oder 10 Minuten am Stück gehalten: kein nachgewiesener Verursacher.",
   "lr_wlive_unread": "Der Power-Manager-Dump war in {u} Messungen nicht lesbar; in den {n} lesbaren wurde kein Wakelock in 10 % davon oder 10 Minuten am Stück gehalten. Verursacher sind nicht ausgeschlossen.",
   "lr_wl_live_note": "↳ {what} - in {pct}% der Prüfungen bei ausgeschaltetem Bildschirm",

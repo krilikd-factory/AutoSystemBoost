@@ -3058,6 +3058,7 @@
   "lr_unknown_open": "progression du recorder inconnue · mesures enregistrées uniquement",
   "lr_wake_gap": "Aucun blocage enregistré alors que la veille était agitée - les compteurs sont restés plats ; les mesures en direct sont dans le rapport complet.",
   "lr_wake_none": "Aucun wakelock d'application enregistré - excellent.",
+  "lr_wake_none_short": "Aucun wakelock d'application enregistré ; l'écran est resté éteint moins d'une demi-heure, trop court pour juger.",
   "lr_wlive_none": "Sur {n} relevés écran éteint, aucun wakelock n'a été tenu dans 10 % d'entre eux ni 10 minutes d'affilée : aucun responsable prouvé.",
   "lr_wlive_unread": "Le dump du power manager était illisible dans {u} échantillons ; dans les {n} lisibles, aucun wakelock n'a été tenu dans 10 % d'entre eux ni 10 minutes d'affilée. Des responsables ne sont pas exclus.",
   "lr_wl_live_note": "↳ {what} - dans {pct}% des relevés écran éteint",

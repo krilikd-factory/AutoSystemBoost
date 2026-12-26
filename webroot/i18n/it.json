@@ -3058,6 +3058,7 @@
   "lr_unknown_open": "progresso del recorder sconosciuto · solo misure salvate",
   "lr_wake_gap": "Nessun blocco registrato anche se lo standby era irrequieto - i contatori sono rimasti fermi; i rilevamenti live sono nel report completo.",
   "lr_wake_none": "Nessun wakelock delle app registrato: eccellente.",
+  "lr_wake_none_short": "Nessun wakelock delle app registrato; lo schermo è rimasto spento meno di mezz’ora, troppo poco per giudicare.",
   "lr_wlive_none": "In {n} campioni a schermo spento nessun wakelock è stato tenuto nel 10% di essi o per 10 minuti di fila: nessun responsabile dimostrato.",
   "lr_wlive_unread": "Il dump del power manager era illeggibile in {u} campioni; nei {n} leggibili nessun wakelock è stato tenuto nel 10% di essi o per 10 minuti di fila. Non si possono escludere responsabili.",
   "lr_wl_live_note": "↳ {what} - nel {pct}% dei controlli a schermo spento",

@@ -3058,6 +3058,7 @@
   "lr_unknown_open": "progresso do recorder desconhecido · apenas medições salvas",
   "lr_wake_gap": "Nenhum bloqueio registado apesar de o repouso ter sido agitado - os contadores não se moveram; as medições ao vivo estão no relatório completo.",
   "lr_wake_none": "Sem wakelocks de apps registados - excelente.",
+  "lr_wake_none_short": "Sem wakelocks de apps registados; a tela ficou apagada menos de meia hora, pouco para avaliar.",
   "lr_wlive_none": "Em {n} amostras com o ecrã desligado nenhum wakelock foi mantido em 10% delas nem 10 minutos seguidos: nenhum responsável comprovado.",
   "lr_wlive_unread": "O dump do power manager estava ilegível em {u} amostras; nas {n} legíveis nenhum wakelock foi mantido em 10% delas nem por 10 minutos seguidos. Não é possível descartar responsáveis.",
   "lr_wl_live_note": "↳ {what} - em {pct}% das verificações com a tela desligada",
