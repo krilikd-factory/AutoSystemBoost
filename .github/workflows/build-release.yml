@@ -190,6 +190,7 @@ jobs:
             runtime/asb_ltpo_touch.sh \
             runtime/asb_ltpo_lock.sh \
             runtime/asb_lte_screenoff.sh \
+            runtime/asb_bind_stage.sh \
             runtime/asb_mmfeed_apply.sh \
             runtime/asb_notif_fix.sh \
             runtime/asb_zygisk_guard.sh \
@@ -849,6 +850,7 @@ jobs:
             "runtime/asb_ltpo_touch.sh" \
             "runtime/asb_ltpo_lock.sh" \
             "runtime/asb_lte_screenoff.sh" \
+            "runtime/asb_bind_stage.sh" \
             "runtime/asb_mmfeed_apply.sh" \
             "runtime/asb_notif_fix.sh" \
             "runtime/asb_zygisk_guard.sh" \
