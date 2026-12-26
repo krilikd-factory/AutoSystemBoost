@@ -60,7 +60,7 @@ def font_face(path, family, weight, text):
     opts = subset.Options()
     opts.flavor, opts.layout_features, opts.name_IDs = "woff2", ["kern", "liga"], []
     opts.hinting, opts.desubroutinize, opts.notdef_outline = False, True, True
-    font = TTFont(path)
+    font = TTFont(path, recalcTimestamp=False)      # keep the font's own date: the same input gives the same file
     sub = subset.Subsetter(opts)
     sub.populate(text="".join(sorted(set(text + " "))))
     sub.subset(font)
