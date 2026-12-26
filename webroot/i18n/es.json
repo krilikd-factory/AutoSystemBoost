@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "no volvió",
   "lr_bt_lost_note": "Un enlace perdido es distancia, un cuerpo o una pared en medio o la banda de 2,4 GHz ocupada; nada que haga ASB.",
   "lr_bt_media": "Desconexiones del perfil de audio",
+  "lr_bt_media_fmt": "{n} · volvió en 3 minutos {k} · sesión terminada {m}",
   "lr_bt_streams": "La música se detuvo {n} veces mientras los auriculares seguían conectados: pausas del flujo (una app, un toque en los auriculares, la detección de oído), no desconexiones.",
   "lr_bt_who_phone": "apagado en el teléfono",
   "lr_bt_who_stack": "cortado por los auriculares o el enlace de radio",

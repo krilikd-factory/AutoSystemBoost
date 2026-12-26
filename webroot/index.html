@@ -35808,7 +35808,10 @@ function* logReportRenderSteps(d, body) {
       s.appendChild(logReportRow(T('lr_bt_acl', 'Link drops'), logReportT('lr_bt_acl_fmt', '{n} · lost link {l} · by the device {d} · by the phone {p}', {
         n: String(+bt.acl || 0), l: String(+bt.lost || 0), d: String(+bt.by_dev || 0), p: String(+bt.by_phone || 0) }), (+bt.lost || 0) >= 3));
     if ((+bt.media || 0) > 0) {
-      s.appendChild(logReportRow(T('lr_bt_media', 'Audio profile disconnects'), String(+bt.media || 0)));
+      /* A closed case and a car left behind end a session; only a drop that came back within
+         three minutes broke into the music. A digest without the split keeps the bare count. */
+      s.appendChild(logReportRow(T('lr_bt_media', 'Audio profile disconnects'), bt.session_end === undefined ? String(+bt.media || 0)
+        : logReportT('lr_bt_media_fmt', '{n} \u00b7 back within 3 minutes {k} \u00b7 session ended {m}', { n: String(+bt.media || 0), k: String(+bt.interrupt || 0), m: String(+bt.session_end || 0) })));
       d.btdrops.forEach(function (x) {
         const v = [T(x.who === 'phone' ? 'lr_bt_who_phone' : 'lr_bt_who_stack', x.who === 'phone' ? 'turned off on the phone' : 'ended by the headset or the radio link')];
         if (x.whole) v.push(T('lr_bt_whole', 'calls dropped with it'));

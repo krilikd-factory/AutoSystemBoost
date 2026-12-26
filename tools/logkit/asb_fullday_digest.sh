@@ -174,7 +174,7 @@ _digest_post() {
   $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h"); abas = g("basis"); aws = g("win_s"); awc = g("win_cpu_ms"); awo = g("win_on_s") }
   $1 == "crash" { cra = g("count") }
   $1 == "sysui" { sui = g("crash"); if (sui == "") sui = g("count") }
-  $1 == "btdrop" { if (g("who") != "phone") btd++ }   # L12: a disconnect asked for on the phone is no drop
+  $1 == "bt" { btd = g("interrupt") + 0 }   # drops that came back while listening; the ends of a session are no fault
   $1 == "chg" { chs = g("sess") }
   $1 == "jank" { jpct = g("pct") }
   $1 == "cfgrec" { k = g("key"); if (k != "") { if (!(k in RV)) RK[++nrk] = k; RV[k] = g("value") } }
@@ -1119,10 +1119,26 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
     } END { print n + 0 }' "$_DIR/bt_lifecycle_stack_evidence.tsv" 2>/dev/null)"
   case "$_bt_st" in ''|*[!0-9]*) _bt_st=0 ;; esac
   if [ -n "$_bt_line" ] || [ "$_bt_st" -gt 0 ]; then
-    printf 'bt\t%s%sstreams=%s\n' "$_bt_line" "$([ -n "$_bt_line" ] && printf '\t')" "$_bt_st"
+    # The media profile also goes away when the case is closed or the car is left, and those are
+    # most of the drops. A listener is interrupted when the sound goes and comes back: the same
+    # device within three minutes, and not because someone asked for it on the phone. Everything
+    # else is the end of a session. A lost-link reason does not settle it - a car that switches
+    # off times out the same way - so it is not used here. Every drop of the report is counted;
+    # only the list below stops at four.
+    _bt_sum="$(awk '/^media-profile drops in the Bluetooth service history/ { t = 1; next }
+         t && /^  [0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]/ {
+           n++; g = -1
+           if (match($0, /back after [0-9]+m[0-9]+s/)) { split(substr($0, RSTART + 11, RLENGTH - 12), a, "m"); g = a[1] * 60 + a[2] }
+           else if (match($0, /back after [0-9]+s/)) g = substr($0, RSTART + 11, RLENGTH - 12) + 0
+           if (g >= 0 && g <= 180 && $0 !~ /asked for on th(e|is) phone/) k++
+           next
+         }
+         t { exit }
+         END { if (n) printf "\tinterrupt=%d\tsession_end=%d", k, n - k }' "$_DIR/_full_day_report.txt" 2>/dev/null)"
+    printf 'bt\t%s%sstreams=%s%s\n' "$_bt_line" "$([ -n "$_bt_line" ] && printf '\t')" "$_bt_st" "$_bt_sum"
     awk '/^media-profile drops in the Bluetooth service history/ { t = 1; next }
          t && /^  [0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]/ {
-           who = ($0 ~ /asked for on the phone|turned off on the phone|by this phone/) ? "phone" : "stack"
+           who = ($0 ~ /asked for on th(e|is) phone|turned off on the phone|by this phone/) ? "phone" : "stack"
            whole = ($0 ~ /call profile dropped with it/) ? 1 : 0
            back = ($0 ~ /not back within/) ? 0 : 1
            printf "btdrop\tat=%s %s\twho=%s\twhole=%d\tback=%d\n", $1, substr($2, 1, 5), who, whole, back

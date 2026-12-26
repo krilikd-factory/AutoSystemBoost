@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "未恢复",
   "lr_bt_lost_note": "失去连接来自距离、身体或墙体阻挡，或拥挤的 2.4 GHz 频段 - 与 ASB 无关。",
   "lr_bt_media": "音频配置断开",
+  "lr_bt_media_fmt": "{n} · 3 分钟内恢复 {k} · 会话结束 {m}",
   "lr_bt_streams": "耳机保持连接期间音乐停止了 {n} 次 - 这是音频流暂停（应用、触碰耳机、入耳检测），不是断开。",
   "lr_bt_who_phone": "在手机上关闭",
   "lr_bt_who_stack": "由耳机或无线链路断开",

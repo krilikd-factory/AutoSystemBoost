@@ -2351,6 +2351,7 @@
   "lr_bt_gone": "not back",
   "lr_bt_lost_note": "A lost link is range, a body or wall in the way, or a busy 2.4 GHz band - nothing ASB does.",
   "lr_bt_media": "Audio profile disconnects",
+  "lr_bt_media_fmt": "{n} · back within 3 minutes {k} · session ended {m}",
   "lr_bt_streams": "The music stopped {n} times while the headphones stayed connected - pauses of the stream (an app, a tap on the headphones, in-ear detection), not disconnects.",
   "lr_bt_who_phone": "turned off on the phone",
   "lr_bt_who_stack": "ended by the headset or the radio link",

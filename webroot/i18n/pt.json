@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "não voltou",
   "lr_bt_lost_note": "Uma ligação perdida é distância, um corpo ou parede no caminho ou a faixa de 2,4 GHz ocupada - nada que o ASB faça.",
   "lr_bt_media": "Desligamentos do perfil de áudio",
+  "lr_bt_media_fmt": "{n} · voltou em até 3 minutos {k} · sessão encerrada {m}",
   "lr_bt_streams": "A música parou {n} vezes enquanto os fones continuavam ligados - pausas do fluxo (um app, um toque nos fones, a deteção de ouvido), não desligamentos.",
   "lr_bt_who_phone": "desligado no telefone",
   "lr_bt_who_stack": "terminado pelos fones ou pela ligação de rádio",

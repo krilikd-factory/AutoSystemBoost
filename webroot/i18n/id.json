@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "tidak kembali",
   "lr_bt_lost_note": "Tautan hilang adalah jarak, tubuh atau dinding di antaranya, atau pita 2,4 GHz yang sibuk - bukan ulah ASB.",
   "lr_bt_media": "Putusnya profil audio",
+  "lr_bt_media_fmt": "{n} · kembali dalam 3 menit {k} · sesi berakhir {m}",
   "lr_bt_streams": "Musik berhenti {n} kali sementara headset tetap terhubung - itu jeda aliran (aplikasi, ketukan di headset, deteksi telinga), bukan pemutusan.",
   "lr_bt_who_phone": "dimatikan di ponsel",
   "lr_bt_who_stack": "diakhiri oleh headset atau tautan radio",

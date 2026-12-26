@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "pas revenu",
   "lr_bt_lost_note": "Une liaison perdue, c’est la portée, un corps ou un mur sur le chemin ou une bande 2,4 GHz encombrée - rien que fasse ASB.",
   "lr_bt_media": "Déconnexions du profil audio",
+  "lr_bt_media_fmt": "{n} · de retour en moins de 3 minutes {k} · session terminée {m}",
   "lr_bt_streams": "La musique s’est arrêtée {n} fois alors que le casque restait connecté : des pauses du flux (une appli, un appui sur le casque, la détection d’oreille), pas des déconnexions.",
   "lr_bt_who_phone": "désactivé sur le téléphone",
   "lr_bt_who_stack": "coupé par le casque ou la liaison radio",

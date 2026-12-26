@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "nicht zurück",
   "lr_bt_lost_note": "Eine verlorene Verbindung ist Reichweite, ein Körper oder eine Wand dazwischen oder ein belegtes 2,4-GHz-Band - nichts, was ASB tut.",
   "lr_bt_media": "Trennungen des Audioprofils",
+  "lr_bt_media_fmt": "{n} · innerhalb von 3 Minuten zurück {k} · Sitzung beendet {m}",
   "lr_bt_streams": "Die Musik stoppte {n}-mal, während der Kopfhörer verbunden blieb - Pausen des Streams (eine App, ein Tippen am Kopfhörer, die Ohrerkennung), keine Trennungen.",
   "lr_bt_who_phone": "am Telefon ausgeschaltet",
   "lr_bt_who_stack": "vom Kopfhörer oder der Funkverbindung beendet",

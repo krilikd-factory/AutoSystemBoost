@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "non tornato",
   "lr_bt_lost_note": "Un collegamento perso è distanza, un corpo o un muro in mezzo o la banda 2,4 GHz affollata: nulla che faccia ASB.",
   "lr_bt_media": "Disconnessioni del profilo audio",
+  "lr_bt_media_fmt": "{n} · tornato entro 3 minuti {k} · sessione terminata {m}",
   "lr_bt_streams": "La musica si è fermata {n} volte mentre le cuffie restavano collegate: pause del flusso (un’app, un tocco sulle cuffie, il rilevamento dell’orecchio), non disconnessioni.",
   "lr_bt_who_phone": "spento sul telefono",
   "lr_bt_who_stack": "chiuso dalle cuffie o dal collegamento radio",

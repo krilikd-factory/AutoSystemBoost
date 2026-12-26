@@ -8608,6 +8608,9 @@ logReportRender(btDay);
 const btText = allText(reportBody);
 chk(btText.indexOf(I18N.ru.lr_sec_sound) >= 0 && btText.indexOf(logReportT('lr_bt_streams', '', { n: '43' })) >= 0 &&
     btText.indexOf(I18N.ru.lr_bt_who_stack) >= 0 && btText.indexOf(I18N.ru.lr_bt_lost_note) >= 0, 'the Bluetooth section tells drops from stream pauses');
+btDay.sections.bt.media = '6'; btDay.sections.bt.interrupt = '2'; btDay.sections.bt.session_end = '4';
+logReportRender(btDay);
+chk(allText(reportBody).indexOf(logReportT('lr_bt_media_fmt', '', { n: '6', k: '2', m: '4' })) >= 0, 'drops that came back are told from sessions that ended');
 dataDay.sections.lte = { en: '1', light: '1', applies: '6', lte_min: '41', watch: '3', snaps: '8', unsup: '0', quiet: '4' };
 const ranDx = logReportDiagnose(dataDay);
 chk(!ranDx.some(x => x.area === 'lte') && ranDx.find(x => x.area === 'net').also.some(a => a.key === 'lr_dx_lte_ran' && a.v.n === '6'), 'a switch that ran is reported as working, not as a fault');
@@ -9350,8 +9353,12 @@ average brightness while on: 14%
 link drops (ACL disconnects): 5 - lost link (timeout): 3, ended by the headset: 1, ended by this phone: 1, other/unknown: 0
 media-profile drops in the Bluetooth service history (phone clock; last 20 changes per profile, kept across snapshots):
   10-29 19:29:01  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; not back within the kept history
-  10-29 20:01:10  device A  asked for on the phone; back within 2 min
-media drops: 2 (stack-reported 1, asked for on the phone 1); whole device (call profile too): 1; media only (call profile kept): 1
+  10-29 20:01:10  device A  asked for on this phone; call profile stayed connected; back after 40s
+  10-29 20:10:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 12s
+  10-29 20:20:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 20m00s
+  10-29 20:50:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 1m30s
+  10-29 21:10:00  device A  reported by the Bluetooth stack (the headset ended it or the radio link went); call profile dropped with it; back after 3m01s
+media drops: 6 (stack-reported 5, asked for on the phone 1); whole device (call profile too): 5; media only (call profile kept): 1
 EOF
 # L12: a stop 1 s after its start (a key or notification sound) is not a music stop; one after
 # 30 s is, and so is one with no start seen before it. A row without an epoch is not counted.
@@ -9373,8 +9380,14 @@ _since="$(date -d "@$S0" '+%H:%M' 2>/dev/null || date -r "$S0" '+%H:%M')"
 [ "$(line hz | wc -l)" = 2 ] && line hz | grep 'mode=60' >/dev/null || fail "the refresh table stopped at the '?' row: $(line hz)"
 [ "$(line bright)" = "$(printf 'bright\tavg=14')" ] || fail "average brightness: $(line bright)"
 [ "$(line asbcost)" = "$(printf 'asbcost\tcpu_msh=4977\twrites_h=480\twakes_h=1628\twakes_on=1271\twakes_off=356\tnoalarm=1')" ] || fail "ASB wakes by screen: $(line asbcost)"
-[ "$(line bt)" = "$(printf 'bt\tacl=5\tlost=3\tby_dev=1\tby_phone=1\tmedia=2\twhole=1\tstreams=2')" ] || fail "Bluetooth drops and stream pauses: $(line bt)"
-[ "$(line btdrop)" = "$(printf 'btdrop\tat=10-29 19:29\twho=stack\twhole=1\tback=0\nbtdrop\tat=10-29 20:01\twho=phone\twhole=0\tback=1')" ] || fail "media drops by time: $(line btdrop)"
+[ "$(line bt)" = "$(printf 'bt\tacl=5\tlost=3\tby_dev=1\tby_phone=1\tmedia=6\twhole=5\tstreams=2\tinterrupt=2\tsession_end=4')" ] || fail "Bluetooth drops and stream pauses: $(line bt)"
+[ "$(line btdrop)" = "$(printf 'btdrop\tat=10-29 19:29\twho=stack\twhole=1\tback=0\nbtdrop\tat=10-29 20:01\twho=phone\twhole=0\tback=1\nbtdrop\tat=10-29 20:10\twho=stack\twhole=1\tback=1\nbtdrop\tat=10-29 20:20\twho=stack\twhole=1\tback=1')" ] || fail "media drops by time: $(line btdrop)"
+# The key figure is the drops that came back while listening, over every drop of the report and
+# not only the four listed ones: two in an hour of playback, not the sessions that simply ended.
+sed 's/^active\t/audio_bt\t/' "$CAP/phase_ledger.tsv" > "$CAP/pl" && mv "$CAP/phase_ledger.tsv" "$T/pl.keep" && mv "$CAP/pl" "$CAP/phase_ledger.tsv"
+kbt="$(ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP" | grep '^kpi	id=bt	')"
+mv "$T/pl.keep" "$CAP/phase_ledger.tsv"
+printf '%s\n' "$kbt" | grep '	v=1.00	unit=drops_per_h	win_min=120	q=ok	.*	n=2$' >/dev/null || fail "Bluetooth drops per hour: $kbt"
 rm -f "$CAP/snapshot_"*.txt
 out="$(ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP")"
 [ -z "$(line lte)" ] || fail "one snapshot is no activity window: $(line lte)"

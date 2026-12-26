@@ -932,6 +932,10 @@ printf '%s\n' '# epoch<TAB>iso_utc<TAB>event<TAB>source' > "$LK_BT_RECONNECT_EVE
 _acl='1.0 BluetoothRemoteDevices: aclStateChangeCallback: Adapter State: ON Disconnected: AA:BB:CC:DD:EE:FF transportLinkType: 1 hciReason: 8'
 [ "$(lk_bt_lifecycle_kind "$_acl")" = acl_disconnect ] || fail "ACL disconnect classification"
 [ "$(lk_bt_lifecycle_source "$_acl")" = "ACL reason=8" ] || fail "ACL reason: $(lk_bt_lifecycle_source "$_acl")"
+[ "$(lk_bt_lifecycle_kind '1.0 BluetoothRemoteDevices: aclStateChangeCallback: BR/EDR Disconnected AA:BB:CC:DD:EE:FF(Public ) reason: 8 adapter state: ON')" = acl_disconnect ] || fail "a BR/EDR link drop"
+_acl_le='1.0 BluetoothRemoteDevices: aclStateChangeCallback: LE Disconnected AA:BB:CC:DD:EE:FF(Random ) reason: 8 adapter state: ON'
+[ "$(lk_bt_lifecycle_kind "$_acl_le")" = acl_disconnect_le ] || fail "a watch or a tag counted as a headset link drop"
+[ "$(lk_bt_lifecycle_source "$_acl_le")" = "ACL reason=8" ] || fail "LE ACL reason: $(lk_bt_lifecycle_source "$_acl_le")"
 [ "$(lk_bt_lifecycle_source '1.0 BluetoothRemoteDevices: aclStateChangeCallback: Adapter State: ON Disconnected: AA:BB:CC:DD:EE:FF reason=0x13')" = "ACL reason=0x13" ] || fail "hex ACL reason"
 [ "$(lk_bt_lifecycle_kind '1.0 BluetoothRemoteDevices: aclStateChangeCallback: Adapter State: ON Connected: AA:BB:CC:DD:EE:FF')" = acl_connect ] || fail "ACL connect classification"
 [ "$(lk_bt_lifecycle_kind '1.0 A2dpStateMachine: Connection state AA:BB:CC:DD:EE:FF: CONNECTED->DISCONNECTED')" = a2dp_profile_disconnect ] || fail "A2DP state machine disconnect"
@@ -1061,7 +1065,13 @@ printf '%s\n' "$_hd" | grep 'B8:86\|9D:9F' >/dev/null && fail "an address fragme
 sed 's/12:58:00.000 processed=Connected org=Connected dest=<null>/12:58:00.000 processed=AudioOn org=AudioOn dest=<null>/' "$_sn" > "$_sn.2"
 lk_bt_history_drops "$_sn.2" | grep '12:59:43 .*call profile not in the kept history' >/dev/null || fail "a history hole read as a kept call profile"
 [ -z "$(lk_bt_history_drops "$TMP/none.txt")" ] || fail "missing snapshots printed something"
-grep -Fq 'lk_bt_history_drops "$LK_OUT_DIR/bt_lifecycle_snapshots.txt"' "$FULL" || fail "full-day report does not read the service history"
+# The service keeps its history for days: a drop from before the capture is not this capture's.
+_hd="$(lk_bt_history_drops "$_sn" '10-19 00:00:00')"
+printf '%s\n' "$_hd" | grep '^media drops: 2 (stack-reported 1, asked for on the phone 1)' >/dev/null || fail "a drop from before the capture is counted: $_hd"
+printf '%s\n' "$_hd" | grep '^  10-18' >/dev/null && fail "a drop from before the capture is listed: $_hd"
+sed 's/time=10-1[89]/time=01-01/' "$_sn" > "$_sn.3"
+lk_bt_history_drops "$_sn.3" '12-31 22:00:00' | grep '^media drops: 3 ' >/dev/null || fail "drops after New Year are taken for old ones"
+grep -Fq 'lk_bt_history_drops "$LK_OUT_DIR/bt_lifecycle_snapshots.txt" "$_bt_t0"' "$FULL" || fail "full-day report does not read the service history"
 # fix178: the network trace's Wi-Fi link - band, signal and speed, never the SSID/BSSID.
 _wl="$(printf '%s\n' 'WifiInfo: SSID: "home", BSSID: 11:22:33:44:55:66, Wi-Fi standard: 11be, RSSI: -58, Link speed: 2882Mbps, Tx Link speed: 2882Mbps, Rx Link speed: 1441Mbps, Frequency: 6115MHz' | lk_wifi_link)"
 [ "$_wl" = '6115 MHz (6 GHz), RSSI -58 dBm, 2882 Mbps, 11be' ] || fail "wifi link summary: $_wl"

@@ -2539,6 +2539,7 @@
   "lr_bt_gone": "geri gelmedi",
   "lr_bt_lost_note": "Bağlantı kaybı mesafe, araya giren beden ya da duvar veya dolu 2,4 GHz bandıdır - ASB'nin yaptığı bir şey değil.",
   "lr_bt_media": "Ses profili kopmaları",
+  "lr_bt_media_fmt": "{n} · 3 dakika içinde geri geldi {k} · oturum bitti {m}",
   "lr_bt_streams": "Kulaklık bağlı kalırken müzik {n} kez durdu - bunlar akışın duraklamaları (bir uygulama, kulaklığa dokunma, kulak algılama), kopma değil.",
   "lr_bt_who_phone": "telefonda kapatıldı",
   "lr_bt_who_stack": "kulaklık ya da radyo bağlantısı tarafından sonlandırıldı",
