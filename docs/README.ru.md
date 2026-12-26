@@ -255,9 +255,9 @@ ASB полностью работает без Zygisk. С **KriZygisk**, вст�
 
 ### 🧩 Место в стеке
 
-ASB — слой «системная служба» [пяти проектов](https://github.com/krilikd-factory) с одним правилом: один владелец на поверхность. Ядро несёт SUSFS, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) через него скрывает монтирования и пути и владеет `uname`, [KriZygisk](https://github.com/krilikd-factory/KriZygisk/blob/main/docs/README.ru.md) отвечает за Zygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) владеет свойствами аттестации, а ASB настраивает производительность, питание, температуру и сеть.
+ASB — слой «системная служба» [пяти проектов](https://github.com/krilikd-factory) с одним правилом: один владелец на поверхность. Ядро несёт SUSFS, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) через него скрывает монтирования и пути и владеет `uname`, [KriZygisk](https://github.com/krilikd-factory/KriZygisk/blob/main/docs/README.ru.md) отвечает за Zygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) владеет свойствами аттестации, а ASB настраивает производительность, энергопотребление, нагрев и сеть.
 
-ASB работает и без остальных, а свойства аттестации и `uname` не меняет. Через SUSFS он просит скрыть только собственные bind-монтирования — если установленный инструмент SUSFS это умеет, а **Фикс запуска** в Лечебнице правит конфиг keystore-модуля только для выбранного вами приложения.
+ASB работает и без остальных, а свойства аттестации и `uname` не меняет. SUSFS он использует только для маскировки собственных bind-монтирований — насколько это умеет установленный инструмент SUSFS. **Фикс запуска** в Лечебнице правит конфиг keystore-модуля только для выбранного вами приложения.
 
 ### 🗺 Состояние проекта
 

@@ -257,7 +257,7 @@ If evidence is not exposed, ASB says **unknown**, **not exposed** or **not runti
 
 ASB is the system-service layer of [five projects](https://github.com/krilikd-factory) that follow one rule: one owner per surface. The kernel carries SUSFS, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) drives it to hide mounts and paths and owns `uname`, [KriZygisk](https://github.com/krilikd-factory/KriZygisk) runs Zygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) owns the attestation properties, and ASB tunes performance, power, thermals and the network.
 
-ASB works without the others and changes neither the attestation properties nor `uname`. It asks SUSFS to hide only its own bind mounts, where the installed SUSFS tool supports that, and **Launch fix** in the Infirmary edits a keystore module's config only for the app you pick.
+ASB works without the others and changes neither the attestation properties nor `uname`. It uses SUSFS only to cover its own bind mounts, as far as the installed SUSFS tool supports that. **Launch fix** in the Infirmary edits a keystore module's config only for the app you pick.
 
 ### 🗺 Project status
 
