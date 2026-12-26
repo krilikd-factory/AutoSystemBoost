@@ -199,6 +199,14 @@ out="$(run smart 65 0)"
 printf '%s\n' "$out" | grep '\[FAIL\] *throttle point below live CPU sensor with the screen off want=point >= 71C live=65C' >/dev/null || fail "a hot phone at rest is no longer a FAIL: $out"
 out="$(run manual 65 1)"
 printf '%s\n' "$out" | grep '\[WARN\] throttle point below live CPU sensor (manual 65C, live 71C)' >/dev/null || fail "manual point: $out"
+# Stock says whether this phone gives it anything to apply.
+sed -n '/^if \[ "\$(cfg sustained_temp_mode)" = stock \]; then$/,/^fi$/p' "$D" > "$T/s.sh"; [ -s "$T/s.sh" ] || fail "Stock block not found"
+stock() { printf 'SOURCE=%s\n' "$2" > "$T/ts"
+  printf 'sustained_temp_mode=%s\nsustained_temp_enter=65\nbalanced_sustained_temp_enter=54\nperf_sustained_temp_enter=65\n' "$1" > "$T/conf"
+  { echo 'NOTE() { echo "(i) $1"; }'; echo "cfg() { sed -n \"s/^\$1=//p\" '$T/conf'; }; _rget() { sed -n \"s/^\$1=//p\" \"\$2\"; }; _stock_thermal='$T/ts'"; cat "$T/s.sh"; } > "$T/r2.sh"; sh "$T/r2.sh"; }
+stock stock none | grep 'Stock changes nothing here.*Balanced/Smart 54°C, Performance 65°C, Battery 65°C' >/dev/null || fail "Stock without a trip point: $(stock stock none)"
+stock stock passive_trip_point | grep 'caps every profile' >/dev/null || fail "Stock with a trip point: $(stock stock passive_trip_point)"
+[ -z "$(stock smart none)" ] || fail "Smart gets the Stock note: $(stock smart none)"
 out="$(run smart 75 1)"
 printf '%s\n' "$out" | grep 'headroom ok' >/dev/null || fail "headroom: $out"
 printf '%s\n' "$out" | grep '95C' >/dev/null && fail "a hardware trip point was read as a sensor: $out"
@@ -13874,7 +13882,7 @@ for k in ("['conf', 'cat ' + CFG_FILE]", "['ledger', CFG_LEDGER_CMD]", "['trials
           "['mmfeed', mmfeedStatusCmd()]", "['pkg', packageTweakStatusCmd()]", "['devclass',"):
     assert k in parts, 'Settings batch lost ' + k
 assert 'const CFG_FRESH_MS = 30000;' in h and 'function cfgLoad(force) {' in h
-assert h.count('await cfgLoad(true); cfgRender();') == 3, 'reset/import/restore must force a fresh read'
+assert h.count('await cfgLoad(true); cfgPendingRebuild(); cfgRender();') == 3, 'reset/import/restore must force a fresh read'
 poll = body('async function pollLive(visible, prefetch) {')
 assert poll.count('runBatch(') == 1, 'Monitor poll is not one batch'
 for old in ("await run('cat /dev/.asb/learner_state.json", "await run('/data/adb/modules/AutoSystemBoost/bin/asb status", "await run('cat /dev/.asb/recovery.json"):
@@ -22896,6 +22904,17 @@ const K = ['mode', 'enter', 'ceiling', 'user_override'];
     chk(q.page === want, k + '=' + v + ' left the page at ' + q.page + ', wanted ' + want);
     chk(q.on === want.split(' ')[0], k + '=' + v + ' highlights ' + q.on);
   }
+  /* Stock on a phone that publishes no trip point: the save and the card say so; with one, or
+   * before the read, nothing is claimed. */
+  const badge = () => s.p.evaluate(() => { cfgRender(); return document.querySelector('.cfg-row[data-key=sustained_temp_mode]').textContent; });
+  for (const [src, idle] of [['none', true], ['active_fallback', true], ['passive_trip_point', false], ['', false]]) {
+    await s.p.evaluate(v => { _thermalStockSource = v; }, src);
+    const r = await s.set('sustained_temp_mode', 'stock', 100);
+    chk(r.toasts.some(t => /no trip point on this phone/.test(t)) === idle, 'trip source "' + src + '" toast: ' + r.toasts.join(' | '));
+    chk(/no trip point on this phone/.test(await badge()) === idle, 'trip source "' + src + '" card is wrong');
+  }
+  const part = await s.p.evaluate(() => (cfgLoadParts().filter(p => p[0] === 'tstock')[0] || [])[1] || '');
+  chk(/SOURCE=.*thermal_stock/.test(part), 'the trip source is not read with the settings');
   chk(!cmds.some(c => /thermal_user_set/.test(c)), 'the page still leaves a marker that nothing removes');
   chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
   await s.close(); process.exit(bad ? 1 : 0);

@@ -4569,6 +4569,75 @@ fi
 printf '%s\n' 'PASS service thermal/vm contract'
 )
 
+t_thermal_stock_point_runtime() (
+# The phone's own trip point becomes a cap, never a licence: the boot pass and the real config
+# writer turn it into enter, exit and ceiling in one accepted transaction, and the real C
+# selector applies it on every profile in Stock mode only. Trips below, between and above the
+# presets, and a phone without one (which keeps every preset). Smart hands the trip to Battery
+# alone, as before; Manual is not touched. A second boot leaves the file alone.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL thermal stock point: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP thermal stock point: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/st"
+cp "$ROOT/config/governor.conf.shipped" "$T/mod/config/"; cp "$ROOT/runtime/asb_config_safe.sh" "$T/mod/runtime/"
+awk '/^asb_thermal_mode_apply\(\) \{$/ { b = 1 } b { print } b && /^}$/ { exit }' "$ROOT/service.sh" | sed "s#/data/adb/asb/#$T/st/#g" > "$T/fn.sh"
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+int main(int argc, char **argv) {
+    (void)argc;
+    asb_runtime_config_t c;
+    asb_config_defaults(&c);
+    if (asb_config_load_file(argv[1], &c) != 0) { printf("load failed\n"); return 1; }
+    g_asb_heat_shift = atoi(argv[2]);
+    for (int p = 0; p < 4; p++)
+        printf("%d/%d%s", asb_config_profile_sustained_temp_enter(&c, p), asb_config_profile_sustained_temp_exit(&c, p), p < 3 ? " " : "\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O1 -w -I"$ROOT/src" "$T/t.c" -o "$T/t" -lm -lpthread || fail "fixture does not compile"
+boot() { ( export ASB_CONFIG_STATE="$T/st"; export MODDIR="$T/mod"; asb_log() { echo "$*" >> "$T/log"; }; . "$T/fn.sh"; asb_thermal_mode_apply ) }
+val() { sed -n "s/^$1=\([^# ]*\).*/\1/p" "$T/mod/config/governor.conf"; }
+# mode, trip, then battery balanced performance smart as enter/exit, then the ceiling
+while read -r mode trip want ceil; do
+  cp "$T/mod/config/governor.conf.shipped" "$T/mod/config/governor.conf"
+  sed -i "s/^sustained_temp_mode=.*/sustained_temp_mode=$mode/" "$T/mod/config/governor.conf"
+  [ "$mode" != manual ] || sed -i 's/^sustained_temp_enter=.*/sustained_temp_enter=58/; s/^sustained_temp_ceiling=.*/sustained_temp_ceiling=58/; s/^sustained_temp_user_override=.*/sustained_temp_user_override=1/' "$T/mod/config/governor.conf"
+  if [ "$trip" = none ]; then printf 'STOCK_THERMAL=65\nSOURCE=none\n'; else printf 'STOCK_THERMAL=%s\nSOURCE=passive_trip_point\n' "$trip"; fi > "$T/st/thermal_stock"
+  : > "$T/log"; boot
+  ! grep -q rejected "$T/log" || fail "$mode, trip $trip: $(cat "$T/log")"
+  got="$("$T/t" "$T/mod/config/governor.conf" 0 | tr ' ' ,)"
+  [ "$got $(val sustained_temp_ceiling)" = "$want $ceil" ] || fail "$mode, trip $trip: $got ceiling $(val sustained_temp_ceiling), want $want ceiling $ceil"
+  touch -d '2001-01-01' "$T/mod/config/governor.conf"; boot
+  [ "$(stat -c %Y "$T/mod/config/governor.conf")" -lt 1000000000 ] || fail "$mode, trip $trip: the second boot rewrote the file"
+done <<'W'
+stock 48 48/44,48/44,48/44,48/44 48
+stock 60 60/52,54/48,60/52,54/48 60
+stock 70 65/52,54/48,65/52,54/48 65
+stock none 65/52,54/48,65/52,54/48 68
+smart 48 48/44,54/48,65/52,54/48 68
+smart 60 60/52,54/48,65/52,54/48 68
+smart 70 65/52,54/48,65/52,54/48 68
+smart none 65/52,54/48,65/52,54/48 68
+manual 48 58/52,58/48,58/52,58/48 58
+W
+# A hot-reading model: Stock without a trip point keeps the shifted presets.
+cp "$T/mod/config/governor.conf.shipped" "$T/mod/config/governor.conf"
+a="$("$T/t" "$T/mod/config/governor.conf" 7)"
+sed -i 's/^sustained_temp_mode=.*/sustained_temp_mode=stock/' "$T/mod/config/governor.conf"
+[ "$("$T/t" "$T/mod/config/governor.conf" 7)" = "$a" ] || fail "Stock without a trip point moved the shifted presets: $("$T/t" "$T/mod/config/governor.conf" 7), smart $a"
+# The same resolution when the mode is chosen while running, not only at boot.
+printf 'STOCK_THERMAL=60\nSOURCE=passive_trip_point\n' > "$T/st/thermal_stock"
+cp "$T/mod/config/governor.conf.shipped" "$T/mod/config/governor.conf"
+MODDIR="$T/mod" ASB_CONFIG_STATE="$T/st" sh "$T/mod/runtime/asb_config_safe.sh" set sustained_temp_mode stock >/dev/null
+[ "$(val sustained_temp_enter) $(val sustained_temp_ceiling)" = '60 60' ] || fail "choosing Stock did not take the trip at once"
+echo 'PASS thermal stock point: Stock caps every profile at the phone trip and never raises one, Smart gives it to Battery, no trip or Manual changes nothing, one accepted write per boot at most'
+)
+
 t_smart_night_awake_runtime() (
 # Runtime (fix150): a Smart night slot with the screen on leans no harder than the evening.
 #

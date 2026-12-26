@@ -557,6 +557,16 @@ _settle_thermal_owner() {
     _to_ceil="$(_cfg_val sustained_temp_ceiling "$SHIPPED" 2>/dev/null)"
     [ -n "$_to_enter" ] || _to_enter=65
     [ -n "$_to_ceil" ] || _to_ceil=68
+    # A trip point the phone itself publishes (read at boot) can only lower the preset. The
+    # release temperature moves with it, or the pair would be refused as a whole.
+    if grep -q '^SOURCE=passive_trip_point$' "$STATE/thermal_stock" 2>/dev/null; then
+      _to_n="$(sed -n 's/^STOCK_THERMAL=//p' "$STATE/thermal_stock" 2>/dev/null | head -n 1 | tr -dc '0-9')"
+      _between "$_to_n" 40 "$_to_enter" && _to_enter="$_to_n"
+      _to_x="$(_cfg_val sustained_temp_exit "$_to_f")"
+      if [ "${_to_x:-0}" -gt "$((_to_enter - 4))" ] 2>/dev/null; then
+        _stage_one "$_to_f" sustained_temp_exit "$((_to_enter - 4))"
+      fi
+    fi
     # Only Smart lets the governor walk the point up from there.
     [ "$_to_mode" = smart ] || _to_ceil="$_to_enter"
   fi
@@ -596,6 +606,9 @@ _apply_pairs_locked() {
   _settle_thermal_owner "$_tmp"
   _recover_legacy_thermal_pair "$_tmp"
   _validate "$_tmp" || { rm -f "$_tmp"; exit 1; }
+  # The boot pass settles the same mode every time: an unchanged file keeps its time stamp and
+  # its last-transaction record.
+  if [ "${_ONLY_IF_CHANGED:-0}" = 1 ] && cmp -s "$_tmp" "$CONF"; then rm -f "$_tmp"; echo unchanged; exit 0; fi
 
   _stmp=""
   if [ -n "$_snapshot" ]; then
@@ -712,6 +725,14 @@ case "$1" in
   set-many)
     shift
     _set_many "$@"
+    ;;
+  thermal-point)
+    # Boot: settle the point for the stored mode again, now that the device trip is known.
+    ASB_TXN_KEY=sustained_temp_mode
+    _ONLY_IF_CHANGED=1
+    _tp_mode="$(_cfg_val sustained_temp_mode "$CONF")"
+    [ -n "$_tp_mode" ] || _die "missing sustained_temp_mode"
+    _set_many sustained_temp_mode "$_tp_mode"
     ;;
   import)
     shift

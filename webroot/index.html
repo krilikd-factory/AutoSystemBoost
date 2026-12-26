@@ -15690,6 +15690,7 @@ function cfgLoadParts() {
     ['ltpo', ltpoStatusCmd()], ['mmfeed', mmfeedStatusCmd()],
     ['lsp', 'sh ' + MD + '/runtime/asb_lsposed.sh status'], ['pkg', packageTweakStatusCmd()],
     ['nf', 'cut -d"|" -f1 /data/adb/asb/notif_fix'],
+    ['tstock', 'grep ^SOURCE= /data/adb/asb/thermal_stock'],
     ['nightcharge', 'sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' status'],
     ['probe', 'sh ' + shQuote(MD + '/runtime/asb_probe.sh') + ' status']];
   if (!_deviceClassKnown) parts.push(['devclass', 'cat ' + MD + '/overlay_device_class'], ['platform', 'getprop ro.board.platform']);
@@ -15769,6 +15770,7 @@ async function cfgLoadNow() {
    * reads as a bug in the module rather than as a fact about the phone. */
   await cfgLoadV64State(b);
   cfgLoadNightCharge(b.nightcharge);
+  _thermalStockSource = (/^SOURCE=(\w+)/m.exec((b.tstock && b.tstock.stdout) || '') || [])[1] || '';
   tweakProbeLoad(b.probe);
   await loadLtpoStatus(b.ltpo);
   await loadMmfeedStatus(b.mmfeed);
@@ -21803,6 +21805,11 @@ function nightChargeParse(raw) {
   });
   return out;
 }
+/* Where the boot pass found this phone's own trip point: "passive_trip_point", or a word that
+ * says it found none. Empty = not read, and then nothing is claimed. Without a point Stock has
+ * nothing to apply, and the card must not look as if it had. */
+let _thermalStockSource = '';
+function thermalStockIdle() { return _thermalStockSource !== '' && _thermalStockSource !== 'passive_trip_point'; }
 function cfgLoadNightCharge(pre) {
   _nightCharge = nightChargeParse(pre && pre.stdout);
 }
@@ -22302,6 +22309,8 @@ function cfgStatus(it, cur) {
     // only thing this card should look inactive for is a DSP that is doing nothing.
     return { cls:'good', text: String(cur).toUpperCase() };
   }
+  if (it.key === 'sustained_temp_mode' && cur === 'stock' && thermalStockIdle())
+    return { cls:'warn', text:T('st_no_trip_point', 'no trip point on this phone \u00b7 each profile keeps its own') };
   if (it.key === 'sustained_temp_enter') {
     const t = parseInt(cur, 10);
     // Idle sits at 40-44 C on this class of device, so a threshold at or below that is
@@ -24562,7 +24571,10 @@ async function cfgSet(key, val, ctl) {
       }
       if (GOV_KEYS.indexOf(key) >= 0) {
         try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-        toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
+        if (key === 'sustained_temp_mode' && val === 'stock' && thermalStockIdle())
+          toast(cfgToastText(key, val) + ' \u00b7 ' + T('st_no_trip_point', 'no trip point on this phone \u00b7 each profile keeps its own'), cfgToastType(key), 4500);
+        else
+          toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;

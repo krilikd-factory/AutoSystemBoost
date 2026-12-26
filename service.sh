@@ -1472,30 +1472,13 @@ asb_thermal_mode_apply() {
     asb_log "thermal mode=$_tm: no passive stock trip (${_ts_source:-unknown}); leaving configured point unchanged"
     return 0
   fi
-  _tsv="$(grep -E '^STOCK_THERMAL=' /data/adb/asb/thermal_stock 2>/dev/null \
-          | head -1 | sed 's/.*=//' | tr -d ' \r')"
-  case "$_tsv" in ''|*[!0-9]*) return 0 ;; esac
-  # Keep the written value inside the range the slider can express, or the card shows a
-  # number its own control cannot reach - a slider capped at 70 displaying 90.
-  [ "$_tsv" -lt 40 ] 2>/dev/null && _tsv=40
-  [ "$_tsv" -gt 70 ] 2>/dev/null && _tsv=70
-  _cur="$(grep -E '^[[:space:]]*sustained_temp_enter=' "$MODDIR/config/governor.conf" 2>/dev/null \
-          | head -1 | sed 's/.*=//' | tr -d ' \r')"
-  [ "$_cur" = "$_tsv" ] && return 0
+  # The writer turns the trip into enter, exit and ceiling in one transaction. Written one by
+  # one from here, most trips were refused: enter above the old ceiling, or not above the exit.
   if [ -f "$MODDIR/runtime/asb_config_safe.sh" ]; then
-    sh "$MODDIR/runtime/asb_config_safe.sh" set sustained_temp_enter "$_tsv" >/dev/null 2>&1 || \
-      { asb_log "config: rejected resolved sustained_temp_enter=$_tsv"; return 0; }
+    _tm_res="$(sh "$MODDIR/runtime/asb_config_safe.sh" thermal-point 2>&1)" || \
+      { asb_log "config: rejected the resolved throttling point ($_tm_res)"; return 0; }
+    asb_log "thermal mode=$_tm: device trip settled (${_tm_res:-?})"
   fi
-  # Smart lets the governor walk the point up from there; stock pins it.
-  case "$_tm" in
-    smart) _tceil=68 ;;
-    *)     _tceil="$_tsv" ;;
-  esac
-  if [ -f "$MODDIR/runtime/asb_config_safe.sh" ]; then
-    sh "$MODDIR/runtime/asb_config_safe.sh" set sustained_temp_ceiling "$_tceil" >/dev/null 2>&1 || \
-      asb_log "config: could not atomically publish sustained_temp_ceiling=$_tceil"
-  fi
-  asb_log "thermal mode=$_tm -> enter=$_tsv ceiling=$_tceil (device trip point)"
 }
 asb_thermal_mode_apply
 asb_thermal_sanity

@@ -10,7 +10,7 @@ gaming_gpu_enter|internal|engine_or_derived|native
 gaming_confirm_ticks|internal|engine_or_derived|both
 sustained_gpu_min|internal|engine_or_derived|native
 sustained_load_min|internal|engine_or_derived|native
-sustained_temp_mode|advanced|webui_sensitive|shell
+sustained_temp_mode|advanced|webui_sensitive|both
 sustained_temp_ceiling|internal|engine_or_derived|both
 sustained_temp_user_override|internal|engine_or_derived|both
 sustained_temp_enter|advanced|webui_sensitive|both
