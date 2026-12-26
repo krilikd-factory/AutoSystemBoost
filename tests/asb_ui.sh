@@ -24298,6 +24298,32 @@ OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/d
 has '^cfgrec	key=ltpo_video	value=1$'
 ! printf '%s\n' "$OUT" | grep -q '^setverdict	key=ltpo_video	kpi=drain' || fail "day captures were compared with a night capture"
 { h 2026-11-28_22:00 2.0 3.0 40 light 0; } > "$T/state/report_history.tsv"
+# A Wi-Fi setting is judged only by captures that had Wi-Fi. This capture ran wifi_powersave=live
+# with Wi-Fi off in every network snapshot: it is marked and stays off the "after" side, and so
+# does an earlier capture that carries the mark. The setting's own value is recorded as it was.
+WF="$T/asb_log_full_day_781"; cp -R "$CAP" "$WF"; mkdir -p "$T/wstate"
+printf '# file\tkey\tvalue\tstock\ngovernor\twifi_powersave\tlive\toff\n' > "$WF/settings_snapshot.tsv"
+printf 'wifi_powersave=live\n' > "$T/wifi.conf"
+wsnap() { printf '===== NETWORK [%s] 2026-12-01T0%s:00:00Z =====\n# data path\n  up_ifaces: lo rmnet_data0\n# wifi link\n  Wi-Fi is %s\n  link: %s\n  multicast_active: {}\n  wifi_wake: totalCmdEventWake 0 totalDriverFwLocalWake 0\n# tcp params (current, ASB may have tuned)\n  congestion: cubic\n\n' "$1" "$2" "$3" "$4"; }
+NOLINK='not connected, or the ROM printed no link line'
+{ wsnap start 1 disabled "$NOLINK"; wsnap hourly 2 disabled "$NOLINK"; wsnap stop 3 disabled "$NOLINK"; } > "$WF/network_trace.txt"
+hw() { printf '%s\t2.0\t%s\t-\t40\t0\tdev\trom\tV66\t600\t20\t400\t3\t%s\t-\t0\t0\n' "$1" "$2" "$3"; }
+whist() { { hw 2026-11-20_22:00 3.0 wifi_powersave:always; hw 2026-11-21_22:00 3.2 wifi_powersave:always
+  hw 2026-11-22_22:00 2.0 wifi_powersave:live; hw 2026-11-23_22:00 2.2 wifi_powersave:live; hw 2026-11-24_22:00 2.1 wifi_powersave:live
+  hw 2026-11-25_22:00 9.0 wifi_powersave:live,no_wifi:1; } > "$T/wstate/report_history.tsv"; }
+whist
+OUT="$(ASB_LK_STATE_DIR="$T/wstate" ASB_CFG_FILE="$T/wifi.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$WF")"
+has '^cfgrec	key=wifi_powersave	value=live$'
+has '^cfgna	key=wifi_powersave	reason=no_wifi$'
+has '^setverdict	key=wifi_powersave	kpi=drain	value=live	before=3.10	after=2.10	nb=2	na=3	verdict=better$'
+tail -n 1 "$T/wstate/report_history.tsv" | grep -q '	wifi_powersave:live,no_wifi:1	' || fail "a capture without Wi-Fi left no mark in the history: $(tail -n 1 "$T/wstate/report_history.tsv")"
+# One snapshot with a link: Wi-Fi was used, the capture counts as before and leaves no mark.
+{ wsnap start 1 disabled "$NOLINK"; wsnap hourly 2 enabled '5180 MHz (5 GHz), RSSI -55 dBm, 573 Mbps'; wsnap stop 3 disabled "$NOLINK"; } > "$WF/network_trace.txt"
+whist
+OUT="$(ASB_LK_STATE_DIR="$T/wstate" ASB_CFG_FILE="$T/wifi.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$WF")"
+! printf '%s\n' "$OUT" | grep -q '^cfgna' || fail "a capture with a Wi-Fi link was marked as one without Wi-Fi"
+has '^setverdict	key=wifi_powersave	kpi=drain	value=live	before=3.10	after=2.05	nb=2	na=4	verdict=better$'
+tail -n 1 "$T/wstate/report_history.tsv" | grep -q '	wifi_powersave:live	' || fail "a capture with Wi-Fi got the no-Wi-Fi mark"
 # A running capture is not counted on the "after" side.
 # A script file of that name: "sh -c 'sleep 60' name" lets mksh exec sleep, losing the name.
 printf 'while :; do sleep 1; done\n' > "$T/asb_log_full_day.sh"

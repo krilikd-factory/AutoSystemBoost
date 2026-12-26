@@ -590,7 +590,7 @@ next capture prints up to seven earlier lines, newest first, as `hist` rows. Col
 | # | `hist` key | Meaning |
 |:--|:--|:--|
 | 1-13 | `started` ... `dm` | as before: start, night and day drain %/h, jank %, CPU peak °C, clamps, device, ROM, module version, minutes, screen-on %, screen-off minutes, drain method (3 = current) |
-| 14 | `cfg` | settings fingerprint: the `cfg` keys above as `key:value,...` (values without `,` and `:`), read from the config when the capture's report was written; `-` without a config |
+| 14 | `cfg` | settings fingerprint: the `cfg` keys above as `key:value,...` (values without `,` and `:`), read from the config when the capture's report was written; `-` without a config. A capture whose every network snapshot says Wi-Fi is disabled ends the list with `no_wifi:1` |
 | 15 | `stack` | `krilikd_stack_id` from the capture's `stack_timeline.txt`, `-` when unknown |
 | 16 | `evo` | `1` when `evo_lab.txt` in the capture has a `win` row whose wall time is at or after the capture start (an Evolution experiment ran inside it), else `0` |
 | 17 | `gap` | minutes the recorder did not see: the sum of the down/gap seconds in `reboots.txt`, in minutes |
@@ -681,11 +681,12 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | `sig`, `blind` | `name state src note`; `sig why` | The signal passport; signals the phone does not give. |
 | `set`, `setsum`, `setchg` | `file key value stock`; `n schema src`; `at key old new` | Settings that differed from stock; changes during the capture (up to 20). |
 | `cfgrec` | `key value` | The capture's own value of each report setting (snapshot first, else the shipped default). |
+| `cfgna` | `key reason` | A report setting that had nothing to act on in this capture: `wifi_powersave` with `reason=no_wifi` when every network snapshot says Wi-Fi is disabled. `setverdict` leaves the capture out for that key; its history line carries `no_wifi:1` after the settings in the fingerprint. |
 | `epoch`, `epochcur` | `id start end reason from to min dir`; `id start` | Closed epochs of this capture and the current one. |
 | `scen`, `nexttime` | `goal night screen charge media`; `do` | Which scenarios the capture covered; what to record next time (night, screen, longer, none). |
 | `tl` | `t on pct cpu chg ph` | 15-minute steps for the day strip (at most 400). |
 | `tev` | `tweak event n med max ok` | Tweak event journal aggregates. |
-| `setverdict` | `key kpi value before after nb na verdict` | R4, "did the setting help": for each report setting (`cfgrec`) and figure (`night`, `drain` in %/h, `jank` in %, `cpu` in °C), the median of earlier captures that ran with another value (`before`, `nb` captures) and with the current one (`after`, `na`, this capture included once finished). Source: `report_history.tsv` lines that carry the settings fingerprint; captures with an Evolution window are left out. `drain`, `jank` and `cpu` compare only captures of the same kind as this one (screen on for half the time or more is a day, less is a night; from `cover` and the history `on_pct`) that ran 120 minutes or longer; `night` keeps every capture. Lower is better. `verdict`: `few` (fewer than 2 captures on a side), `same` (difference under 15 % of `before`, at least 0.1 / 0.3 / 0.5 / 2 for night / drain / jank / cpu), else `better` or `worse`. Emitted only when both sides have a capture. |
+| `setverdict` | `key kpi value before after nb na verdict` | R4, "did the setting help": for each report setting (`cfgrec`) and figure (`night`, `drain` in %/h, `jank` in %, `cpu` in °C), the median of earlier captures that ran with another value (`before`, `nb` captures) and with the current one (`after`, `na`, this capture included once finished). Source: `report_history.tsv` lines that carry the settings fingerprint; captures with an Evolution window are left out. `drain`, `jank` and `cpu` compare only captures of the same kind as this one (screen on for half the time or more is a day, less is a night; from `cover` and the history `on_pct`) that ran 120 minutes or longer; `night` keeps every capture. A capture without Wi-Fi (`cfgna`, `no_wifi:1`) is on neither side for a `wifi_*` setting. Lower is better. `verdict`: `few` (fewer than 2 captures on a side), `same` (difference under 15 % of `before`, at least 0.1 / 0.3 / 0.5 / 2 for night / drain / jank / cpu), else `better` or `worse`. Emitted only when both sides have a capture. |
 
 Fields the first pass gained in V67-test6:
 

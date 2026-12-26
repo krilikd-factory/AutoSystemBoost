@@ -72,6 +72,7 @@
 #            (up to 3 earlier finished captures, newest first; six-field legacy rows remain
 #             readable but are not comparable; context fields were added in fix225)
 #   cfgrec   key=<setting>  value=<v>   the same keys as they were DURING the capture (C1)
+#   cfgna    key=<setting>  reason=no_wifi   the setting had nothing to act on in this capture
 #   error    no_capture                        (no capture directory found)
 #
 # Sections are emitted only when their source file exists, so a capture that just started
@@ -174,6 +175,7 @@ _digest_post() {
   $1 == "chg" { chs = g("sess") }
   $1 == "jank" { jpct = g("pct") }
   $1 == "cfgrec" { k = g("key"); if (k != "") { if (!(k in RV)) RK[++nrk] = k; RV[k] = g("value") } }
+  $1 == "cfgna" { k = g("key"); if (k != "") NA[k] = 1 }
   $1 == "hcur" { hevo = g("evo"); hfin = g("final") }
   $1 == "hist" && index($0, "\tcfg=") { nh++; HN[nh] = g("night"); HD[nh] = g("drain"); HJ[nh] = g("jank"); HC[nh] = g("cpu"); HE[nh] = g("evo"); HG[nh] = "," g("cfg") ","; HO[nh] = g("on_pct"); HL[nh] = g("elapsed") }
   END {
@@ -340,16 +342,20 @@ _digest_post() {
     # one (screen on for half the time or more is a day, less is a night) that ran two hours or
     # longer. The night figure is a screen-off window already and keeps every capture. A row
     # without a screen share or a length stays in, as before.
+    # A Wi-Fi setting acts only on a Wi-Fi link: a capture that never had Wi-Fi on (cfgna for
+    # this one, "no_wifi:1" in the fingerprint of an earlier one) says nothing about it and
+    # counts on neither side.
     split("night drain jank cpu", KN, " "); FL["night"] = 0.1; FL["drain"] = 0.3; FL["jank"] = 0.5; FL["cpu"] = 2
     CU["night"] = np; CU["drain"] = dp; CU["jank"] = jpct; CU["cpu"] = tcpu
     curc = (con + coff > 0) ? (con * 100 / (con + coff) >= 50 ? "day" : "night") : ""
     for (i = 1; i <= nrk; i++) { k = RK[i]; cv = RV[k]
       for (x = 1; x <= 4; x++) { m = KN[x]; na = 0; nb = 0
-        if (hfin == 1 && hevo != 1 && num(CU[m]) && (m == "night" || !(el + 0 > 0) || el + 0 >= 120)) A[++na] = CU[m] + 0
+        if (hfin == 1 && hevo != 1 && !(k in NA) && num(CU[m]) && (m == "night" || !(el + 0 > 0) || el + 0 >= 120)) A[++na] = CU[m] + 0
         for (j = 1; j <= nh; j++) { if (HE[j] == 1) continue
           v = (m == "night" ? HN[j] : m == "drain" ? HD[j] : m == "jank" ? HJ[j] : HC[j]); if (!num(v)) continue
           if (m != "night") { if (HL[j] + 0 > 0 && HL[j] + 0 < 120) continue
             if (curc != "" && num(HO[j]) && (HO[j] + 0 >= 50 ? "day" : "night") != curc) continue }
+          if (k ~ /^wifi_/ && index(HG[j], ",no_wifi:1,")) continue
           if (!match(HG[j], "," k ":[^,]*,")) continue
           hv = substr(HG[j], RSTART + length(k) + 2, RLENGTH - length(k) - 3)
           if (hv == cv) A[++na] = v + 0; else B[++nb] = v + 0 }
@@ -2210,6 +2216,19 @@ fi
 _MD="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
 _CFG="${ASB_CFG_FILE:-$_MD/config/governor.conf}"
 _h_cfg=""
+# Wi-Fi power saving acts only while Wi-Fi is on. A capture whose every network snapshot says
+# "Wi-Fi is disabled" (and none shows a link) tells nothing about that setting, yet the "did it
+# help" table credited it with the day's battery and temperature. Such a capture is marked: cfgna
+# for this report, "no_wifi:1" in the history fingerprint for the next ones. The setting's own
+# value stays as it is, the advice and "what changed" read it. A snapshot without a Wi-Fi state
+# (the dump failed) decides nothing; no state at all leaves the capture counted, as before.
+_wifi_used=1
+[ -s "$_DIR/network_trace.txt" ] && awk '
+  /^# wifi link/ { s = 1; next }
+  /^#/ || /^=====/ { s = 0 }
+  s && /^  Wi-Fi is / { if ($0 ~ /^  Wi-Fi is disabled/) off = 1; else on = 1 }
+  s && /^  link: / && $0 !~ /^  link: not connected/ { on = 1 }
+  END { exit !(off && !on) }' "$_DIR/network_trace.txt" 2>/dev/null && _wifi_used=0
 if [ -f "$_CFG" ]; then
   for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct cpu_vendor_unlock; do
     _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
@@ -2221,10 +2240,12 @@ if [ -f "$_CFG" ]; then
       _vr="$(awk -F'\t' -v k="$_k" '$1 == "governor" && $2 == k { v = $3 } END { print v }' "$_DIR/settings_snapshot.tsv" 2>/dev/null)"
       [ -n "$_vr" ] || _vr="$(grep -E "^[[:space:]]*$_k=" "${ASB_CFG_SHIPPED:-$_MD/config/governor.conf.shipped}" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
       [ -n "$_vr" ] && printf 'cfgrec\tkey=%s\tvalue=%s\n' "$_k" "$_vr"
+      [ -n "$_vr" ] && [ "$_k" = wifi_powersave ] && [ "$_wifi_used" = 0 ] && printf 'cfgna\tkey=%s\treason=no_wifi\n' "$_k"
       _v="$_vr"
     fi
     [ -n "$_v" ] && _h_cfg="${_h_cfg:+$_h_cfg,}$_k:$(printf '%s' "$_v" | tr -d ',:')"
   done
+  [ "$_wifi_used" = 0 ] && [ -n "$_h_cfg" ] && _h_cfg="$_h_cfg,no_wifi:1"
 fi
 
 # ----- capture history + trend (fix213, audit 8.2) --------------------------------
