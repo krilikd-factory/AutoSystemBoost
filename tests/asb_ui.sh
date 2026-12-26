@@ -9246,17 +9246,19 @@ printf '%s\n' "$out3" | grep -q '^thermal	cpu=44	surf=41$' || fail "ledger peak 
 out4="$(sh "$D" "$CAP" 2>/dev/null)"
 printf '%s\n' "$out4" | grep '^heat	peak_phase=active	peak_c=44	warm_min=5	skin_min=0	warm_episodes=2	warm_run_min=3$' >/dev/null || fail "warm episodes/longest run: $(printf '%s\n' "$out4" | grep '^heat')"
 
-Z="$T/tz"; for z in 26 15 74 83 76; do mkdir -p "$Z/thermal_zone$z"; done
+Z="$T/tz"; for z in 26 15 74 83 76 1; do mkdir -p "$Z/thermal_zone$z"; done
+echo 90000 > "$Z/thermal_zone1/temp"
 echo 34000 > "$Z/thermal_zone26/temp"; echo 33000 > "$Z/thermal_zone15/temp"
 echo 40000 > "$Z/thermal_zone74/temp"; echo 33000 > "$Z/thermal_zone83/temp"; echo 32500 > "$Z/thermal_zone76/temp"
 f="$(sed -n '/^lk_direct_temps() {/,/^}/p' "$C")"
 [ -n "$f" ] || fail "lk_direct_temps is gone"
 r="$(sh -c "$f
 LK_THERMAL_BASE='$Z' TZ_CPU_PRIME=26 TZ_CPU_PERF=15 TZ_SYSTHERM6=74 TZ_BOARD=83
-lk_direct_temps 76; lk_direct_temps ''; lk_direct_temps 99")"
+lk_direct_temps 76; lk_direct_temps ''; lk_direct_temps 99; lk_direct_temps -1")"
 [ "$r" = "34|32
 34|40
-34|40" ] || fail "direct temps must read the governor's surface zone first: $r"
+34|40
+34|40" ] || fail "direct temps must read the governor's surface zone first, and none for -1: $r"
 grep -q 'lk_direct_temps "$LKJ_thermal_surface_zone"' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "the phase ledger does not pass the governor's surface zone"
 grep -q 'lk_direct_temps "$LKJ_thermal_surface_zone"' "$C" || fail "the battery trace does not pass the governor's surface zone"
 echo "PASS digest trace truth: sync/worker/alarm holders named and deduped, peaks and hot minutes from the trace, night peaks inside the chain, ledger fallback, surface zone first"
