@@ -22371,7 +22371,9 @@ for (let i = 0; i < body.length; i++) {
   let j = i;
   const fn = /^(async )?function/.test(l), open = /[\[{(]\s*$/.test(l);
   if (fn || open) while (j < body.length && !/^[}\])]/.test(body[j])) j++;
-  else if (!/;\s*$/.test(l)) continue;
+  /* A list that goes on over several lines (the order of the key figures) ends at its semicolon;
+     skipping it left the constant undefined, and the section that uses it was never drawn. */
+  else while (j < body.length && !/;\s*(\/\/.*|\/\*.*\*\/\s*)?$/.test(body[j])) j++;
   try { vm.runInContext(body.slice(i, j + 1).join('\n').replace(/^(const|let) /, 'var '), ctx); } catch (e) {}
   i = j;
 }
@@ -22391,7 +22393,7 @@ async function render(lang, raw) {
 const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save_raw || I18N.en.page_save_raw) + ' =='));
 (async function () {
   const names = fs.readdirSync(FX).filter(f => /^report_.*\.digest$/.test(f)).sort();
-  chk(names.length === 3, 'three real digests: ' + names.join(','));
+  chk(names.length === 4, 'three real digests and one with the key figures: ' + names.join(','));
   for (const n of names) {
     const raw = fs.readFileSync(FX + '/' + n, 'utf8'), ref = FX + '/' + n.replace(/\.digest$/, '.ru.txt');
     const r = await render('ru', raw);
@@ -22399,6 +22401,7 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
     chk(!r.d._watch.length, n + ': the watchdog found ' + JSON.stringify(r.d._watch));
     chk(/\nrwatch\tschema=1\trules=5\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
     chk(/\nrfired\treport_schema=1\tverdicts=([a-z_]+:[a-z]+,?)+\tactions=[a-z0-9_,]*\n/.test(r.saved), n + ': the fired verdicts and actions are appended (I13)');
+    if (/^kpi\t/m.test(raw)) chk(pagePart(r.saved, 'ru').indexOf(I18N.ru.lr_sec_kpi) > 0 && pagePart(r.saved, 'ru').indexOf(I18N.ru.lr_kpin_asb_cost) > 0, n + ': the key figures are not drawn');
     if (MODE === 'update') fs.writeFileSync(ref, r.saved);
     else if (!fs.existsSync(ref)) chk(false, 'no reference file for ' + n);
     else {

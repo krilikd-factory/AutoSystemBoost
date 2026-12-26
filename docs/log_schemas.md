@@ -925,6 +925,17 @@ Designed for the question *"who really controls the CPU caps during this session
 
 ---
 
+## The WebUI archive: `asb_bundle.txt`
+
+One `key=value` per line beside the logs of `ASB_logs_*.tar.gz`: `bundle_id`, `created`,
+`asb_version`, `device`, `install_id`, `diag`, `log`, `log_kb`, `report`, `source_fingerprint`,
+`recorder_active`, and what the logs were made on: `kernel_stack` (the `stack_id` of the KRILIKD
+capability file, `absent` on another kernel), `zygisk_provider` and `zygisk_version` (from the
+provider registry, `unknown` when nothing is identified), `diag_pass`, `diag_fail`, `diag_held`
+(the totals of the diagnostic in the archive, empty without one).
+
+---
+
 ## When a schema changes
 
 1. **Bump `v` in the JSON producer** (currently `session_history_append_ex` in `asb_governor.c`).

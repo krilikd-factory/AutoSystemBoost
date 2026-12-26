@@ -618,6 +618,12 @@ _kcaps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
 if [ -r "$_kcaps" ]; then
   P " KRILIKD : contract $(sed -n 's/^contract=//p' "$_kcaps" | head -n 1 | tr -cd '0-9' | cut -c1-4) | $(sed -n 's/^tokens=//p' "$_kcaps" | head -n 1 | tr -cd 'A-Z0-9_ ' | cut -c1-120 | sed 's/^ *//; s/ *$//; s/^$/no components/') | stack $(sed -n 's/^stack_id=//p' "$_kcaps" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
 fi
+# The Zygisk provider next to the kernel: the full record is near the end of a long report,
+# where a reader of the first lines never gets.
+if [ -r "$MODDIR/runtime/asb_zygisk_providers.sh" ]; then
+  _zph="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_providers.sh" show 2>/dev/null)"
+  P " zygisk  : $(printf '%s\n' "$_zph" | sed -n 's/^provider_display=//p' | head -n 1) $(printf '%s\n' "$_zph" | sed -n 's/^provider_version=//p' | head -n 1 | cut -c1-60)"
+fi
 if [ -r "$MODDIR/runtime/asb_io_scheduler.sh" ]; then
   _dio="$(MODDIR="$MODDIR" ASB_CONF="$MODDIR/config/governor.conf" sh "$MODDIR/runtime/asb_io_scheduler.sh" status 2>/dev/null)"
   printf '%s

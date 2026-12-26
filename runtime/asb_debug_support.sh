@@ -1346,6 +1346,27 @@ bundle_id_new() {
   printf '%s-%s' "$(date '+%Y%m%d_%H%M%S' 2>/dev/null || echo now)" "$_bir"
 }
 
+# What the logs were made on: the kernel stack, the Zygisk provider and the totals of the
+# diagnostic. They are otherwise only deep inside the parts (the totals end a report of 170 KB,
+# the stack is in a trace of the recording), so whoever sorts archives by stack found blanks.
+bundle_stack() {   # $1 = the diagnostic that goes into the archive, or empty
+  _bs_c="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
+  if [ -r "$_bs_c" ]; then echo "kernel_stack=$(sed -n 's/^stack_id=//p' "$_bs_c" 2>/dev/null | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
+  else echo 'kernel_stack=absent'; fi
+  _bs_z="$(MODDIR="$MODDIR" sh "${ASB_ZP_REGISTRY:-$MODDIR/runtime/asb_zygisk_providers.sh}" show 2>/dev/null)"
+  _bs_k="$(printf '%s\n' "$_bs_z" | sed -n 's/^provider_kind=//p' | head -n 1 | tr -cd 'a-z0-9_')"
+  _bs_v="$(printf '%s\n' "$_bs_z" | sed -n 's/^provider_version=//p' | head -n 1 | tr -cd 'A-Za-z0-9._()+ -' | cut -c1-60)"
+  echo "zygisk_provider=${_bs_k:-unknown}"
+  echo "zygisk_version=${_bs_v:-unknown}"
+  _bs_t=""
+  [ -n "$1" ] && _bs_t="$(tail -c 16384 "$1" 2>/dev/null | grep -E '^[ \t]*PASS=[0-9]+ +FAIL=[0-9]+' | tail -n 1)"
+  echo "diag_pass=$(printf '%s\n' "$_bs_t" | sed -n 's/^[ \t]*PASS=\([0-9]*\).*/\1/p')"
+  echo "diag_fail=$(printf '%s\n' "$_bs_t" | sed -n 's/^[ \t]*PASS=[0-9]* *FAIL=\([0-9]*\).*/\1/p')"
+  # HELD= is printed only when there is something held; totals without it mean none.
+  _bs_h="$(printf '%s\n' "$_bs_t" | sed -n 's/.* HELD=\([0-9]*\).*/\1/p')"
+  echo "diag_held=${_bs_h:-${_bs_t:+0}}"
+}
+
 bundle_logs() {
   _bo="${ASB_DEBUG_SUPPORT_BUNDLE_DIR:-$DIAG_OUTDIR}"
   _d="$(bundle_current_diag 2>/dev/null || true)"
@@ -1390,6 +1411,7 @@ bundle_logs() {
     echo "report=${_r##*/}"
     echo "source_fingerprint=${_fp:-unknown}"
     echo "recorder_active=$_active"
+    bundle_stack "$_d"
   } > "$_mf" 2>/dev/null || { echo 'error=bundle_failed'; return 6; }
   # Field log L-1e0cd3 (09.12): after a build change and a reboot the new epoch wrote nothing for
   # 70 min and the WebUI said "progress unknown", but why the recorder stopped is only in its own

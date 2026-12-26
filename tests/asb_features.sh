@@ -19169,6 +19169,13 @@ printf 'contract=2;reboot\ntokens= $(id) `x`\nstack_id=k-ab;rm\nnew_key=1\n' > "
 [ "$(run)" = ' KRILIKD : contract 2 | no components | stack k-abrm' ] || fail "hostile: $(run)"
 rm -f "$T/caps"
 [ -z "$(run)" ] || fail "absent file printed: $(run)"
+# The Zygisk provider stands in the header as well, not only near the end of a long report.
+awk '/^if \[ -r "\$MODDIR\/runtime\/asb_zygisk_providers.sh" \]/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/tools/asb_diag.sh" > "$T/zy.sh"
+mkdir -p "$T/mod/runtime"
+printf 'printf "provider_kind=krizygisk\\nprovider_display=KriZygisk\\nprovider_version=v9.1 (90001-release)\\n"\n' > "$T/mod/runtime/asb_zygisk_providers.sh"
+zy() { MODDIR="$1" sh -c 'P() { printf "%s\n" "$*"; }; . "$1"' sh "$T/zy.sh"; }
+[ "$(zy "$T/mod")" = ' zygisk  : KriZygisk v9.1 (90001-release)' ] || fail "zygisk header line: $(zy "$T/mod")"
+[ -z "$(zy "$T/none")" ] || fail 'a module without the registry prints a Zygisk line'
 echo 'PASS asbdiag C1 caps: header line from /sys/kernel/krilikd/caps, sanitized, silent without the file, asbdiag byte copy'
 )
 
