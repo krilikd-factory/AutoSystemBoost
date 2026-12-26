@@ -7566,6 +7566,8 @@ const dc2 = dcost({ cpu_msh: '9000', writes_h: '52', wakes_h: '300' });
 chk(dc2.indexOf('lr_tip_cost_hi') >= 0, 'a 30 ms tick is the runaway: ' + dc2.join(','));
 const dc3 = dcost({ cpu_msh: '12000', writes_h: '52' });
 chk(dc3.indexOf('lr_tip_cost_hi') >= 0, 'a spin without wake data still trips on the absolute figure: ' + dc3.join(','));
+const dc4 = dcost({ cpu_msh: '12000', writes_h: '52', wakes_h: '3000' });
+chk(dc4.indexOf('lr_tip_cost_hi') >= 0 && dc4.indexOf('lr_tip_cost_ok') < 0, 'a spin is not cheap at any price per wakeup, as in the causes: ' + dc4.join(','));
 /* Above the range usual for the model at an ordinary price per wakeup the report says
    neither "cheap" nor "send the log": one neutral line with the wake count, the causes read
    "normal" and the tile is amber, like the marked row of the key figures. */
@@ -8590,9 +8592,9 @@ const dashTiles = function (rows) {
   const by = {}; grid._kpiTiles.forEach(function (t) { by[t._kpiId] = t; });
   return { by: by, text: asbPageKpiText(grid).join('\n') };
 };
-const dashShort = dashTiles(['scr\ton_pctph=7.0\toff_pctph=10.0\ton_min=350\toff_min=6', 'drain\tpctph=7.0\thours=6\ttotal_drop=42',
-  'cover\ton_pct=98\ton_min=350\toff_min=6']);
-chk(dashShort.by.off._kpiState === '' && dashShort.by.off.className === 'lgr-kpi', 'six minutes of screen off colour no tile: ' + dashShort.by.off.className);
+const dashShort = dashTiles(['scr\ton_pctph=6.5\toff_pctph=6.0\ton_min=340\toff_min=10', 'drain\tpctph=6.5\thours=5.8\ttotal_drop=38',
+  'cover\ton_pct=97\ton_min=340\toff_min=10']);
+chk(dashShort.by.off._kpiState === '' && dashShort.by.off.className === 'lgr-kpi', 'ten minutes of screen off colour no tile: ' + dashShort.by.off.className);
 chk(dashShort.by.off._kpiSub.indexOf(T('lr_kpi_q_short', 'too little data')) > 0, 'the short screen-off tile says why: ' + dashShort.by.off._kpiSub);
 chk(dashShort.by.drain._kpiState === 'good', 'a screen-on day inside its own budget is not red: ' + dashShort.by.drain._kpiState);
 chk(dashShort.text.indexOf('(!)') < 0, 'the saved text marks neither tile: ' + dashShort.text);
@@ -8601,8 +8603,10 @@ const dashLong = dashTiles(['scr\ton_pctph=12.0\toff_pctph=3.0\ton_min=100\toff_
 chk(dashLong.by.off._kpiState === 'bad' && dashLong.by.off._kpiSub.indexOf(T('lr_kpi_q_short', 'too little data')) < 0,
   'a long screen-off window keeps its band: ' + dashLong.by.off._kpiState + ' / ' + dashLong.by.off._kpiSub);
 chk(dashLong.by.drain._kpiState === 'bad' && (dashLong.text.match(/\(!\)/g) || []).length === 2, 'a third of the day on screen does not excuse 6.5 %/h: ' + dashLong.text);
-chk(dashTiles(['scr\ton_pctph=9.0\toff_pctph=0.6\ton_min=120\toff_min=360', 'drain\tpctph=3.2\thours=8\ttotal_drop=26']).by.drain._kpiState === 'mid',
+chk(dashTiles(['scr\ton_pctph=9.0\toff_pctph=0.5\ton_min=120\toff_min=360', 'drain\tpctph=2.6\thours=8\ttotal_drop=21']).by.drain._kpiState === 'good',
   'the share comes from the phase ledger when the coverage row is missing');
+chk(dashTiles(['scr\ton_pctph=9.0\toff_pctph=3.4\ton_min=40\toff_min=360', 'drain\tpctph=4.0\thours=6.5\ttotal_drop=26']).by.drain._kpiState === 'bad',
+  'a day spent almost wholly with the screen off is held to the screen-off budget');
 chk(dashTiles(['drain\tpctph=4.0\thours=6\ttotal_drop=24']).by.drain._kpiState === 'mid' &&
   dashTiles(['drain\tpctph=6.0\thours=6\ttotal_drop=36']).by.drain._kpiState === 'bad', 'a capture without a screen split keeps the fixed band');
 const costTile = function (dc) {
@@ -24302,14 +24306,14 @@ has '^units	cap_mah=5000	cap_src=passport'
 # L12: the awake share over the whole screen-off time, time-weighted (one 5 h idle phase, 10%).
 has '^offawk	awake=10	min=300$'
 has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	q=ok	why=-	'
-# Seven minutes of screen off are a handful of suspend attempts: the ratio is marked short,
+# Ten minutes of screen off are a handful of suspend attempts: the ratio is marked short,
 # like the two sleep figures that share the window.
 KS="$T/asb_log_full_day_778"; cp -r "$CAP" "$KS"
-for r in "$B - 10 0" "$((B + 600)) on 10 10" "$((B + 1200)) on 10 10" "$((B + 1620)) off 19 11"; do
+for r in "$B - 10 0" "$((B + 600)) on 10 10" "$((B + 1200)) on 10 10" "$((B + 1800)) off 19 11"; do
   set -- $r; printf '%s\tbbbbbbbb\t%s\t-\t-\t-\t-\t-\t%s\t%s\t0\t0\t-\t-\t-\t-\t-\t-\n' "$1" "$2" "$3" "$4"
 done > "$KS/kstate_trace.tsv"
-run sh "$D" "$KS" | grep -q '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=7	q=short	why=screen_off_under_30m	' ||
-  fail "a kernel sleep ratio from 7 minutes of screen off reads as enough data: $(run sh "$D" "$KS" | grep '^kpi	id=kernel_sleep')"
+run sh "$D" "$KS" | grep -q '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=10	q=short	why=screen_off_under_30m	' ||
+  fail "a kernel sleep ratio from 10 minutes of screen off reads as enough data: $(run sh "$D" "$KS" | grep '^kpi	id=kernel_sleep')"
 for id in night idle screen_use screen_media kernel_sleep smooth smooth_wake heat throttle asb_cost stability bt; do has "^kpi	id=$id	"; done
 has '^kpi	id=idle	v=[0-9.]+	unit=pctph	win_min=[0-9]+	q=(ok|short)'
 has '^throttle	clamps=4	owner=asb	by=asb:3,vendor:1	on_batt=[0-9]*$'
