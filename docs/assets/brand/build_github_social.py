@@ -99,6 +99,8 @@ def emblem(path, ring):
         under.append(f'<line x1="{CX + r0 * math.cos(a):.1f}" y1="{CY + r0 * math.sin(a):.1f}" x2="{CX + r1 * math.cos(a):.1f}" '
                      f'y2="{CY + r1 * math.sin(a):.1f}" stroke="#5FF0C2" stroke-opacity=".7" stroke-width="1.6"/>')
     if ring:
+        if ring.endswith(" "):             # a plain last space is dropped, and the ring would close on a dot stuck to the first word
+            ring = ring[:-1] + "\u00a0"
         length = 2 * math.pi * r_text
         under.append(f'<path id="ringpath" d="M{CX} {CY - r_text} a{r_text} {r_text} 0 1 1 -0.1 0" fill="none"/>'
                      f'<text class="ring"><textPath href="#ringpath" textLength="{length - 6:.0f}" lengthAdjust="spacing">{esc(ring)}</textPath></text>')
