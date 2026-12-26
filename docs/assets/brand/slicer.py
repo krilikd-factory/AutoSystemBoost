@@ -9,6 +9,7 @@ outside a cell are dropped from that cell's file, so the pieces stay small. So i
 marked <!--seal x0 y0 x1 y1-->...<!--/seal-->, and with it the fonts marked /*seal*/.../*/seal*/
 that only it uses.
 """
+import math
 import os
 import re
 
@@ -57,7 +58,8 @@ def write(svg, rows, outdir, prefix, raw_base, pad=12):
             fn = f'{prefix}_{name}.svg'
             with open(os.path.join(outdir, fn), 'w', encoding='utf-8') as f:
                 f.write(s)
-            pct = _fmt((x1 - x0) * 100 / width)
+            # cut, not rounded: rounded shares can add up to 100.001% and push the last cell to a new line
+            pct = _fmt(math.floor((x1 - x0) * 100000 / width) / 1000)
             row.append(f'<a href="{href}"><img src="{raw_base}/{fn}" alt="{alt}" width="{pct}%" align="top"></a>')
         lines.append(''.join(row))
     return '\n'.join(lines)
