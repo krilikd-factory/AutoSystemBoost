@@ -57,6 +57,8 @@ LKS_KZ_DIAGSH="${ASB_LKS_KZ_DIAGSH:-$LKS_KZ_MOD/diagnostics.sh}"
 LKS_CODEC_SIG=""
 LKS_STACK_SIG=""
 LKS_STACK_AT=0
+LKS_CODEC_REST=""
+LKS_STACK_LAST=""
 
 lks_kv() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 # Several keys of a small file in one built-in pass: LKV_<key> for every key named after the
@@ -108,30 +110,42 @@ lks_stack_codec() {
 lk_codec_observe() {  # [now]
   _co_now="${1:-$(date +%s)}"
   _co_f="$LK_OUT_DIR/codec_timeline.tsv"
-  [ -s "$_co_f" ] || printf '# epoch\tiso\tboot\tuptime\troute\tplayback\tcodec\tquality\trate\tcaps_max\twant_rate\toutcome\trearm\trearm_count\twatch\tlast_event\tstack_codec\n' > "$_co_f" 2>/dev/null
+  [ -s "$_co_f" ] || printf '# epoch\tiso\tboot\tuptime\troute\tplayback\tcodec\tquality\trate\tcaps_max\twant_rate\toutcome\trearm\trearm_count\twatch\tlast_event\tstack_codec\tpb_src\n' > "$_co_f" 2>/dev/null
   _co_st="$LKS_BT_STATE"
-  _co_codec=none; _co_q=-; _co_rate=-; _co_caps=-; _co_pb=-; _co_out=-; _co_rearm=-; _co_rc=-; _co_ev=-
+  _co_codec=none; _co_q=-; _co_rate=-; _co_caps=-; _co_pb=-; _co_out=-; _co_rearm=-; _co_rc=-; _co_ev=-; _co_src=-
   if [ -r "$_co_st" ]; then
     lks_kvs "$_co_st" codec quality rate caps_rates_list playback_active outcome rearm_state rearm_count last_event_action
     _co_codec="$LKV_codec"; _co_q="$LKV_quality"; _co_rate="$LKV_rate"; _co_caps="${LKV_caps_rates_list%%,*}"
-    _co_pb="$LKV_playback_active"; _co_out="$LKV_outcome"
+    _co_pb="$LKV_playback_active"; _co_src=helper; _co_out="$LKV_outcome"
     _co_rearm="$LKV_rearm_state"; _co_rc="$LKV_rearm_count"; _co_ev="$LKV_last_event_action"
   fi
+  # Without the helper the recorder's own poll of the audio service says whether something plays.
+  case "$_co_pb" in ''|-) case "${LK_AUDIO_PLAY:-}" in 0|1) _co_pb="$LK_AUDIO_PLAY"; _co_src=recorder ;; esac ;; esac
   _co_want="$(sed -n '/^bt_ldac_rate=/{s///p;q;}' "${ASB_LKS_CONFIG:-/data/adb/asb/config.prop}" 2>/dev/null)"
   _co_watch="$(lks_helper_alive)"
   _co_route="${LK_AUDIO_ROUTE:-unknown}"
-  _co_sig="$_co_route|$_co_pb|$_co_codec|$_co_q|$_co_rate|$_co_caps|${_co_want:-?}|$_co_out|$_co_rearm|$_co_watch"
+  _co_rest="$_co_route|$_co_src|$_co_codec|$_co_q|$_co_rate|$_co_caps|${_co_want:-?}|$_co_out|$_co_rearm|$_co_watch"
+  _co_sig="$_co_pb|$_co_rest"
   if [ "$_co_sig" != "$LKS_CODEC_SIG" ]; then
     LKS_CODEC_SIG="$_co_sig"
     _co_stack=-
+    # A row for a start or a stop of playback only the recorder saw repeats the readout of its
+    # route: without the helper that would be a stack dump per track, where there was none.
+    _co_keep=0
+    if [ "$_co_src" = recorder ] && [ "$_co_rest" = "$LKS_CODEC_REST" ]; then
+      case "$LKS_STACK_LAST" in ''|-|rate_limited) : ;; *) _co_keep=1 ;; esac
+    fi
+    LKS_CODEC_REST="$_co_rest"
     case "$_co_route" in
-      bt*) if [ $((_co_now - LKS_STACK_AT)) -ge "$LKS_STACK_MIN_S" ]; then
+      bt*) if [ "$_co_keep" = 1 ]; then _co_stack="$LKS_STACK_LAST"
+           elif [ $((_co_now - LKS_STACK_AT)) -ge "$LKS_STACK_MIN_S" ]; then
              LKS_STACK_AT="$_co_now"; _co_stack="$(lks_stack_codec)"; [ -n "$_co_stack" ] || _co_stack=unreadable
            else _co_stack=rate_limited; fi ;;
     esac
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_co_now" "$(date '+%F %T')" \
+    LKS_STACK_LAST="$_co_stack"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_co_now" "$(date '+%F %T')" \
       "$(lks_boot)" "$(lks_uptime)" "$_co_route" "${_co_pb:--}" "$(lks_tsv "${_co_codec:--}")" "${_co_q:--}" "${_co_rate:--}" "${_co_caps:--}" \
-      "${_co_want:-?}" "${_co_out:--}" "${_co_rearm:--}" "${_co_rc:--}" "$_co_watch" "${_co_ev:--}" "$(lks_tsv "$_co_stack")" >> "$_co_f" 2>/dev/null
+      "${_co_want:-?}" "${_co_out:--}" "${_co_rearm:--}" "${_co_rc:--}" "$_co_watch" "${_co_ev:--}" "$(lks_tsv "$_co_stack")" "$_co_src" >> "$_co_f" 2>/dev/null
   fi
   # Ledger lines the capture has not copied yet (the helper keeps only its last 8).
   if [ -r "$_co_st.ledger" ]; then lks_ledger_copy "$_co_now"; fi
@@ -460,6 +474,38 @@ lk_stack_observe() {
 }
 
 # ----- report sections ----------------------------------------------------------------------
+# The codec of a timeline row, for awk: the helper's, or the stack readout ("LHDC V5 192000 24")
+# where the helper has none; "" when neither knows. pick() answers with the one that played over
+# Bluetooth the longest, or without playback the last one seen. bt_sco is a call, not playback,
+# and bt_le does not use the A2DP codec the stack readout is about.
+LKS_CODEC_AWK='
+  function played(i) { return route[i] ~ /^bt/ && route[i] != "bt_sco" && pb[i] == 1 }
+  function codec_of(i,   k, m, s, c) {
+    kr = "-"; kc = "-"; ks = ""
+    if (codec[i] != "" && codec[i] != "none" && codec[i] != "-") { kr = rate[i]; kc = caps[i]; ks = "helper"; return codec[i] }
+    if (route[i] !~ /^bt/ || route[i] == "bt_le") return ""
+    m = split(stack[i], s, " "); c = ""
+    for (k = 1; k <= m; k++) { if (s[k] ~ /^[0-9][0-9][0-9][0-9]+$/) { kr = s[k]; ks = "stack"; return c } c = c (c == "" ? "" : " ") s[k] }
+    return ""
+  }
+  # LDAC/4 of the helper and LDAC of the stack are one codec.
+  function family(c) { sub(/\/.*/, "", c); sub(/ V[0-9]+$/, "", c); return c }
+  function add_codec(i, d,   c, key, f) {
+    c = codec_of(i); if (c == "") return
+    lastc = c; lastr = kr; lastk = kc; lasts = ks
+    if (!played(i) || d <= 0) return
+    f = family(c); if (!(f in fams)) { fams[f] = 1; ncodec++ }
+    key = f SUBSEP kr; t[key] += d; name[key] = c; krate[key] = kr; kcap[key] = kc; ksrc[key] = ks; ft[f] += d
+  }
+  function pick(   key, f, best, bf) {
+    bf = ""; best = ""
+    for (f in ft) if (bf == "" || ft[f] > ft[bf]) bf = f
+    for (key in t) if (family(name[key]) == bf && (best == "" || t[key] > t[best])) best = key
+    if (best != "") { pc = name[best]; pr = krate[best]; pk = kcap[best]; ps = ksrc[best] }
+    else if (lastc != "") { pc = lastc; pr = lastr; pk = lastk; ps = lasts }
+    else { pc = "none"; pr = "-"; pk = "-"; ps = "-" }
+  }'
+
 lk_emit_codec_report() {
   echo "----- BLUETOOTH CODEC / SAMPLE RATE TIMELINE (192 kHz question) -----"
   _cr_f="$LK_OUT_DIR/codec_timeline.tsv"
@@ -468,23 +514,24 @@ lk_emit_codec_report() {
     echo "no codec rows (the codec helper is off, or nothing was observed)"; echo ""; return 0
   fi
   _cr_ep=""; [ -s "$_cr_l" ] && _cr_ep="$(lks_ledger_episodes "$_cr_l")"
-  awk -F'\t' -v now="$(date +%s)" -v ep="$(printf '%s\n' "$_cr_ep" | head -n 1)" '
+  awk -F'\t' -v now="$(date +%s)" -v ep="$(printf '%s\n' "$_cr_ep" | head -n 1)" "$LKS_CODEC_AWK"'
     /^#/ { next }
     { n++; e[n] = $1; iso[n] = $2; boot[n] = $3; route[n] = $5; pb[n] = $6; codec[n] = $7; rate[n] = $9; caps[n] = $10
-      watch[n] = $15; stack[n] = $17; boots[$3] = 1 }
+      watch[n] = $15; stack[n] = $17; rec[n] = ($18 == "recorder"); boots[$3] = 1 }
     END {
       nb = 0; for (b in boots) nb++
       printf "rows: %d over %d boot(s)\n", n, nb
       for (i = 1; i <= n; i++) {
         d = ((i < n) ? e[i + 1] : now) - e[i]; if (d < 0) d = 0
-        # playback is the codec helper'"'"'s column: "-" when the helper is off (no state file).
-        if (pb[i] ~ /^[01]$/) tracked++
+        # "-" is a row of an older recorder with the codec helper off (no state file).
+        if (pb[i] ~ /^[01]$/) { tracked++; if (!rec[i]) helped++ }
         else if (route[i] ~ /^bt/) btunk += d
-        if (route[i] ~ /^bt/ && pb[i] == 1) {
-          bt += d
+        add_codec(i, d)
+        if (played(i)) {
+          bt += d; if (rec[i]) btrec += d
           if (caps[i] ~ /^[0-9]+$/ && rate[i] ~ /^[0-9]+$/ && rate[i] + 0 < caps[i] + 0) { low += d; lowep++
             printf "  below the link maximum: %s for %ds (poll-sampled) at %s (link max %s) codec %s, helper %s, stack says %s\n", iso[i], d, rate[i], caps[i], codec[i], (watch[i] == 1 ? "running" : "NOT running"), stack[i] }
-          if (watch[i] != 1) nowatch += d
+          if (watch[i] != 1 && !rec[i]) nowatch += d
         }
         sr = ""
         if (stack[i] ~ / [0-9]+ / && rate[i] ~ /^[0-9]+$/) { m = split(stack[i], s, " "); for (k = 1; k <= m; k++) if (s[k] ~ /^[0-9][0-9][0-9][0-9]+$/) { sr = s[k]; break }
@@ -497,7 +544,11 @@ lk_emit_codec_report() {
       # 06.12 logs: with the helper off every row has "-" there, and the line read "Bluetooth
       # playback observed: 0s" next to hours on a Bluetooth route.
       if (!tracked) printf "Bluetooth playback: not tracked (the codec helper is off, so no row says whether audio played; %ds on a Bluetooth route)\n", btunk
+      else if (!helped) printf "Bluetooth playback observed (recorder): %ds (to the poll; no data from the codec helper)%s\n", bt, (btunk > 0 ? sprintf("; on a Bluetooth route with playback not tracked: %ds", btunk) : "")
       else printf "Bluetooth playback observed: %ds; below the link maximum: %s; helper not running during playback: %ds%s\n", bt, lows, nowatch, (btunk > 0 ? sprintf("; on a Bluetooth route with playback not tracked: %ds", btunk) : "")
+      if (helped && btrec > 0) printf "  %ds of it seen by the recorder without the helper\n", btrec
+      pick()
+      if (pc != "none") printf "%s: %s at %s Hz (%s)%s\n", (ncodec > 0 ? "codec played the longest" : "last codec seen"), pc, pr, (ps == "helper" ? "codec helper" : "stack readout"), (ncodec > 1 ? sprintf("; %d codecs played", ncodec) : "")
       printf "stack readout disagreeing with the helper: %d row(s)\n", mism + 0
     }' "$_cr_f"
   if [ -s "$_cr_l" ]; then
@@ -513,7 +564,7 @@ lk_emit_codec_report() {
   _cr_h="$LK_OUT_DIR/bt_lifecycle_events.tsv"
   if [ -s "$_cr_h" ] && grep -q 'a2dp_session_config' "$_cr_h" 2>/dev/null; then
     awk -F'\t' '$3 == "a2dp_session_config" { n++; split($4, w, /[= ]/); r = w[3]; c[r]++; last = $2 " " $4 }
-      END { printf "audio HAL session starts: %d;", n; for (r in c) printf " rate %s x%d", r, c[r]; printf "; last %s\n", last }' "$_cr_h"
+      END { printf "audio HAL configurations (a row per new connection or changed rate): %d;", n; for (r in c) printf " rate %s x%d", r, c[r]; printf "; last %s\n", last }' "$_cr_h"
     awk -F'\t' '$3 == "a2dp_session_config"' "$_cr_h" | tail -n 8 | awk -F'\t' '{ printf "  %s %s\n", $2, $4 }'
   else
     echo "audio HAL session rate: not logged by this ROM (or no session started during the capture)"
@@ -559,25 +610,33 @@ lks_digest() {  # capture dir
   if [ -s "$_dg_d/codec_timeline.tsv" ]; then
     # Episodes, not lines (rearm= is sticky); below-maximum time from the ledger when it has any.
     _dg_r="$(lks_ledger_episodes "$_dg_d/codec_ledger.tsv" | head -n 1)"
-    awk -F'\t' -v now="$(date +%s)" -v r="$_dg_r" '
+    # The last row lasts until now only while the capture runs; a finished one ends with its
+    # last phase, else a capture opened days later shows those days as playback.
+    _dg_end="$(date +%s)"
+    if [ "${_running:-1}" = 0 ]; then
+      _dg_le="$(awk -F'\t' '$3 ~ /^[0-9]+$/ { e = $3 } END { print e }' "$_dg_d/phase_ledger.tsv" 2>/dev/null)"
+      [ -n "$_dg_le" ] && _dg_end="$_dg_le"
+    fi
+    awk -F'\t' -v now="$_dg_end" -v r="$_dg_r" "$LKS_CODEC_AWK"'
       /^#/ { next }
-      { n++; e[n] = $1; boot[n] = $3; route[n] = $5; pb[n] = $6; codec[n] = $7; rate[n] = $9; caps[n] = $10; watch[n] = $15; stack[n] = $17; boots[$3] = 1 }
+      { n++; e[n] = $1; boot[n] = $3; route[n] = $5; pb[n] = $6; codec[n] = $7; rate[n] = $9; caps[n] = $10; watch[n] = $15; stack[n] = $17; rec[n] = ($18 == "recorder"); boots[$3] = 1 }
       END {
         if (!n) exit
         for (i = 1; i <= n; i++) {
           d = ((i < n) ? e[i + 1] : now) - e[i]; if (d < 0) d = 0
-          if (route[i] ~ /^bt/ && pb[i] == 1) { bt += d
+          add_codec(i, d)
+          if (played(i)) { bt += d
             if (caps[i] ~ /^[0-9]+$/ && rate[i] ~ /^[0-9]+$/ && rate[i] + 0 < caps[i] + 0) { low += d; eps++ }
-            if (watch[i] != 1) nw += d }
+            if (watch[i] != 1 && !rec[i]) nw += d }
           sr = ""; m = split(stack[i], s, " "); for (k = 1; k <= m; k++) if (s[k] ~ /^[0-9][0-9][0-9][0-9]+$/) { sr = s[k]; break }
           if (sr != "" && rate[i] ~ /^[0-9]+$/ && sr + 0 != rate[i] + 0) mism++
         }
         nb = 0; for (b in boots) nb++
         split(r, rr, " ")
         src = "poll"; if (rr[4] + 0 > 0) { low = rr[5] + 0; eps = rr[4] + 0; src = "ledger" }
-        gsub(/\t/, " ", codec[n])
-        printf "btcodec\trows=%d\tboots=%d\tbt_s=%d\tlow_s=%d\tlow_eps=%d\tnowatch_s=%d\tmism=%d\tcodec=%s\trate=%s\tcaps=%s\trearm_ok=%d\trearm_wait=%d\trearm_fail=%d\tlow_src=%s\n",
-          n, nb, bt, low, eps, nw, mism, codec[n], rate[n], caps[n], rr[1] + 0, rr[2] + 0, rr[3] + 0, src
+        pick(); gsub(/\t/, " ", pc)
+        printf "btcodec\trows=%d\tboots=%d\tbt_s=%d\tlow_s=%d\tlow_eps=%d\tnowatch_s=%d\tmism=%d\tcodec=%s\trate=%s\tcaps=%s\trearm_ok=%d\trearm_wait=%d\trearm_fail=%d\tlow_src=%s\tcodecs=%d\tsrc=%s\n",
+          n, nb, bt, low, eps, nw, mism, pc, pr, pk, rr[1] + 0, rr[2] + 0, rr[3] + 0, src, ncodec, ps
       }' "$_dg_d/codec_timeline.tsv" 2>/dev/null
   fi
   if [ -s "$_dg_d/stack_timeline.txt" ]; then

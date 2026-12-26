@@ -7068,6 +7068,12 @@ printf '%s\n' "$negout" | grep '^drain	pctph=3.0	total_drop=6	hours=2.0	ma=0	seg
 # fix207: the night chain's detail rides along - weighted average current, mobile
 # traffic, peak temperatures and the wakeup-source peak of the SAME best chain.
 printf '%s\n' "$out" | grep '^nightd	ma=36	radio_mib=1.1	cpu_t=31	skin_t=29	wake_pk=5$'  >/dev/null || fail "night detail: $(printf '%s\n' "$out" | grep '^nightd')"
+# Time in Doze: every screen-off stretch with a figure, and the night's own share of it.
+DZD="$T/doze"; mkdir -p "$DZD"
+printf 'active\t1000\t4600\t100\t90\nsleep\t4600\t11800\t90\t88\nactive\t11800\t12800\t88\t80\nidle\t12800\t13800\t80\t79\n' > "$DZD/phase_ledger.tsv"
+printf '# epoch\tphase\tdur_s\tlight_ms\tdeep_ms\tlight_n\tdeep_n\n4000\tgap\t60\t-\t-\t-\t-\n11800\tsleep\t7200\t1800000\t3600000\t4\t2\n13800\tidle\t1000\t250000\t0\t1\t0\n' > "$DZD/doze_trace.tsv"
+dzout="$(ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state0" ASB_CFG_FILE="$T/no-config" sh "$D" "$DZD")"
+printf '%s\n' "$dzout" | grep '^doze	off_min=136	light=25	deep=44	n=2	deep_n=1	night_min=120	night_light=25	night_deep=50$' >/dev/null || fail "Doze share: $(printf '%s\n' "$dzout" | grep '^doze')"
 printf '%s\n' "$out" | grep '^idlemax	awake=25	phase=sleep	dur_min=60$'  >/dev/null || fail "idlemax"
 printf '%s\n' "$out" | grep '^wl	pkg=com.instagram.android	sec=3661$'  >/dev/null || fail "top wakelock app"
 printf '%s\n' "$out" | grep -E '^crash	count=3	asb=1	latest=/vendor/bin/hw/foo	ltime=[0-9]{2}:[0-9]{2}$' >/dev/null || fail "crash window, backtrace-only ASB attribution or the crash time"
@@ -7522,6 +7528,7 @@ const txt = [
   'drain\tpctph=2.0\ttotal_drop=22\thours=10.8\tma=99',
   'night\tdur_min=469\tdrop=8\tpctph=1.0\tawake=8',
   'nightd\tma=36\tradio_mib=1.1\tcpu_t=31\tskin_t=29\twake_pk=5',
+  'doze\toff_min=520\tlight=20\tdeep=40\tn=9\tdeep_n=2\tnight_min=469\tnight_light=23\tnight_deep=61',
   'idlemax\tawake=25\tphase=sleep\tdur_min=60',
   'thermal\tcpu=41\tsurf=35',
   'radio\tmib=17.5',
@@ -7621,6 +7628,7 @@ chk(d.wlt.length === 2 && d.wlt[0].tag === '*alarm*' && d.wlt[0].n === 54 && d.w
 chk(d.wla.length === 2 && d.wla[0].tag === 'com.android.systemui.aod.HIDE_TIME' && d.wla[0].n === 18, 'alarm rows: ' + JSON.stringify(d.wla));
 chk(d.sections.sradio.mib === '1.1', 'the idle radio split parses');
 chk(d.sections.nightd.ma === '36' && d.sections.nightd.radio_mib === '1.1' && d.sections.nightd.cpu_t === '31' && d.sections.nightd.skin_t === '29' && d.sections.nightd.wake_pk === '5', 'night detail parses: ' + JSON.stringify(d.sections.nightd));
+chk(d.sections.doze.night_light === '23' && d.sections.doze.night_deep === '61', 'Doze share parses: ' + JSON.stringify(d.sections.doze));
 /* fix207: the profile-saving tip fires on the tester's own numbers (Battery at 1.6 %/h
    against Performance at 6.1 %/h, both with enough screen-on minutes). */
 const dps = { sections: { meta: {} }, wl: [], wlive: [], japps: [], hzs: [], cfg: {},
@@ -8476,6 +8484,7 @@ chk(!cdx.some(x => x.cause === 'lr_dx_smooth_ok'), 'a 7.5% day is never called s
 chk(cdx.some(x => x.cause === 'lr_dx_idle_good' && x.state === 'good'), 'a good idle says so');
 chk(cdx[0].state === 'problem' && cdx[cdx.length - 1].state === 'good', 'problems first, healthy last');
 capDay.sections.nightd = { cpu_t:'45', skin_t:'38' };
+capDay.sections.doze = { night_min:'300', night_light:'23', night_deep:'61' };
 capDay.sections.tspike = { holds:'3', last_c:'61', peer_hi:'2', peer_n:'5' };
 capDay.sections.bhold = { kept:'2', released:'3', testing:'1' };
 capDay.bhv = [{ app:'com.example.feed', state:'kept', without:'10.0', with:'3.0' }];
@@ -8485,6 +8494,7 @@ const btns = findBtn(reportBody);
 chk(btns.length === 2 && btns[0].textContent === I18N.ru.lr_dx_send_btn && typeof btns[0].onclick === 'function', 'each ASB-side card carries a Save-for-the-developer button');
 chk(allText(reportBody).indexOf(I18N.ru.lr_dx_send) >= 0 && allText(reportBody).indexOf(I18N.ru.lr_dx_owner_asb) >= 0, 'the card says the developer is needed and why');
 const capTxt = asbPageText(reportBody);
+chk(capTxt.includes(I18N.ru.lr_nd_doze) && capTxt.includes(I18N.ru.lr_nd_doze_fmt.replace('{l}', '23').replace('{d}', '61')), 'the night section shows the time in Doze');
 chk(capTxt.includes(I18N.ru.lr_nd_spike) && capTxt.includes('61°C') && capTxt.includes(I18N.ru.lr_bhold) && capTxt.includes('com.example.feed') && capTxt.includes('10.0% → 3.0%'), 'thermal/bhold visibility: '+JSON.stringify({spike:capTxt.includes(I18N.ru.lr_nd_spike),temp:capTxt.includes('61°C'),bhold:capTxt.includes(I18N.ru.lr_bhold),app:capTxt.includes('com.example.feed'),rates:capTxt.includes('10.0% → 3.0%')}));
 chk(capTxt.indexOf(I18N.ru.lr_dx_owner_asb) >= 0 && capTxt.indexOf(I18N.ru.lr_dx_send_btn) < 0, 'the saved text keeps the cause and drops the button label');
 capDay.sections.meta.profile = 'battery';
@@ -8902,7 +8912,7 @@ KEYS = ['lr_menu','lr_refresh','lr_loading','lr_none_title','lr_none_body','lr_f
         'lr_ph_gaming','lr_ph_audio_spk','lr_ph_audio_spk_scr','lr_ph_audio_bt',
         'lr_ph_audio_bt_scr','lr_ph_charging_idle','lr_ph_charging_active',
         'lr_sec_nightd','lr_nd_spent','lr_nd_deep','lr_nd_awake','lr_nd_ma',
-        'lr_nd_radio','lr_nd_temp','lr_nd_temp_fmt','lr_nd_holder',
+        'lr_nd_doze','lr_nd_doze_fmt','lr_nd_radio','lr_nd_temp','lr_nd_temp_fmt','lr_nd_holder',
         'lr_nd_verdict_ok','lr_nd_verdict_mid','lr_nd_verdict_bad','lr_tip_prof_save',
         'lr_wlt_head','lr_wla_head','lr_times','lr_sradio','lr_scr_note',
         'lr_tip_awake_alarm','lr_tip_awake_hold',
@@ -8951,7 +8961,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_aod_fmt': ['{lit}', '{of}'], 'lr_ltpo_fmt': ['{n}', '{min}'],
       'lr_wlive_fmt': ['{pct}', '{dur}'], 'lr_tip_awake_who': ['{awake}', '{dur}', '{who}'],
       'lr_deep_sleep': ['{pct}'], 'lr_kwk_fmt': ['{tag}'],
-      'lr_nd_temp_fmt': ['{cpu}', '{skin}'], 'lr_nd_verdict_ok': ['{pct}', '{deep}'],
+      'lr_nd_doze_fmt': ['{l}', '{d}'], 'lr_nd_temp_fmt': ['{cpu}', '{skin}'], 'lr_nd_verdict_ok': ['{pct}', '{deep}'],
       'lr_nd_verdict_mid': ['{awake}'], 'lr_nd_verdict_bad': ['{pct}'],
       'lr_tip_prof_save': ['{cheap}', '{x}', '{busy}', '{y}'],
       'lr_times': ['{n}'],
@@ -13749,6 +13759,37 @@ LK_OUT_DIR="$T/old" ASB_LK_CPUFREQ_ROOT="$T/cpufreq" ASB_LK_STATE_FILE="$T/st" s
   : > "$LK_OUT_DIR/jank_trace.tsv"
   for n in 1 2; do ASB_LK_GFXSTATS_DUMP="$1/g$n" lk_capture_jank_row active 1; done' "$C" "$T" 2>/dev/null
 [ -e "$T/old/jank_detail.tsv" ] && f "a capture started by an older recorder grew a detail file"
+# Two ceiling nodes, one in use: where devfreq max_freq is the lower one the level stays 0 and
+# the MHz says it all. Its Hz is taken down to the table step the clock can really reach.
+mkdir -p "$T/k2/devfreq"
+echo '900000000 600000000 450000000 230000000' > "$T/k2/gpu_available_frequencies"
+cap() { # $1 pwrlevel, $2 devfreq max_freq
+  echo "$1" > "$T/k2/max_pwrlevel"; echo "$2" > "$T/k2/devfreq/max_freq"
+  for _sh in sh mksh; do command -v $_sh >/dev/null 2>&1 && ASB_LK_KGSL="$T/k2" $_sh -c '. "$0" >/dev/null 2>&1; lk_gpu_cap_now' "$C"; done | sort -u
+}
+[ "$(cap 0 455000000)" = "- 450" ] || f "a devfreq ceiling: $(cap 0 455000000)"
+[ "$(cap 0 135000000)" = "- 230" ] || f "a devfreq ceiling under the table: $(cap 0 135000000)"
+[ "$(cap 0 900000000)" = "0 900" ] || f "no ceiling: $(cap 0 900000000)"
+[ "$(cap 2 900000000)" = "2 450" ] || f "a pwrlevel ceiling with devfreq at the top: $(cap 2 900000000)"
+rm -f "$T/k2/devfreq/max_freq"
+[ "$(ASB_LK_KGSL="$T/k2" sh -c '. "$0" >/dev/null 2>&1; lk_gpu_cap_now' "$C")" = "2 450" ] || f "no devfreq node"
+[ "$(ASB_LK_KGSL="$T/none" sh -c '. "$0" >/dev/null 2>&1; lk_gpu_cap_now' "$C")" = "- -" ] || f "no GPU node"
+mkdir -p "$T/df"
+{ echo '# h'
+  echo '1|MODERATE|com.example.reader|1000|100|10|10|0|100|5|20|30|4|18|25|1000|60|30|-|450'
+  echo '2|LIGHT_IDLE|com.example.reader|1000|100|10|10|0|100|5|20|30|4|18|25|1000|60|30|-|230'
+} > "$T/df/jank_detail.tsv"
+dw="$(LK_OUT_DIR="$T/df" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$dw" | grep -E '^  com.example.reader +MODERATE .*  450 MHz$' >/dev/null || f "devfreq ceiling in the table: $dw"
+printf '%s\n' "$dw" | grep -F 'MODERATE 3% of its frames (ceiling 450 MHz), LIGHT_IDLE 3% of its frames (ceiling 230 MHz)' >/dev/null || f "devfreq ceilings by state: $dw"
+touch "$T/df/_full_day_report.txt"
+sh "$DG" "$T/df" 2>/dev/null | grep '^jwhy' | grep -q 'state=LIGHT_IDLE	.*	lvl=-	mhz=230	' || f "devfreq ceiling in the digest: $(sh "$DG" "$T/df" 2>/dev/null | grep '^jwhy')"
+# The wake trace carries both nodes in every row, the 1 Hz ones and the ordinary tick's.
+sed -n '/^lk_wake_gpu_row() {/,/^}/p' "$ROOT/tools/logkit/asb_log_full_day.sh" > "$T/wg.sh"
+echo 0 > "$T/k2/max_pwrlevel"; echo 450000000 > "$T/k2/devfreq/max_freq"; printf 'state=MODERATE\nthermal_cooldown=0\n' > "$T/wst"
+LK_OUT_DIR="$T/df" ASB_LK_KGSL="$T/k2" ASB_LK_STATE_FILE="$T/wst" sh -c '. "$0"; lk_wake_gpu_row 3 41' "$T/wg.sh"
+[ "$(cat "$T/df/wake_gpu_trace.tsv" 2>/dev/null)" = "3	0	41	MODERATE	0	450" ] || f "wake row: $(cat "$T/df/wake_gpu_trace.tsv" 2>/dev/null)"
+[ "$(grep -c '^ *lk_wake_gpu_row "' "$ROOT/tools/logkit/asb_log_full_day.sh")" = 2 ] || f "a wake row is written another way"
 # Like with like in cause(): GPU timing for 200 of 1000 frames, 30 of them over 16 ms (15%),
 # 100 late frames. Scaled to the frames drawn that is ~150 GPU-bound frames, enough for the
 # 100 late ones: "gpu" - in the report and in the digest. The old rule compared the raw 30

@@ -400,6 +400,32 @@ Pipe-delimited CSV. First non-comment line is the header (also starts with `#`).
 
 ---
 
+### `audio_xrun.tsv` — sound lost to underruns, per playing track
+
+`epoch  boot  phase  route  fsm_state  thread  type  track  track_rate  underrun_frames  mixer_underruns`, one row per track that plays at an audio snapshot (entry into an audio phase, hourly), from the `media.audio_flinger` dump that snapshot takes. `underrun_frames` is Android's running total for that track, in frames of `track_rate`; `not_exposed` where the dump has no such column. It also grows when an app stops feeding a stream it did not pause. `mixer_underruns` is the running count of the thread's fast mixer (`-` without one). `audio_trace.txt` carries the same per thread as `af_thread ...` lines.
+
+---
+
+### `codec_timeline.tsv` — Bluetooth codec, sample rate and playback
+
+`epoch  iso  boot  uptime  route  playback  codec  quality  rate  caps_max  want_rate  outcome  rearm  rearm_count  watch  last_event  stack_codec  pb_src`, one row per change. `codec` … `caps_max`, `outcome` … `last_event` come from the codec helper's state file (`none` / `-` without it); `watch` = the helper runs. `playback` (0/1) is the helper's where it has one (`pb_src=helper`), else the recorder's own poll of the audio service (`pb_src=recorder`, exact to the poll interval). `stack_codec` is the Bluetooth stack's readout, "name rate bits"; a row for a start or stop only the recorder saw repeats the readout taken on that route. Files of older builds have no `pb_src` and `-` for playback without the helper.
+
+The digest's `btcodec` row: `bt_s` seconds of playback over Bluetooth (calls not counted), `codec`, `rate`, `caps` of the codec that played the longest (without playback the last one seen), `codecs` how many played, `src` = `helper` or `stack`; `nowatch_s` counts only playback the helper was tracking and then stopped.
+
+---
+
+### `doze_trace.tsv` — time in light and deep Doze per screen-off stretch
+
+`epoch  phase  dur_s  light_ms  deep_ms  light_n  deep_n`, one row when a screen-off phase closes. The figures are the steps of Android's own totals ("Idle mode light time" / "Idle mode full time" and their counts) in the `dumpsys batterystats` the recorder takes at that moment anyway for the wakelock holders. `-` = no figure for this stretch: the first one of the capture, totals that went back (Android resets them on a full charge) or a step longer than the stretch. Android prints no line for a total of zero, so 0 is "not reached" - or a ROM that never reports it. Maintenance windows are not counted.
+
+---
+
+### `wake_gpu_trace.tsv` — the GPU ceiling in the first 20 s after a wake
+
+No header, one row a second: `seconds since the wake | max_pwrlevel | GPU load % | ASB state | thermal_cooldown | devfreq max_freq in MHz` (tab-separated). A phone is capped through one of the two ceiling nodes and leaves the other at the top, so both are kept: a level of 0 beside 450 MHz is a capped GPU. Older captures have four or five columns and only the level.
+
+---
+
 ## `battery_trace.txt` — logkit 5s battery telemetry
 
 Pipe-delimited CSV. 29 columns, sampled by `asb_log_battery_sleep.sh` and `asb_log_battery_mixed.sh`.
@@ -580,6 +606,8 @@ zygov    coverage and Governor counters as *_start, *_latest, *_delta (from the 
 cover    on_min, off_min, on_pct          (only with >= 10 min of battery_trace)
 drain    pctph, total_drop, hours, ma     (discharging phases only)
 night    dur_min, drop, pctph, awake      (longest idle/sleep chain >= 15 min)
+doze     off_min, light, deep (% of off_min), n, deep_n (stretches that reached deep Doze);
+         night_min, night_light, night_deep over the night above (from doze_trace.tsv)
 idlemax  awake, phase, dur_min            (worst screen-off awake share)
 thermal  cpu, surf                        (peak temperatures)
 radio    mib                              (ledger rx+tx, >= 0.1 MiB)
@@ -594,6 +622,11 @@ hz       mode, share, ma                  (per-refresh-rate rows)
 asbcost  cpu_msh, writes_h, wakes_h       (ASB's own bill)
 capcheck total, ok, vendor, other           (cap_verify readback observations; not unique
                                            writes or an energy outcome)
+axrun    route, min, n, ms, lean_min, lean_n, lean_ms   (audio_xrun.tsv, per route: minutes
+                                           between two readings of the same track, stretches
+                                           with a loss, sound lost; lean_* = the stretches the
+                                           governor spent in LIGHT_IDLE/DEEP_IDLE throughout)
+                                           or not_exposed=1
 audio    spk_min, pctph, ma               (speaker playback, from the phase table whose
                                            header carries pct/h - never the sampled-
                                            current table, which reuses the column for mA)
@@ -896,7 +929,7 @@ battery/performance changes on a phone.
 
 These are human-readable snapshot streams, not positional CSV schemas. Each block begins with a UTC timestamp and a scenario tag. A missing property, route, sysfs node or PSI endpoint means **unavailable**, not a failed ASB write.
 
-`audio_trace.txt` records the observed playback state and route, then the ASB-requested `bt_a2dp_offload` value, published `persist.asb.dsp.*` state, platform/vendor A2DP-offload blocks, codec hints, active players and AudioFlinger effects. It is evidence for a future offload A/B experiment; it does not enable or disable offload itself.
+`audio_trace.txt` records the observed playback state and route, then the ASB-requested `bt_a2dp_offload` value, published `persist.asb.dsp.*` state, platform/vendor A2DP-offload blocks, codec hints, active players and the AudioFlinger threads that play (`af_thread`). Device names and app package names in it are written as `<name>` and `<app>`; route type, codec, rates and uid stay. It is evidence for a future offload A/B experiment; it does not enable or disable offload itself.
 
 `offload.state` is deliberately conservative. It reports `offload thread present on an active BT route` only when three signals agree: AudioFlinger names an Offload or Compress thread, the active route is Bluetooth, and playback is running. A thread on its own is **not** treated as proof — it may serve a different output or outlive playback — so that case reports `unknown (thread seen, but route or playback did not corroborate)`. Where the platform or vendor property blocks offload outright the state is `off`. Anything else is `unknown`.
 
@@ -913,9 +946,9 @@ The recorder writes two complementary artifacts:
 
 Event kinds (fix131/fix178): `hfp_audio_connect` / `hfp_audio_disconnect` (the call link, SCO - not a device loss), `a2dp_profile_connect` / `a2dp_profile_disconnect` (including the one-step `2->0` of a lost link and the `A2dpStateMachine` transition), `hfp_profile_disconnect`, `acl_connect` / `acl_disconnect` (the radio link itself; the source column carries only the HCI reason, `ACL reason=<n>` - 8 lost link/timeout, 19 ended by the headset, 22 ended by this phone), `reconnect_literal`, and the generic fallbacks. The report prints the ACL drops by reason.
 
-`bt_lifecycle_snapshots.txt` (fix178): hourly and phase snapshots of the Bluetooth service, at most 200 lines of 360 characters each, addresses and AVRCP device names redacted (`<BT_ADDR> : <name> : <volume> : <state>`). Each carries the last 20 state changes of every profile state machine on the phone's clock; the report reads them back as "media-profile drops in the Bluetooth service history" - deduplicated across snapshots, devices named A, B... in order of appearance, `what=101` (stack-reported: the headset or the radio link) told apart from `what=2` (asked for on the phone), and the call profile judged dropped / kept only where its own rows bracket the moment within 10 min in an unchanged state.
+`bt_lifecycle_snapshots.txt` (fix178): hourly and phase snapshots of the Bluetooth service, at most 200 lines of 360 characters each, addresses, device names and app package names redacted (`<BT_ADDR> : <name> : <volume> : <state>`, `name:<name>`, `RouteClient: <uid>(<app>)`); the uid stays, `uid_map.txt` is the one place that names it. Each carries the last 20 state changes of every profile state machine on the phone's clock; the report reads them back as "media-profile drops in the Bluetooth service history" - deduplicated across snapshots, devices named A, B... in order of appearance, `what=101` (stack-reported: the headset or the radio link) told apart from `what=2` (asked for on the phone), and the call profile judged dropped / kept only where its own rows bracket the moment within 10 min in an unchanged state.
 
-Addresses and device names are not written to either file. The event log has a conservative default cap of 240 records (`ASB_BT_RECONNECT_MAX_EVENTS` may lower it). The narrow logcat tag list is intentional: an all-day unfiltered dump would be expensive and privacy-hostile, while the diagnostic question only needs Bluetooth lifecycle evidence. Absence of an event remains inconclusive because vendor builds may use unobserved tags.
+Addresses and device names are not written to either file. The event log has a conservative default cap of 240 records per UTC day (`ASB_BT_RECONNECT_MAX_EVENTS` may lower it). When it is spent the recorder writes `# budget_exhausted_epoch=<epoch>` and keeps only link and profile changes (`acl_*`, `a2dp_profile_*`, `hfp_profile_*`, `reconnect_literal`), up to 200 more that day; the report prints it as "lifecycle recorder limited from ...". Track starts and stops are not events: they go to `bt_lifecycle_stack_evidence.tsv` (second column `stream`; a repeat within 5 s has `dup` there), at most 2000 such lines a day, and `a2dp_session_config` has a row for every change of rate or bits, however soon after the last one, and for the first stream of a new connection, not for repeats. The narrow logcat tag list is intentional: an all-day unfiltered dump would be expensive and privacy-hostile, while the diagnostic question only needs Bluetooth lifecycle evidence. Absence of an event remains inconclusive because vendor builds may use unobserved tags.
 
 Lifecycle: `lk_bt_reconnect_start` at capture start, `lk_bt_reconnect_snapshot` at `before`, at audio-phase entry, hourly, and at `end`, then `lk_bt_reconnect_stop`. `_full_day_report.txt` summarizes the three evidence counts and points to both files. `donor_telemetry_contract` in `tests/asb_system.sh` asserts the functions and call sites so this recorder cannot silently disappear in a merge.
 

@@ -852,6 +852,22 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     fi
   fi
   [ -n "$_h_night_line" ] && printf '%s\n' "$_h_night_line"
+  # Android's own Doze time (doze_trace.tsv): over all screen-off stretches with a figure, and
+  # over those inside the night above.
+  if [ -s "$_DIR/doze_trace.tsv" ]; then
+    awk -F'\t' -v w="$_h_night_win" '
+      BEGIN { nw = split(w, b, "\t") }
+      /^#/ || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $3 + 0 <= 0 { next }
+      { n++; s += $3; l += $4; d += $5; if ($5 + 0 > 0) dn++
+        if (nw == 2 && $1 > b[1] && $1 <= b[2] + 2) { ns += $3; nl += $4; nd += $5 } }
+      function pct(x, t,   v) { v = x / t / 10; return sprintf("%d", (v > 100 ? 100 : v) + 0.5) }
+      END {
+        if (!n) exit
+        printf "doze\toff_min=%d\tlight=%s\tdeep=%s\tn=%d\tdeep_n=%d", s / 60, pct(l, s), pct(d, s), n, dn
+        if (ns > 0) printf "\tnight_min=%d\tnight_light=%s\tnight_deep=%s", ns / 60, pct(nl, ns), pct(nd, ns)
+        print ""
+      }' "$_DIR/doze_trace.tsv" 2>/dev/null
+  fi
 
   # ----- idlemax (worst screen-off awake share) -----------------------------
   # awake% is the share of a screen-off phase the phone spent NOT in suspend. A high
@@ -1136,6 +1152,36 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
          }
          t { exit }' "$_DIR/_full_day_report.txt" 2>/dev/null
   fi
+fi
+# Sound lost to underruns (audio_xrun.tsv), one row per route. Only the growth of the same track
+# between two snapshots counts: a track seen for the first time may have lost its frames before the
+# capture. ms = lost frames at the track's own rate; an app that pauses its stream without stopping
+# it adds to them as well, so this is an upper bound for audible gaps. lean_* = the stretches in
+# which every governor sample (fsm_media_trace.tsv) was LIGHT_IDLE or DEEP_IDLE.
+if [ -s "$_DIR/audio_xrun.tsv" ]; then
+  _axf=/dev/null; [ -s "$_DIR/fsm_media_trace.tsv" ] && _axf="$_DIR/fsm_media_trace.tsv"
+  awk '
+    /^#/ { next }
+    FILENAME != ARGV[2] { split($0, q, "|"); if (q[4] != "" && q[4] != "-") { m++; T[m] = q[1] + 0; L[m] = (q[4] ~ /^(LIGHT|DEEP)_IDLE$/) } next }
+    { split($0, q, "\t")
+      if (q[10] !~ /^[0-9]+$/) { hidden++; next }
+      k = q[2] SUBSEP q[6] SUBSEP q[8]; r = q[4]
+      if ((k in F) && R[k] == r && q[10] + 0 >= F[k] && q[1] + 0 > E[k]) {
+        lean = 0; seen = 0
+        for (i = 1; i <= m; i++) if (T[i] > E[k] && T[i] <= q[1] + 0) { seen++; if (L[i]) lean++ }
+        lean = (seen > 0 && lean == seen)
+        d = q[10] - F[k]; ms = (q[9] + 0 > 0) ? d * 1000 / q[9] : 0
+        if (!(r in N)) order[++nr] = r
+        N[r] += 0; if (d > 0) N[r]++; M[r] += ms
+        if (!((r, E[k], q[1]) in once)) { once[r, E[k], q[1]] = 1; S[r] += q[1] - E[k]; if (lean) LS[r] += q[1] - E[k] }
+        if (lean) { if (d > 0) LN[r]++; LM[r] += ms }
+      }
+      F[k] = q[10] + 0; E[k] = q[1] + 0; R[k] = r }
+    END {
+      for (i = 1; i <= nr; i++) { r = order[i]
+        printf "axrun\troute=%s\tmin=%d\tn=%d\tms=%.1f\tlean_min=%d\tlean_n=%d\tlean_ms=%.1f\n", r, S[r] / 60, N[r], M[r], LS[r] / 60, LN[r], LM[r] }
+      if (!nr && hidden) print "axrun\tnot_exposed=1"
+    }' "$_axf" "$_DIR/audio_xrun.tsv" 2>/dev/null
 fi
 # Bluetooth codec / sample-rate timeline, the KRILIKD + KriZygisk stack and kernel sleep
 # (asb_log_stack.sh): rows btcodec, stackx, ksusp and ktomb, computed from the capture's own files.
@@ -2001,6 +2047,7 @@ if [ -f "$_RPT" ]; then
         if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
         if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
         if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
+        else if ($20 ~ /^[0-9]+$/) { lv[k SUBSEP "-" $20] += $4; mz["-" $20] = $20 }
       }
       # Same rule as lk_emit_jank_why: the GPU histogram counts all frames (gn), the
       # slow-UI/draw counters only the late ones - scale the GPU share to the frames drawn.
@@ -2040,7 +2087,7 @@ if [ -f "$_RPT" ]; then
           printf "jwhy\tpkg=%s\tstate=%s\tframes=%d\tjanky=%d\tui=%d\tdraw=%d\tgn=%d\tg8=%d\tg16=%d\tgp90=%s\tfp90=%s\tlvl=%s\tmhz=%s\tcause=%s\n", \
             z[1], z[2], fr[k], jk[k], ui[k], dr[k], gn[k], g8[k], g16[k], \
             (gw[k] > 0 ? sprintf("%d", gp[k] / gw[k] + 0.5) : "-"), (fw[k] > 0 ? sprintf("%d", fp[k] / fw[k] + 0.5) : "-"), \
-            best, ((best in mz) ? mz[best] : "-"), cause(k)
+            (best ~ /^-/ ? "-" : best), ((best in mz) ? mz[best] : "-"), cause(k)
           shown++
         }
       }' "$_DIR/jank_detail.tsv" 2>/dev/null

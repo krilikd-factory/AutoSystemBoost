@@ -1319,12 +1319,30 @@ lk_gfx_totals() {
     }'
 }
 
+# The GPU ceiling in force, "<level> <MHz>". It has two holders: max_pwrlevel (an index into the
+# frequency table) and devfreq/max_freq (Hz). ASB writes only one of them, whichever the phone
+# takes, and the other stays at the top - reading the level alone said "level 0, no ceiling" on
+# every devfreq phone while the GPU was held far lower. The lower of the two is printed; the level
+# is "-" when it is the devfreq one, as the table step at or below its Hz, which is where the
+# clock really stops. The vendor's thermal code writes both nodes too: this is the ceiling, not
+# who set it.
 lk_gpu_cap_now() {
   _gk="${ASB_LK_KGSL:-/sys/class/kgsl/kgsl-3d0}"
-  _gl="$(cat "$_gk/max_pwrlevel" 2>/dev/null | tr -dc '0-9')"
-  [ -n "$_gl" ] || { echo "- -"; return 0; }
-  _gm="$(awk -v l="$_gl" '{ if (l + 1 <= NF && $(l + 1) ~ /^[0-9]+$/) printf "%d", $(l + 1) / 1000000 }' "$_gk/gpu_available_frequencies" 2>/dev/null)"
-  echo "$_gl ${_gm:--}"
+  _gl=""; { read -r _gl < "$_gk/max_pwrlevel"; } 2>/dev/null
+  _gq=""; { read -r _gq < "$_gk/devfreq/max_freq"; } 2>/dev/null
+  case "$_gl" in *[!0-9]*) _gl="" ;; esac
+  case "$_gq" in *[!0-9]*) _gq="" ;; esac
+  cat "$_gk/gpu_available_frequencies" 2>/dev/null | awk -v l="$_gl" -v q="$_gq" '
+    { for (i = 1; i <= NF && ++n; i++) f[n] = $i + 0 }
+    END {
+      if (l != "" && (l + 1) in f) m = f[l + 1]
+      if (q + 0 > 0) {
+        for (i = 1; i <= n; i++) { if (f[i] <= q + 0 && f[i] > s) s = f[i]; if (!lo || f[i] < lo) lo = f[i] }
+        q = s ? s : lo ? lo : q + 0
+        if (l == "" || (m ? q < m : l + 0 == 0)) { printf "- %d\n", q / 1000000; exit }
+      }
+      printf "%s %s\n", (l == "" ? "-" : l), (m ? sprintf("%d", m / 1000000) : "-")
+    }'
 }
 
 lk_gfx_detail() {
@@ -1996,6 +2014,7 @@ lk_emit_jank_why() {
       if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
       if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
       if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
+      else if ($20 ~ /^[0-9]+$/) lv[k SUBSEP $20 " MHz"] += $4   # held by devfreq: no level to name
     }
     # Like with like (field log 16729). slow UI / slow draw are counted on the late frames, so
     # they are compared with the late count. The GPU histogram covers EVERY frame with GPU
@@ -2047,6 +2066,7 @@ lk_emit_jank_why() {
       if (best == "") return "-"
       return (best in mz) ? best " (" mz[best] " MHz)" : best
     }
+    function held(k,   v) { v = level(k); return (v ~ / MHz$/) ? "ceiling " v : "ceiling level " v }
     END {
       if (n == 0) exit
       for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (jk[ord[j]] > jk[ord[i]]) { t = ord[i]; ord[i] = ord[j]; ord[j] = t }
@@ -2077,7 +2097,7 @@ lk_emit_jank_why() {
         for (j = 1; j <= n; j++) {
           split(ord[j], y, SUBSEP)
           if (y[1] != a || fr[ord[j]] < 300 || gn[ord[j]] <= 0 || y[2] == "mixed") continue
-          cl = cl (cl == "" ? "" : ", ") sprintf("%s %s of its frames (ceiling level %s)", y[2], share(g16[ord[j]], gn[ord[j]]), level(ord[j]))
+          cl = cl (cl == "" ? "" : ", ") sprintf("%s %s of its frames (%s)", y[2], share(g16[ord[j]], gn[ord[j]]), held(ord[j]))
           cn++
         }
         if (cn >= 2) printf "  %s, GPU work over a 60 Hz frame by ASB state: %s\n", a, cl
@@ -2951,8 +2971,12 @@ lk_wakelock_batterystats_dump() {
 #    again when it closes.
 
 # stdin: dumpsys batterystats. stdout: "uid<TAB>tag<TAB>ms" per "Wake lock <uid> <tag>: <time>".
+# $1 (optional): a file for Android's own Doze totals out of the same dump - "battery_ms light_ms
+# light_n deep_ms deep_n". The "Idle mode" times are taken, not "Device ... idling": the latter
+# keep counting light Doze through the deep one. Android prints no line for a total of zero, so
+# with a time on battery in the dump a missing line is a zero; without it nothing is written.
 lk_wh_app_parse() {
-  awk '
+  awk -v D="${1:-}" '
     function ms(s,   n, i, t, v) {
       n = split(s, t, " "); v = 0
       for (i = 1; i <= n; i++) {
@@ -2965,7 +2989,11 @@ lk_wh_app_parse() {
       }
       return v
     }
+    function times(s) { return match(s, / [0-9]+x( |$)/) ? substr(s, RSTART + 1, RLENGTH) + 0 : 0 }
     { sub(/^[ \t]+/, "") }
+    /^Time on battery: / { bat = ms(substr($0, 18)); hb = 1; next }
+    /^Idle mode light time: / { li = ms(substr($0, 23)); ln = times($0); next }
+    /^Idle mode full time: / { dp = ms(substr($0, 22)); dn = times($0); next }
     /^Wake lock (u[0-9]+a?[0-9]+|[0-9]+) / && / realtime/ {
       if (!match($0, /: ([0-9]+[dhms] )*[0-9]+ms /)) next
       head = substr($0, 11, RSTART - 11)
@@ -2973,7 +3001,38 @@ lk_wh_app_parse() {
       k = substr(head, 1, sp - 1) "\t" substr(head, sp + 1)
       v[k] += ms(substr($0, RSTART + 2, RLENGTH - 3))
     }
-    END { for (k in v) printf "%s\t%d\n", k, v[k] }'
+    END { for (k in v) printf "%s\t%d\n", k, v[k]
+      if (D != "" && hb) printf "%.0f %.0f %d %.0f %d\n", bat, li, ln, dp, dn > D }'
+}
+
+# $1 earlier, $2 later Doze totals (as above), $3 the phase's seconds. stdout: "light_ms deep_ms
+# light_n deep_n" gained in between, "- - - -" when that cannot be this phase's own: no earlier
+# reading, totals that went back (Android resets them on a full charge) or a step longer than
+# the phase.
+lk_doze_step() {
+  [ -s "$1" ] && [ -s "$2" ] || { echo "- - - -"; return 0; }
+  awk -v s="${3:-0}" 'NR == FNR { for (i = 1; i <= 5; i++) o[i] = $i; next }
+    { for (i = 1; i <= 5; i++) { d[i] = $i - o[i]; if (d[i] < 0) bad = 1 }
+      if (d[2] + d[4] > s * 1000 + 60000) bad = 1
+      if (bad) print "- - - -"; else printf "%.0f %.0f %d %d\n", d[2], d[4], d[3], d[5] }' "$1" "$2"
+}
+
+# The Doze lines of the report, from doze_trace.tsv.
+lk_emit_doze() {
+  [ -s "$LK_OUT_DIR/doze_trace.tsv" ] || return 0
+  awk -F'\t' '
+    /^#/ { next }
+    $4 !~ /^[0-9]+$/ || $3 + 0 <= 0 { na++; next }
+    { n++; s += $3; l += $4; d += $5; if ($5 + 0 > 0) dn++; else if ($4 + 0 > 0) ln++ }
+    function min(ms) { return sprintf("%d min", ms / 60000 + 0.5) }
+    END {
+      if (!n && !na) exit
+      print "Doze by Android'"'"'s own counters (light = network and jobs held back, deep = alarms too):"
+      if (!n) { print "  no screen-off stretch with a reading at both ends"; exit }
+      printf "  light %s (%.0f%%), deep %s (%.0f%%) of %s with the screen off in %d stretches; deep Doze reached in %d, light only in %d\n", \
+        min(l), l / s / 10, min(d), d / s / 10, min(s * 1000), n, dn, ln
+      if (na) printf "  %d stretch(es) without a figure: the first of the capture, or the counters were reset\n", na
+    }' "$LK_OUT_DIR/doze_trace.tsv" 2>/dev/null
 }
 
 # stdout: "name<TAB>total_ms" for every kernel wakeup source, same names summed - the
@@ -4553,9 +4612,58 @@ lk_sample_audio() {
   rm -f "$_adf" 2>/dev/null
 }
 
+# The output threads that play something right now, out of `dumpsys media.audio_flinger`, and what
+# their tracks lost to underruns. The threads come idle ones first, so the head of the dump never
+# reached the one that plays. The track row is matched by its shape - server position in hex,
+# buffer, ready, fill letter, underrun frames - and not by column: the optional track type and the
+# space inside "pid/  uid" shift the columns. AudioFlinger's Local log repeats the table for tracks
+# long gone; only the "N Tracks" one is live. stdin: the dump; $1: audio_xrun.tsv to append to;
+# $2: "epoch<TAB>boot<TAB>phase<TAB>route<TAB>state". stdout: one line per thread.
+lk_af_playing() {
+  awk -v out="$1" -v pre="$2" '
+    function flush(   i) {
+      if (nm != "" && na > 0) {
+        printf "  af_thread name=%s type=%s rate=%s format=%s standby=%s effect_chains=%d active_tracks=%d underrun_frames=%s mixer_underruns=%s\n", \
+          nm, ty, rt, fm, sb, ec, na, (bad ? "not_exposed" : uf), mx
+        for (i = 1; i <= na; i++) printf "%s\t%s\t%s\t%s\t%s\n", pre, nm, ty, row[i], mx >> out
+        shown++
+      }
+      nm = ""; na = 0; uf = 0; bad = 0; live = 0; ec = 0; ty = rt = fm = sb = mx = "-"
+    }
+    BEGIN { flush() }
+    /^[ \t]*Output thread / { flush(); nm = $0; if (sub(/.*, name /, "", nm)) sub(/,.*/, "", nm); else nm = "?"
+      ty = $0; if (sub(/.* type [^(]*\(/, "", ty)) sub(/\).*/, "", ty); else ty = "-"; next }
+    /^[ \t]*[A-Z][A-Za-z]* thread 0x/ && !/FastMixer/ { flush(); next }
+    nm == "" { next }
+    /^ *Standby: / { sb = $2; next }
+    /^ *Sample rate: / { rt = $3; next }
+    /^ *HAL format: / { fm = $0; sub(/.*AUDIO_FORMAT_/, "", fm); sub(/\).*/, "", fm); gsub(/[ \t]/, "", fm); next }
+    /numTracks=.* underruns=[0-9]/ { mx = $0; sub(/.* underruns=/, "", mx); sub(/[^0-9].*/, "", mx); next }
+    /^ *[0-9]+ Tracks/ { live = 1; next }
+    /Effect Chains/ { ec = $1 + 0; live = 0; next }
+    /Local log/ { live = 0; next }
+    !live { next }
+    / F Underruns/ { hdr = 1; next }
+    {
+      a = 0
+      for (i = 2; i <= NF && i <= 5; i++) if ($i == "yes") { a = i; break }
+      if (!a) next
+      u = "not_exposed"; r = "-"
+      for (i = a + 1; i < NF; i++) if (length($i) == 8 && length($(i + 1)) == 8 && ($i $(i + 1)) ~ /^[0-9A-F]+$/) { r = $(i + 2); break }
+      if (hdr) for (i = NF - 4; i > a; i--)
+        if (length($i) == 8 && $i ~ /^[0-9A-F]+$/ && $(i + 1) ~ /^[0-9]+[re]?$/ && $(i + 2) ~ /^[0-9]+$/ && $(i + 3) ~ /^[IfFA?]$/ && $(i + 4) ~ /^[0-9]+[<*?]?$/) {
+          u = $(i + 4); sub(/[^0-9]$/, "", u); break }
+      if (u == "not_exposed") bad = 1; else uf += u
+      row[++na] = $(a - 1) "\t" r "\t" u
+    }
+    END { flush(); if (!shown) print "  <no output thread has an active track>" }'
+}
+
 lk_snapshot_audio() {
   _tag="$1"
   _af="$LK_OUT_DIR/audio_trace.txt"
+  # One dump for every reading of AudioFlinger below.
+  _lk_afd="$(lk_dumpsys_file media.audio_flinger)"
   {
     echo "===== AUDIO [$_tag] $(date -u '+%Y-%m-%dT%H:%M:%SZ') play=$LK_AUDIO_PLAY route=$LK_AUDIO_ROUTE ====="
     echo "# ASB audio / offload provenance (requested versus published state)"
@@ -4581,7 +4689,7 @@ lk_snapshot_audio() {
     echo "  asb.dsp.heat = $(tr '\n' ' ' < /dev/.asb/dsp_thermal 2>/dev/null)"
     if [ "$(lk_get_prop persist.asb.dsp.enable)" = "1" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
       . "$MODDIR/runtime/asb_dsp_live.sh"
-      echo "  asb.dsp.effect_live = $(asb_dsp_live_state)"
+      echo "  asb.dsp.effect_live = $(asb_dsp_live_state "$_lk_afd")"
     fi
     echo "# codec / offload props"
     for p in persist.bluetooth.a2dp_offload.disabled persist.vendor.bluetooth.a2dp_offload.disabled \
@@ -4598,7 +4706,7 @@ lk_snapshot_audio() {
     # unknown; the state emitted below preserves that distinction for a valid future A/B.
     # It is written into every capture rather than a one-off asbdiag run because both sides
     # of an A/B experiment need the same evidence fields.
-    _lk_af="$(lk_dumpsys media.audio_flinger 2>/dev/null | grep -m1 -iE 'Offload|Compress' | sed 's/^[[:space:]]*//' | cut -c1-70)"
+    _lk_af="$(cat "${_lk_afd:-/dev/null}" | grep -m1 -iE 'Offload|Compress' | sed 's/^[[:space:]]*//' | cut -c1-70)"
     _lk_pdis="$(lk_get_prop persist.bluetooth.a2dp_offload.disabled)"
     _lk_vdis="$(lk_get_prop persist.vendor.bluetooth.a2dp_offload.disabled)"
     echo "  audioflinger.thread = ${_lk_af:-<no offload/compress thread reported>}"
@@ -4612,12 +4720,12 @@ lk_snapshot_audio() {
     # The active track carries a portId; if that portId appears on an offload thread, the
     # association is verified rather than assumed. Where the dump does not expose it we say
     # unknown, which is the honest answer and keeps the field machine-readable.
-    _lk_port="$(lk_dumpsys media.audio_flinger 2>/dev/null \
+    _lk_port="$(cat "${_lk_afd:-/dev/null}" \
                 | grep -iE 'portId|port id' | grep -iE 'active|started' \
                 | grep -oE '[0-9]+' | head -1)"
     _lk_ofport=""
     if [ -n "$_lk_port" ]; then
-      lk_dumpsys media.audio_flinger 2>/dev/null \
+      cat "${_lk_afd:-/dev/null}" \
         | sed -n '/Offload/,/^$/p' | grep -q "$_lk_port" && _lk_ofport=1
     fi
     if [ -z "$_lk_af" ]; then
@@ -4645,9 +4753,9 @@ lk_snapshot_audio() {
       echo "  offload.state = unknown"
     fi
     echo "# active players"
-    lk_dumpsys audio 2>/dev/null | grep -iE 'state:started|usage=|content Type|piid:|AudioPlaybackConfiguration' | head -20
+    lk_dumpsys audio 2>/dev/null | grep -iE 'state:started|usage=|content Type|piid:|AudioPlaybackConfiguration' | head -20 | lk_bt_redact_addr
     echo "# routing / devices"
-    lk_dumpsys audio 2>/dev/null | grep -iE 'Devices for|Device for|Sink:|Communication device|mConnectedDevices|routed|BLE_|A2DP|SPEAKER|WIRED' | head -20
+    lk_dumpsys audio 2>/dev/null | grep -iE 'Devices for|Device for|Sink:|Communication device|mConnectedDevices|routed|BLE_|A2DP|SPEAKER|WIRED' | head -20 | lk_bt_redact_addr
     echo "# stream volumes"
     lk_dumpsys audio 2>/dev/null | grep -iE 'STREAM_MUSIC|Current:|Muted:|- STREAM_' | head -14
     # What Android itself does to the level on headphones and Bluetooth (fix145): the safe
@@ -4663,8 +4771,17 @@ lk_snapshot_audio() {
     # 13290 and the codec in use never showed (fix148).
     lk_dumpsys bluetooth_manager 2>/dev/null | lk_bt_dump_filter \
       | grep -iE 'codec|sample_?rate|bits_?per|channel_?mode|LHDC|LDAC|aptX|SBC|AAC|state: connected|mIsPlaying' | head -20 | cut -c1-260
-    echo "# audioflinger effects/output"
-    lk_dumpsys media.audio_flinger 2>/dev/null | grep -iE 'Effect|session|viper|Output thread|sampleRate|format|Latency|Frame' | head -25
+    echo "# audioflinger threads with an active track"
+    if [ -n "$_lk_afd" ]; then
+      case "$_tag" in enter:*) _lk_xph="${_tag#enter:}" ;; *) _lk_xph="${LK_PHASE_OUT:-}" ;; esac
+      _lk_xst="$(lk_state_kv state)"
+      [ -s "$LK_OUT_DIR/audio_xrun.tsv" ] \
+        || printf '# epoch\tboot\tphase\troute\tfsm_state\tthread\ttype\ttrack\ttrack_rate\tunderrun_frames\tmixer_underruns\n' > "$LK_OUT_DIR/audio_xrun.tsv"
+      lk_af_playing "$LK_OUT_DIR/audio_xrun.tsv" "$(printf '%s\t%s\t%s\t%s\t%s' "$(date +%s)" \
+        "$(cut -c1-8 "${ASB_LK_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)" "${_lk_xph:--}" "$LK_AUDIO_ROUTE" "${_lk_xst:--}")" < "$_lk_afd"
+    else
+      echo "  <no dump>"
+    fi
     echo "# alsa pcm status"
     for c in /proc/asound/card*/pcm*/sub*/status; do
       [ -r "$c" ] || continue
@@ -4672,6 +4789,7 @@ lk_snapshot_audio() {
     done | head -30
     echo ""
   } >> "$_af" 2>/dev/null || true
+  [ -z "$_lk_afd" ] || rm -f "$_lk_afd" 2>/dev/null
 }
 
 # Reuse the existing recorder cadence; emit only observed changes.  The saved
@@ -4962,6 +5080,11 @@ LK_BT_RECONNECT_CONTEXT=""
 LK_BT_RECONNECT_RAW=""
 LK_BT_RECONNECT_EVENT_COUNT=0
 LK_BT_RECONNECT_MAX_EVENTS="${ASB_BT_RECONNECT_MAX_EVENTS:-240}"
+# A second budget, only for the rows that say the link or a profile came or went, and one for
+# the raw file's lines that are not event rows (track starts/stops and repeats).
+LK_BT_RECONNECT_LINK_EXTRA=200
+LK_BT_RAW_EXTRA_MAX=2000
+LK_REDACT_MARK="$(printf '\001')"
 
 lk_bt_redact_addr() {
   # Device addresses are unnecessary for reconnect diagnosis and must not leave
@@ -4971,8 +5094,22 @@ lk_bt_redact_addr() {
   # and it matched the snapshot filter by its "NotConnected" - capture 30423 carried the user's
   # headphone model and his car's name in 38 snapshots, under a header saying addresses are
   # redacted. The name column is replaced; the volume and state stay, they are the evidence.
+  #
+  # `dumpsys audio` prints the same names in its own words ("name:<device> addr:", "name:<device>
+  # profiles:") and the app behind each player, route client and call-mode owner. A device name
+  # can hold spaces and brackets, so it ends at the next " addr:" / " profiles:" field: those are
+  # marked first with a byte no name contains. The uid stays, it is what the analysis joins on.
   sed -E 's/([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}/<BT_ADDR>/g
-          s/^([[:space:]]*<BT_ADDR> : ).*( : +-?[0-9]+ : [A-Za-z]+[[:space:]]*)$/\1<name>\2/'
+          s/^([[:space:]]*<BT_ADDR> : ).*( : +-?[0-9]+ : [A-Za-z]+[[:space:]]*)$/\1<name>\2/
+          s/ (addr|profiles):/'"$LK_REDACT_MARK"'&/g
+          s/ name:[^'"$LK_REDACT_MARK"']*'"$LK_REDACT_MARK"'/ name:<name>/g
+          s/'"$LK_REDACT_MARK"'//g
+          /AudioDeviceAttributes|DeviceInfo/s/ name:[^<].*$/ name:<name>/
+          s/ (package: ?|-- pack: )[^ ,]+/ \1<app>/g
+          s/( -- client: )[^ ]+/\1<client>/g
+          s/([0-9])\([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+\)/\1(<app>)/g
+          s/(GattOrSocketApp: ).*/\1<app>/
+          s/[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+(\[[^]]*\])? (\([0-9]+\))/<app> \3/g'
 }
 
 # Profile drops in the Bluetooth service's own history (fix178).
@@ -5070,6 +5207,13 @@ lk_bt_lifecycle_kind() {
     # SystemUI debug stack ("BluetoothA2dp: \tat ...getConnectionState(...)") as 240
     # connect_generic rows in two seconds, and the report counted a "generic" storm.
     *": 	at "*|*":	at "*|*" 	at "*|*getConnectionState*|*getProfileConnectionState*|*"isConnected("*|*fetchConnectionStatus*) return 0 ;;
+    # Every track change is one stop and one start on a link that stays up. As connect_generic
+    # they spent the whole event budget in about an hour of music.
+    *"A2dpStateMachine: Connected: started playing"*) printf '%s' 'a2dp_stream_start' ;;
+    *"A2dpStateMachine: Connected: stopped playing"*) printf '%s' 'a2dp_stream_stop' ;;
+    # -2 is the state machine's own start-up message: it enters Disconnected when it is created
+    # for a device that is about to connect. An event the machine ignores changes nothing either.
+    *"A2dpStateMachine: Enter Disconnected("*"): -2"*|*"StateMachine: "*": ignoring event: "*) return 0 ;;
     *reconnect*|*Reconnect*|*RECONNECT*) printf '%s' 'reconnect_literal' ;;
     # V66 test34: the Bluetooth audio HAL session (AIDL session / provider logs) names the codec
     # configuration it actually starts the A2DP stream with - the "final A2DP" rate the codec
@@ -5085,6 +5229,11 @@ lk_bt_lifecycle_kind() {
     *A2dpStateMachine*-\>DISCONNECTED*|*A2dpStateMachine*-\>Disconnected*|*A2dpService:*connectionStateChanged*state:*2-\>0*) printf '%s' 'a2dp_profile_disconnect' ;;
     *HeadsetStateMachine*-\>DISCONNECTED*|*HeadsetStateMachine*-\>Disconnected*) printf '%s' 'hfp_profile_disconnect' ;;
     *A2dpStateMachine*-\>CONNECTED*|*A2dpStateMachine*-\>Connected*) printf '%s' 'a2dp_profile_connect' ;;
+    # The same steps in Android 16's words. "Enter Disconnecting(" follows Connected only; a bare
+    # "Enter Disconnected(" also ends an attempt that never connected, so it stays generic. The
+    # attempt lines are the "0->1" and okToConnect step below under other names.
+    *"A2dpStateMachine: Enter Disconnecting("*) printf '%s' 'a2dp_profile_disconnect' ;;
+    *"A2dpStateMachine: Enter Connected("*|*"A2dpStateMachine: Enter Connecting("*|*"A2dpStateMachine: Connecting to "*|*"A2dpStateMachine: Incoming A2DP Connecting request accepted"*) printf '%s' 'a2dp_profile_connect' ;;
     *HeadsetService:*disconnectAudio:*|*BluetoothHeadset:*disconnectAudio:*) printf '%s' 'hfp_audio_disconnect' ;;
     *HeadsetService:*connectAudio:*|*BluetoothHeadset:*connectAudio:*) printf '%s' 'hfp_audio_connect' ;;
     *A2dpService:*connectionStateChanged*state:*2-\>3*|*A2dpService:*connectionStateChanged*state:*3-\>0*) printf '%s' 'a2dp_profile_disconnect' ;;
@@ -5125,28 +5274,69 @@ lk_bt_lifecycle_source() {
   esac
 }
 
+# One line that belongs in the raw evidence only, under its own cap: a repeat of an event or a
+# track start/stop. $1 epoch, $2 what it is, $3 the text, already without addresses.
+lk_bt_raw_extra() {
+  [ -n "$LK_BT_RECONNECT_RAW" ] || return 0
+  LK_BT_RAW_EXTRA_COUNT=$((${LK_BT_RAW_EXTRA_COUNT:-0} + 1))
+  if [ "$LK_BT_RAW_EXTRA_COUNT" -le "$LK_BT_RAW_EXTRA_MAX" ]; then
+    printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$LK_BT_RECONNECT_RAW"
+  elif [ "$LK_BT_RAW_EXTRA_COUNT" = $((LK_BT_RAW_EXTRA_MAX + 1)) ]; then
+    echo "# raw_lines_capped_epoch=$1" >> "$LK_BT_RECONNECT_RAW"
+  fi
+}
+
 lk_bt_lifecycle_record() {
   _bt_raw="$1"
   _bt_kind="$(lk_bt_lifecycle_kind "$_bt_raw")"
   [ -n "$_bt_kind" ] || return 0
-  # Return 2 to stop the reader once the bounded persisted-event budget is reached.
-  [ "$LK_BT_RECONNECT_EVENT_COUNT" -lt "$LK_BT_RECONNECT_MAX_EVENTS" ] 2>/dev/null || return 2
-  _bt_epoch="$(printf '%s\n' "$_bt_raw" | awk 'match($0,/^[0-9]+([.][0-9]+)?/){print substr($0,RSTART,RLENGTH); exit}' | cut -d. -f1)"
-  case "$_bt_epoch" in ''|*[!0-9]*) _bt_epoch="$(date +%s)" ;; esac
+  # logcat pads the stamp with blanks, so they are skipped first; no process per line for it.
+  _bt_epoch="${_bt_raw#"${_bt_raw%%[! ]*}"}"; _bt_epoch="${_bt_epoch%%[!0-9]*}"
+  case "$_bt_epoch" in ?????????*) ;; *) _bt_epoch="$(date +%s)" ;; esac
+  # The budgets are per day: one epoch of a long capture can run for several.
+  if [ "$((_bt_epoch / 86400))" != "${LK_BT_BUDGET_DAY:-}" ]; then
+    [ -z "${LK_BT_BUDGET_DAY:-}" ] || { LK_BT_RECONNECT_EVENT_COUNT=0; LK_BT_LINK_COUNT=0; LK_BT_RAW_EXTRA_COUNT=0; }
+    LK_BT_BUDGET_DAY="$((_bt_epoch / 86400))"
+  fi
+  # Track starts and stops are only counted (the digest's stream pauses, from the raw file).
+  # The text is fixed: it carries no address and needs no redaction pass.
+  case "$_bt_kind" in
+    a2dp_stream_start) lk_bt_raw_extra "$_bt_epoch" stream "A2dpStateMachine: Connected: started playing"; return 0 ;;
+    a2dp_stream_stop) lk_bt_raw_extra "$_bt_epoch" stream "A2dpStateMachine: Connected: stopped playing"; return 0 ;;
+  esac
+  # When the budget is spent the reader goes on for the rows that explain a dropped headset. It
+  # used to stop there, and a link lost later in the day left no trace of its reason.
+  if [ "$LK_BT_RECONNECT_EVENT_COUNT" -ge "$LK_BT_RECONNECT_MAX_EVENTS" ] 2>/dev/null; then
+    if [ "${LK_BT_LIMITED_DAY:-}" != "$LK_BT_BUDGET_DAY" ]; then
+      LK_BT_LIMITED_DAY="$LK_BT_BUDGET_DAY"
+      echo "# budget_exhausted_epoch=$_bt_epoch" >> "$LK_BT_RECONNECT_EVENTS"
+    fi
+    case "$_bt_kind" in
+      acl_*|a2dp_profile_*|hfp_profile_*|reconnect_literal) ;;
+      *) return 0 ;;
+    esac
+    [ "${LK_BT_LINK_COUNT:-0}" -lt "$LK_BT_RECONNECT_LINK_EXTRA" ] || return 0
+  fi
+  _bt_source="$(lk_bt_lifecycle_source "$_bt_raw")"
+  # The audio HAL repeats its configuration at every track change. A row is written when the
+  # rate or the bits differ from the last one, or for the first stream of a new connection.
+  # The 5 s rule below is not for it: a codec that settles writes two rates within seconds, and
+  # the second one is what plays.
+  if [ "$_bt_kind" = a2dp_session_config ]; then
+    [ "$_bt_source" != "${LK_BT_LAST_HAL:-}" ] || return 0
+    LK_BT_LAST_HAL="$_bt_source"
   # One state change, one row (fix131). A2DP logs "0->1", "1->2" and okToConnect for the same
   # connection, so a CPH2769 capture listed the same second two and three times and counted
   # "A2DP profile=11/0" for four connections. The same kind within 5 s is the same event;
   # the stack line itself still goes to the raw evidence file below.
-  if [ "$_bt_kind" = "${LK_BT_LAST_KIND:-}" ] && [ "$_bt_epoch" -ge "${LK_BT_LAST_EPOCH:-0}" ] 2>/dev/null \
+  elif [ "$_bt_kind" = "${LK_BT_LAST_KIND:-}" ] && [ "$_bt_epoch" -ge "${LK_BT_LAST_EPOCH:-0}" ] 2>/dev/null \
      && [ $(( _bt_epoch - ${LK_BT_LAST_EPOCH:-0} )) -le 5 ] 2>/dev/null; then
-    if [ -n "$LK_BT_RECONNECT_RAW" ]; then
-      printf '%s\t%s\t%s\n' "$_bt_epoch" "dup" "$_bt_raw" | lk_bt_redact_addr >> "$LK_BT_RECONNECT_RAW"
-    fi
+    lk_bt_raw_extra "$_bt_epoch" dup "$(printf '%s\n' "$_bt_raw" | lk_bt_redact_addr)"
     return 0
   fi
+  [ "$_bt_kind" != a2dp_profile_connect ] || LK_BT_LAST_HAL=""
   LK_BT_LAST_KIND="$_bt_kind"; LK_BT_LAST_EPOCH="$_bt_epoch"
   _bt_iso="$(date -u -d "@$_bt_epoch" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%SZ')"
-  _bt_source="$(lk_bt_lifecycle_source "$_bt_raw")"
   # Preserve a bounded, address-redacted copy of the triggering stack line. This is the only
   # artifact that can expose reason/status/transport text missing from the summary TSV.
   # Do not add package names or raw Bluetooth addresses to the shareable lifecycle table.
@@ -5154,7 +5344,11 @@ lk_bt_lifecycle_record() {
   if [ -n "$LK_BT_RECONNECT_RAW" ]; then
     printf '%s\t%s\t%s\n' "$_bt_epoch" "$_bt_iso" "$_bt_raw" | lk_bt_redact_addr >> "$LK_BT_RECONNECT_RAW"
   fi
-  LK_BT_RECONNECT_EVENT_COUNT=$((LK_BT_RECONNECT_EVENT_COUNT + 1))
+  if [ "$LK_BT_RECONNECT_EVENT_COUNT" -ge "$LK_BT_RECONNECT_MAX_EVENTS" ] 2>/dev/null; then
+    LK_BT_LINK_COUNT=$((${LK_BT_LINK_COUNT:-0} + 1))
+  else
+    LK_BT_RECONNECT_EVENT_COUNT=$((LK_BT_RECONNECT_EVENT_COUNT + 1))
+  fi
 }
 
 lk_bt_reconnect_start() {
@@ -5180,7 +5374,7 @@ lk_bt_reconnect_start() {
     } > "$LK_BT_RECONNECT_CONTEXT"
     {
       echo "# ASB Bluetooth stack evidence (read-only, Bluetooth addresses redacted)"
-      echo "# epoch<TAB>iso_utc<TAB>redacted_stack_line"
+      echo "# epoch<TAB>iso_utc|dup|stream<TAB>redacted_stack_line"
       echo "# This file preserves only lines that matched HFP/A2DP/generic lifecycle filters."
     } > "$LK_BT_RECONNECT_RAW"
   fi
@@ -5190,7 +5384,7 @@ lk_bt_reconnect_start() {
     return 0
   fi
   # -T 1 starts at the live tail instead of dumping prior unrelated log history. Only explicit
-  # lifecycle candidates are persisted, and the reader stops at the event cap.
+  # lifecycle candidates are persisted, each kind under its own daily cap.
   (
     logcat -v epoch -T 1 -b main -b system -b radio \
       -s BluetoothManagerService:V AdapterService:V A2dpService:V HeadsetService:V \
@@ -5199,8 +5393,7 @@ lk_bt_reconnect_start() {
          HeadsetStateMachine:V BluetoothAdapterService:V \
          BTAudioSessionAidl:V BTAudioSessionCtrlAidl:V BTAudioProviderSessionAidl:V BTAudioProviderAidl:V BluetoothAudioHal:V \
          *:S 2>/dev/null | while IFS= read -r _bt_line; do
-           lk_bt_lifecycle_record "$_bt_line"; _bt_rc=$?
-           [ "$_bt_rc" = 2 ] && break
+           lk_bt_lifecycle_record "$_bt_line"
          done
   ) &
   LK_BT_RECONNECT_PID=$!
@@ -5217,7 +5410,7 @@ lk_bt_reconnect_snapshot() {
     echo "===== BLUETOOTH [$_bt_tag] $_bt_iso ====="
     echo "adapter.service=$(lk_get_prop init.svc.bluetooth) bluetooth_on=$(settings get global bluetooth_on 2>/dev/null)"
     echo "audio.playing=${LK_AUDIO_PLAY:-unknown} audio.route=${LK_AUDIO_ROUTE:-unknown} audio.mode=${LK_AUDIO_MODE:-unknown}"
-    [ -n "${LK_AUDIO_MODE_OWNER:-}" ] && echo "audio.mode_owner: $LK_AUDIO_MODE_OWNER"
+    [ -n "${LK_AUDIO_MODE_OWNER:-}" ] && echo "audio.mode_owner: $LK_AUDIO_MODE_OWNER" | lk_bt_redact_addr
     echo "# connection/profile evidence (MAC addresses and device names redacted)"
     # 200 lines of at most 360 characters (fix178): all 34 snapshots of capture 30423 hit the old
     # 120-line cap, some halfway through the call profile's history, while 41% of the bytes were

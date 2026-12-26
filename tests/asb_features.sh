@@ -1080,13 +1080,63 @@ lk_bt_lifecycle_record '1787300002.100 HeadsetService: reconnect requested AA:BB
 awk -F'\t' '!/^#/ { if (NF != 4 || $3 !~ /^(hfp_audio_disconnect|a2dp_profile_disconnect|reconnect_literal)$/) exit 1 }' "$LK_BT_RECONNECT_EVENTS" || fail "event TSV shape"
 ! grep -Eq 'AA:BB:CC:DD:EE:FF|PixelBuds|device ' "$LK_BT_RECONNECT_EVENTS" || fail "raw identifier leaked"
 
-# Reaching the cap stops rather than continually consuming the all-day log stream.
-if lk_bt_lifecycle_record '1787300003.100 AdapterService: connected'; then
-  fail "event cap should return stop status"
-else
-  [ "$?" = 2 ] || fail "event cap returned wrong status"
-fi
+# At the cap general rows stop, with one marker saying so; the rows that explain a dropped
+# headset are still kept, up to their own small budget.
+LK_BT_RECONNECT_LINK_EXTRA=2
+lk_bt_lifecycle_record '1787300013.100 AdapterService: connected' || fail "the cap stopped the reader"
+lk_bt_lifecycle_record '1787300023.100 HeadsetService: connectAudio: device x' || fail "the cap stopped the reader"
 [ "$(awk '!/^#/ {n++} END{print n+0}' "$LK_BT_RECONNECT_EVENTS")" = 3 ] || fail "cap wrote extra event"
+[ "$(grep -c '^# budget_exhausted_epoch=1787300013$' "$LK_BT_RECONNECT_EVENTS")" = 1 ] || fail "no marker at the cap"
+for _i in 1 2 3 4; do
+  lk_bt_lifecycle_record "17873001${_i}0.100 BluetoothRemoteDevices: aclStateChangeCallback: BR/EDR Disconnected AA:BB:CC:DD:EE:FF(Public ) reason: 8 adapter state: ON"
+done
+[ "$(grep -c "acl_disconnect	ACL reason=8$" "$LK_BT_RECONNECT_EVENTS")" = 2 ] || fail "link drops past the cap: $(cat "$LK_BT_RECONNECT_EVENTS")"
+[ "$(grep -c '^# budget_exhausted' "$LK_BT_RECONNECT_EVENTS")" = 1 ] || fail "the marker is repeated"
+# The next day has its own budget.
+lk_bt_lifecycle_record '1787390000.100 AdapterService: connected'
+[ "$(grep -c "connect_generic" "$LK_BT_RECONNECT_EVENTS")" = 1 ] || fail "the budget is not refilled for a new day"
+
+# An hour and more of music: a stop, a start and the same HAL configuration per track. None of it
+# is a lifecycle event, and a link lost after it is still recorded with its reason.
+_hal='BTAudioSessionAidl: UpdateAudioConfig , AudioConfiguration{pcmConfig: PcmConfiguration{sampleRateHz: 48000, channelMode: STEREO, bitsPerSample: 24, dataIntervalUs: 0}}'
+LK_BT_RECONNECT_EVENT_COUNT=0; LK_BT_RECONNECT_MAX_EVENTS=240; LK_BT_LAST_KIND=""; LK_BT_LAST_EPOCH=0; LK_BT_LINK_COUNT=0; LK_BT_LIMITED_DAY=""; LK_BT_BUDGET_DAY=""
+LK_BT_RECONNECT_RAW="$TMP/bt_raw.tsv"; : > "$LK_BT_RECONNECT_RAW"; printf '# x\n' > "$LK_BT_RECONNECT_EVENTS"
+_i=0
+while [ "$_i" -lt 130 ]; do
+  _e=$((1787400000 + _i * 30))
+  lk_bt_lifecycle_record "         $_e.100  900  901 I A2dpStateMachine: Connected: stopped playing: AA:BB:CC:DD:EE:FF" || fail "a track change stopped the reader"
+  lk_bt_lifecycle_record "         $((_e + 7)).100  900  901 I $_hal" || fail "a HAL line stopped the reader"
+  lk_bt_lifecycle_record "         $((_e + 8)).100  900  901 I A2dpStateMachine: Connected: started playing: AA:BB:CC:DD:EE:FF"
+  _i=$((_i + 1))
+done
+lk_bt_lifecycle_record "         1787410000.100  900  901 I BluetoothRemoteDevices: aclStateChangeCallback: BR/EDR Disconnected AA:BB:CC:DD:EE:FF(Public ) reason: 8 adapter state: ON"
+[ "$(grep -v '^#' "$LK_BT_RECONNECT_EVENTS" | cut -f3,4)" = "$(printf 'a2dp_session_config\tHAL rate=48000 bits=24\nacl_disconnect\tACL reason=8')" ] || fail "events of a listening hour: $(cat "$LK_BT_RECONNECT_EVENTS")"
+grep -q '^1787410000	' "$LK_BT_RECONNECT_EVENTS" || fail "the event does not carry the log line's own time"
+[ "$(grep -c '	stream	A2dpStateMachine: Connected: stopped playing$' "$LK_BT_RECONNECT_RAW")" = 130 ] && [ "$(grep -c 'Connected: started playing' "$LK_BT_RECONNECT_RAW")" = 130 ] || fail "track changes are missing in the raw evidence"
+grep -q 'AA:BB' "$LK_BT_RECONNECT_RAW" && fail "an address in the raw evidence"
+# A new connection writes its configuration again, a changed rate too.
+lk_bt_lifecycle_record '1787410100.1 I A2dpStateMachine: Enter Connected(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED'
+lk_bt_lifecycle_record "1787410110.1 I $_hal"
+lk_bt_lifecycle_record "1787410120.1 I $(printf '%s' "$_hal" | sed 's/48000/96000/')"
+[ "$(grep -c a2dp_session_config "$LK_BT_RECONNECT_EVENTS")" = 3 ] || fail "HAL configuration rows: $(cat "$LK_BT_RECONNECT_EVENTS")"
+# A codec that settles writes two rates within a second: the row that stays last is what plays.
+lk_bt_lifecycle_record "1787410130.1 I $_hal"
+lk_bt_lifecycle_record "1787410130.6 I $(printf '%s' "$_hal" | sed 's/48000/44100/')"
+[ "$(grep a2dp_session_config "$LK_BT_RECONNECT_EVENTS" | tail -n 1 | cut -f4)" = 'HAL rate=44100 bits=24' ] || fail "the rate that plays was taken for a repeat: $(cat "$LK_BT_RECONNECT_EVENTS")"
+LK_BT_RAW_EXTRA_COUNT=0; LK_BT_RAW_EXTRA_MAX=2; : > "$LK_BT_RECONNECT_RAW"
+for _i in 1 2 3 4 5; do lk_bt_lifecycle_record "178741020$_i.1 I A2dpStateMachine: Connected: started playing: x"; done
+[ "$(grep -vc '^#' "$LK_BT_RECONNECT_RAW")" = 2 ] && [ "$(grep -c '^# raw_lines_capped_epoch=' "$LK_BT_RECONNECT_RAW")" = 1 ] || fail "raw evidence cap: $(cat "$LK_BT_RECONNECT_RAW")"
+LK_BT_RAW_EXTRA_MAX=2000; LK_BT_RECONNECT_RAW=""
+# Android 16's state machine wording. The start-up message is not a drop, an attempt that never
+# connected is not a lost media profile.
+_sm='1.0 I A2dpStateMachine: '
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Connected(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED")" = a2dp_profile_connect ] || fail "Enter Connected"
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Connecting(AA:BB:CC:DD:EE:FF): CONNECT")" = a2dp_profile_connect ] || fail "Enter Connecting"
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Disconnecting(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED")" = a2dp_profile_disconnect ] || fail "Enter Disconnecting"
+[ "$(lk_bt_lifecycle_kind "${_sm}Enter Disconnected(AA:BB:CC:DD:EE:FF): CONNECTION_STATE_CHANGED")" = disconnect_generic ] || fail "Enter Disconnected"
+[ -z "$(lk_bt_lifecycle_kind "${_sm}Enter Disconnected(AA:BB:CC:DD:EE:FF): -2")" ] || fail "a new state machine counted as a disconnect"
+[ -z "$(lk_bt_lifecycle_kind '1.0 E A2dpStateMachine: Connecting: ignoring event: AUDIO_DELAY_REPORTED')" ] || fail "an ignored event counted"
+grep -Fq 'lifecycle recorder limited from' "$FULL" || fail "the report does not say when the recorder was limited"
 
 # Context is intentionally separate and can be written without device services on host.
 LK_BT_RECONNECT_ENABLED=1
@@ -1130,6 +1180,23 @@ printf '%s\n' "$_nm" | grep 'BMW\|OnePlus' >/dev/null && fail "a device name sur
 printf '%s\n' "$_nm" | grep '^      <BT_ADDR> : <name> :   0 : NotConnected$' >/dev/null || fail "AVRCP row lost its volume/state: $_nm"
 printf '%s\n' "$_nm" | grep '<name> : 160 : Connected$' >/dev/null || fail "second AVRCP row: $_nm"
 [ "$(printf 'mCodecConfig: {codecName:LHDC}\n' | lk_bt_redact_addr)" = 'mCodecConfig: {codecName:LHDC}' ] || fail "redaction touched a non-AVRCP line"
+# The same names in the words of `dumpsys audio`, and the app behind a player or a route client.
+_nm="$(printf '%s\n' \
+  '      [DeviceInfo: type:0x80 (bt_a2dp) name:[TV] Test Buds X (Home) addr:XX:XX:XX:XX:00:01 identity addr:XX:XX:XX:XX:00:01 codec: 1f000000 group:-1]' \
+  '  Active communication device: AudioDeviceAttributes: role:output type:bt_sco_hs addr:null name:Car 123 profiles:[{ENCODING_PCM_16BIT, sampling rates=[8000]}] descriptors:[]' \
+  '  Preferred: AudioDeviceAttributes: role:output type:bt_a2dp addr:null name:Cut Off Na' \
+  'addClient: [RouteClient: 10123(com.example.app) mDevice: Optional[AudioDeviceAttributes: role:output type:speaker addr:null name:Phone 1 profiles:[]] mIsPrivileged: false] -> [10123(com.example.app):speaker]' \
+  'new player piid:7 uid/pid:10124/900 package:com.example.player type:android.media.AudioTrack usage=USAGE_MEDIA' \
+  'pid: 900 uid: 10125 mode: MODE_IN_COMMUNICATION package: com.example.calls' \
+  'GattOrSocketApp: com.example.band:com.example.watch' \
+  'state: GATT_CH_OPEN, ACL holders gatt_if: com.example.gatt[scan] (4), BatteryService (5)' | lk_bt_redact_addr)"
+printf '%s\n' "$_nm" | grep 'Test Buds\|Car 123\|Cut Off\|Phone 1\|com\.example' >/dev/null && fail "a device or app name survived redaction: $_nm"
+for _w in '(bt_a2dp) name:<name> addr:' 'codec: 1f000000' 'type:bt_sco_hs addr:null name:<name> profiles:\[{ENCODING_PCM_16BIT, sampling rates=\[8000\]' \
+          'RouteClient: 10123(<app>)' '\[10123(<app>):speaker\]' '10124/900 package:<app> type:android.media.AudioTrack' 'uid: 10125 .*package: <app>$' 'BatteryService (5)'; do
+  printf '%s\n' "$_nm" | grep "$_w" >/dev/null || fail "redaction lost [$_w]: $_nm"
+done
+[ "$(sed -n '/^lk_snapshot_audio() {/,/^}/p' "$COMMON" | grep -c 'head -20 | lk_bt_redact_addr$')" = 2 ] || fail "the audio trace's player and routing lines are not redacted"
+grep -q 'audio.mode_owner: .*| lk_bt_redact_addr$' "$COMMON" || fail "the call-mode owner is written with its package"
 
 # fix178: profile drops from the service's own state history, deduplicated across snapshots.
 # Device A: a whole-device drop (call profile with it) back in 2 s, then a media-only drop
@@ -9293,6 +9360,10 @@ chmod +x "$T/bin/dumpsys"
 cat > "$T/defs.sh" <<'EOF'
 bs() {   # pedometer time, system *alarm* time
   cat > "$T/bs" <<EOB
+Statistics since last charge:
+  Time on battery: ${BAT:-1h 0m 0s 0ms} (99.8%) realtime, 20m 1s 5ms (33.4%) uptime
+  Time on battery screen off: 50m 0s 0ms (80.0%) realtime, 10m 0s 0ms (16.7%) uptime
+$DZ
 All kernel wake locks:
   Kernel Wake lock PowerManagerService.WakeLocks: 15m 2s 250ms (4 times) realtime
 All partial wake locks:
@@ -9348,6 +9419,20 @@ out="$(PATH="$T/bin:$PATH" FAKE_DIR="$T" LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T
   ph idle 2500 2490
   bs "8m 50s 533ms" "1m 13s 300ms"; wk 2200000 445000 99000
   cl 2700 2600
+  # 5. Doze: the steps of the same dump, then totals that Android reset on a full charge
+  ph sleep 2700 2600
+  BAT="2h 0m 0s 0ms"
+  DZ="    Device light idling: 45m 0s 0ms (60.0%) 9x
+    Idle mode light time: 9m 0s 0ms (10.0%) 3x -- longest 5m 0s 0ms
+    Device full idling: 41m 0s 0ms (50.0%) 1x
+    Idle mode full time: 40m 0s 0ms (50.0%) 2x -- longest 30m 0s 0ms"
+  bs "8m 50s 533ms" "1m 13s 300ms"; cl 5700 2700
+  ph idle 5700 2700
+  BAT="0h 5m 0s 0ms"; DZ="    Idle mode light time: 4m 0s 0ms (80.0%) 1x"
+  bs "0s 533ms" "0s 300ms"; cl 6000 2740
+  echo "--- doze"; cat "$LK_OUT_DIR/doze_trace.tsv"
+  echo "calls at the end: $(grep -c "^batterystats" "$T/dumpsys_calls")"
+  echo "--- doze report"; lk_emit_doze
   echo "--- holders"; cat "$LK_OUT_DIR/phase_wakeholders.txt"
   echo "--- files"; ls -a "$LK_OUT_DIR"
 ' "$C" "$T" 2>&1)"
@@ -9375,6 +9460,16 @@ printf '%s\n' "$blk" | grep '^  app:    +0m 04s  PedometerLib:tag  (u0a493)$' >/
 printf '%s\n' "$blk" | grep '\*alarm\*' >/dev/null && f "a sub-second step listed: $blk"
 printf '%s\n' "$out" | sed -n '/^--- files$/,$p' | grep '^\.wh_a_prev$' >/dev/null || f "baseline not kept: $out"
 printf '%s\n' "$out" | sed -n '/^--- files$/,$p' | grep -E '^\.wh_(a|k)_now$' >/dev/null && f "scratch files left: $out"
+
+# 5: time in Doze from the dump that is taken anyway. The first close has no earlier reading; an
+# absent line is a zero; "Device ... idling" (which runs on through deep Doze) is not read.
+dz="$(printf '%s\n' "$out" | sed -n '/^--- doze$/,/^calls at the end/p' | cut -f2-7)"
+[ "$(printf '%s\n' "$dz" | sed -n 3p)" = "$(printf 'gap\t60\t-\t-\t-\t-')" ] || f "a Doze figure without an earlier reading: $dz"
+[ "$(printf '%s\n' "$dz" | sed -n 6p)" = "$(printf 'idle\t200\t0\t0\t0\t0')" ] || f "no Doze in a stretch is a zero: $dz"
+[ "$(printf '%s\n' "$dz" | sed -n 7p)" = "$(printf 'sleep\t3000\t540000\t2400000\t3\t2')" ] || f "Doze time of the sleep phase: $dz"
+[ "$(printf '%s\n' "$dz" | sed -n 8p)" = "$(printf 'idle\t300\t-\t-\t-\t-')" ] || f "reset totals were read as this stretch's: $dz"
+printf '%s\n' "$out" | grep '^calls at the end: 6$' >/dev/null || f "Doze cost a dump of its own: $out"
+printf '%s\n' "$out" | grep '^  light 9 min (.*), deep 40 min (.*) of 62 min with the screen off in 4 stretches; deep Doze reached in 1, light only in 0$' >/dev/null || f "Doze lines of the report: $(printf '%s\n' "$out" | sed -n '/^--- doze report/,/^--- holders/p')"
 
 [ "$fail" = 0 ] && echo "PASS phase wakeholders: app and kernel time gained inside each screen-off phase, no blocks from interim snapshots"
 exit "$fail"
@@ -19329,6 +19424,62 @@ grep -q 'lks_kz_events' "$ROOT/tools/logkit/asb_log_stack.sh" || f "not wired"
 exit "$fail"
 )
 
+t_audio_underrun_trace_runtime() (
+# The audio snapshot names the output thread that plays and what its tracks lost to underruns, from
+# one AudioFlinger dump. The rows are printed with AudioFlinger's own format strings: the track
+# type may be blank, "pid/  uid" holds a space, and the Local log repeats the table for dead tracks.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL audio underrun trace: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/mod/config" "$T/bin"; : > "$T/mod/config/governor.conf"
+echo "aaaaaaaa-1111" > "$T/boot"; echo 'state=LIGHT_IDLE' > "$T/state"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncase "$*" in *media.audio_flinger*) cat "%s/af" ;; esac\n' "$T" "$T" > "$T/bin/dumpsys"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/getprop"
+printf '#!/bin/sh\n[ "$*" = +%%s ] && [ -n "${NOW:-}" ] && { echo "$NOW"; exit 0; }\nexec %s "$@"\n' "$(command -v date)" > "$T/bin/date"
+chmod +x "$T/bin/"*
+HD='    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency'
+row() { # type id active frames mark
+  printf '    %4s %6d%7s %7u/%5u %7u %7u %2s 0x%03X %08X %08X %6u %2u %3x %2x %5s %5s %5s %5s%s %11s %10s %08X %6u%s %6u %s %9u%s %7u %10s %12s %7.2lf t\n' \
+    "$1" "$2" "$3" 1234 1000 97 41 A 0 1 3 48000 3 15 2 0 0 0 0 ' ' 0 false 777600 3840 r 1920 A "$4" "$5" 0 false false 120.5; }
+dump() { # frames of the playing track, its id
+  printf 'Global session refs:\n  session  cnt     pid    uid  name\nOutput thread 0xb400000000000010, name AudioOut_D, tid 11, type 0 (MIXER):\n  Standby: yes\n  Sample rate: 48000 Hz\n  HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)\n'
+  printf '  FastMixer thread 0xb400000000000011 tid=10  FastMixer command=COLD_IDLE writeSequence=8 framesWritten=100\n            numTracks=1 writeErrors=0 underruns=5 overruns=0\n  1 Tracks of which 0 are active\n%s\n' "$HD"
+  row '   ' 5 no 900 ' '; printf '  0 Effect Chains\n  Local log:\n   01-01 10:00:00.000 AT::add       (0x1) %s\n' "$HD"
+  row '   ' 3 yes 5000 ' '
+  printf 'Output thread 0xb400000000000020, name AudioOut_1D, tid 21, type 0 (MIXER):\n  Standby: no\n  Sample rate: 96000 Hz\n  HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)\n'
+  printf '  FastMixer thread 0xb400000000000021 tid=20  FastMixer command=MIX_WRITE writeSequence=8 framesWritten=100\n            numTracks=1 writeErrors=0 underruns=2 overruns=0\n  3 Tracks of which 2 are active\n%s\n' "$HD"
+  row '   ' "$2" yes "$1" '*'; row 'F1 S' 12 yes 10 ' '; row '   ' 9 no 4000 ' '
+  printf '  1 Effect Chains\n    Effect ID 7:\n  Local log:\n'; row '   ' 2 yes 6000 ' '
+  printf 'Input thread 0xb400000000000030, name AudioIn_3E, tid 31, type 3 (RECORD):\n  1 Tracks of which 1 are active\n'; row '   ' 1 yes 7000 ' '; }
+export PATH="$T/bin:$PATH" MODDIR="$T/mod" LK_OUT_DIR="$T/out" ASB_LK_STATE_FILE="$T/state" ASB_LK_BOOT_ID_FILE="$T/boot"
+. "$ROOT/tools/logkit/_asb_logkit_common.sh"
+LK_OUT_DIR="$T/out"; LK_AUDIO_PLAY=1; LK_AUDIO_ROUTE=bt; LK_PHASE_OUT=audio_bt
+X="$T/out/audio_xrun.tsv"
+dump 4800 40 > "$T/af"; : > "$T/calls"
+export NOW=1000; lk_snapshot_audio enter:audio_bt_scr
+[ "$(grep -c 'media.audio_flinger' "$T/calls")" = 1 ] || f "AudioFlinger dumped $(grep -c 'media.audio_flinger' "$T/calls") times for one snapshot"
+grep -qx '  af_thread name=AudioOut_1D type=MIXER rate=96000 format=PCM_16_BIT standby=no effect_chains=1 active_tracks=2 underrun_frames=4810 mixer_underruns=2' "$T/out/audio_trace.txt" || f "playing thread: $(grep af_thread "$T/out/audio_trace.txt")"
+[ "$(grep -c af_thread "$T/out/audio_trace.txt")" = 1 ] || f "an idle or an input thread was reported"
+[ "$(grep -v '^#' "$X" 2>/dev/null | tr '\t\n' '|;')" = '1000|aaaaaaaa|audio_bt_scr|bt|LIGHT_IDLE|AudioOut_1D|MIXER|40|48000|4800|2;1000|aaaaaaaa|audio_bt_scr|bt|LIGHT_IDLE|AudioOut_1D|MIXER|12|48000|10|2;' ] || f "rows: $(cat "$X" 2>/dev/null)"
+[ -z "$(ls -A "$T/out" | grep '^\.dump_')" ] || f "the dump stayed in the capture"
+# 100 ms more in a lean stretch, 50 ms more in one that was not, then another track.
+dump 9600 40 > "$T/af"; NOW=1600; lk_snapshot_audio hourly
+dump 12000 40 > "$T/af"; NOW=2800; lk_snapshot_audio hourly
+dump 90000 55 > "$T/af"; NOW=3400; lk_snapshot_audio hourly
+grep -q '^1600	aaaaaaaa	audio_bt	bt	' "$X" || f "an hourly row has no phase: $(cat "$X")"
+printf '# head\n1100|x|audio_bt_scr|LIGHT_IDLE|s\n1500|x|audio_bt_scr|DEEP_IDLE|s\n1700|x|audio_bt|LIGHT_IDLE|s\n2000|x|audio_bt|MODERATE|s\n' > "$T/out/fsm_media_trace.tsv"
+dg() { unset NOW; ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/st" ASB_CFG_FILE="$T/nocfg" sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$T/out" 2>/dev/null | grep '^axrun'; }
+printf 'audio_bt\t1000\t3400\t90\t80\n' > "$T/out/phase_ledger.tsv"
+[ "$(dg)" = "$(printf 'axrun\troute=bt\tmin=40\tn=2\tms=150.0\tlean_min=10\tlean_n=1\tlean_ms=100.0')" ] || f "digest: $(dg)"
+# A dump without the column: said so, never guessed.
+HD="$(printf '%s' "$HD" | sed 's/ Underruns//')"; rm -f "$X"; dump 7 40 > "$T/af"; export NOW=5000; lk_snapshot_audio hourly
+grep -q 'active_tracks=2 underrun_frames=not_exposed ' "$T/out/audio_trace.txt" && [ "$(grep -v '^#' "$X" | cut -f10 | sort -u)" = not_exposed ] || f "a missing column was guessed: $(cat "$X")"
+[ "$(dg)" = "$(printf 'axrun\tnot_exposed=1')" ] || f "digest without the column: $(dg)"
+[ "$fail" = 0 ] && echo 'PASS audio underrun trace: the playing thread and its tracks from one dump, growth per track and route, lean stretches apart, a missing column named'
+exit "$fail"
+)
+
 t_forever_log_codec_stack_runtime() (
 # Owner request (V66 test36): the infinite log keeps the Bluetooth codec / sample-rate timeline
 # (the "192 kHz does not always hold" report) and the KRILIKD + KriZygisk stack per boot.
@@ -19425,6 +19576,28 @@ mkdir -p "$T/off"
 rep_off="$(LK_OUT_DIR="$T/off"; lk_emit_codec_report)"
 printf '%s\n' "$rep_off" | grep -qx 'Bluetooth playback: not tracked (the codec helper is off, so no row says whether audio played; 600s on a Bluetooth route)' || f "helper off: $rep_off"
 printf '%s\n' "$rep_off" | grep -q 'Bluetooth playback observed: 0s' && f "helper off still reads as 0 s of playback: $rep_off"
+# The helper off: the recorder's own poll fills the playback column (pb_src=recorder), the codec
+# is the stack's, and a start or stop on the same route repeats that readout without a dump.
+mkdir -p "$T/rec"; ds0="$(wc -l < "$DS_COUNT")"
+( LK_OUT_DIR="$T/rec"; LKS_BT_STATE="$T/none"; LKS_BT_PID="$T/none"; LKS_CODEC_SIG=""; LKS_CODEC_REST=""; LKS_STACK_LAST=""; LKS_STACK_AT=0
+  export DS_RATE=48000
+  LK_AUDIO_ROUTE=bt; LK_AUDIO_PLAY=0; lk_codec_observe 1000; LK_AUDIO_PLAY=1; lk_codec_observe 1100; LK_AUDIO_PLAY=0; lk_codec_observe 1700
+  LK_AUDIO_ROUTE=bt_sco; LK_AUDIO_PLAY=1; lk_codec_observe 1800; LK_AUDIO_ROUTE=speaker; LK_AUDIO_PLAY=0; lk_codec_observe 2000 )
+[ "$(grep -v '^#' "$T/rec/codec_timeline.tsv" | cut -f5,6,17,18 | tr '\t\n' '|;')" = 'bt|0|LHDC V5 48000 24|recorder;bt|1|LHDC V5 48000 24|recorder;bt|0|LHDC V5 48000 24|recorder;bt_sco|1|LHDC V5 48000 24|recorder;speaker|0|-|recorder;' ] \
+  || f "rows with the helper off: $(cat "$T/rec/codec_timeline.tsv")"
+[ "$(( $(wc -l < "$DS_COUNT") - ds0 ))" = 2 ] || f "playback starts cost stack dumps: $(( $(wc -l < "$DS_COUNT") - ds0 ))"
+lks_digest "$T/rec" | grep -q $'\tbt_s=600\t.*\tnowatch_s=0\t.*\tcodec=LHDC V5\trate=48000\tcaps=-\t.*\tcodecs=1\tsrc=stack$' || f "digest with the helper off: $(lks_digest "$T/rec")"
+rep_rec="$(LK_OUT_DIR="$T/rec"; lk_emit_codec_report)"
+printf '%s\n' "$rep_rec" | grep -qx 'Bluetooth playback observed (recorder): 600s (to the poll; no data from the codec helper)' || f "report with the helper off: $rep_rec"
+printf '%s\n' "$rep_rec" | grep -qx 'codec played the longest: LHDC V5 at 48000 Hz (stack readout)' || f "codec with the helper off: $rep_rec"
+# Three hours on one headset and two minutes on another: the summary names the first, not the
+# last row; a finished capture ends with its last phase, not with the moment it is opened.
+mkdir -p "$T/two"
+{ printf '1000\tx\tb1\t10\tbt\t1\tLDAC/4\t909\t96000\t96000\tauto\t-\t-\t-\t1\t-\tLDAC 96000 32\thelper\n'
+  printf '11800\tx\tb1\t10810\tbt\t1\tSBC/0\t-\t44100\t44100\tauto\t-\t-\t-\t1\t-\tSBC 44100 16\thelper\n'; } > "$T/two/codec_timeline.tsv"
+printf 'audio_bt\t1000\t11920\t90\t70\n' > "$T/two/phase_ledger.tsv"
+two="$(_running=0; lks_digest "$T/two")"
+printf '%s\n' "$two" | grep -q $'\tbt_s=10920\t.*\tcodec=LDAC/4\trate=96000\tcaps=96000\t.*\tcodecs=2\tsrc=helper$' || f "two headsets: $two"
 # Stack: one snapshot at start, none while nothing changes, one on a change.
 lk_stack_snapshot start; lk_stack_observe; lk_stack_observe
 [ "$(grep -c '^===== STACK' "$T/out/stack_timeline.txt")" = 1 ] || f "an unchanged stack wrote a snapshot"

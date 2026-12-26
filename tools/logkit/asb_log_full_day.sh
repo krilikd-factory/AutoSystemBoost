@@ -406,6 +406,22 @@ lk_stabilize_charging_phase() {
   fi
 }
 
+# One row of wake_gpu_trace.tsv: seconds since the wake, max_pwrlevel, GPU load, ASB state,
+# thermal cool-down, devfreq max_freq in MHz. A phone caps its GPU through one of the two
+# ceiling nodes and leaves the other at the top, so both are kept. $1 = seconds, $2 = load.
+lk_wake_gpu_row() {
+  _wg="${ASB_LK_KGSL:-/sys/class/kgsl/kgsl-3d0}"
+  _wl=""; { read -r _wl < "$_wg/max_pwrlevel"; } 2>/dev/null
+  _wf=""; { read -r _wf < "$_wg/devfreq/max_freq"; } 2>/dev/null
+  case "$_wf" in ''|*[!0-9]*) _wf="" ;; *) _wf=$((_wf / 1000000)) ;; esac
+  # One awk, not a read loop: mksh reads a file byte by byte, and the state file is long enough
+  # for that to cost more than a process, in the very second being measured.
+  _ws="$(awk -F= '$1 == "state" { s = $2 } $1 == "thermal_cooldown" { c = $2; exit }
+    END { printf "%s\t%s", s, c }' "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null)"
+  [ -n "$_ws" ] || _ws="$(printf '\t')"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$_wl" "$2" "$_ws" "$_wf" >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+}
+
 lk_sample_gpu_busy() {
   lk_rd "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}"; lk_digits "$LK_RV"; LK_GPU_NOW="$LK_RV"
   [ -z "$LK_GPU_NOW" ] && LK_GPU_NOW=0
@@ -419,16 +435,12 @@ lk_sample_gpu_busy() {
   #
   # That is a reconstruction from the code, not a measurement. The capture records GPU
   # LOAD, which stays low either way, so it cannot tell a clamped GPU from an idle one.
-  # max_pwrlevel is the number that separates them: higher means more restricted.
-  LK_GPU_CAP=$(cat /sys/class/kgsl/kgsl-3d0/max_pwrlevel 2>/dev/null | tr -dc '0-9')
-  [ -z "$LK_GPU_CAP" ] && LK_GPU_CAP=-1
+  # The ceiling separates them: max_pwrlevel (higher means more restricted) on the phones that
+  # are capped through it, devfreq max_freq on the others, where the level stays 0 for good.
   if [ -n "${LK_WAKE_AT:-}" ]; then
     _wa=$(( $(date +%s 2>/dev/null) - LK_WAKE_AT ))
     if [ "$_wa" -ge 0 ] && [ "$_wa" -le 20 ]; then
-      printf '%s\t%s\t%s\t%s\t%s\n' "$_wa" "$LK_GPU_CAP" "$LK_GPU_NOW" \
-        "$(cat /dev/.asb/state 2>/dev/null | sed -n 's/^state=//p' | head -1)" \
-        "$(cat /dev/.asb/state 2>/dev/null | sed -n 's/^thermal_cooldown=//p' | head -1)" \
-        >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+      lk_wake_gpu_row "$_wa" "$LK_GPU_NOW"
     else
       LK_WAKE_AT=""
     fi
@@ -501,10 +513,8 @@ lk_detect_phase() {
           (
             _wt=0
             while [ "$_wt" -lt 20 ]; do
-              lk_rd /sys/class/kgsl/kgsl-3d0/max_pwrlevel; lk_digits "$LK_RV"; _wgc="$LK_RV"
               lk_rd "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}"; lk_digits "$LK_RV"; _wgb="$LK_RV"
-              lk_state_fields state
-              echo "$_wt	$_wgc	$_wgb	$LKV_state" >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+              lk_wake_gpu_row "$_wt" "$_wgb"
               _wt=$(( _wt + 1 ))
               sleep 1
             done
@@ -1197,7 +1207,13 @@ lk_phase_ledger_row() {
       gap|idle|sleep|audio|audio_bt|audio_spk|audio_wired|call)
         # One batterystats read per screen-off close: this phase's holders, and the baseline
         # for the next screen-off stretch (audio phases keep it current without printing).
-        lk_dumpsys batterystats 2>/dev/null | lk_wh_app_parse > "$LK_OUT_DIR/.wh_a_now" 2>/dev/null
+        # The same dump carries the time Android itself spent in light and deep Doze.
+        lk_dumpsys batterystats 2>/dev/null | lk_wh_app_parse "$LK_OUT_DIR/.doze_now" > "$LK_OUT_DIR/.wh_a_now" 2>/dev/null
+        [ -f "$LK_OUT_DIR/doze_trace.tsv" ] || printf '# epoch\tphase\tdur_s\tlight_ms\tdeep_ms\tlight_n\tdeep_n\n' > "$LK_OUT_DIR/doze_trace.tsv"
+        printf '%s %s %s %s\n' "$_end" "$_pl_name" "$_elapsed" "$(lk_doze_step "$LK_OUT_DIR/.doze_prev" "$LK_OUT_DIR/.doze_now" "$_elapsed")" \
+          | tr ' ' '\t' >> "$LK_OUT_DIR/doze_trace.tsv"
+        if [ -s "$LK_OUT_DIR/.doze_now" ]; then mv -f "$LK_OUT_DIR/.doze_now" "$LK_OUT_DIR/.doze_prev"
+        else rm -f "$LK_OUT_DIR/.doze_now" "$LK_OUT_DIR/.doze_prev" 2>/dev/null; fi
         case "$LK_CUR_PHASE" in gap|idle|sleep) _wh_show=1 ;; *) _wh_show=0 ;; esac
         if [ "$_wh_show" = 1 ] && [ "$_awake" -gt 15 ] 2>/dev/null; then
           lk_wh_kernel_snap > "$LK_OUT_DIR/.wh_k_now" 2>/dev/null || rm -f "$LK_OUT_DIR/.wh_k_now"
@@ -2368,6 +2384,7 @@ lk_emit_full_day_report() {
     echo ""
     echo "----- NIGHT / SCREEN-OFF CPU SLEEP -----"
     lk_emit_screenoff_sleep
+    lk_emit_doze
     echo ""
     lk_emit_capture_validity
     echo ""
@@ -2484,6 +2501,10 @@ lk_emit_full_day_report() {
       _bt_gd=$(awk '!/^#/ && $3=="disconnect_generic" {n++} END{print n+0}' "$_bt_ev" 2>/dev/null)
       _bt_r=$(awk '!/^#/ && $3=="reconnect_literal" {n++} END{print n+0}' "$_bt_ev" 2>/dev/null)
       echo "lifecycle events: $_bt_n  A2DP profile=$_bt_a2dp_c/$_bt_a2dp_d (connect/disconnect)  HFP audio=$_bt_hfp_c/$_bt_hfp_d (attach/detach)  generic=$_bt_gc/$_bt_gd  explicit_reconnect=$_bt_r"
+      # The time is this phone's clock, like the history rows below.
+      sed -n 's/^# budget_exhausted_epoch=\([0-9][0-9]*\)$/\1/p' "$_bt_ev" 2>/dev/null | head -5 | while IFS= read -r _bt_le; do
+        echo "lifecycle recorder limited from $(date -d "@$_bt_le" '+%m-%d %H:%M' 2>/dev/null || echo "epoch $_bt_le") to the end of that UTC day: only link and profile changes were kept"
+      done
       # The link drops by their HCI reason (fix178): a lost link and one the headset ended look
       # the same to the listener and have different remedies.
       awk -F'\t' '!/^#/ && $3 == "acl_disconnect" {
