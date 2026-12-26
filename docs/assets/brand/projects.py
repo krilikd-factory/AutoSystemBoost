@@ -15,6 +15,7 @@ KRINTEGRITY takes the pale gold of its own rim and hairlines (--gold in its WebU
 takes the cool end of its mint HUD pushed to sky blue, far enough from the emerald to tell the two apart.
 """
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORG = "https://github.com/krilikd-factory"
@@ -73,3 +74,26 @@ INSTALL_ORDER = sorted(ORDER, key=lambda k: PROJECTS[k]["install"])
 
 def icon_path(key):
     return os.path.join(HERE, PROJECTS[key]["icon"])
+
+
+# The mark of KRINTEGRITY and KriSUFS (icon_<key>.svg, a copy of the module's webroot/icon.svg) is
+# an emerald hexagon with a gold rim on a dark square with two faint lines. Where the mark is the
+# emblem of a bigger picture it is placed as drawn, only without that square.
+TILE_BG = '<rect width="256" height="256" fill="url(#bg)"/>'
+TILE_WAVES = re.compile(r'<g stroke="#1fe6ab" stroke-opacity=".14" stroke-width="2" fill="none">.*?</g>', re.S)
+
+
+def is_module_mark(path):
+    return str(path).endswith(".svg") and TILE_BG in open(path, encoding="utf-8").read()
+
+
+def module_mark(path, prefix="mk-"):
+    """The inside of a module mark's <svg> (viewBox 0 0 256 256) without its dark square; ids get
+    the prefix, so several marks and the host picture do not share ids."""
+    src = open(path, encoding="utf-8").read()
+    body = src[src.index("<defs>"):src.rindex("</svg>")]
+    assert TILE_BG in body, "not a module mark: " + str(path)
+    body, n = TILE_WAVES.subn("", body.replace(TILE_BG, ""))
+    assert n == 1, "the mark's background lines were not found: " + str(path)
+    body = re.sub(r'id="([^"]+)"', lambda m: f'id="{prefix}{m.group(1)}"', body)
+    return re.sub(r"url\(#([^)]+)\)", lambda m: f"url(#{prefix}{m.group(1)})", body)

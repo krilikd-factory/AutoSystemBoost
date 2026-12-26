@@ -26,12 +26,13 @@ import base64
 import json
 import math
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
 
 from PIL import Image
+
+from projects import is_module_mark, module_mark
 
 HERE = pathlib.Path(__file__).resolve().parent
 W, H, SAFE = 1280, 640, 40
@@ -62,8 +63,6 @@ PROJECTS = {
     },
 }
 
-TILE_BG = '<rect width="256" height="256" fill="url(#bg)"/>'
-TILE_WAVES = re.compile(r'<g stroke="#1fe6ab" stroke-opacity=".14" stroke-width="2" fill="none">.*?</g>', re.S)
 CX, CY = W / 2, 388          # centre of the emblem
 
 
@@ -75,14 +74,9 @@ def emblem(path, ring):
     """(svg under the emblem, html of the emblem) around (CX, CY)."""
     path = pathlib.Path(path)
     under = [f'<circle cx="{CX}" cy="{CY}" r="210" fill="url(#hole)"/>']
-    if path.suffix == ".svg" and TILE_BG in path.read_text(encoding="utf-8"):
+    if is_module_mark(path):
         # a module mark: the drawing as it is, without its dark square and the two lines on it
-        src = path.read_text(encoding="utf-8")
-        body = src[src.index("<defs>"):src.rindex("</svg>")].replace(TILE_BG, "")
-        body, n = TILE_WAVES.subn("", body)
-        assert n == 1, "the mark's background lines were not found"
-        body = re.sub(r'id="([^"]+)"', r'id="mk-\1"', body)
-        body = re.sub(r"url\(#([^)]+)\)", r"url(#mk-\1)", body)
+        body = module_mark(path)
         size = 312
         top = (f'<svg viewBox="0 0 256 256" style="position:absolute;left:{CX - size / 2}px;top:{CY - size / 2}px;width:{size}px;'
                f'height:{size}px;overflow:visible;filter:drop-shadow(0 18px 30px rgba(0,0,0,.5))">{body}</svg>')
@@ -222,7 +216,7 @@ def render(jobs):
         for i, (p, base, out) in enumerate(jobs):
             html = tmp / f"{i}.html"
             html.write_text(page(p, pathlib.Path(base)), encoding="utf-8")
-            ring = 168 if str(p["emblem"]).endswith(".svg") else 172
+            ring = 168 if is_module_mark((pathlib.Path(base) / p["emblem"]).resolve()) else 172
             todo.append({"html": str(html), "png": str(tmp / f"{i}.png"), "w": W, "h": H, "safe": SAFE, "cx": CX, "cy": CY, "ring": ring})
         (tmp / "jobs.json").write_text(json.dumps(todo))
         code = subprocess.run(["node", "-e", SHOT, str(tmp / "jobs.json")]).returncode
