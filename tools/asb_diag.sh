@@ -4184,6 +4184,8 @@ if { [ "$(cfg net_screen_off_lte)" = 1 ] || [ "$(cfg net_lte_light)" = 1 ]; } &&
   fi
   NOTE "screen-off LTE: applied $(printf '%s\n' "$_lst" | sed -n 's/^applies=//p') time(s), restored $(printf '%s\n' "$_lst" | sed -n 's/^restores=//p'), $(printf '%s\n' "$_lst" | sed -n 's/^lte_minutes=//p') min on LTE in total; now applied=$(printf '%s\n' "$_lst" | sed -n 's/^applied=//p') unsupported=$(printf '%s\n' "$_lst" | sed -n 's/^unsupported=//p')"
   NOTE "screen-off LTE: 5G kept in $(printf '%s\n' "$_lst" | sed -n 's/^quiet_windows=//p') screen-off window(s) with no mobile data moving - nothing to save there, and no switch back at the unlock (fix122)"
+  _lon="$(printf '%s\n' "$_lst" | sed -n 's/^offneed=//p')"
+  [ "${_lon:-1}" -gt 1 ] 2>/dev/null && NOTE "screen-off LTE: the last stays on LTE were short, so the next switch waits for $_lon windows with mobile data"
   # fix131: downloads keep 5G - how often a transfer was seen, on each side of the screen.
   _lbs="$(grep -cE 'light: .*(sustained|in a row).* 5G back' /data/adb/asb/lte_screenoff.log 2>/dev/null)"
   _lbb="$(sed -n 's/.*light: \([0-9][0-9]*\) busy window(s) of a feed burst stayed on LTE.*/\1/p' /data/adb/asb/lte_screenoff.log 2>/dev/null | awk '{ t += $1 } END { print t + 0 }')"
@@ -4197,7 +4199,7 @@ if { [ "$(cfg net_screen_off_lte)" = 1 ] || [ "$(cfg net_lte_light)" = 1 ]; } &&
     yes) NOTE "5G allowed now: yes" ;;
     no)  NOTE "5G allowed now: NO$([ -f /data/adb/asb/lte_screenoff.saved ] && { grep -q '|light$' /data/adb/asb/lte_screenoff.saved 2>/dev/null && echo ' (parked by ASB, light traffic)' || echo ' (parked by ASB, screen off)'; } || echo ' - and ASB holds no record of removing it: if you did not turn 5G off yourself, turn it back on in Settings')" ;;
   esac
-  grep -E 'restore:|repair:|light|bulk:|is a transfer' /data/adb/asb/lte_screenoff.log 2>/dev/null | tail -n 4 | while IFS= read -r _l5l; do P "    $_l5l"; done
+  grep -E 'restore:|repair:|light|bulk:|is a transfer| off: ' /data/adb/asb/lte_screenoff.log 2>/dev/null | tail -n 4 | while IFS= read -r _l5l; do P "    $_l5l"; done
 fi
 _dip=ip; for _ipb in /system/bin/ip /vendor/bin/ip; do [ -x "$_ipb" ] && { _dip="$_ipb"; break; }; done
 if command -v ip >/dev/null 2>&1 || [ -x "$_dip" ]; then

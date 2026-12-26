@@ -129,6 +129,14 @@ UPTIMEF="${ASB_LTE_UPTIME_FILE:-/proc/uptime}"
 # finishes sooner on 5G - not the stream this mode is for (fix131).
 OFF_BULK_KBPS="${ASB_LTE_OFF_BULK_KBPS:-3000}"
 OFF_BULK_HOLD_S="${ASB_LTE_OFF_BULK_HOLD_S:-600}"
+# Screen off: how many windows with data LTE waits for. A stay the user ended within
+# OFF_FLAP_S cost two network-type changes and saved next to nothing, so it doubles the
+# count, as LIGHT_FLAP_S does for the hold of the light mode; a longer stay halves it, and
+# one of OFF_CALM_S clears it. No file = one window.
+OFF_FLAP_S="${ASB_LTE_OFF_FLAP_S:-120}"
+OFF_CALM_S="${ASB_LTE_OFF_CALM_S:-600}"
+OFF_NEED_MAX="${ASB_LTE_OFF_NEED_MAX:-8}"
+OFFNEED="$STATE_DIR/lte_screenoff.offneed"
 
 mkdir -p "$STATE_DIR" 2>/dev/null
 
@@ -447,7 +455,25 @@ do_repair_dropped() {
   true > "$STATE_DIR/lte_screenoff.repaired"
 }
 
-do_restore() {
+# The windows with data a screen-off switch waits for, in _on (1 without a readable file).
+_offneed_read() {
+  _on=""
+  [ -r "$OFFNEED" ] && read -r _on < "$OFFNEED" 2>/dev/null
+  case "$_on" in [1-9]|[1-9][0-9]) : ;; *) _on=1 ;; esac
+}
+# A screen-off stay of $1 seconds was ended by the screen: short ones make the next wait longer.
+_offneed_note() {
+  _offneed_read
+  if [ "$1" -lt "$OFF_FLAP_S" ]; then
+    _on=$(( _on * 2 )); [ "$_on" -gt "$OFF_NEED_MAX" ] && _on="$OFF_NEED_MAX"
+    _log "off: LTE lasted ${1}s - the next screen-off switch waits for ${_on} windows with data"
+  elif [ "$1" -ge "$OFF_CALM_S" ]; then _on=1
+  else _on=$(( _on / 2 ))
+  fi
+  if [ "$_on" -gt 1 ]; then echo "$_on" > "$OFFNEED" 2>/dev/null; else rm -f "$OFFNEED" 2>/dev/null; fi
+}
+
+do_restore() {   # $1 = screen when the screen coming on is what ended the stay
   [ -f "$SAVE" ] || { do_repair_dropped; return 0; }
   # IFS-split, not a parameter-expansion split on "|". Every restore on the OP15 logged "bad save file dropped"
   # right after an apply that wrote a well-formed "0|916479" - four in a row across three
@@ -510,6 +536,11 @@ do_restore() {
     case "$_up" in ''|*[!0-9]*) : ;; *) [ "$_dt" -gt "$_up" ] && _dt="$_up" ;; esac
     _stats_add 0 1 "$_dt"
     _log "restore: sub=$_sub mask=$_orig (5G allowed again after ${_dt}s on LTE)"
+    # Only a stay the screen ended says how the phone is used: a transfer, a toggle or a boot
+    # that gives 5G back does not, and neither does a stay without a start time.
+    if [ "${1:-}" = screen ] && [ "${_rsn:-off}" = off ]; then
+      case "$_t0" in ''|*[!0-9]*) : ;; *) _offneed_note "$_dt" ;; esac
+    fi
   else
     # Keep the save file: the next screen-on, boot or toggle-off tries again.
     _log "restore: readback $_now != $_orig, will retry"
@@ -537,7 +568,7 @@ do_apply() {
   # than leave LTE under the user until the next screen cycle.
   if [ -f "$SAVE" ] && ! _screen_off_strict; then
     _log "apply: the screen came on during the switch - 5G given back"
-    do_restore
+    do_restore screen
   fi
 }
 
@@ -632,7 +663,11 @@ do_arm() {
     # chosen for it, and once LTE is held the timer keeps watching (the sleep runs on the
     # monotonic clock, so a suspended phone costs no wakes) and gives 5G back when one
     # starts. After a give-back LTE waits OFF_BULK_HOLD_S.
-    _k0="$(_rmnet_kib)"; _t0="$(date +%s)"; _hold=0; _bulk_noted=0
+    #
+    # A phone picked up again soon after each switch waits for more windows (_offneed_note).
+    # They are counted over the whole screen-off, not in a row: a player that fills its buffer
+    # every few minutes leaves quiet windows between the busy ones and is still a stream.
+    _k0="$(_rmnet_kib)"; _t0="$(date +%s)"; _hold=0; _bulk_noted=0; _wins=0
     while :; do
       sleep "$_arm_delay" & _sp=$!
       wait "$_sp"
@@ -667,6 +702,9 @@ do_arm() {
           echo $(( _qn + 1 )) > "$QUIETF" 2>/dev/null
           continue
         fi
+        _wins=$(( _wins + 1 ))
+        _offneed_read
+        [ "$_wins" -ge "$_on" ] || continue
         do_apply
         continue
       fi
@@ -982,7 +1020,7 @@ do_screen_on() {
   do_disarm; rm -f "$RETRYF" 2>/dev/null
   if [ -f "$SAVE" ]; then
     if [ "$(_saved_reason)" != "light" ] || [ "$(_cfg net_lte_light)" != "1" ]; then
-      do_restore
+      do_restore screen
     fi
   else
     do_repair_dropped
@@ -1056,6 +1094,7 @@ case "$1" in
     printf 'applies=%s\nrestores=%s\nlte_minutes=%s\n' "${_sa:-0}" "${_sr:-0}" $(( ${_ss:-0} / 60 ))
     _qn="$(cat "$QUIETF" 2>/dev/null)"; case "$_qn" in ''|*[!0-9]*) _qn=0 ;; esac
     printf 'quiet_windows=%s\n' "$_qn"
+    _offneed_read; printf 'offneed=%s\n' "$_on"
     printf 'stamp=%s\n' "$(date +%s)"
     ;;
   # Whether the data SIM allows 5G right now: yes | no | unknown. Read with the same parser

@@ -5029,6 +5029,38 @@ sh "$L" apply
 [ "$(cat "$MASK")" = "$NR_ON" ] || f "5G not given back after the screen came on during the switch"
 grep -q 'the screen came on during the switch' "$T/st/lte_screenoff.log" || f "interrupted switch not logged"
 
+# 4b. A stay the unlock ends too soon makes the next switch wait for more windows with data; a
+#     long one clears that, and only a screen-off record ended by the screen counts at all.
+need() { sh "$L" status | sed -n 's/^offneed=//p'; }
+held() { reset; printf '0|916481|%s\n' "$1" > "$SAVE"; echo "$NR_OFF" > "$MASK"
+         if [ -n "$2" ]; then echo $(( $(date +%s) - $2 )) > "$T/st/lte_screenoff.since"; else rm -f "$T/st/lte_screenoff.since"; fi; }
+N="$T/st/lte_screenoff.offneed"
+rm -f "$N"
+held off 20; sh "$L" screen_on
+[ "$(need)" = 2 ] || f "a 20 s stay did not double the windows (got $(need))"
+grep -q 'off: LTE lasted 2[0-9]s - the next screen-off switch waits for 2 windows with data' "$T/st/lte_screenoff.log" || f "the longer wait is not logged"
+for _ in 1 2 3 4; do held off 20; sh "$L" screen_on; done
+[ "$(need)" = 8 ] || f "the wait is not capped at 8 windows (got $(need))"
+held off 300; sh "$L" screen_on
+[ "$(need)" = 4 ] || f "a five-minute stay did not halve the wait (got $(need))"
+held off 900; sh "$L" screen_on
+[ "$(need)" = 1 ] && [ ! -f "$N" ] || f "a long stay did not clear the wait"
+held light 20; echo net_lte_light=0 >> "$T/mod/config/governor.conf"; sh "$L" screen_on
+[ -f "$SAVE" ] && f "a light record with the light mode off was not given back"
+[ -f "$N" ] && f "a light-traffic record changed the screen-off wait"
+held off 20; sh "$L" restore; [ -f "$N" ] && f "a restore not caused by the screen changed the wait"
+held off ''; sh "$L" screen_on; [ -f "$N" ] && f "a stay without a start time was taken for a short one"
+# The timer: with two windows asked for, one busy window is not enough, and a quiet one between
+# two busy ones does not start the count again.
+reset; echo 2 > "$N"; b=1000000; rx $b
+sh "$L" arm; sleep 0.7; b=$((b + 3000000)); rx $b
+sleep 1.4; [ -f "$SAVE" ] && f "switched after one window with two asked for"
+sleep 1; [ -f "$SAVE" ] && f "a quiet window was counted"
+b=$((b + 9000000)); rx $b
+i=0; while [ "$i" -lt 30 ] && [ ! -f "$SAVE" ]; do sleep 0.1; i=$((i + 1)); done
+[ -f "$SAVE" ] || f "no switch after the second window with data"
+sh "$L" restore; rm -f "$N"
+
 # 5. MediaTek: ccmni counted.
 reset; rm -rf "$T/net/rmnet_data3"; mkdir -p "$T/net/ccmni1/statistics"
 echo 5242880 > "$T/net/ccmni1/statistics/rx_bytes"; echo 1048576 > "$T/net/ccmni1/statistics/tx_bytes"
