@@ -6814,6 +6814,60 @@ grep -q 'dev wlan0 .*initcwnd 16 initrwnd 64' "$ROUTES4" || fail 'Wi-Fi window n
 echo 'PASS net route VPN: no underlying writes with VPN (also per-app/IKEv2), exact handback, reconnect and uninstall restore'
 )
 
+t_net_apply_boot_owner() (
+# The boot and reconcile writer (apply_net in service.sh) and the profile writer. With only a
+# per-link ramp or queue set, the system-wide one is left alone: an earlier version logged that
+# and then wrote the first value of its fallback list. tcp_mtu_probing has one writer, the card's.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL net apply owner: $*" >&2; fail=1; }
+mkdir -p "$T/mod/config"
+sed -n '/^apply_net() {/,/^}/p' "$ROOT/service.sh" > "$T/fn.sh"
+sed -n '/^asb_apply_net() {/,/^}/p' "$ROOT/runtime/profile_core.sh" > "$T/prof.sh"
+[ -s "$T/fn.sh" ] && [ -s "$T/prof.sh" ] || f 'the writers are not where the case looks'
+run() { # $1 = stock ramp, $2 = stock queue, then config lines
+  _s1="$1"; _s2="$2"; shift 2; printf '%s\n' "$@" > "$T/mod/config/governor.conf"
+  S1="$_s1" S2="$_s2" MODDIR="$T/mod" ASB_PROFILE=smart $SH -c '
+  asb_log() { :; }; asb_net_stock_capture() { :; }; asb_nt_smart_win() { [ "${WIN:-}" = "$1 $2" ]; }
+  asb_net_stock_get() { case "$1" in STOCK_TCP_CC) echo "$S1" ;; *) echo "$S2" ;; esac; }
+  sysctlw() { echo "$1=$2"; }; sysctl_try() { echo "$1=$2"; }
+  . "$1"; apply_net' x "$T/fn.sh" 2>/dev/null; }
+CC=net.ipv4.tcp_congestion_control; QD=net.core.default_qdisc
+KERN="$(cat /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null)"; ST="${KERN%% *}"; ST="${ST:-reno}"
+for SH in sh $(command -v mksh || true); do
+  o="$(run "$ST" pfifo net_congestion=auto net_qdisc=auto net_congestion_wifi=cubic net_qdisc_mobile=fq)"
+  printf '%s\n' "$o" | grep -q "^$CC=" && f 'a per-link ramp still writes the system-wide one'
+  printf '%s\n' "$o" | grep -q "^$QD=" && f 'a per-link queue still writes the system-wide one'
+  printf '%s\n' "$o" | grep -q '^net.ipv4.tcp_sack=1$' || f 'the rest of the pass did not run'
+  o="$(WIN='mobile cc' run "$ST" pfifo net_congestion=auto net_qdisc=auto)"
+  printf '%s\n' "$o" | grep -q "^$CC=" && f 'a ramp Smart holds for one link still writes the system-wide one'
+  printf '%s\n' "$o" | grep -qx "$QD=pfifo" || f 'a held ramp stopped the stock queue'
+  o="$(run "$ST" pfifo net_congestion=auto net_qdisc=auto)"
+  printf '%s\n' "$o" | grep -qx "$CC=$ST" && printf '%s\n' "$o" | grep -qx "$QD=pfifo" || f 'auto does not write the stock values'
+  o="$(run '' '' net_congestion=auto net_qdisc=auto)"
+  printf '%s\n' "$o" | grep -qx "$CC=cubic" && printf '%s\n' "$o" | grep -qx "$QD=fq_codel" || f 'no stock value known: the fallback list is gone'
+  o="$(run "$ST" pfifo "net_congestion=$ST" net_qdisc=fq net_congestion_wifi=cubic net_qdisc_wifi=pfifo)"
+  printf '%s\n' "$o" | grep -qx "$CC=$ST" && printf '%s\n' "$o" | grep -qx "$QD=fq" || f 'a system-wide choice of the user is not written'
+  for p in balanced battery performance; do
+    o="$($SH -c 'sysctlw() { echo "$1=$2"; }; asb_feature_enabled() { return 0; }; . "$1"; . "$2"; asb_apply_net' x "$ROOT/profiles/$p.sh" "$T/prof.sh" 2>/dev/null)"
+    printf '%s\n' "$o" | grep -q '^net.ipv4.tcp_fin_timeout=' || f "$p: the profile writer did not run"
+    printf '%s\n' "$o" | grep -q tcp_mtu_probing && f "$p: the profile writes tcp_mtu_probing over the card"
+  done
+done
+grep -v '^[[:space:]]*#' "$ROOT/service.sh" | grep -q 'sysctlw.*tcp_mtu_probing' && f 'service.sh writes tcp_mtu_probing'
+# "On" as the only network choice still needs the pass after boot; "Stock" does not.
+l="$(grep "net_mtu_probing=on' .*_asb_net_any=1" "$ROOT/service.sh")"
+[ -n "$l" ] || f 'the pass after boot does not look at the MTU card'
+for v in on stock; do
+  echo "net_mtu_probing=$v" > "$T/mod/config/governor.conf"
+  _asb_net_any=0; MODDIR="$T/mod"; eval "$l"
+  case "$v$_asb_net_any" in on1|stock0) : ;; *) f "MTU card on $v: pass after boot = $_asb_net_any" ;; esac
+done
+[ "$fail" = 0 ] && echo 'PASS net apply owner: a per-link choice leaves the system-wide ramp and queue alone, the MTU card is the only writer of tcp_mtu_probing'
+exit "$fail"
+)
+
 t_net_mtu_probing_runtime() (
 # Runtime: opt-in PMTUD black-hole recovery applies tcp_mtu_probing=1, captures the
 # device's own 0/1/2 exactly once, restores it on stock/uninstall, and never writes

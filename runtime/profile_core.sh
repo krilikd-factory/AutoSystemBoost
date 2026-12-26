@@ -644,7 +644,9 @@ asb_apply_net() {
     *) sysctlw net.ipv4.tcp_keepalive_time "$NET_TCP_KEEPIDLE" || true ;;
   esac
   sysctlw net.ipv4.tcp_fin_timeout "$NET_TCP_FIN" || true
-  [ -n "$NET_TCP_MTU_PROBING" ] && sysctlw net.ipv4.tcp_mtu_probing "$NET_TCP_MTU_PROBING" || true
+  # tcp_mtu_probing is absent too: runtime/asb_net_mtu.sh is its only writer. A profile value here
+  # undid the user's "on" on Battery, and elsewhere it stood under a card set to Stock and was then
+  # recorded as the device's own value.
   [ -n "$NET_UDP_MEM" ] && [ -e /proc/sys/net/ipv4/udp_mem ] && sysctlw net.ipv4.udp_mem "$NET_UDP_MEM" || true
   # buildfix28: DNS Happy Eyeballs priority is owned by the ROM. The vendor-private
   # cloud_dns_happy_eyeballs_priority_enabled key is absent or rejected on supported
