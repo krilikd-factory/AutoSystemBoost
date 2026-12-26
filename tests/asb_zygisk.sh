@@ -3555,6 +3555,11 @@ S
   echo Charging > "$T/batt/status"; times; o="$(zb run)"
   [ "$(kv "$o" charging)" = 1 ] && [ "$(kv "$o" cmp_verdict)" = none ] || fail "charging compared with battery runs: $o"
   echo Discharging > "$T/batt/status"
+  # So is the kernel build: a rebuild of one version differs only by its stack id.
+  mkdir -p "$A/runtime"; cp "$ROOT/runtime/asb_kernel_id.sh" "$A/runtime/"; echo stack_id=k-aaaaaaaaaaaa > "$T/caps"; export ASB_KRILIKD_CAPS="$T/caps"
+  times 900 460 420 490 430 480 440 470 450; o="$(zb run)"; [ "$(kv "$o" cmp_verdict)" = none ] || fail "compared with another kernel build: $o"
+  times 900 460 420 490 430 480 440 470 450; o="$(zb run)"; [ "$(kv "$o" cmp_verdict)" = same ] || fail "one kernel build is not compared with itself: $o"
+  unset ASB_KRILIKD_CAPS; rm -f "$A/runtime/asb_kernel_id.sh"
 
   # Refusals: nothing starts and no row is written.
   rows="$(grep -vc '^#' "$T/state/zygisk_bench.tsv")"
