@@ -33972,6 +33972,18 @@ function logReportZygisk(d) {
   };
   const spawnDelta = numericDelta('spawn_events'), eventDelta = numericDelta('events_total');
   const launchDelta = numericDelta('launch_events'), ledgerDelta = numericDelta('ledger_events');
+  /* A cold start leaves the companion in one of five ways, all counted under one lock: vetoed
+   * locally with the screen off, throttled, sent with the slow class, sent with the fast class,
+   * or sent without a class. The last one has no counter of its own, so it is what remains of
+   * the starts heard. Known only when all five figures are: a companion that lacks one of them
+   * gets no row instead of a guess. */
+  const launchPlain = (function () {
+    const v = ['launch_events', 'launch_screen_off', 'launch_throttled', 'launch_long', 'launch_short'].map(numericDelta);
+    if (v.some(function (x) { return x === null; })) return null;
+    const p = v[0] - v[1] - v[2] - v[3] - v[4];
+    return p >= 0 ? p : null;
+  })();
+  const launchPlainTitle = T('lr_zy_launch_plain', 'Cold starts without a measured launch class');
   const grid = document.createElement('div'); grid.className = 'lgr-heros';
   const coverageText = T(z.deltas === 'counter_reset_or_restart' ? 'lr_zy_reset' : z.coverage === 'start_latest' ? 'lr_zy_coverage_two' : 'lr_zy_coverage_one',
     z.deltas === 'counter_reset_or_restart' ? 'At least one counter decreased: affected deltas remain unknown.' :
@@ -34004,9 +34016,10 @@ function logReportZygisk(d) {
       counter('launch_unavailable', T('dev_zygisk_observer_launch_unavailable', 'Cold starts: governor unavailable')),
       counter('launch_throttled', T('dev_zygisk_observer_launch_throttled', 'Cold starts throttled')),
       counter('launch_long', T('dev_zygisk_observer_launch_long', 'Cold starts of slow-starting apps')),
-      counter('launch_short', T('dev_zygisk_observer_launch_short', 'Cold starts of fast-starting apps')),
-      counter('launch_class_fallback', T('lr_zy_launch_fallback', 'Cold starts without a measured launch class')),
-      counter('launch_screen_off', T('dev_zygisk_observer_launch_screen_off', 'Cold starts vetoed locally with the screen off'))], useLatest('launch_events'))));
+      counter('launch_short', T('dev_zygisk_observer_launch_short', 'Cold starts of fast-starting apps'))].concat(
+      launchPlain === null ? [] : [launchPlainTitle + ': ' + launchPlain], [
+      counter('launch_class_fallback', T('lr_zy_launch_fallback', 'Class requests sent as a plain cold start')),
+      counter('launch_screen_off', T('dev_zygisk_observer_launch_screen_off', 'Cold starts vetoed locally with the screen off'))]), useLatest('launch_events'))));
   const hintsTitle = T('lr_zy_hints', 'Lifecycle hints'), hintsValue = heroDelta('policy_hints');
   grid.appendChild(logReportHero('💡', hintsTitle, hintsValue,
     heroScope('policy_hints', heroScope('hints_accepted', heroScope('hints_vetoed', logReportT('lr_zy_accept_veto', '{ok} accepted · {veto} vetoed', { ok: heroDelta('hints_accepted'), veto: heroDelta('hints_vetoed') })))), false,
@@ -34054,7 +34067,8 @@ function logReportZygisk(d) {
   const launchRows = ['launch_long', 'launch_short', 'launch_class_fallback', 'launch_vetoed', 'launch_screen_off', 'launch_unavailable', 'launch_throttled'].filter(function (k) { return numericDelta(k) !== null; });
   if (z.launch_hints === '1' && launchRows.length) {
     const labels = { launch_long: 'dev_zygisk_observer_launch_long', launch_short: 'dev_zygisk_observer_launch_short', launch_class_fallback: 'lr_zy_launch_fallback', launch_vetoed: 'dev_zygisk_observer_launch_vetoed', launch_screen_off: 'dev_zygisk_observer_launch_screen_off', launch_unavailable: 'dev_zygisk_observer_launch_unavailable', launch_throttled: 'dev_zygisk_observer_launch_throttled' };
-    launchRows.forEach(function (k) { sec.appendChild(logReportRow(T(labels[k], k), delta(k))); });
+    launchRows.forEach(function (k) { sec.appendChild(logReportRow(T(labels[k], k), delta(k)));
+      if (k === 'launch_short' && launchPlain !== null) sec.appendChild(logReportRow(launchPlainTitle, String(launchPlain))); });
   }
   if ((launchDelta || 0) > 0) {
     const accepted = numericDelta('launch_accepted'), vetoed = numericDelta('launch_vetoed');
