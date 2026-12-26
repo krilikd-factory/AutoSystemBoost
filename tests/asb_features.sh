@@ -16282,7 +16282,8 @@ t_zygisk_aot_runtime() (
 # apps the user opens (top-app starts in the ledger, summed across boots; launches from
 # Android's launch log otherwise), reads their ART state, and compiles only the ones without
 # AOT code - with bg-dexopt, while charging, screen off and the battery cool - recording the
-# cold-start median before and after from the events buffer. Stubs stand in for Android.
+# cold-start median before and after from the events buffer. An app whose ART state cannot be
+# read takes none of the listed places. Stubs stand in for Android.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="$ROOT/runtime/asb_zygisk_aot.sh"
@@ -16431,13 +16432,40 @@ run tick
 grep -qx "$((now+51))|com.main.app|1020|1" "$T/d/zygisk_aot_launch" && grep -qx "$((now+90))|com.main.app|310|0" "$T/d/zygisk_aot_launch" || fail "main-log fallback: $(tail -3 "$T/d/zygisk_aot_launch")"
 printf 'com.warm.app 1 1\n' >> "$T/d/zygisk_aot_count"
 printf '%s|com.warm.app|300|0\n%s|com.warm.app|280|0\n' "$((now+60))" "$((now+70))" >> "$T/d/zygisk_aot_launch"
+# Its ART state is readable: only two apps with an unreadable one are listed, and two are here already.
+printf 'com.warm.app speed-profile bg-dexopt\n' >> "$T/dex"
 ASB_ZA_REFRESH_S=0 run tick
-row com.warm.app | grep '^com.warm.app|2|unknown|-|' >/dev/null || fail "an app opened warm twice with one cold start was not ranked by its launches: $(cat "$T/d/zygisk_aot_apps")"
+row com.warm.app | grep '^com.warm.app|2|speed-profile|bg-dexopt|' >/dev/null || fail "an app opened warm twice with one cold start was not ranked by its launches: $(cat "$T/d/zygisk_aot_apps")"
 mkdir -p "$T/mod/zygisk"; printf 'v=1\nslow=com.np.app\n' > "$T/mod/zygisk/classes"
 ASB_ZA_REFRESH_S=0 run tick
 [ "$(sed -n 1p "$T/d/zygisk_aot_apps" | cut -d'|' -f1)" = com.np.app ] || fail "fix286: a slow-starting app is not compiled first: $(cat "$T/d/zygisk_aot_apps")"
 row com.np.app | grep '^com.np.app|2|' >/dev/null || fail "fix286: the slow class changed the launch count shown: $(row com.np.app)"
 rm -f "$T/mod/zygisk/classes"
+# Its own folders and a list of two. Three apps whose ART state cannot be read (no Dexopt state
+# from dumpsys, nothing from "pm art dump") are opened most: they take no place, so the two
+# readable apps behind them are listed and the one without AOT code is compiled. Two unreadable
+# rows are shown; a third is kept only when it carries a compile record.
+mkdir -p "$T/z/d" "$T/z/run" "$T/z/pw"
+printf 'com.fast.app speed-profile bg-dexopt\ncom.cold.app verify install\ncom.next.app verify install\n' > "$T/z/dex"
+printf 'com.cold.app\n' > "$T/z/prof"
+printf 'L\tcom.dark.one\t0\t0\t12\t0\nL\tcom.dark.two\t0\t0\t11\t0\nL\tcom.dark.three\t0\t0\t10\t0\nL\tcom.fast.app\t0\t0\t7\t0\nL\tcom.cold.app\t0\t0\t5\t0\nL\tcom.next.app\t0\t0\t4\t0\n' > "$T/z/run/state.arm64-v8a.tsv"
+echo Discharging > "$T/z/pw/status"; echo 300 > "$T/z/pw/temp"; echo screen=1 > "$T/z/state"
+zrun() { PATH="$T/bin:$PATH" ZA_T="$T/z" MODDIR="$T/mod" ASB_ZA_DIR="$T/z/d" ASB_ZYGISK_RUN_DIR="$T/z/run" ASB_ZA_POWER="$T/z/pw" ASB_ZA_BOOTID="$T/bootid" ASB_ZA_STATE="$T/z/state" ASB_ZA_GOVPID="$T/govpid" ASB_ZA_SYNC=1 ASB_ZA_TOP=2 sh "$S" "$@"; }
+zrow() { grep "^$1|" "$T/z/d/zygisk_aot_apps"; }
+[ "$(zrun enable)" = result=enabled ] || fail "enable with a list of two"
+zrow com.dark.one | grep '^com.dark.one|12|unknown|-|' >/dev/null && zrow com.dark.two | grep '^com.dark.two|11|unknown|-|' >/dev/null || fail "unreadable apps are not shown as unknown: $(cat "$T/z/d/zygisk_aot_apps")"
+zrow com.fast.app | grep '^com.fast.app|7|speed-profile|' >/dev/null && zrow com.cold.app | grep '^com.cold.app|5|verify|install|' >/dev/null \
+  || fail "apps with an unreadable ART state took the places of readable ones: $(cat "$T/z/d/zygisk_aot_apps")"
+zrow com.dark.three >/dev/null && fail "more than two unreadable apps were listed: $(cat "$T/z/d/zygisk_aot_apps")"
+zrow com.next.app >/dev/null && fail "the list of two took a third readable app: $(cat "$T/z/d/zygisk_aot_apps")"
+echo screen=0 > "$T/z/state"; echo Charging > "$T/z/pw/status"; zrun tick
+grep -qx 'pm compile -r bg-dexopt com.cold.app' "$T/z/pm.log" || fail "the app behind the unreadable ones was not compiled: $(cat "$T/z/pm.log" 2>/dev/null)"
+grep 'compile' "$T/z/pm.log" | grep -q 'com.dark' && fail "an app with an unknown ART state was compiled"
+zrow com.cold.app | grep '|compiled|[1-9][0-9]*|verify$' >/dev/null || fail "compiled row behind unreadable apps: $(zrow com.cold.app)"
+printf 'com.dark.three|10|speed-profile|cmdline|%s|%s|compiled|%s|verify\n' "$now" "$now" "$now" >> "$T/z/d/zygisk_aot_apps"
+ASB_ZA_REFRESH_S=0 zrun tick
+zrow com.dark.three | grep -x "com.dark.three|10|unknown|-|[0-9]*|$now|compiled|$now|verify" >/dev/null || fail "a failed read dropped a compile record: $(cat "$T/z/d/zygisk_aot_apps")"
+[ "$(grep -c '|unknown|' "$T/z/d/zygisk_aot_apps")" = 3 ] && [ "$(grep -c '|' "$T/z/d/zygisk_aot_apps")" = 5 ] || fail "rows after the second read: $(cat "$T/z/d/zygisk_aot_apps")"
 echo 999999 > "$T/govpid"; echo screen=1 > "$T/state"; echo Asleep > "$T/wake"
 run status | grep -x 'screen=0' >/dev/null || fail "with the governor stopped the screen state did not come from the power service"
 out="$(run disable)"; [ "$out" = result=disabled ] && [ ! -e "$T/d/zygisk_aot" ] || fail "disable: $out"

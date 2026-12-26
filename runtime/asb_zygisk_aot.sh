@@ -215,12 +215,17 @@ _ranked() {
       for (p in z) sc[p] = z[p]
       for (p in e) if (!(p in sc) || e[p] > sc[p]) sc[p] = e[p]
       for (p in sc) if (!(p in x)) print p, sc[p], (p in sl) ? 1 : 0
-    }' | awk '$2 >= 2' | sort -k3,3nr -k2,2nr | head -n "$TOP" | awk '{ print $1, $2 }'
+    }' | awk '$2 >= 2' | sort -k3,3nr -k2,2nr | head -n "$(( TOP + 4 ))" | awk '{ print $1, $2 }'
 }
+# An app whose ART state cannot be read can never be compiled, so it takes none of the TOP places:
+# the ranking is read a few apps further down instead. Two such rows are still written, for the
+# notice on the page, and so is every row with a compile on record - one failed read must not
+# lose its before/after times.
 _refresh() {
   _rt="$(_now)"
   mkdir -p "$D" 2>/dev/null
   true > "$APPS.new" 2>/dev/null || return 0
+  _kn=0; _un=0
   _ranked | while read -r _rp _rn; do
     _pkgok "$_rp" || continue
     _old="$(grep -m1 "^$_rp|" "$APPS" 2>/dev/null)"
@@ -230,7 +235,15 @@ _refresh() {
     case "$_r" in ''|*[!A-Za-z0-9_.-]*) _r=- ;; esac
     _tr="$(printf '%s' "$_old" | cut -d'|' -f6)"; _res="$(printf '%s' "$_old" | cut -d'|' -f7)"
     _ca="$(printf '%s' "$_old" | cut -d'|' -f8)"; _bf="$(printf '%s' "$_old" | cut -d'|' -f9)"
+    if [ "$_f" = unknown ]; then
+      case "${_ca:-0}" in
+        0|*[!0-9]*) [ "$_un" -lt 2 ] || continue; _un=$((_un + 1)) ;;
+      esac
+    else
+      _kn=$((_kn + 1))
+    fi
     printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$_rp" "$_rn" "$_f" "$_r" "$_rt" "${_tr:-0}" "${_res:--}" "${_ca:-0}" "${_bf:--}" >> "$APPS.new"
+    [ "$_kn" -lt "$TOP" ] || break
   done
   mv -f "$APPS.new" "$APPS" 2>/dev/null
 }
