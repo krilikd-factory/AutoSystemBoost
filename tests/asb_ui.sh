@@ -7337,7 +7337,7 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -7703,6 +7703,30 @@ const sortFixture = parseLogReport([
 const sortKeys = logReportAnalyze(sortFixture).observations.map(t => t.key).join(',');
 chk(sortKeys === 'lr_tip_awake_who,lr_tip_sradio,lr_tip_night_doze,lr_tip_night,lr_tip_audio',
   'observations use the same stable priority order as actions: ' + sortKeys);
+/* The speaker figure is a screen-on phase, so the tip needs a measured excess over the
+   screen alone: ordinary use in the same capture, or the top of the model's media range. */
+const spkTip = function (rows) {
+  return logReportTips(parseLogReport(['meta\telapsed_min=400'].concat(rows, '').join('\n'))).some(t => t.key === 'lr_tip_audio');
+};
+chk(!spkTip(['audio\tspk_min=60\tpctph=6.0\tma=350', 'phase\tname=active\tmin=240\tdrop=28\tpctph=7.0',
+  'phase\tname=audio_spk_scr\tmin=60\tdrop=6\tpctph=6.0', 'kpinorm\tid=screen_media\tn=20\tlo=6\tmed=9\thi=11']),
+  'speaker playback cheaper than ordinary screen use draws no headphone tip');
+chk(spkTip(['audio\tspk_min=60\tpctph=6.5', 'phase\tname=active\tmin=240\tdrop=16\tpctph=4.0',
+  'phase\tname=audio_spk_scr\tmin=60\tdrop=7\tpctph=6.5']), 'speaker playback well above ordinary screen use keeps the tip');
+chk(!spkTip(['audio\tspk_min=60\tpctph=6.5', 'phase\tname=active\tmin=240\tdrop=24\tpctph=6.0']),
+  'half a point over ordinary use is inside the noise');
+chk(spkTip(['audio\tspk_min=60\tpctph=12.0', 'phase\tname=active\tmin=240\tdrop=46\tpctph=11.5',
+  'kpinorm\tid=screen_media\tn=20\tlo=6\tmed=9\thi=11']), "playback above the model's usual media range keeps the tip");
+chk(spkTip(['audio\tspk_min=60\tpctph=6.0', 'phase\tname=active\tmin=10\tdrop=2\tpctph=12.0']),
+  'ten minutes of ordinary use are no baseline: the plain floor stays');
+chk(!spkTip(['audio\tspk_min=60\tpctph=6.0', 'kpi\tid=screen_use\tv=7.0\tunit=pctph\twin_min=200\tq=ok']),
+  'the screen-use figure is the baseline when the phase row is missing');
+chk(spkTip(['audio\tspk_min=60\tpctph=6.0', 'kpi\tid=screen_use\tv=7.0\tunit=pctph\twin_min=12\tq=short']),
+  'a screen-use figure from a short window is no baseline');
+chk(!spkTip(['audio\tspk_min=60\tpctph=6.0', 'scr\ton_pctph=6.8\toff_pctph=0.5\ton_min=300\toff_min=100']),
+  'the screen-on ledger without the speaker session is the last baseline');
+chk(spkTip(['audio\tspk_min=60\tpctph=6.0', 'scr\ton_pctph=6.0\toff_pctph=0.5\ton_min=70\toff_min=100']),
+  'a ledger that is almost only the speaker session is no baseline');
 chk(analysis.chains.some(c => c.kind === 'hypothesis' && c.key === 'lr_chain_holder'), 'holder causality remains a hypothesis');
 chk(analysis.chains.some(c => c.kind === 'fact' && c.key === 'lr_chain_asb_crash'), 'an ASB crash remains a fact');
 const overheadOnly = parseLogReport('meta\telapsed_min=120\nasbcost\tcpu_msh=1851\twrites_h=176\twakes_h=491\n');

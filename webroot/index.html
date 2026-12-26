@@ -27497,6 +27497,21 @@ function logReportHeatEvidence(s) {
   return { heat:heat, thermal:thermal, throttle:throttle, wm:wm, sm:sm, peak:peak, clamps:clamps,
     episodes:episodes, longest:longest, sustained:sustained, state:state };
 }
+/* What the screen alone costs in this capture, in %/h, for the speaker tip to compare with:
+ * the ordinary-use phase when it ran half an hour, else the screen-use figure the digest
+ * trusts, else the screen-on ledger with the speaker session taken out of it. 0 = unknown. */
+function logReportAudioBase(d) {
+  const s = d.sections || {};
+  const act = (d.phases || []).find(function (p) { return p.name === 'active' && (+p.min || 0) >= 30; });
+  if (act && +act.pctph > 0) return +act.pctph;
+  const ku = (d.kpis || []).find(function (k) { return k.id === 'screen_use' && k.q === 'ok'; });
+  if (ku && +ku.v > 0) return +ku.v;
+  const scr = s.scr || null, au = s.audio || null;
+  const rest = scr ? (+scr.on_min || 0) - (au ? +au.spk_min || 0 : 0) : 0;
+  if (rest < 30 || !(+scr.on_pctph > 0)) return 0;
+  const v = (+scr.on_pctph * (+scr.on_min) - (au ? (+au.pctph || 0) * (+au.spk_min || 0) : 0)) / rest;
+  return v > 0 ? v : 0;
+}
 function logReportTips(d, all) {
   const tips = [];
   const s = d.sections || {};
@@ -27663,8 +27678,16 @@ function logReportTips(d, all) {
     }
     else if ((+jank.pct || 0) <= 2) tips.push({ ic: 'ok', key: 'lr_tip_jank_ok', vars: { pct: String(jank.pct) } });
   }
-  if (audio && (+audio.spk_min || 0) >= 30 && (+audio.pctph || 0) >= 5)
-    tips.push({ ic: 'info', key: 'lr_tip_audio', vars: { pct: String(audio.pctph) } });
+  /* The speaker figure is the drain of a screen-on phase with the speaker playing, so most of
+     it is the screen. The tip needs a measured excess: a point per hour over ordinary screen
+     use in the same capture, or more than the top of the model's usual media range. Only a
+     capture that carries no screen-on baseline at all keeps the plain floor. */
+  if (audio && (+audio.spk_min || 0) >= 30 && (+audio.pctph || 0) >= 5) {
+    const ap = +audio.pctph, base = logReportAudioBase(d);
+    const nm = d.kpinorm && d.kpinorm.screen_media;
+    if (!base || ap >= base + 1.0 || (nm && ap > +nm.hi))
+      tips.push({ ic: 'info', key: 'lr_tip_audio', vars: { pct: String(audio.pctph) } });
+  }
   /* fix220: stutter concentrated at the wakes is its own finding - the day can read fine
      while every unlock, open and close visibly hitches (the ColorOS 17 captures: 8-13 %
      wake jank on Battery against 7 % ordinary). The interaction lift covers these moments;
