@@ -10,7 +10,8 @@
  *      cold start. No process found = unknown, never guessed;
  *  (b) exit reasons - runtime/asb_multitask.sh reads `dumpsys activity exit-info` at most every
  *      six hours, two minutes into a screen-off, and counts the exits since its last read by
- *      class: low memory, system, user, crash, own exit (nothing else leaves the script);
+ *      class: low memory, cached-process limit, freezer, other system kills, user, crash, own
+ *      exit (nothing else leaves the script);
  *  (c) jank right after a return - Android's frame counters (graphicsstats, the probe the
  *      smoothness test uses, into a file of its own) read when the switch is seen and once more
  *      about two seconds later, at most once per ten minutes. The switch is seen up to one app
@@ -87,7 +88,8 @@ static long g_mt_jfr = -1, g_mt_jjk = -1;
 static unsigned long g_mt_jprobes = 0, g_mt_jdropped = 0;
 /* (b)/(d) from the screen-off pass */
 static long g_mt_scan_mtime = 0;
-static long g_mt_exit[6] = { -1, -1, -1, -1, -1, -1 };   /* lowmem, system, user, crash, self, scans */
+/* lowmem, system, user, crash, self, scans, cached, freezer */
+static long g_mt_exit[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static long g_mt_sw[6] = { -1, -1, -1, -1, -1, -1 };     /* n, med, warm n, warm med, cold n, cold med */
 static long g_mt_scan_at = 0;
 static long g_mt_off_since = 0;
@@ -309,19 +311,23 @@ static void asb_mt_tick(int screen_on, const char *front_pkg, long wall, long lo
         g_mt_scan_mtime = (long)ss.st_mtime;
         FILE *f = fopen(ASB_MT_SCAN_FILE, "r");
         if (f) {
-            static const char *const ek[6] = { "exit_lowmem", "exit_system", "exit_user", "exit_crash", "exit_self", "exit_scans" };
+            static const char *const ek[8] = { "exit_lowmem", "exit_system", "exit_user", "exit_crash", "exit_self", "exit_scans",
+                                               "exit_cached", "exit_freezer" };
             static const char *const sk[6] = { "switch_n", "switch_med_ms", "switch_warm_n", "switch_warm_med_ms", "switch_cold_n", "switch_cold_med_ms" };
             char line[160];
+            /* A file from before the cached and freezer classes has neither key: they read
+             * "not known" until the next pass, not the last file's numbers. */
+            g_mt_exit[6] = g_mt_exit[7] = -1;
             while (fgets(line, sizeof(line), f)) {
                 char *eq = strchr(line, '=');
                 if (!eq) continue;
                 *eq = 0;
                 long v = strtol(eq + 1, NULL, 10);
                 if (v < 0) v = -1;
-                for (int i = 0; i < 6; i++) {
+                for (int i = 0; i < 8; i++)
                     if (!strcmp(line, ek[i])) g_mt_exit[i] = v;
+                for (int i = 0; i < 6; i++)
                     if (!strcmp(line, sk[i])) g_mt_sw[i] = v;
-                }
                 if (!strcmp(line, "scan_at")) g_mt_scan_at = v;
             }
             fclose(f);
@@ -364,8 +370,9 @@ static void asb_mt_state(FILE *f) {
             g_mt.jank_n, (unsigned long long)g_mt.jank_frames, (unsigned long long)g_mt.jank_janky,
             asb_mt_jank_pct_x10(), g_mt.jank_n ? (int)(g_mt.jank_win_ms_sum / g_mt.jank_n) : -1,
             g_mt_jprobes, g_mt_jdropped);
-    fprintf(f, "mt_exit_lowmem=%ld\nmt_exit_system=%ld\nmt_exit_user=%ld\nmt_exit_crash=%ld\nmt_exit_self=%ld\nmt_exit_scans=%ld\n",
-            g_mt_exit[0], g_mt_exit[1], g_mt_exit[2], g_mt_exit[3], g_mt_exit[4], g_mt_exit[5]);
+    fprintf(f, "mt_exit_lowmem=%ld\nmt_exit_system=%ld\nmt_exit_user=%ld\nmt_exit_crash=%ld\nmt_exit_self=%ld\nmt_exit_scans=%ld\n"
+               "mt_exit_cached=%ld\nmt_exit_freezer=%ld\n",
+            g_mt_exit[0], g_mt_exit[1], g_mt_exit[2], g_mt_exit[3], g_mt_exit[4], g_mt_exit[5], g_mt_exit[6], g_mt_exit[7]);
     fprintf(f, "mt_switch_n=%ld\nmt_switch_med_ms=%ld\nmt_switch_warm_n=%ld\nmt_switch_warm_med_ms=%ld\n"
                "mt_switch_cold_n=%ld\nmt_switch_cold_med_ms=%ld\nmt_scan_at=%ld\n",
             g_mt_sw[0], g_mt_sw[1], g_mt_sw[2], g_mt_sw[3], g_mt_sw[4], g_mt_sw[5], g_mt_scan_at);

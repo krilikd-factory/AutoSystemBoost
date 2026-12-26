@@ -6,11 +6,12 @@
 #                  of the first seconds after a return. The governor asks at most every 10 min.
 #   scan           the rare screen-off pass (the governor asks two minutes into a screen-off, at
 #                  most every six hours): `dumpsys activity exit-info` counted by reason class
-#                  since the last pass - low memory, system, user, crash, own exit - and the
-#                  activity launch times Android logged since the last pass (wm_activity_launch_time,
-#                  as asb_launch_probe.sh reads them), warm or cold (a process start for the app
-#                  in the 15 s before). Only counts and milliseconds are kept: no package names,
-#                  no exit descriptions, nothing about the apps leaves this script.
+#                  since the last pass - low memory, cached-process limit, freezer, other system
+#                  kills, user, crash, own exit - and the activity launch times Android logged
+#                  since the last pass (wm_activity_launch_time, as asb_launch_probe.sh reads
+#                  them), warm or cold (a process start for the app in the 15 s before). Only
+#                  counts and milliseconds are kept: no package names, no exit descriptions,
+#                  nothing about the apps leaves this script.
 #   status         the four metrics as key=value lines (the shell API for the stage-3 guards).
 #   win            Smart V8 stage 3 (T8): the visible tasks and their window mode (split screen,
 #                  freeform, picture in picture) from one bounded `dumpsys activity activities`
@@ -62,6 +63,11 @@ _gfx() {
 
 # Exit reasons since the last pass. The first pass counts the last 24 h (when the date of a day
 # ago can be written; otherwise it only takes the newest timestamp as the starting point).
+# The classes go by Android's reason and subreason NUMBERS: the text beside them has spaces
+# ("TOO MANY CACHED PROCS", "REMOVE TASK") and is worded differently from release to release.
+#   cached  - Android's own cached and empty process limits and trims (the limit T7 raises)
+#   freezer - a frozen app killed because it could not take a binder call
+#   system  - every other kill by the system or the ROM
 _exits() {
   _last="$(_get exit_last "$ST")"
   if [ -z "$_last" ]; then
@@ -69,26 +75,28 @@ _exits() {
     [ -n "$_last" ] || _last="9999"
   fi
   "$DUMPSYS" activity exit-info 2>/dev/null | awk -v cut="$_last" '
-    function cls(r, s) {
-      if (r == 3) return "lowmem"
-      if (r == 10 || r == 11 || s ~ /REMOVE_TASK|USER_/) return "user"
+    function cls(r, sr) {
+      if (r == 3 || sr == 6 || sr == 30) return "lowmem"
+      if (r == 10 || r == 11 || sr == 21 || sr == 22 || sr == 23) return "user"
       if (r >= 4 && r <= 7) return "crash"
       if (r == 1) return "self"
+      if (sr == 2 || sr == 3 || sr == 4 || sr == 5 || sr == 16 || sr == 18) return "cached"
+      if (r == 14 || sr == 19 || sr == 20 || sr == 31) return "freezer"
       return "system"
     }
-    BEGIN { mx = ""; n["lowmem"] = n["system"] = n["user"] = n["crash"] = n["self"] = 0 }
+    BEGIN { mx = ""; n["lowmem"] = n["system"] = n["user"] = n["crash"] = n["self"] = n["cached"] = n["freezer"] = 0 }
     {
       i = index($0, "timestamp=")
       if (i) { t = substr($0, i + 10, 23); if (t !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+$/) t = "" }
       if (match($0, / reason=[0-9]+/)) {
         r = substr($0, RSTART + 8, RLENGTH - 8) + 0
-        s = ""
-        if (match($0, /subreason=[0-9]+ \([A-Z_]+\)/)) s = substr($0, RSTART, RLENGTH)
-        if (t != "" && t > cut) { n[cls(r, s)]++; if (t > mx) mx = t }
+        sr = -1
+        if (match($0, / subreason=[0-9]+/)) sr = substr($0, RSTART + 11, RLENGTH - 11) + 0
+        if (t != "" && t > cut) { n[cls(r, sr)]++; if (t > mx) mx = t }
         t = ""
       }
     }
-    END { printf "%d %d %d %d %d|%s\n", n["lowmem"], n["system"], n["user"], n["crash"], n["self"], mx }'
+    END { printf "%d %d %d %d %d %d %d|%s\n", n["lowmem"], n["system"], n["user"], n["crash"], n["self"], n["cached"], n["freezer"], mx }'
 }
 
 # Activity launch times since the last pass: "epoch ms cold" lines.
@@ -130,12 +138,17 @@ _scan() {
   _e="$(_exits)"
   _c="${_e%%\|*}"; _mx="${_e#*\|}"
   set -- $_c
-  _lm=$(( $(_num "$(_get exit_lowmem "$OUT")" 0) + $(_num "$1" 0) ))
-  _sy=$(( $(_num "$(_get exit_system "$OUT")" 0) + $(_num "$2" 0) ))
-  _us=$(( $(_num "$(_get exit_user "$OUT")" 0) + $(_num "$3" 0) ))
-  _cr=$(( $(_num "$(_get exit_crash "$OUT")" 0) + $(_num "$4" 0) ))
-  _se=$(( $(_num "$(_get exit_self "$OUT")" 0) + $(_num "$5" 0) ))
-  _sc=$(( $(_num "$(_get exit_scans "$OUT")" 0) + 1 ))
+  # Totals written before the cached and freezer classes existed hold those exits, and the swipes
+  # from recents, inside "system". They cannot be split afterwards, so the counts start again.
+  _po="$OUT"; grep -q '^exit_cached=' "$OUT" 2>/dev/null || _po=/dev/null
+  _lm=$(( $(_num "$(_get exit_lowmem "$_po")" 0) + $(_num "$1" 0) ))
+  _sy=$(( $(_num "$(_get exit_system "$_po")" 0) + $(_num "$2" 0) ))
+  _us=$(( $(_num "$(_get exit_user "$_po")" 0) + $(_num "$3" 0) ))
+  _cr=$(( $(_num "$(_get exit_crash "$_po")" 0) + $(_num "$4" 0) ))
+  _se=$(( $(_num "$(_get exit_self "$_po")" 0) + $(_num "$5" 0) ))
+  _ca=$(( $(_num "$(_get exit_cached "$_po")" 0) + $(_num "${6:-}" 0) ))
+  _fz=$(( $(_num "$(_get exit_freezer "$_po")" 0) + $(_num "${7:-}" 0) ))
+  _sc=$(( $(_num "$(_get exit_scans "$_po")" 0) + 1 ))
   _old_last="$(_get exit_last "$ST")"
   [ -n "$_mx" ] || _mx="${_old_last:-}"
   _launches > "$LH.new" 2>/dev/null
@@ -157,6 +170,8 @@ _scan() {
     echo "exit_user=$_us"
     echo "exit_crash=$_cr"
     echo "exit_self=$_se"
+    echo "exit_cached=$_ca"
+    echo "exit_freezer=$_fz"
     echo "switch_n=${_an:-0}"
     echo "switch_med_ms=${_am:--1}"
     echo "switch_warm_n=${_wn:-0}"
@@ -233,7 +248,8 @@ _status() {
             ret_24h warm_24h cold_24h unknown_24h warm_pct_24h jank_samples jank_frames jank_janky jank_pct_x10 jank_win_ms; do
     echo "$_k=$(_get "mt_$_k" "$GSTATE")"
   done
-  for _k in scan_at exit_scans exit_lowmem exit_system exit_user exit_crash exit_self switch_n switch_med_ms \
+  for _k in scan_at exit_scans exit_lowmem exit_system exit_user exit_crash exit_self exit_cached exit_freezer \
+            switch_n switch_med_ms \
             switch_warm_n switch_warm_med_ms switch_cold_n switch_cold_med_ms; do
     echo "$_k=$(_get "$_k" "$OUT")"
   done

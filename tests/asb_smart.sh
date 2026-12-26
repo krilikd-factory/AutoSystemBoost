@@ -12208,17 +12208,26 @@ int main(void) {
         "switch_n=3\nswitch_med_ms=420\nswitch_warm_n=2\nswitch_warm_med_ms=300\nswitch_cold_n=1\nswitch_cold_med_ms=900\n", o + 501);
     asb_mt_tick(0, NULL, o + 520, ms += 1000);
     CHK(asb_mt_exit_lowmem() == 4 && asb_mt_switch_med_ms(0) == 420 && asb_mt_switch_med_ms(2) == 900, "scan file not read");
+    /* a file from before the cached and freezer classes: not known, never a zero */
+    CHK(g_mt_exit[6] == -1 && g_mt_exit[7] == -1, "cached/freezer exits known from a file without them");
+    put(ASB_MT_SCAN_FILE, "v=1\nscan_at=6\nexit_scans=2\nexit_lowmem=4\nexit_system=1\nexit_user=2\nexit_crash=0\nexit_self=1\n"
+        "exit_cached=7\nexit_freezer=3\nswitch_n=3\nswitch_med_ms=420\n", o + 502);
+    asb_mt_tick(0, NULL, o + 530, ms += 1000);
+    CHK(g_mt_exit[6] == 7 && g_mt_exit[7] == 3 && g_mt_exit[5] == 2 && asb_mt_switch_med_ms(2) == 900, "cached/freezer exits not read");
     /* restart */
     asb_mt_save(o + 600, 1);
     memset(&g_mt, 0, sizeof(g_mt)); g_mt_loaded = 0; asb_mt_load();
     CHK(g_mt.ret[0] == 4 && g_mt.jank_n == 1 && g_mt.scan_asked == (uint32_t)(o + 130), "store not reloaded");
-    FILE *f = fopen("/dev/null", "w"); asb_mt_state(f); fclose(f);
+    FILE *f = fopen(ASB_MT_SCAN_FILE ".state", "w"); asb_mt_state(f); fclose(f);
     return bad;
 }
 X
   "$CC" -O2 -Wall -Wextra -Werror -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
   "$T/t" || fail "runtime"
-  # the runtime script: a fake dumpsys / logcat
+  grep -qx 'mt_exit_cached=7' "$T/scan.txt.state" && grep -qx 'mt_exit_freezer=3' "$T/scan.txt.state" || fail "the state has no cached/freezer exits"
+  # the runtime script: a fake dumpsys / logcat. The exit records are spelled the way Android
+  # prints them: one line each, reason and subreason texts with spaces. The last one is split
+  # in two lines, which the reader has to pair by the timestamp before it.
   S="$ROOT/runtime/asb_multitask.sh"
   [ -f "$S" ] || fail "runtime/asb_multitask.sh missing"
   mkdir -p "$T/bin" "$T/d"
@@ -12229,23 +12238,30 @@ ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
   package: com.a
     Historical Process Exit for uid=10100
         ApplicationExitInfo #0:
-          timestamp=2027-01-15 07:30:00.000 pid=1 realUid=10100 packageUid=10100 definingUid=10100 user=0
-          process=com.a reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          timestamp=2027-01-15 07:30:00.000 pid=1 realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
         ApplicationExitInfo #1:
-          timestamp=2027-01-15 06:00:00.000 pid=2 realUid=10100 packageUid=10100 definingUid=10100 user=0
-          process=com.a reason=10 (USER_REQUESTED) subreason=0 (UNKNOWN) status=0
+          timestamp=2027-01-15 06:00:00.000 pid=2 realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
         ApplicationExitInfo #2:
-          timestamp=2027-01-14 23:00:00.000 pid=3 realUid=10100 packageUid=10100 definingUid=10100 user=0
-          process=com.a reason=13 (OTHER) subreason=22 (REMOVE_TASK) status=0
+          timestamp=2027-01-14 23:00:00.000 pid=3 realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=13 (OTHER KILLS BY SYSTEM) subreason=22 (REMOVE TASK) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
         ApplicationExitInfo #3:
-          timestamp=2027-01-14 22:00:00.000 pid=4 realUid=10100 packageUid=10100 definingUid=10100 user=0
-          process=com.a reason=4 (SIGNALED) subreason=0 (UNKNOWN) status=9
+          timestamp=2027-01-14 22:00:00.000 pid=4 realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=4 (APP CRASH(EXCEPTION)) subreason=0 (UNKNOWN) status=1 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
         ApplicationExitInfo #4:
-          timestamp=2027-01-14 21:00:00.000 pid=5 realUid=10100 packageUid=10100 definingUid=10100 user=0
-          process=com.a reason=12 (DEPENDENCY_DIED) subreason=0 (UNKNOWN) status=0
+          timestamp=2027-01-14 21:00:00.000 pid=5 realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=12 (DEPENDENCY DIED) subreason=0 (UNKNOWN) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
         ApplicationExitInfo #5:
-          timestamp=2027-01-10 21:00:00.000 pid=6 realUid=10100 packageUid=10100 definingUid=10100 user=0
-          process=com.a reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+          timestamp=2027-01-10 21:00:00.000 pid=6 realUid=10100 packageUid=10100 definingUid=10100 user=0 process=com.a reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
+  package: com.b
+    Historical Process Exit for uid=10101
+        ApplicationExitInfo #0:
+          timestamp=2027-01-14 20:00:00.000 pid=7 realUid=10101 packageUid=10101 definingUid=10101 user=0 process=com.b reason=13 (OTHER KILLS BY SYSTEM) subreason=2 (TOO MANY CACHED PROCS) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
+        ApplicationExitInfo #1:
+          timestamp=2027-01-14 19:00:00.000 pid=8 realUid=10101 packageUid=10101 definingUid=10101 user=0 process=com.b reason=14 (FREEZER) subreason=20 (FREEZER BINDER TRANSACTION) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
+        ApplicationExitInfo #2:
+          timestamp=2027-01-14 18:00:00.000 pid=9 realUid=10101 packageUid=10101 definingUid=10101 user=0 process=com.b reason=13 (OTHER KILLS BY SYSTEM) subreason=6 (MEMORY PRESSURE) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
+        ApplicationExitInfo #3:
+          timestamp=2027-01-14 17:00:00.000 pid=10 realUid=10101 packageUid=10101 definingUid=10101 user=0 process=com.b reason=1 (EXIT_SELF) subreason=0 (UNKNOWN) status=0 importance=400 pss=0.00KB rss=0.00KB description=null state=empty trace=null
+        ApplicationExitInfo #4:
+          timestamp=2027-01-14 16:00:00.000 pid=11 realUid=10101 packageUid=10101 definingUid=10101 user=0
+          process=com.b:push reason=13 (OTHER KILLS BY SYSTEM) subreason=3 (TOO MANY EMPTY PROCS) status=0
 E
 X
   cat > "$T/bin/logcat" <<'X'
@@ -12260,22 +12276,33 @@ X
   chmod +x "$T/bin/dumpsys" "$T/bin/logcat"
   run() { TZ=UTC ASB_MT_DIR="$T/d" ASB_MT_LOCK="$T/d/lock" ASB_DUMPSYS="$T/bin/dumpsys" ASB_LOGCAT="$T/bin/logcat" ASB_MT_NOW=1800000000 ASB_MT_GOV_STATE="$T/state" sh "$S" "$@"; }
   out="$(run scan)"
-  echo "$out" | grep -q '^result=ok exits_lowmem=1 launches=3$' || fail "scan: $out"
+  echo "$out" | grep -q '^result=ok exits_lowmem=2 launches=3$' || fail "scan: $out"
   g() { sed -n "s/^$1=//p" "$T/d/multitask_scan.txt"; }
-  [ "$(g exit_lowmem) $(g exit_user) $(g exit_crash) $(g exit_system) $(g exit_self)" = "1 2 1 1 0" ] || fail "exit classes: $(cat "$T/d/multitask_scan.txt")"
+  # by number: a swipe from recents (13/22) and a force stop (10/21) are the user's, memory
+  # pressure (13/6) is low memory, too many cached or empty (13/2, 13/3) and the freezer (14)
+  # have classes of their own, and only the dependency death is left in "system"
+  [ "$(g exit_lowmem) $(g exit_user) $(g exit_crash) $(g exit_system) $(g exit_self) $(g exit_cached) $(g exit_freezer)" = "2 2 1 1 1 2 1" ] || fail "exit classes: $(cat "$T/d/multitask_scan.txt")"
+  # every record inside the window lands in exactly one class
+  [ $(( $(g exit_lowmem) + $(g exit_user) + $(g exit_crash) + $(g exit_system) + $(g exit_self) + $(g exit_cached) + $(g exit_freezer) )) -eq 10 ] || fail "the classes do not add up to the 10 records of the last day"
   [ "$(g switch_n) $(g switch_med_ms) $(g switch_warm_n) $(g switch_warm_med_ms) $(g switch_cold_n) $(g switch_cold_med_ms)" = "3 300 2 250 1 900" ] || fail "switch times: $(cat "$T/d/multitask_scan.txt")"
   grep -q 'com\.' "$T/d/multitask_scan.txt" "$T/d/multitask_launch" "$T/d/multitask_scan.state" && fail "an app name left the script"
   # a second pass counts nothing twice
   out="$(run scan)"
-  [ "$(g exit_lowmem) $(g exit_user) $(g exit_scans) $(g switch_n)" = "1 2 2 3" ] || fail "second pass counted again: $(cat "$T/d/multitask_scan.txt")"
+  [ "$(g exit_lowmem) $(g exit_user) $(g exit_cached) $(g exit_freezer) $(g exit_scans) $(g switch_n)" = "2 2 2 1 2 3" ] || fail "second pass counted again: $(cat "$T/d/multitask_scan.txt")"
   printf 'mt_ret_30m=4\nmt_warm_pct_30m=75\n' > "$T/state"
   out="$(run status)"
-  echo "$out" | grep -qx 'ret_30m=4' && echo "$out" | grep -qx 'exit_lowmem=1' && echo "$out" | grep -qx 'switch_cold_med_ms=900' || fail "status: $out"
+  echo "$out" | grep -qx 'ret_30m=4' && echo "$out" | grep -qx 'exit_lowmem=2' && echo "$out" | grep -qx 'exit_cached=2' && echo "$out" | grep -qx 'exit_freezer=1' && echo "$out" | grep -qx 'switch_cold_med_ms=900' || fail "status: $out"
+  # totals from before the cached and freezer classes cannot be split: the counts start again
+  printf 'v=1\nscan_at=5\nexit_scans=40\nexit_lowmem=3\nexit_system=5000\nexit_user=70\nexit_crash=9\nexit_self=80\n' > "$T/d/multitask_scan.txt"
+  rm -f "$T/d/multitask_scan.state"
+  run scan >/dev/null
+  [ "$(g exit_scans) $(g exit_system) $(g exit_user) $(g exit_cached)" = "1 1 2 2" ] || fail "old totals were kept under the new classes: $(cat "$T/d/multitask_scan.txt")"
   run bogus 2>/dev/null && fail "an unknown command was accepted"
   grep -q 'asb_mt_state(f);' "$ROOT/src/asb_governor.c" || fail "not in the state file"
   grep -q 'runtime/asb_multitask.sh' "$ROOT/src/asb_governor.c" || fail "the governor does not ask the script"
   grep -q '5a2b. MULTITASKING' "$ROOT/tools/asb_diag.sh" || fail "asbdiag has no Multitasking section"
-  echo "PASS smart v8 multitask: warm/cold/unknown returns per 30 min/4 h/24 h, process age from /proc, post-switch frames in two reads, screen-off pass once per 6 h, exit classes and launch medians from fake dumpsys/logcat, no app names kept, status API"
+  grep -q 'too many cached ${_mtxc}, freezer' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show the cached/freezer exits"
+  echo "PASS smart v8 multitask: warm/cold/unknown returns per 30 min/4 h/24 h, process age from /proc, post-switch frames in two reads, screen-off pass once per 6 h, exit classes by reason/subreason number (Android's own spelling) and launch medians from fake dumpsys/logcat, no app names kept, status API"
 )
 
 t_smart_v8_frameboost_runtime() (

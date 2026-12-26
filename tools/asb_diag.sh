@@ -4770,7 +4770,10 @@ if [ -n "$(_rget mt_ret_30m /dev/.asb/state 2>/dev/null)" ]; then
   NOTE "a return is warm when the app's process is older than the switch (it stayed in memory), cold when it started in the last 45 s"
   _mtx="$(_rget mt_exit_scans /dev/.asb/state)"
   if [ "${_mtx:-0}" -gt 0 ] 2>/dev/null; then
-    P "  why apps ended       : low memory $(_rget mt_exit_lowmem /dev/.asb/state), system $(_rget mt_exit_system /dev/.asb/state), user $(_rget mt_exit_user /dev/.asb/state), crash/ANR $(_rget mt_exit_crash /dev/.asb/state), own exit $(_rget mt_exit_self /dev/.asb/state) · ${_mtx} screen-off pass(es)"
+    # The cached and freezer classes are -1 until the first pass that counts them.
+    _mtxc="$(_rget mt_exit_cached /dev/.asb/state)"; _mtxf="$(_rget mt_exit_freezer /dev/.asb/state)"
+    P "  why apps ended       : low memory $(_rget mt_exit_lowmem /dev/.asb/state)$([ "${_mtxc:--1}" -ge 0 ] 2>/dev/null && echo ", too many cached ${_mtxc}, freezer ${_mtxf:-0}"), system $(_rget mt_exit_system /dev/.asb/state), user $(_rget mt_exit_user /dev/.asb/state), crash/ANR $(_rget mt_exit_crash /dev/.asb/state), own exit $(_rget mt_exit_self /dev/.asb/state) · ${_mtx} screen-off pass(es)"
+    [ "${_mtxc:--1}" -ge 0 ] 2>/dev/null && NOTE "too many cached = Android's own cached and empty process limits and trims (the limit T7 raises); freezer = a frozen app that could not take a binder call; system = every other kill by the system or the ROM; user = a swipe from recents or a force stop"
   else
     P "  why apps ended       : no screen-off pass yet (Android's exit info is read two minutes into a screen-off, at most every 6 h)"
   fi
