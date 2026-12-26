@@ -358,7 +358,7 @@ lk_stabilize_charging_phase() {
 }
 
 lk_sample_gpu_busy() {
-  LK_GPU_NOW=$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')
+  lk_rd "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}"; lk_digits "$LK_RV"; LK_GPU_NOW="$LK_RV"
   [ -z "$LK_GPU_NOW" ] && LK_GPU_NOW=0
   # Sample the GPU CEILING too, not only its load.
   #
@@ -437,36 +437,30 @@ lk_detect_phase() {
   # disappears into it entirely - the phase would read "GPU ceiling normal" because it
   # was normal for 99% of the phase. The complaint is specifically about the first few
   # seconds, so those need their own rows.
-  #
-  # Written only on the transition and for a short window after, so a phone that never
-  # shows the problem pays almost nothing for the instrumentation.
   if [ "${LK_SCR_PREV:-x}" != "$_scr" ]; then
     LK_SCR_PREV="$_scr"
     case "$_scr" in
       Awake|true)
-        # Sample the first seconds at 1 Hz here, not on the next ordinary tick.
-  #
-  # RESULT SO FAR: across 18 wakes in a 3-hour capture the GPU ceiling was unchanged in
-  # 13 and only loosened in 3, and the FSM was already in MODERATE at t=0 for 11 of them.
-  # The reported "refresh rate drops for a few seconds after wake" is therefore NOT the
-  # governor holding a DEEP_IDLE ceiling - it wakes into an unclamped state. The trace
-  # stays because it is the only thing that can rule the module out, and it now has.
-        #
-        # The main loop runs about every 47 s, so the 20-second window below caught
-        # exactly one sample - and one sample cannot show a ceiling that lifts a few
-        # seconds after wake, which is the whole question being asked. Twenty reads of
-        # two sysfs files cost nothing and only happen on a screen-on transition.
         LK_WAKE_AT="$(date +%s 2>/dev/null)"
-        _wt=0
-        while [ "$_wt" -lt 20 ]; do
-          printf '%s\t%s\t%s\t%s\n' "$_wt" \
-            "$(cat /sys/class/kgsl/kgsl-3d0/max_pwrlevel 2>/dev/null | tr -dc '0-9')" \
-            "$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')" \
-            "$(sed -n 's/^state=//p' /dev/.asb/state 2>/dev/null | head -1)" \
-            >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
-          _wt=$(( _wt + 1 ))
-          sleep 1
-        done
+        # The first 20 seconds at 1 Hz, on request only (ASB_LK_WAKE_GPU_TRACE=1). It answered
+        # its question: the governor wakes into an unclamped state, so a refresh rate that drops
+        # for a few seconds after an unlock is not the module's ceiling. As a part of every
+        # unlock it held the whole tick back by 20 seconds, the rows after the wake with it.
+        # In the background for the same reason; an ordinary tick is too slow to show a ceiling
+        # that lifts within seconds.
+        if [ "${ASB_LK_WAKE_GPU_TRACE:-0}" = 1 ]; then
+          (
+            _wt=0
+            while [ "$_wt" -lt 20 ]; do
+              lk_rd /sys/class/kgsl/kgsl-3d0/max_pwrlevel; lk_digits "$LK_RV"; _wgc="$LK_RV"
+              lk_rd "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}"; lk_digits "$LK_RV"; _wgb="$LK_RV"
+              lk_state_fields state
+              echo "$_wt	$_wgc	$_wgb	$LKV_state" >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
+              _wt=$(( _wt + 1 ))
+              sleep 1
+            done
+          ) &
+        fi
         ;;
     esac
   fi

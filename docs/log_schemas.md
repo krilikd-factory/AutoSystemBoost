@@ -444,6 +444,12 @@ read once per tick. `_wakelock_report.txt` and the full-day report print it as a
 "recorder overhead" line, with the kernel's `asb_logkit_*` total where `/sys/class/wakeup` is
 readable; the holder rankings still leave the recorder's own lock out.
 
+`wake_gpu_trace.tsv` (full-day recorder) is opt-in: with `ASB_LK_WAKE_GPU_TRACE=1` in the
+recorder's environment every screen-on writes 20 rows, one a second, from the background -
+seconds since the wake, `max_pwrlevel`, GPU busy %, governor state (tab-separated, no header).
+Without it the file holds at most one five-column row per wake (the last column is
+`thermal_cooldown`), when an ordinary tick happens to fall inside those 20 seconds.
+
 `sampled_current_distribution.txt` maps each positive raw `battery_trace.txt` discharge-current sample to a concrete ledger interval, then groups the mapped samples by phase. It reports the number of samples, the mean sampled mA, and the **median sampled mA**. The median is intentionally resistant to brief outliers; neither figure is a physical whole-phase current average because suspend and gaps between recorder wake-ups are under-sampled. Charging/zero/invalid samples are excluded, and `current_now` values at or above 100000 are normalized from µA to mA for this derived report.
 
 `jank_trace.tsv` (fix121) - UI smoothness, one row per interval between two consecutive

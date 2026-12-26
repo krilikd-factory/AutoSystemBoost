@@ -11305,6 +11305,45 @@ done
 echo "PASS logkit tick dumps: power, audio, codec and stack values equal the plain readers', one program per dump"
 )
 
+t_logkit_wake_gpu_trace_runtime() (
+# A screen-on does not hold the tick back: the 20-second trace of the GPU ceiling is opt-in, and
+# with it on the rows come from the background while phase detection returns at once.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; F="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL logkit wake trace: $*" >&2; exit 1; }
+mkdir -p "$T/kgsl"; echo 3 > "$T/kgsl/max_pwrlevel"; echo '27 %' > "$T/kgsl/gpu_busy_percentage"; printf 'state=MODERATE\nstate=x\n' > "$T/state"
+{ sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d'; sed -n '/^lk_state_fields() {/,/^}/p' "$C"
+  sed -n '/^lk_detect_phase() {/,/^}/p' "$F" | sed "s#/sys/class/kgsl/kgsl-3d0#$T/kgsl#g"; } > "$T/fn.sh"
+cat > "$T/run.sh" <<'X'
+set -u
+. "$T/fn.sh"; LK_OUT_DIR="$T/$OUT"; mkdir -p "$LK_OUT_DIR"; ASB_LK_STATE_FILE="$T/state"
+sleep() { echo x >> "$T/sleeps"; command sleep 0.02; }
+lk_power_state() { echo discharging; }; lk_audio_phase_name() { echo audio; }; lk_game_hint_confirmed() { return 1; }
+LK_TICK_POWER_OK=1; LK_LAST_SCREEN=Asleep; LK_SCR_PREV=Asleep; LK_SCREEN_OFF_SINCE=100; LK_SCREENOFF_LONGEST_S=0; LK_WOKE_AT=0
+LK_GPU_NOW=0; LK_GPU_HI=50; LK_GPU_LO=20; LK_GPU_HI_STREAK=0; LK_GPU_LO_STREAK=0; LK_IN_GAMING=0; LK_GPU_ENTER=3; LK_GPU_EXIT=3; LK_AUDIO_PLAY=0
+LK_TICK_WAKEFULNESS=Awake; lk_detect_phase 1000; echo "$LK_PHASE_OUT"
+[ -s "$T/sleeps" ] && n="$(wc -l < "$T/sleeps")" || n=0
+[ "$n" -lt 20 ] && echo returned || echo blocked
+lk_detect_phase 1001; wait
+X
+for sh in sh mksh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  : > "$T/sleeps"; rm -rf "$T/off" "$T/on"
+  out="$(T="$T" OUT=off "$sh" "$T/run.sh" 2>&1)" || fail "$sh: $out"
+  [ "$out" = 'post_wake
+returned' ] || fail "$sh: phase after a wake: $out"
+  [ ! -s "$T/sleeps" ] && [ ! -e "$T/off/wake_gpu_trace.tsv" ] || fail "$sh: a wake without the option slept $(wc -l < "$T/sleeps") times"
+  out="$(T="$T" OUT=on ASB_LK_WAKE_GPU_TRACE=1 "$sh" "$T/run.sh" 2>&1)" || fail "$sh: $out"
+  [ "$out" = 'post_wake
+returned' ] || fail "$sh: the trace holds the tick back: $out"
+  awk -F'\t' '$1 != NR - 1 || $2 != 3 || $3 != 27 || $4 != "MODERATE" || NF != 4 { bad = 1 } END { exit bad || NR != 20 }' "$T/on/wake_gpu_trace.tsv" || fail "$sh: rows: $(cat "$T/on/wake_gpu_trace.tsv")"
+done
+grep -q '^`wake_gpu_trace.tsv`' "$ROOT/docs/log_schemas.md" || fail "the option is not documented"
+echo "PASS logkit wake trace: no wait at a screen-on, 20 rows from the background on request"
+)
+
 t_mglru_ttl_update_migration_dev55() (
 # dev55: Hold and Aggressive came from the retired mglru_hold writer. An update carries that
 # intent into kernel_mglru_min_ttl (1000 / 2000 ms) once and sets the legacy key to stock;
