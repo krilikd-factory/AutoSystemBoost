@@ -2673,8 +2673,16 @@ lk_emit_full_day_report() {
       _ulc="$(lk_state_kv unlock_lifts | tr -dc '0-9')"
       if [ -n "$_ulc" ]; then
         _ulk="$(lk_state_kv unlock_lift_skips | tr -dc '0-9')"
-        printf "  unlock lift              : %s lift(s), %s wake(s) not lifted (last: %s) - since the governor started\n" \
-          "$_ulc" "${_ulk:-0}" "$(lk_state_kv unlock_lift_skip_why)"
+        # The total holds every refused lift (touches, app switches, cold starts and lock
+        # presses with the wakes); the wakes are a count of their own where the governor has it.
+        _ulwk="$(lk_state_kv unlock_wake_skips | tr -dc '0-9')"
+        if [ -n "$_ulwk" ]; then
+          printf "  unlock lift              : %s lift(s), %s lift(s) refused, of them %s wake(s) (last: %s) - since the governor started\n" \
+            "$_ulc" "${_ulk:-0}" "$_ulwk" "$(lk_state_kv unlock_lift_skip_why)"
+        else
+          printf "  unlock lift              : %s lift(s), %s lift(s) refused, wakes and the other kinds together (last: %s) - since the governor started\n" \
+            "$_ulc" "${_ulk:-0}" "$(lk_state_kv unlock_lift_skip_why)"
+        fi
       fi
       _nat="$(lk_state_kv smart_night_awake_ticks | tr -dc '0-9')"
       [ -n "$_nat" ] && printf "  night slot, screen on    : evening lean taken in %s Smart tick(s) since the governor started\n" "$_nat"

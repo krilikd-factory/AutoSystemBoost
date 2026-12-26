@@ -182,6 +182,29 @@ lift_share_text() {
   if [ -n "$_lst_n" ] && [ "$_lst_n" != "$1" ]; then echo "ceilings to ${_lst_n}% of hardware max now (unlock_lift_pct ${1}%)"
   else echo "ceilings to ${1}% of hardware max"; fi
 }
+# The lifts the governor refused, the wakes apart from the rest. The governor's total holds every
+# refused lift - routine touches, app switches, cold starts and lock presses with the wakes -
+# and the report called the sum "wakes not lifted": more of them than the screen came on.
+# $1 = wake|other, $2 = unlock_lift_skips, $3 = unlock_wake_skips (empty: a governor that does
+# not count them apart), $4 = unlock_lift_skip_arm, $5 = the reason of the last one, as text.
+lift_refused_text() {
+  case "$2" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$2" -gt 0 ] || return 0
+  case "$3" in
+    ''|*[!0-9]*)
+      [ "$1" = wake ] && echo "lifts refused: $2 - wakes, touches, app switches, cold starts and lock presses together (last: $5)"
+      return 0 ;;
+  esac
+  _lrt_o=$(( $2 - $3 )); [ "$_lrt_o" -ge 0 ] || _lrt_o=0
+  case "$4" in ''|-|screen_on|glance) _lrt_k="" ;; *) _lrt_k="$(printf '%s' "$4" | tr '_' ' ')" ;; esac
+  if [ "$1" = wake ]; then
+    if [ -z "$_lrt_k" ] && [ "$3" -gt 0 ]; then echo "wakes not lifted: $3 (last: $5)"
+    else echo "wakes not lifted: $3"; fi
+  elif [ "$_lrt_o" -gt 0 ]; then
+    if [ -n "$_lrt_k" ]; then echo "other lifts refused: ${_lrt_o} (touch / app switch / cold start / lock key; last: ${_lrt_k}, $5)"
+    else echo "other lifts refused: ${_lrt_o} (touch / app switch / cold start / lock key)"; fi
+  fi
+}
 # Smart authority rows from the desk's "class|name|set|now|days|need|n" lines (stdin). The day
 # counter runs on after the report period ("report day 18 of 14"): the text stops at the need.
 smart_auth_rows() {
@@ -1803,12 +1826,16 @@ if [ -r "$_state" ]; then
   if [ -n "$_ull" ]; then
     _uls="$(_rget unlock_lift_skips /dev/.asb/state 2>/dev/null)"
     _ulw="$(_rget unlock_lift_skip_why /dev/.asb/state 2>/dev/null)"
+    _ulka="$(_rget unlock_lift_skip_arm /dev/.asb/state 2>/dev/null)"
     _ulsec="$(cfg unlock_lift_s)"
     case "$_ulw" in
       off) _ulwt="unlock_lift_s=0" ;;
       profile) _ulwt="not Smart - the shell owns the ceilings in this profile" ;;
       thermal) _ulwt="thermal cap in force, or the die at the sustained-heat mark" ;;
-      warm) _ulwt="die at or above bat_comfort_temp both before the wake and at it" ;;
+      warm) case "$_ulka" in
+              ''|-|screen_on|glance) _ulwt="die at or above bat_comfort_temp both before the wake and at it" ;;
+              *) _ulwt="die at or above bat_comfort_temp" ;;
+            esac ;;
       *) _ulwt="${_ulw:--}" ;;
     esac
     if [ "${_ulsec:-3}" = 0 ]; then
@@ -1823,7 +1850,11 @@ if [ -r "$_state" ]; then
       _uhd="$(_rget unlock_hot_die /dev/.asb/state 2>/dev/null)"
       [ "${_uhd:-0}" -gt 0 ] 2>/dev/null && NOTE "  die at the sustained-heat mark: ${_uhd} screen-on pass(es) of the loop in which a lift would be refused, however cool the skin (passes, not lifts refused)"
       [ "$(_rget unlock_smart_lean /dev/.asb/state 2>/dev/null)" = 1 ] && NOTE "  battery goal (smart_goal $(cfg smart_goal) >= 67): Battery's lift rules on Smart - a lift reaches $(_ulpn="$(lift_share_now "" "$(_rget lift_pct_now /dev/.asb/state 2>/dev/null)")" && echo "${_ulpn}% of hardware max now" || echo 'four fifths of the share'), routine touches every 30 s, no finger hold ($(_rget unlock_lean_holds /dev/.asb/state 2>/dev/null || echo 0) hold(s) not given), the warm die vetoes again; wakes, first touches, app switches and cold starts still lift"
-      [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
+      _uws="$(_rget unlock_wake_skips /dev/.asb/state 2>/dev/null)"
+      for _ulrk in wake other; do
+        _ulr="$(lift_refused_text "$_ulrk" "$_uls" "$_uws" "$_ulka" "$_ulwt")"
+        [ -n "$_ulr" ] && NOTE "  $_ulr"
+      done
       # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right
       # often enough, then a predicted glance gets a lower, 2 s lift (a touch re-arms the full one).
       _glm="$(_rget glance_mode /dev/.asb/state 2>/dev/null)"

@@ -5568,6 +5568,34 @@ grep -q 'unlock_cool_body' "$ROOT/tools/asb_diag.sh" || fail "test44: asbdiag sa
 grep -q 'g_unlock_touch_defers++;' "$G" || fail "deferred routine touches are not observable"
 grep -q 'A heartbeat refresh inside the unlock window keeps the lift' "$G" || fail "heartbeat refresh drops the lift"
 grep -q 'unlock_lift=%d\\nunlock_lifts=%lu\\nunlock_lift_skips=%lu\\nunlock_lift_skip_why=%s' "$G" || fail "state file"
+# The total of refused lifts holds touches, app switches, cold starts and lock presses too: the
+# wakes are counted apart, and the reports no longer print the sum as "wakes not lifted".
+grep -q 'unlock_wake_skips=%lu\\nunlock_lift_skip_arm=%s' "$G" || fail "the state file does not tell refused wakes from the other refused lifts"
+grep -qF 'lift_refused_text "$_ulrk" "$_uls" "$_uws" "$_ulka" "$_ulwt"' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not print the refused wakes apart"
+grep -qF 'wakes not lifted: ${_uls}' "$ROOT/tools/asb_diag.sh" && fail "asbdiag still prints every refused lift as a wake"
+grep -qF 'lift(s) refused, of them %s wake(s)' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "the day report does not print the refused wakes apart"
+grep -qF '%s wake(s) not lifted' "$ROOT/tools/logkit/asb_log_full_day.sh" && fail "the day report still prints every refused lift as a wake"
+(
+  D="$ROOT/tools/asb_diag.sh"; F="$(mktemp)"; trap 'rm -f "$F"' EXIT
+  sed -n '/^lift_refused_text() {/,/^}/p' "$D" > "$F"
+  grep -q '^lift_refused_text() {' "$F" || fail "lift_refused_text missing in asbdiag"
+  n=0
+  for SHL in bash mksh dash "busybox sh"; do
+    command -v ${SHL%% *} >/dev/null 2>&1 || continue
+    n=$((n + 1))
+    r() { $SHL -c '. "$0"; eval "$1"' "$F" "$1" 2>&1; }
+    both() { printf '%s|%s' "$(r "lift_refused_text wake $1")" "$(r "lift_refused_text other $1")"; }
+    [ "$(both '30 10 touch "die warm"')" = 'wakes not lifted: 10|other lifts refused: 20 (touch / app switch / cold start / lock key; last: touch, die warm)' ] || fail "$SHL: a refused touch: $(both '30 10 touch "die warm"')"
+    [ "$(both '30 10 app_switch "thermal cap"')" = 'wakes not lifted: 10|other lifts refused: 20 (touch / app switch / cold start / lock key; last: app switch, thermal cap)' ] || fail "$SHL: a refused app switch: $(both '30 10 app_switch "thermal cap"')"
+    [ "$(both '30 10 screen_on "die warm"')" = 'wakes not lifted: 10 (last: die warm)|other lifts refused: 20 (touch / app switch / cold start / lock key)' ] || fail "$SHL: a refused wake: $(both '30 10 screen_on "die warm"')"
+    [ "$(both '10 10 glance "die warm"')" = 'wakes not lifted: 10 (last: die warm)|' ] || fail "$SHL: wakes only: $(both '10 10 glance "die warm"')"
+    [ "$(both '20 0 lock_key "die warm"')" = 'wakes not lifted: 0|other lifts refused: 20 (touch / app switch / cold start / lock key; last: lock key, die warm)' ] || fail "$SHL: no wake refused: $(both '20 0 lock_key "die warm"')"
+    # A governor that does not count them apart: the sum, said to be one.
+    [ "$(both '30 "" "" "die warm"')" = 'lifts refused: 30 - wakes, touches, app switches, cold starts and lock presses together (last: die warm)|' ] || fail "$SHL: no wake count in the state: $(both '30 "" "" "die warm"')"
+    [ "$(both '0 0 - -')" = '|' ] && [ "$(both '"" "" "" -')" = '|' ] && [ "$(both 'abc 1 touch x')" = '|' ] || fail "$SHL: nothing refused printed a line"
+  done
+  [ "$n" -ge 2 ] || fail "fewer than two shells ran the asbdiag lift helper"
+) || exit 1
 grep -q '^unlock_lift_s=3$' "$ROOT/config/governor.conf" || fail "not shipped at 3 s"
 grep -q '^unlock_lift_pct=80$' "$ROOT/config/governor.conf" || fail "not shipped at 80%"
 grep -q '^unlock_lift_s|internal|' "$ROOT/config/key_ownership.tsv" || fail "unlock_lift_s not registered"
@@ -6033,6 +6061,32 @@ int main(void) {
         CHK(asb_unlock_lift_share(PROFILE_SMART) == 65, "L12: a moderate goal bent the lab's wake-lift test");
         g_lab_lift_pct = 0; g_asb_cfg.smart_goal = 0;
         up(0, 0, 1010000);
+    }
+    {
+        /* A refused lift is counted by what asked for it. The wake's warm mark sits 6 C above
+         * the comfort mark and a routine touch is judged at the mark itself, so on a warm die
+         * the touches and app switches are refused far more often than the wakes: the sum is
+         * not a number of wakes. */
+        P = PROFILE_SMART; TC = 0; DIE = 60;
+        unsigned long s0 = g_unlock_skips, w0 = g_unlock_wake_skips, l0 = g_unlock_lifts;
+        up(0, 0, 2000000);
+        CHK(up(1, 0, 2001000) == 0 && g_unlock_wake_skips == w0 + 1 && g_unlock_skips == s0 + 1 &&
+            !strcmp(g_unlock_skip_arm, "screen_on") && !strcmp(g_unlock_skip_why, "warm"), "a refused wake is not counted as a wake");
+        CHK(up(1, 1, 2040000) == 0 && g_unlock_wake_skips == w0 + 1 && g_unlock_skips == s0 + 2 &&
+            !strcmp(g_unlock_skip_arm, "touch"), "a refused routine touch was counted as a wake");
+        CHK(upl(1, 0, 1, 2050000) == 0 && g_unlock_wake_skips == w0 + 1 && g_unlock_skips == s0 + 3 &&
+            !strcmp(g_unlock_skip_arm, "app_switch"), "a refused app switch was counted as a wake");
+        CHK(uplk(1, 1, 2060000) == 0 && g_unlock_wake_skips == w0 + 1 && g_unlock_skips == s0 + 4 &&
+            !strcmp(g_unlock_skip_arm, "lock_key"), "a refused lock press was counted as a wake");
+        /* 50 C: warm for a touch, not for a wake. The wake lifts and neither counter moves;
+         * the touch after it is refused and only the total grows. */
+        DIE = 50; up(0, 0, 2070000);
+        CHK(up(1, 0, 2071000) == 1 && g_unlock_lifts == l0 + 1 && g_unlock_wake_skips == w0 + 1 && g_unlock_skips == s0 + 4,
+            "a wake under its own warm mark was refused or counted");
+        CHK(up(1, 1, 2110000) == 0 && g_unlock_wake_skips == w0 + 1 && g_unlock_skips == s0 + 5 &&
+            !strcmp(g_unlock_skip_arm, "touch"), "a touch at the comfort mark was not counted as a refused touch");
+        CHK(g_unlock_lifts == l0 + 1, "a refused lift was counted as started");
+        DIE = 36; up(0, 0, 2120000);
     }
     return bad;
 }

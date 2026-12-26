@@ -3934,7 +3934,10 @@ static int    g_unlock_applied     = 0;   /* the last caps written carried the l
 static int    g_unlock_edge        = 0;   /* the lift started or ended: this pass must apply */
 static unsigned long g_unlock_lifts = 0;  /* lifts started: screen-on edges and touch re-arms */
 static unsigned long g_unlock_skips = 0;  /* edges that did not lift */
+static unsigned long g_unlock_wake_skips = 0; /* of them the screen coming on; the rest are touches,
+                                           * app switches, cold starts and lock presses */
 static char   g_unlock_skip_why[16] = "-";/* why the last one did not: off/profile/thermal/warm */
+static char   g_unlock_skip_arm[16] = "-";/* what asked for it: g_unlock_arm_why, spaces as '_' */
 static long   g_launch_arm_ms      = 0;   /* boottime ms of the last app-switch/lock arm */
 static long   g_touch_arm_ms       = 0;   /* last routine-touch arm; independent of app launches */
 static unsigned long g_unlock_touch_lifts = 0;
@@ -4068,7 +4071,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
                                   int lock_kick, int launch_kick,
                                   long now_ms, int profile_idx, int thermal_cap, int die_c) {
     int prev = g_unlock_prev_screen;
-    int arm = 0, cold = 0, touch_arm = 0;
+    int arm = 0, cold = 0, touch_arm = 0, wake = 0;
     /* fix272: a cold start is heard once, whatever this pass decides. */
     int cold_kick = g_unlock_cold_kick;
     long cold_ms = asb_cold_lift_ms(cold_kick, g_asb_cfg.unlock_lift_s);
@@ -4089,6 +4092,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
         g_unlock_on_ms = now_ms;
         g_unlock_touch_used = 0;
         arm = 1;
+        wake = 1;
         g_unlock_arm_why = "screen on";
         /* Smart V8 (R11): Battery and Balanced take the trusted glance recipe too, once the
          * transfer left its report period; until then the wakes it would change are counted. */
@@ -4167,8 +4171,18 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
         else if (die_c > 0 && g_asb_cfg.bat_comfort_temp > 0 &&
                  die_c >= g_asb_cfg.bat_comfort_temp + (touch_arm ? 0 : ASB_UNLOCK_WAKE_WARM_EXTRA_C)) why = "warm";
         if (why) {
+            /* Every kind of arm ends here, and a routine touch is judged at the plain comfort
+             * mark: on a warm day most refusals are touches and app switches. Counted as one
+             * figure they were reported as wakes, more of them than the screen came on. */
+            size_t n = 0;
             g_unlock_skips++;
+            if (wake) g_unlock_wake_skips++;
             snprintf(g_unlock_skip_why, sizeof(g_unlock_skip_why), "%s", why);
+            for (; g_unlock_arm_why[n] && n + 1 < sizeof(g_unlock_skip_arm); n++) {
+                g_unlock_skip_arm[n] = g_unlock_arm_why[n];
+                if (g_unlock_skip_arm[n] == ' ') g_unlock_skip_arm[n] = '_';
+            }
+            g_unlock_skip_arm[n] = 0;
         } else {
             long until = now_ms + (cold ? cold_ms : (long)g_asb_cfg.unlock_lift_s * 1000L);
             if (g_gl_cheap_now && !cold && until > now_ms + ASB_GL_CHEAP_MS) until = now_ms + ASB_GL_CHEAP_MS;
@@ -5549,9 +5563,11 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     fprintf(f, "main_parity_near=%d\nmain_parity_over_khz=%d\n", g_parity_near, g_parity_over_khz);
     fprintf(f, "main_parity_cooling=%d\nmain_parity_cool_lifts=%lu\n", g_parity_cooling, g_parity_cool_lifts);
     /* Unlock lift (fix150): in force on the last write, lifts started (wakes and first
-     * touches), wakes that did not lift and why the last one did not. */
+     * touches), lifts that were refused and why the last one was. */
     fprintf(f, "unlock_lift=%d\nunlock_lifts=%lu\nunlock_lift_skips=%lu\nunlock_lift_skip_why=%s\n",
             g_unlock_applied, g_unlock_lifts, g_unlock_skips, g_unlock_skip_why);
+    /* Of the refused lifts, the wakes, and what asked for the last one refused. */
+    fprintf(f, "unlock_wake_skips=%lu\nunlock_lift_skip_arm=%s\n", g_unlock_wake_skips, g_unlock_skip_arm);
     fprintf(f, "unlock_cool_body=%lu\n", g_unlock_cool_body);
     fprintf(f, "unlock_hot_die=%lu\n", g_unlock_hot_die);
     fprintf(f, "unlock_smart_lean=%d\nunlock_lean_holds=%lu\n",
