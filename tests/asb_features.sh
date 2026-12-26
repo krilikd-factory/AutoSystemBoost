@@ -12348,6 +12348,61 @@ grep '^  nr_state:\|^  phys_chan:' "$nt" | grep -qE 'mCi|mPci|PhysicalCellId|Cha
 echo "PASS logkit 5G carrier lines: NR state and the physical channel list are recorded without identifiers"
 )
 
+t_logkit_default_routes_runtime() (
+# Runtime: a capture could not tell whether IPv6 traffic runs the ramp chosen for its link - no
+# log listed an IPv6 route. The REAL lk_snapshot_network and the asbdiag link list show both
+# families, without an address, and a key left on auto no longer reads as a failed apply.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit default routes: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/out" "$T/mod/config"
+printf 'net_congestion=auto\nnet_qdisc=fq\n' > "$T/mod/config/governor.conf"
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"route get 1.1.1.1"*) echo '1.1.1.1 dev wlan0 table wlan0 src 192.0.2.9 uid 0' ;;
+  "-6 route show table all") [ -z "${NO6:-}" ] || exit 0
+    echo 'default via fe80::a1b2 dev wlan0 table wlan0 proto ra metric 1024 expires 1500sec pref medium'
+    echo 'default via fe80::a1b3 dev wlan0 table wlan0 proto ra metric 1024 expires 900sec pref medium'
+    echo 'default dev rmnet_data2 table rmnet_data2 proto static metric 1024 initcwnd 20 initrwnd 60 pref medium'
+    echo 'default dev dummy0 table dummy0 proto static metric 1024'
+    echo '2001:db8:1::/64 dev wlan0 table wlan0 proto kernel' ;;
+  *"route show table all") echo 'default via 192.0.2.1 dev wlan0 table wlan0 proto static congctl bbr initcwnd 24 initrwnd 64'
+    echo '192.0.2.0/24 dev wlan0 proto kernel scope link src 192.0.2.9' ;;
+esac
+X
+printf '#!/bin/sh\necho "qdisc htb 1: root refcnt 5"\necho "qdisc fq 10: parent 1:1"\n' > "$T/bin/tc"
+printf '#!/bin/sh\n[ -z "${NOIW:-}" ] || exit 1\necho "Power save: on"\n' > "$T/bin/iw"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/dumpsys"
+chmod +x "$T"/bin/*; PATH="$T/bin:$PATH"
+nt="$T/out/network_trace.txt"
+for SH in sh $(command -v mksh || true); do
+  snap() { rm -f "$nt"; $SH -c 'LK_SCRIPT_DIR="$1/tools/logkit"; . "$1/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
+    LK_OUT_DIR="$2/out"; MODDIR="$2/mod"; lk_snapshot_network hourly' x "$ROOT" "$T" >/dev/null 2>&1; }
+  snap
+  has() { grep -qxF "  $1" "$nt" || fail "$SH: no \"$1\" in: $(cat "$nt" 2>/dev/null)"; }
+  has 'route_v4: dev=wlan0 congctl=bbr initcwnd=24'
+  has 'route_v6: dev=wlan0 congctl=global initcwnd=- expires=yes'
+  has 'route_v6: dev=rmnet_data2 congctl=global initcwnd=20 expires=no'
+  [ "$(grep -c '^  route_v' "$nt")" = 3 ] || fail "$SH: a repeated or a dummy route is listed: $(grep '^  route_v' "$nt")"
+  has 'active_queue: dev=wlan0 qdisc=htb'
+  has 'wifi_power_save: on'
+  has 'net_congestion: requested=auto result=auto'
+  has 'net_qdisc: requested=fq result=not_applied'
+  grep -v '^  default_route:' "$nt" | grep -qE '192\.0\.2|fe80|2001:db8' && fail "$SH: an address is written"
+  NO6=1 NOIW=1; export NO6 NOIW; snap; unset NO6 NOIW
+  has 'route_v6: none'; has 'wifi_power_save: unreadable'
+  # The same links in asbdiag, the IPv6 rows marked.
+  sed -n '/^_dip=ip; /,/^fi$/p' "$ROOT/tools/asb_diag.sh" > "$T/d.sh"
+  d="$($SH -c 'NOTE() { echo "$*"; }; . "$1"' x "$T/d.sh")"
+  printf '%s\n' "$d" | grep -qx 'link wlan0: qdisc=htb congctl=bbr initcwnd 24 initrwnd 64' || fail "$SH: asbdiag IPv4 row: $d"
+  printf '%s\n' "$d" | grep -qx 'link wlan0 v6: qdisc=htb congctl=<global> no-window-tuning' || fail "$SH: asbdiag IPv6 row: $d"
+  printf '%s\n' "$d" | grep -qx 'link rmnet_data2 v6: qdisc=htb congctl=<global> initcwnd 20 initrwnd 60' || fail "$SH: asbdiag mobile IPv6 row: $d"
+done
+echo "PASS logkit default routes: both families with their ramp and first window, the active queue and Wi-Fi power save, no addresses; auto is not a failed apply"
+)
+
 t_logkit_listed_not_held_runtime() (
 # Runtime (field capture): the report named a step counter's lock "held in 20 % of
 # samples, longest 0 min" although every sample listed it without an ACQ= age - the limit on it

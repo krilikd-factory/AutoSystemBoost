@@ -4769,13 +4769,38 @@ lk_nr_carrier_lines() {
     }' 2>/dev/null
 }
 
+# The default routes of both families with the ramp and the first window each carries. IPv6 is
+# listed because ASB sets the ramp on IPv4 routes only, and traffic prefers IPv6 where there is
+# one. No address and no gateway is kept: an IPv6 one names the subscriber's line.
+lk_default_routes() {
+  _dr_ip=ip; [ -x /system/bin/ip ] && _dr_ip=/system/bin/ip
+  for _dr_f in 4 6; do
+    "$_dr_ip" "-$_dr_f" route show table all 2>/dev/null | awk -v F="$_dr_f" '
+      $1 == "default" {
+        dev = cc = cw = ""; ex = "no"
+        for (i = 2; i < NF; i++) {
+          if ($i == "dev") dev = $(i + 1); else if ($i == "congctl") cc = $(i + 1)
+          else if ($i == "initcwnd") cw = $(i + 1); else if ($i == "expires") ex = "yes" }
+        if (dev == "" || dev ~ /^(lo|dummy|ifb|vgate|sit|ip6tnl)/) next
+        l = "  route_v" F ": dev=" dev " congctl=" (cc == "" ? "global" : cc) " initcwnd=" (cw == "" ? "-" : cw) (F == 6 ? " expires=" ex : "")
+        if (!seen[l]++) print l; n++ }
+      END { if (!n) print "  route_v" F ": none" }'
+  done
+}
+
 lk_snapshot_network() {
   _tag="$1"
   _nf="$LK_OUT_DIR/network_trace.txt"
   {
     echo "===== NETWORK [$_tag] $(date -u '+%Y-%m-%dT%H:%M:%SZ') ====="
     echo "# data path"
-    echo "  default_route: $(ip route get 1.1.1.1 2>/dev/null | head -1)"
+    _ndr="$(ip route get 1.1.1.1 2>/dev/null | head -1)"
+    echo "  default_route: $_ndr"
+    lk_default_routes
+    case "$_ndr" in *" dev "*) _ndv="${_ndr#* dev }"; _ndv="${_ndv%% *}" ;; *) _ndv="" ;; esac
+    _ntc=tc; [ -x /system/bin/tc ] && _ntc=/system/bin/tc
+    _nq="$([ -n "$_ndv" ] && "$_ntc" qdisc show dev "$_ndv" 2>/dev/null | awk '{ print $2; exit }')"
+    echo "  active_queue: dev=${_ndv:-none} qdisc=${_nq:-unreadable}"
     echo "  up_ifaces: $(ip -o link show up 2>/dev/null | awk -F': ' '{print $2}' | tr '\n' ' ')"
     echo "# carrier / radio"
     echo "  operator: $(lk_get_prop gsm.operator.alpha) numeric: $(lk_get_prop gsm.operator.numeric) roaming: $(lk_get_prop gsm.operator.isroaming)"
@@ -4811,6 +4836,11 @@ lk_snapshot_network() {
     [ -n "$_wlf" ] && rm -f "$_wlf" 2>/dev/null
     echo "  link: ${_wll:-not connected, or the ROM printed no link line}"
     [ -n "$_wlw" ] && printf '%s\n' "$_wlw"
+    case "$(iw dev wlan0 get power_save 2>/dev/null)" in
+      *[Pp]"ower save: on"*) echo "  wifi_power_save: on" ;;
+      *[Pp]"ower save: off"*) echo "  wifi_power_save: off" ;;
+      *) echo "  wifi_power_save: unreadable" ;;
+    esac
     echo "# tcp params (current, ASB may have tuned)"
     echo "  congestion: $(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)"
     echo "  tcp_rmem: $(cat /proc/sys/net/ipv4/tcp_rmem 2>/dev/null)"
@@ -4823,7 +4853,10 @@ lk_snapshot_network() {
     _ncfg() { grep -E "^[[:space:]]*$1=" "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/^[^=]*=//' | tr -d ' \r'; }
     for _nk in net_congestion net_qdisc net_congestion_wifi net_congestion_mobile net_qdisc_wifi net_qdisc_mobile; do
       _nr="$(grep -E "^$_nk=" /data/adb/asb/net_apply_result 2>/dev/null | tail -1 | sed 's/^[^=]*=//' | tr -d ' \r')"
-      echo "  $_nk: requested=$(_ncfg "$_nk") result=${_nr:-not_applied}"
+      # Nothing recorded for a key on auto is the normal state: auto asks for nothing.
+      _nrq="$(_ncfg "$_nk")"
+      [ -n "$_nr" ] || case "$_nrq" in ''|auto) _nr=auto ;; *) _nr=not_applied ;; esac
+      echo "  $_nk: requested=$_nrq result=$_nr"
     done
     [ -r /data/adb/asb/net_stock.env ] && echo "  stock: $(tr '\n' ' ' < /data/adb/asb/net_stock.env)"
     echo "# rmnet / wlan counters"

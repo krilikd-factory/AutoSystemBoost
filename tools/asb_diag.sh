@@ -4208,13 +4208,16 @@ fi
 _dip=ip; for _ipb in /system/bin/ip /vendor/bin/ip; do [ -x "$_ipb" ] && { _dip="$_ipb"; break; }; done
 if command -v ip >/dev/null 2>&1 || [ -x "$_dip" ]; then
   # table all: Android has no default route in main - one table per network.
-  "$_dip" route show table all 2>/dev/null | grep '^default' | while IFS= read -r _dr; do
+  # IPv6 rows are marked v6: ASB sets the ramp on IPv4 routes, so there the two can differ.
+  { "$_dip" route show table all 2>/dev/null | grep '^default'
+    "$_dip" -6 route show table all 2>/dev/null | sed -n 's/^default/v6 &/p'; } | while IFS= read -r _dr; do
     _di="$(printf '%s' "$_dr" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
     [ -n "$_di" ] || continue
     case "$_di" in lo|dummy*|ifb*|vgate*|sit*|ip6tnl*) continue ;; esac
     _dcc="$(printf '%s' "$_dr" | grep -oE 'congctl [a-z0-9_]+' | cut -d' ' -f2)"
     _dw="$(printf '%s' "$_dr" | grep -oE 'initcwnd [0-9]+ initrwnd [0-9]+')"
     _dq="$(tc qdisc show dev "$_di" 2>/dev/null | head -1 | awk '{print $2}')"
+    case "$_dr" in "v6 "*) _di="$_di v6" ;; esac
     NOTE "link $_di: qdisc=${_dq:-?} congctl=${_dcc:-<global>} ${_dw:-no-window-tuning}"
   done
 fi
