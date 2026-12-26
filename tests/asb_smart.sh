@@ -13207,11 +13207,16 @@ static void t_cmp(void) {
     in.wall = off + 2800 + ASB_CMP_GAP_S + 60; asb_mem_tick(&in);
     CHK(g_mem.heavy_events == 1 && g_mem.heavy_passes == 1 && f_bytes == ASB_HEAVY_KB * 1024 && pid_bytes(101) == 0 && pid_bytes(102) == 0 &&
         pid_bytes(103) == 96000L * 1024, "heavy start: bounds or front");
+    /* what it paged out is its own total: the screen-off pass's stays where it was */
+    CHK(g_mem.heavy_apps == 3 && g_mem.heavy_kb == (uint64_t)ASB_HEAVY_KB && g_mem.heavy_swap_kb == (uint64_t)ASB_HEAVY_KB &&
+        g_mem.cmp_apps == 4 && g_mem.cmp_kb == (uint64_t)ASB_CMP_KB && g_mem.cmp_swap_kb == (uint64_t)ASB_CMP_KB,
+        "heavy start: counted as a screen-off page-out");
     long hv = in.wall;
     f_reset(); in.wall = hv + 300; asb_mem_tick(&in);
     CHK(g_mem.heavy_passes == 1 && f_calls == 0, "heavy pass within 15 min");
     in.heavy_start = 0; asb_mem_heavy_ahead("game"); in.wall = hv + ASB_HEAVY_GAP_S; asb_mem_tick(&in);
     CHK(g_mem.heavy_passes == 2 && g_mem.heavy_events == 3, "the habit hook did not ask");
+    CHK(g_mem.heavy_apps == 6 && g_mem.cmp_apps == 4, "the habit pass: counted as a screen-off page-out");
     /* 12 processes at most */
     for (int i = 0; i < 14; i++) { char c[64]; snprintf(c, sizeof(c), "com.many:p%d", i); mkproc(200 + i, 10200, 950, c, 20000); }
     CHK(asb_cmp_select(ASB_CMP_APPS, NULL, hv + 5000) == 1 && g_cmp_sel_n == ASB_CMP_PROCS, "the process bound");
@@ -13227,6 +13232,8 @@ static void t_cmp(void) {
     asb_mem_summary_write(in.wall);
     CHK(has(ASB_MEM_SUMMARY, "cmp|gate=ok|krilikd=1|syscall=1|") && has(ASB_MEM_SUMMARY, "|guard=warm_returns|") && has(ASB_MEM_SUMMARY, "heavy|events=3|passes=2|"),
         "summary cmp lines");
+    CHK(has(ASB_MEM_SUMMARY, "|would_apps=8|would_kb=524288|apps=4|kb=262144|") && has(ASB_MEM_SUMMARY, "heavy|events=3|passes=2|would_apps=0|would_kb=0|apps=6|kb="),
+        "summary: the screen-off and the heavy-start page-outs are not apart");
     in.wall = hv + 6000 + ASB_MEM_HOLD_S + 10; asb_mem_tick(&in);
     CHK(g_mem.cmp_hold_until == 0 && g_mem.cmp_passes == p + 1 && g_mem.cmp_base.warm == g_mt.warm[0], "the hold did not end with a fresh comparison");
     /* ENOSYS mid-pass: the lever turns itself off and says why */
@@ -13330,11 +13337,66 @@ static void t_accept(void) {
     CHK(!strcmp(v, "not_higher"), "a lower share is not \"not_higher\"");
 }
 
+/* ---- T4 on its own: its totals, its guard, and a store written before those totals ---- */
+static void t_heavy(void) {
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\n");
+    put(FX_DIR "/caps", "energy\n");
+    mem_fresh();
+    asb_mem_load(W);
+    g_cmp_pidfd_fn = fk_pidfd; g_cmp_madv_fn = fk_madv; g_cmp_close_fn = fk_close;
+    mkproc(101, 10101, 950, "com.one", 40000); mkproc(102, 10102, 950, "com.two", 30000); mkproc(103, 10103, 950, "com.three", 20000);
+    g_mt.warm[0] = 18; g_mt.cold[0] = 2;                                 /* T1 before acting: 90 % warm */
+    g_mem.days = ASB_MEM_REPORT_DAYS;
+    asb_mem_in_t in = tin(2, 1, W); asb_mem_tick(&in);
+    CHK(g_mem_mode_now == MM_ACT && g_mem.act_since == (uint32_t)W, "act not entered");
+    f_reset();
+    in.heavy_start = 1; in.front_pkg = "com.game"; in.front_hash = asb_mem_hash("com.game"); in.wall = W + 60; asb_mem_tick(&in);
+    CHK(g_mem.heavy_passes == 1 && g_mem.heavy_apps == 3 && g_mem.heavy_kb == 90000 && g_mem.heavy_swap_kb == 90000 && f_bytes == 90000L * 1024,
+        "the heavy start did not count what it paged out");
+    CHK(g_mem.cmp_passes == 0 && g_mem.cmp_apps == 0 && g_mem.cmp_kb == 0 && g_mem.cmp_swap_kb == 0, "a heavy start counted as a screen-off pass");
+    asb_mem_summary_write(in.wall);
+    CHK(has(ASB_MEM_SUMMARY, "|passes=0|would_apps=0|would_kb=0|apps=0|kb=0|swap_kb=0|") &&
+        has(ASB_MEM_SUMMARY, "heavy|events=1|passes=1|would_apps=0|would_kb=0|apps=3|kb=90000|swap_kb=90000\n"), "summary: the heavy line has no page-outs of its own");
+    /* G3 judges the lever although no screen-off pass has acted yet */
+    g_mt.warm[0] += 2; g_mt.cold[0] += 8;
+    in.heavy_start = 0; in.wall = W + 120; asb_mem_tick(&in);
+    CHK(g_mem.cmp_guard == G3_WARM_RETURN && g_mem.cmp_hold_until == (uint32_t)(W + 120 + ASB_MEM_HOLD_S), "the guard does not watch a lever that acted only before heavy starts");
+    /* the totals survive a restart */
+    CHK(asb_mem_save(W + 200, 1) == 0, "save");
+    memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0;
+    CHK(asb_mem_load(W + 210) == 0 && g_mem.heavy_apps == 3 && g_mem.heavy_kb == 90000, "the heavy totals not reloaded");
+    uint32_t days = g_mem.days;
+    /* a store from before these totals is the same file cut short: everything it held is kept
+     * and the new totals start at zero */
+    static char b[sizeof(asb_mem_store_t)];
+    FILE *f = fopen(ASB_MEM_FILE, "rb"); size_t n = f ? fread(b, 1, sizeof(b), f) : 0; if (f) fclose(f);
+    CHK(n == sizeof(asb_mem_store_t) && ASB_MEM_SIZE_NO_HEAVY < sizeof(asb_mem_store_t), "store size");
+    uint32_t osz = (uint32_t)ASB_MEM_SIZE_NO_HEAVY;
+    memcpy(b + offsetof(asb_mem_store_t, size), &osz, sizeof(osz));
+    f = fopen(ASB_MEM_FILE, "wb"); fwrite(b, 1, ASB_MEM_SIZE_NO_HEAVY, f); fclose(f);
+    memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0; g_mem_dirty = 0;
+    CHK(asb_mem_load(W + 300) == 0, "a store from before the heavy totals was thrown away");
+    CHK(g_mem.act_since == (uint32_t)W && days >= ASB_MEM_REPORT_DAYS && g_mem.days == days && g_mem.heavy_passes == 1 && g_mem.cmp_guard == G3_WARM_RETURN &&
+        g_mem.cmp_hold_until == (uint32_t)(W + 120 + ASB_MEM_HOLD_S), "the older store lost what it held");
+    CHK(g_mem.heavy_apps == 0 && g_mem.heavy_kb == 0 && g_mem.heavy_swap_kb == 0 && g_mem.size == sizeof(g_mem) && g_mem_dirty,
+        "the older store: the new totals are not zero, or it is not written back whole");
+    /* any other length is still not this store */
+    osz -= 8; memcpy(b + offsetof(asb_mem_store_t, size), &osz, sizeof(osz));
+    f = fopen(ASB_MEM_FILE, "wb"); fwrite(b, 1, osz, f); fclose(f);
+    memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0;
+    CHK(asb_mem_load(W + 400) == 2 && g_mem.act_since == 0, "a store of another length was read");
+    osz = (uint32_t)sizeof(asb_mem_store_t); memcpy(b + offsetof(asb_mem_store_t, size), &osz, sizeof(osz));
+    f = fopen(ASB_MEM_FILE, "wb"); fwrite(b, 1, ASB_MEM_SIZE_NO_HEAVY, f); fclose(f);
+    memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0;
+    CHK(asb_mem_load(W + 500) == 2, "a cut file that claims the full size was read");
+}
+
 int main(int argc, char **argv) {
     const char *m = argc > 1 ? argv[1] : "";
     setenv("TZ", "UTC", 1); tzset();
     if (!strcmp(m, "ws")) t_ws();
     else if (!strcmp(m, "cmp")) t_cmp();
+    else if (!strcmp(m, "heavy")) t_heavy();
     else if (!strcmp(m, "t5")) t_t5();
     else if (!strcmp(m, "accept")) t_accept();
     else { puts("FAIL mode"); return 1; }
@@ -13342,7 +13404,7 @@ int main(int argc, char **argv) {
 }
 X
   "$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
-  for m in ws cmp t5 accept; do rm -rf "$T/proc"; mkdir -p "$T/proc"; "$T/t" "$m" || fail "$m"; done
+  for m in ws cmp heavy t5 accept; do rm -rf "$T/proc"; mkdir -p "$T/proc"; "$T/t" "$m" || fail "$m"; done
   M="$ROOT/src/asb_memory.h"
   # never kills: no signal, no force-stop, no am kill anywhere in the lever
   grep -Eq '(^|[^_a-z])kill\(|SIGKILL|force-stop|am kill' "$M" && fail "the memory lever can kill"
@@ -13400,8 +13462,9 @@ X
     grep -qx 'smart_memory=1' "$ROOT/$c" && grep -qx 'smart_ws_pins=none' "$ROOT/$c" || fail "$c lacks the stage 3 keys"
   done
   grep -q 'Multitasking levers (stage 3' "$ROOT/tools/asb_diag.sh" && grep -q 'needs device data' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  grep 'room before heavy' "$ROOT/tools/asb_diag.sh" | grep -q 'paged out $(_mmv "$_mh" apps) app(s)' || fail "asbdiag does not show what the heavy-start passes paged out"
   cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not tools/asb_diag.sh"
-  echo "PASS smart v8 memory: working set (pins, trusted next apps, returns, RAM size; pins only in force until acting), KRILIKD-only compression with probed syscalls, 4 apps/12 procs/256 MiB and 3 apps/128 MiB bounds on private anonymous memory, report counts only, G3 breach holds 14 days, T5 A/B blocks with winner/guard/hidden nodes through the tuner and kernel-controls owners, acceptance needs device data, working set skipped by the cleaners"
+  echo "PASS smart v8 memory: working set (pins, trusted next apps, returns, RAM size; pins only in force until acting), KRILIKD-only compression with probed syscalls, 4 apps/12 procs/256 MiB and 3 apps/128 MiB bounds on private anonymous memory, report counts only, heavy-start page-outs counted apart (an older store kept), G3 breach holds 14 days, T5 A/B blocks with winner/guard/hidden nodes through the tuner and kernel-controls owners, acceptance needs device data, working set skipped by the cleaners"
 )
 
 t_smart_v8_compound_runtime() (

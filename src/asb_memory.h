@@ -47,6 +47,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -181,7 +182,13 @@ typedef struct {
     asb_t5_knob_t knob[T5K_N];
     uint32_t t5_block_ts, pad1;
     asb_mem_cnt_t t5_at;                      /* T1 counters at the start of the T5 block */
+    /* What T4 paged out itself, apart from T3's cmp_* totals. Added at the end, 64-bit fields
+     * first, so the store written before them is exactly the part up to heavy_kb. */
+    uint64_t heavy_kb, heavy_swap_kb;
+    uint32_t heavy_apps, pad2;
 } asb_mem_store_t;
+/* The size of the store before the heavy_* totals: such a file is still read (asb_mem_load). */
+#define ASB_MEM_SIZE_NO_HEAVY offsetof(asb_mem_store_t, heavy_kb)
 
 /* One tick of input (the governor fills it). */
 typedef struct {
@@ -323,7 +330,18 @@ static int asb_mem_load(long wall) {
     FILE *f = fopen(ASB_MEM_FILE, "rb");
     int rc = 1;
     if (f) {
-        if (fread(&s, sizeof(s), 1, f) == 1 && s.magic == ASB_MEM_MAGIC && s.version == ASB_MEM_VERSION && s.size == sizeof(s)) {
+        size_t got = fread(&s, 1, sizeof(s), f);
+        /* A store from before the heavy_* totals is the same layout cut short: it is kept (the
+         * report days, the stage-0 baseline, the returns and the T5 trial are in it) and the
+         * new totals start at zero. Any other size is not this store. */
+        int short_ok = got == ASB_MEM_SIZE_NO_HEAVY && s.size == ASB_MEM_SIZE_NO_HEAVY;
+        if (got >= ASB_MEM_SIZE_NO_HEAVY && s.magic == ASB_MEM_MAGIC && s.version == ASB_MEM_VERSION &&
+            ((got == sizeof(s) && s.size == sizeof(s)) || short_ok)) {
+            if (short_ok) {
+                memset((char *)&s + ASB_MEM_SIZE_NO_HEAVY, 0, sizeof(s) - ASB_MEM_SIZE_NO_HEAVY);
+                s.size = (uint32_t)sizeof(s);
+                g_mem_dirty = 1;
+            }
             g_mem = s;
             for (int i = 0; i < ASB_WS_APPS; i++) g_mem.app[i].pkg[sizeof(g_mem.app[i].pkg) - 1] = 0;
             rc = 0;
@@ -717,7 +735,7 @@ static void asb_cmp_pass(int heavy, int act, const char *front, long wall) {
     if (heavy) {
         g_mem.heavy_passes++;
         g_mem.heavy_last_ts = (uint32_t)wall;
-        if (act) { g_mem.cmp_apps += (uint32_t)apps; g_mem.cmp_kb += (uint64_t)done_kb; g_mem.cmp_swap_kb += (uint64_t)moved; }
+        if (act) { g_mem.heavy_apps += (uint32_t)apps; g_mem.heavy_kb += (uint64_t)done_kb; g_mem.heavy_swap_kb += (uint64_t)moved; }
         else { g_mem.heavy_would_apps += (uint32_t)apps; g_mem.heavy_would_kb += (uint64_t)kb; }
     } else {
         g_mem.cmp_passes++;
@@ -946,7 +964,7 @@ static void asb_mem_tick(const asb_mem_in_t *in) {
             asb_cmp_pass(0, act, NULL, wall);
     }
     /* G3 for T3/T4 once they act: what happened since they began against everything before */
-    if (mode == MM_ACT && g_mem.act_since && !held && (g_mem.cmp_apps > 0)) {
+    if (mode == MM_ACT && g_mem.act_since && !held && (g_mem.cmp_apps > 0 || g_mem.heavy_apps > 0)) {
         asb_g3_read_t b, n;
         asb_mem_g3_read(&b, &g_mem.cmp_base, (int)g_mem_psi_base);
         asb_mem_cnt_t c = asb_mem_cnt_now(0);
@@ -1022,8 +1040,9 @@ static void asb_mem_summary_write(long wall) {
             gate ? g_cmp_why : "stock_kernel", gate, g_cmp_sup, g_mem.cmp_passes, g_mem.cmp_would_apps, (unsigned long long)g_mem.cmp_would_kb,
             g_mem.cmp_apps, (unsigned long long)g_mem.cmp_kb, (unsigned long long)g_mem.cmp_swap_kb, g_mem.cmp_errors,
             g_mem.cmp_guard >= 0 && g_mem.cmp_guard < G3_N ? g_g3_names[g_mem.cmp_guard] : "-", g_mem.cmp_guard_ts, g_mem.cmp_hold_until);
-    fprintf(f, "heavy|events=%u|passes=%u|would_apps=%u|would_kb=%llu\n", g_mem.heavy_events, g_mem.heavy_passes,
-            g_mem.heavy_would_apps, (unsigned long long)g_mem.heavy_would_kb);
+    fprintf(f, "heavy|events=%u|passes=%u|would_apps=%u|would_kb=%llu|apps=%u|kb=%llu|swap_kb=%llu\n", g_mem.heavy_events, g_mem.heavy_passes,
+            g_mem.heavy_would_apps, (unsigned long long)g_mem.heavy_would_kb,
+            g_mem.heavy_apps, (unsigned long long)g_mem.heavy_kb, (unsigned long long)g_mem.heavy_swap_kb);
     if (g_cmp_last[0]) fprintf(f, "cmplast|%s\n", g_cmp_last);
     for (int k = 0; k < T5K_N; k++) {
         const asb_t5_knob_t *x = &g_mem.knob[k];
