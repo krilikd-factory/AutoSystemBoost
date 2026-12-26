@@ -2067,6 +2067,14 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
                 msm_perf_release();
             }
         }
+        /* A state change is owed to every slot until that slot is written (see the ten-second
+         * hold below). */
+        static int _cm_last_state = -1;
+        static int _cm_state_moved[3] = {0,0,0};
+        if (_cm_last_state != (int)state) {
+            _cm_last_state = (int)state;
+            _cm_state_moved[0] = _cm_state_moved[1] = _cm_state_moved[2] = 1;
+        }
         for (int i = 0; i < 3; i++) {
             if (!g_cpu_max_paths[i][0]) continue;
             /* An unmanaged slot (0) is given back, not left where ASB last put it (fix181).
@@ -2136,15 +2144,13 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
              * workload phase. State changes and thermal caps bypass it, so responsiveness
              * where it matters is untouched.
              *
-             * The state is remembered per slot, like the time: with one value for all three the
-             * first slot written took the bypass for itself, and the clusters that draw the UI
-             * kept the previous state's ceiling for the rest of their ten seconds.
+             * Each slot has a bypass of its own: with one for all three the first slot written
+             * used it up, and the clusters that draw the UI kept the previous state's ceiling
+             * for the rest of their ten seconds.
              */
-            static time_t _cm_last_ts[3]    = {0,0,0};
-            static int    _cm_last_state[3] = {-1,-1,-1};
+            static time_t _cm_last_ts[3]  = {0,0,0};
             time_t _cm_now = time(NULL);
-            int _cm_state_moved = (_cm_last_state[i] != (int)state);
-            int _cm_moved = _cm_state_moved || (thermal_cap != 0) ||
+            int _cm_moved = _cm_state_moved[i] || (thermal_cap != 0) ||
                             (g_wcache.cpu_max[i] <= 0) ||
                             (_cm_now - _cm_last_ts[i] >= 10);
 
@@ -2152,7 +2158,7 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
                 (live_max > 0 && live_max > cmax[i])) {
                 if (cmax[i] <= 0) continue;
                 _cm_last_ts[i] = _cm_now;
-                _cm_last_state[i] = (int)state;
+                _cm_state_moved[i] = 0;
                 if (writer_write_int_confirmed((asb_write_node_t)(ASB_WRITE_CPU_MAX0 + i),
                                                g_cpu_max_paths[i], cmax[i]) == 0) {
                     g_wcache.cpu_max[i] = cmax[i];

@@ -4818,6 +4818,12 @@ int main(int argc, char **argv) {
     want("a lower target is taken at once", 1700000, 2000000, 2300000);
     pass(11, ASB_STATE_HEAVY, 1900000, 2200000, 2500000);
     want("a raise in the same state after ten seconds", 1900000, 2200000, 2500000);
+    /* There and back within the hold, with nothing to write on the big clusters in between. */
+    pass(3, ASB_STATE_MODERATE, 1500000, 2200000, 2500000);
+    pass(3, ASB_STATE_HEAVY, 1900000, 2300000, 2600000);
+    want("a return to the state six seconds later", 1900000, 2300000, 2600000);
+    pass(3, ASB_STATE_HEAVY, 2000000, 2400000, 2700000);
+    want("the bypass is used once per slot", 1900000, 2300000, 2600000);
     if (bad) return 1;
     printf("ok\n");
     return 0;
