@@ -7439,7 +7439,7 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportScreenOffSleep logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -8790,6 +8790,36 @@ const costTile = function (dc) {
 };
 chk(costTile(dcostN(busyCost, usualCost)) === 'mid', 'the tile of a governor cost above the model norm is amber');
 chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same cost keeps a green tile');
+/* Sleep without a two-hour quiet chain is rated by the kernel's time asleep over the screen-off
+   minutes on battery; a quiet chain keeps the verdict, and a short window gives none. */
+{
+  const sleepDay = function (rows) { return parseLogReport(['meta\telapsed_min=600\ttarget_h=24\trunning=0\tprofile=smart',
+    'cover\ton_min=300\toff_min=300\ton_pct=50'].concat(rows).join('\n')); };
+  const pair = function (awake, wakes, win, q) { return ['kpi\tid=sleep_wakes\tv=' + wakes + '\tunit=per_h_off\twin_min=' + win + '\tq=' + q + '\twhy=-\tma=-\tmw=-\tsrc=kstate\tn=900',
+    'kpi\tid=sleep_awake\tv=' + awake + '\tunit=pct\twin_min=' + win + '\tq=' + q + '\twhy=-\tma=-\tmw=-\tsrc=kstate\tn=-']; };
+  const vd = function (d) { return logReportAnalyze(d).verdicts.find(function (v) { return v.domain === 'deep_sleep'; }); };
+  const chain = function (min, awake) { return 'night\tdur_min=' + min + '\tdrop=2\tpctph=0.8\tawake=' + awake; };
+  const sA = sleepDay([chain(80, 20)].concat(pair(35, 260, 220, 'ok'))), vA = vd(sA);
+  chk(vA.state === 'normal' && vA.metric === '65%' && vA.reason === 'screen_off_kernel_time', 'an ordinary day of pauses rates the sleep as usual: ' + JSON.stringify(vA));
+  const tA = logReportAnalysisT(vA.detail_key, vA.vars);
+  chk(tA.indexOf('35') >= 0 && tA.indexOf('260') >= 0 && tA.indexOf(logReportDur(220)) >= 0 && !/\{[a-z]+\}/.test(tA), 'the sleep rating names its window and wake-ups: ' + tA);
+  chk(vd(sleepDay(pair(85, 40, 220, 'ok'))).state === 'problem', 'a phone awake 85 % of the screen-off time is a problem');
+  chk(vd(sleepDay(pair(15, 40, 220, 'ok'))).state === 'good', 'a phone asleep 85 % of the screen-off time is good');
+  chk(vd(sleepDay(['scr\ton_pctph=8.0\toff_pctph=2.0\ton_min=300\toff_min=300\tidle_pctph=1.0\tidle_min=200\tmusic_min=100'].concat(pair(67, 90, 300, 'ok')))).state === 'normal',
+    'music with the screen off keeps the CPU awake on purpose and is no sleep problem');
+  chk(vd(sleepDay([chain(450, 5)].concat(pair(25, 90, 700, 'ok')))).reason === 'longest_idle_chain', 'a two-hour quiet chain keeps the verdict');
+  chk(vd(sleepDay(pair(85, 40, 20, 'short'))).state === 'unknown' && vd(sleepDay(pair(85, 40, 45, 'ok'))).state === 'unknown', 'under an hour of screen-off time gives no rating');
+  const keep = window._asbLogReportNowKpis;
+  const rowsOf = function (d) { return logReportKpiSec(d).children.find(function (c) { return c.className === 'lgr-kfs'; }).children.map(allText).join('\n'); };
+  const rA = rowsOf(sA);
+  chk(rA.indexOf(T('lr_kpin_sleep_wakes')) >= 0 && rA.indexOf('260/' + (ASB_LANG === 'ru' ? 'ч' : 'h')) >= 0 && rA.indexOf(T('lr_kpin_sleep_awake')) >= 0 && /35%/.test(rA), 'both sleep figures are rows with units: ' + rA);
+  chk(rowsOf(sleepDay([pair(35, 260, 220, 'ok')[0], 'kpi\tid=sleep_awake\tv=-\tunit=pct\twin_min=220\tq=none\twhy=no_sleep_time\tma=-\tmw=-\tsrc=-\tn=-'])).indexOf(T('lr_kpin_sleep_awake')) < 0, 'a phone without the kernel sleep time gets no empty awake row');
+  window._asbLogReportNowKpis = keep;
+  const mwRow = 'mwake\tn=80\tnights=20\tper_night=4\ttypical_s=40';
+  chk(!dashTiles([mwRow, 'scr\ton_pctph=8.0\toff_pctph=0\ton_min=350\toff_min=6']).by.wake, 'a day with six minutes of screen off shows no night wake-ups');
+  const mwT = dashTiles([mwRow, 'scr\ton_pctph=8.0\toff_pctph=1.0\ton_min=200\toff_min=300']).by.wake;
+  chk(mwT && mwT._kpiSub.indexOf(logReportT('lr_kpi_wake_n', '', { n: '20' })) >= 0, 'the learned night wake-ups are named as a long-term average: ' + (mwT && mwT._kpiSub));
+}
 /* A charge counter that disagrees with the capacity is said under the key figures, with the
    size and the direction of the gap; a counter that agrees, or too few points, says nothing. */
 const ccNotes = function (cc) {
@@ -8911,7 +8941,7 @@ KEYS += ['lr_sec_summary','lr_sec_causes','lr_sec_actions','lr_sec_observations'
          'lr_scenario_screen_on_light','lr_scenario_mixed','lr_kind_fact','lr_kind_hypothesis',
          'lr_sum_drain_on','lr_sum_drain_night','lr_sum_drain_off','lr_sum_need_time',
          'lr_sum_thermal_detail','lr_sum_thermal_detail_skin','lr_sum_no_sensor','lr_sum_smooth_detail','lr_sum_need_frames',
-         'lr_sum_sleep_detail','lr_sum_need_night','lr_sum_asb_crash','lr_sum_asb_cost',
+         'lr_sum_sleep_detail','lr_sum_sleep_off_detail','lr_sum_need_night','lr_sum_asb_crash','lr_sum_asb_cost',
          'lr_sum_asb_unknown','lr_quality_short','lr_quality_full',
          'lr_chain_asb_crash','lr_chain_heat','lr_chain_aod','lr_chain_radio','lr_chain_holder',
          'lr_chain_alarm','lr_chain_hold','lr_chain_wakegap','lr_chain_wake','lr_chain_audio',
@@ -8955,7 +8985,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_tip_awake_aod': ['{awake}', '{dur}', '{lit}', '{of}'], 'lr_tip_sradio': ['{mib}', '{set}'], 'zy_auto_current': ['%s']}
 PH.update({'lr_sum_drain_on':['{min}'], 'lr_sum_drain_night':['{min}','{deep}'],
       'lr_sum_drain_off':['{min}'], 'lr_sum_thermal_detail':['{warm}','{clamps}'], 'lr_sum_thermal_detail_skin':['{warm}','{skin}','{clamps}'],
-      'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'],
+      'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'], 'lr_sum_sleep_off_detail':['{awake}','{min}','{wakes}'],
       'lr_sum_asb_cost':['{ms}','{per}'], 'lr_quality_short':['{min}'],
       'lr_chain_asb_crash':['{n}'], 'lr_chain_heat':['{min}','{clamps}','{owner}','{phase}'],
       'lr_chain_aod':['{awake}','{lit}','{of}'], 'lr_chain_radio':['{awake}','{mib}'],

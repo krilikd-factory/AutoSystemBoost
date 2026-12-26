@@ -27493,6 +27493,20 @@ function logReportHolderName(w) {
  * (Tcfg), in the UI language. Worst things first; at most six cards so the list stays
  * readable. The settings are the CURRENT ones: a saved log from last week still advises
  * against the switches as they are set today. */
+/* Sleep of a recording without a two-hour quiet chain, from the kernel's own time asleep over
+ * every screen-off minute on battery. Screen-off playback keeps the CPU awake on purpose, so its
+ * minutes are taken out before rating. Every glance adds an awake minute or two after the screen
+ * goes off: an ordinary day of short pauses reads 25-60 % awake, so only more than that is a
+ * problem, and "good" starts at 20 %, not at the 10 % asked of a quiet night. */
+function logReportScreenOffSleep(d) {
+  const kpi = function (id) { return (d.kpis || []).find(function (x) { return x.id === id && x.q === 'ok' && /^\d+$/.test(x.v); }); };
+  const a = kpi('sleep_awake'), w = kpi('sleep_wakes');
+  if (!a || !w) return null;
+  const min = +a.win || 0, music = Math.max(0, +((d.sections || {}).scr || {}).music_min || 0), rest = min - music;
+  if (rest < 60) return null;
+  const own = Math.max(0, +a.v * min / 100 - music) * 100 / rest;
+  return { state: own > 60 ? 'problem' : own <= 20 ? 'good' : 'normal', awake: +a.v, wakes: w.v, min: min };
+}
 /* The one idle figure the page judges by. scr.idle_pctph is whole-percent steps over every
  * screen-off minute, so a day of short pauses reads as heavy idle beside a key figure that says
  * the phone rests well. When the digest rated the pieces of half an hour and longer (kpi idle),
@@ -28223,7 +28237,12 @@ function logReportAnalyze(d) {
     verdict('deep_sleep', awake > 20 ? 'problem' : awake <= 10 ? 'good' : 'normal',
       Math.max(0, 100 - awake) + '%', 'lr_sum_sleep_detail',
       { awake: String(awake), min: logReportDur(night.dur_min) }, 'longest_idle_chain');
-  } else verdict('deep_sleep', 'unknown', '—', 'lr_sum_need_night', {}, 'no_two_hour_idle_chain');
+  } else {
+    const so = logReportScreenOffSleep(d);
+    if (so) verdict('deep_sleep', so.state, Math.max(0, 100 - so.awake) + '%', 'lr_sum_sleep_off_detail',
+      { awake: String(so.awake), wakes: so.wakes, min: logReportDur(so.min) }, 'screen_off_kernel_time');
+    else verdict('deep_sleep', 'unknown', '—', 'lr_sum_need_night', {}, 'no_two_hour_idle_chain');
+  }
 
   let msPerWake = null;
   if (cost && (+cost.wakes_h || 0) > 0) msPerWake = (+cost.cpu_msh || 0) / (+cost.wakes_h || 0);
@@ -33232,6 +33251,7 @@ function logReportAnalysisT(key, vars) {
     lr_sum_smooth_detail: '{frames} frames; wake windows: {wake}.',
     lr_sum_need_frames: 'Fewer than 20,000 frames: no stable verdict.',
     lr_sum_sleep_detail: 'Awake {awake}% during the {min} idle chain.',
+    lr_sum_sleep_off_detail: 'Awake {awake}% of the {min} with the screen off on battery; wake-ups from sleep per hour: {wakes}.',
     lr_sum_need_night: 'Needs an idle chain of at least two hours.',
     lr_sum_asb_crash: 'ASB-related native crashes require a diagnostic log.',
     lr_sum_asb_cost: 'Governor {ms} ms/h; {per} ms per wake. Net benefit needs a paired A/B capture.',
@@ -34558,8 +34578,11 @@ function logReportDashboard(d) {
       logReportAsbCostState(cost, (d.kpinorm || {}).asb_cost) === 'ok' ? 'good' : 'mid', null, 'asb');
   }
   const mw = S.mwake || null;
-  if (mw && (+mw.per_night || 0) > 0) logReportKpi(g, T('lr_kpi_wake', 'Night wake-ups'), String(mw.per_night), T('lr_kpi_wake_u', ' /night'),
-    (+mw.typical_s || 0) > 0 ? logReportT('lr_kpi_wake_s', 'typically {len}', { len: logReportDurSec(mw.typical_s) }) : '', (+mw.per_night) <= 2 ? 'good' : 'mid', null, 'wake');
+  /* Learned over every night so far, not measured in this recording: the tile says so, and a
+     recording that hardly had the screen off does not show it. */
+  if (mw && (+mw.per_night || 0) > 0 && !(scr && (+scr.off_min || 0) < 30)) logReportKpi(g, T('lr_kpi_wake', 'Night wake-ups'), String(mw.per_night), T('lr_kpi_wake_u', ' /night'),
+    [(+mw.typical_s || 0) > 0 ? logReportT('lr_kpi_wake_s', 'typically {len}', { len: logReportDurSec(mw.typical_s) }) : '',
+      (+mw.nights || 0) > 0 ? logReportT('lr_kpi_wake_n', 'long-term average, nights: {n}', { n: String(+mw.nights) }) : ''].filter(Boolean).join(' · '), (+mw.per_night) <= 2 ? 'good' : 'mid', null, 'wake');
   (g._kpiTiles || []).forEach(function (t) { t.onclick = function () { if (typeof uiSound === 'function') uiSound('nav'); logReportKpiToggle(g, t, d); }; });
   if (g.children.length) wrap.appendChild(g);
   /* Where the percent went: each phase's own drop, largest first; the rest merged. */
@@ -34742,18 +34765,19 @@ function logReportRenderProgressive(d, body, seq) {
 /* Eternal log plan, stage 2: digest lines kpi, blind, set, setchg, epoch, reccost, phys and
  * nexttime, one block each; a capture written before them simply has none. */
 /* _logReportEpoch / _logReportEpochAuto: declared with the report cache above. */
-const LR_KPI_ORDER = ['night', 'idle', 'screen_use', 'screen_media', 'kernel_sleep', 'smooth', 'smooth_wake',
+const LR_KPI_ORDER = ['night', 'idle', 'screen_use', 'screen_media', 'kernel_sleep', 'sleep_wakes', 'sleep_awake', 'smooth', 'smooth_wake',
   'heat', 'throttle', 'asb_cost', 'stability', 'bt'];
 function logReportKpiName(id) {
   const fb = { night: 'Night, screen off', idle: 'Idle, screen off', screen_use: 'Screen on',
-    screen_media: 'Video and music, screen on', kernel_sleep: 'Failed kernel sleeps', smooth: 'Late frames',
+    screen_media: 'Video and music, screen on', kernel_sleep: 'Failed kernel sleeps',
+    sleep_wakes: 'Wake-ups from sleep, screen off', sleep_awake: 'Awake time, screen off', smooth: 'Late frames',
     smooth_wake: 'Late frames after wake', heat: 'CPU temperature peak', throttle: 'Frequency limits',
     asb_cost: 'ASB cost (CPU)', stability: 'Crashes', bt: 'Bluetooth drops' };
   return T('lr_kpin_' + id, fb[id] || id);
 }
 function logReportKpiValue(k) {
   if (k.v === '-' || k.v === '') return '—';
-  const fb = { pctph: '{v}%/h', fail_pct: '{v}%', late_pct: '{v}%', c: '{v} °C', per_h_screen: '{v}/h of screen',
+  const fb = { pctph: '{v}%/h', fail_pct: '{v}%', pct: '{v}%', per_h_off: '{v}/h', late_pct: '{v}%', c: '{v} °C', per_h_screen: '{v}/h of screen',
     ms_per_h: '{v} ms/h', per_day: '{v}/day', drops_per_h: '{v}/h' };
   let s = logReportT('lr_kpi_u_' + k.unit, fb[k.unit] || '{v}', { v: String(k.v) });
   s = s.replace(/%\//g, '%/\u2060');
@@ -34779,7 +34803,9 @@ function logReportKpiSec(d) {
   const list = document.createElement('div'); list.className = 'lgr-kfs';
   LR_KPI_ORDER.forEach(function (id) {
     const k = d.kpis.find(function (x) { return x.id === id; });
-    if (!k) return;
+    /* A phone without the kernel's sleep time gives no share: "failed kernel sleeps" above
+       already says what is known, an empty row would add nothing. */
+    if (!k || (/^sleep_/.test(id) && k.v === '-')) return;
     const win = /^\d+$/.test(k.win) && +k.win > 0 ? logReportDur(+k.win) : '';
     const q = logReportKpiQuality(k), val = logReportKpiValue(k).split('\n');
     const r = document.createElement('div'); r.className = 'lgr-kf' + (k.q === 'ok' ? '' : ' lgr-kf-off');
