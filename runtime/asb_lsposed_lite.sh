@@ -29,6 +29,7 @@ EVID="$D/evidence"
 JOUR="$D/journal"
 AUTO="$D/auto"
 AUTOAT="$D/auto_at"
+AUTOCR="$D/auto_crash_at"
 AB="$D/ab"
 WROTE="$D/written"
 EV="$D/events"
@@ -297,8 +298,15 @@ _auto_pass() {
   [ "$(_evid_age)" -ge 0 ] || return 0
   _apu="$(_upsec)"
   case "$_apu" in ''|*[!0-9]*) _apu=0 ;; esac
-  [ "$_apu" -ge "$MIN_UP" ] || return 0
-  _now > "$AUTOAT"
+  if [ "$_apu" -ge "$MIN_UP" ]; then
+    _now > "$AUTOAT"
+  else
+    awk -F'|' -v m="$CRASH_MIN" '$1 == "c" && $4 + 0 >= m { f = 1; exit } END { exit !f }' "$EVID" 2>/dev/null || return 0
+    _aa="$(cat "$AUTOCR" 2>/dev/null)"
+    case "$_aa" in ''|*[!0-9]*) _aa=0 ;; esac
+    [ $(( $(_now) - _aa )) -ge "$AUTO_EVERY" ] || return 0
+    _now > "$AUTOCR"
+  fi
   _pi="$(_inv)"
   for _pm in $(_assess "$_pi" | awk -F'|' '$1 == "cand" && $9 == 1 { print $2 }' | sort -u); do
     [ "$(_ab_get module)" = "$_pm" ] && continue
@@ -461,7 +469,7 @@ case "${1:-status}" in
   auto)
     case "${2:-}" in
       on) mkdir -p "$D" 2>/dev/null; true > "$AUTO" && echo 'result=on' ;;
-      off) rm -f "$AUTO" "$AUTOAT" 2>/dev/null; echo 'result=off' ;;
+      off) rm -f "$AUTO" "$AUTOAT" "$AUTOCR" 2>/dev/null; echo 'result=off' ;;
       *) echo 'result=bad_request'; exit 2 ;;
     esac ;;
   ab-start)

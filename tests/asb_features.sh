@@ -13138,7 +13138,10 @@ printf '%s\n' "$se" | grep -E '^cand\|[^|]*\|[^|]*\|[0-9]+\|unused\|.*\|1$' >/de
 # the restart is not offered, so a "lighten" tap takes no more scopes than it does later in the day.
 printf '%s\n' "$se" | grep '^cand|[^|]*|com.app.quiet|' >/dev/null && fail "an unused app with no background start was offered in the first hour after a restart: $(printf '%s\n' "$se" | grep '^cand')"
 run auto on >/dev/null; run tick
-[ "$(rows)" = "$orig" ] || fail "the automatic pass acted in the first hour after a restart: $(rows)"
+rows | sed -n 1p | grep 'com.mod.beta:com.app.crash' >/dev/null && fail "a crash-loop scope waited for a day rate it is not judged by: $(rows)"
+[ "$(grep -c 'active$' "$T/ll/journal")" = 1 ] || fail "the first hour after a restart touched more than the crash-loop scope: $(cat "$T/ll/journal")"
+run undo-all >/dev/null; [ "$(rows)" = "$orig" ] || fail "the early crash change was not undone: $(rows)"
+run tick; [ "$(rows)" = "$orig" ] || fail "a second early pass ran within a day: $(rows)"
 [ -e "$T/ll/auto_at" ] && fail "the daily pass was spent before there was a day rate to judge"
 echo '86400.00 1000.00' > "$T/up"
 run auto on >/dev/null; run tick
