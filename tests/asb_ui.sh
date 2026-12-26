@@ -452,6 +452,7 @@ def fake(token, method, fields, ff, path, ok_photo=True):
     ok = ok_photo or method != 'sendPhoto'
     return ('200' if ok else '400'), ({'ok': True, 'result': {'message_id': 41 + len(calls)}} if ok else {'ok': False, 'description': 'x'})
 post.upload = fake
+post.test_sections = lambda: []   # not the sections of today's post
 post.api = lambda *a, **k: {}
 z = os.path.join(tmp, 'ASB-V9.zip'); open(z, 'w').write('z')
 os.environ.update({'TG_TOKEN': 't', 'TG_CHAT': '@c', 'TG_TOPIC': '2', 'RUN_URL': 'https://github.com/o/AutoSystemBoost/releases/tag/9'})
@@ -486,6 +487,30 @@ assert all(x in f['text'] for x in rest) and f['text'].count('✅ ') == len(rest
 assert post.visible(post.overflow_text(['x' * 900] * 9)) <= post.MESSAGE_LIMIT, 'the reply outgrew one message'
 sent.clear(); post.test_lines = lambda: ['коротко'] * 3; calls.clear()
 assert post.main() == 0 and sent == [], 'a changelog that fits got a reply'
+# test18: a build of 236 commits. The lines under '## ' follow by section as silent replies, every
+# line once and in order, a section never split unless it alone outgrows a message.
+lead, secs = post.split_sections(['a', 'b', '## 🔋 Один', 'x1', 'x2', '## Пустой', '## Два', 'y1'])
+assert lead == ['a', 'b'] and secs == [('🔋 Один', ['x1', 'x2']), ('Два', ['y1'])], (lead, secs)
+assert post.split_sections(['a'])[1] == [] and post.section_messages([]) == [], 'a small build got section messages'
+big = [('Раздел %d' % s, ['%d-%d ' % (s, i) + 'слово ' * 25 for i in range(8)]) for s in range(7)] + [('Длинный', ['д%d ' % i + 'слово ' * 40 for i in range(40)])]
+msgs = post.section_messages(big)
+assert len(msgs) > 2 and all(post.visible(m) <= post.MESSAGE_LIMIT for m in msgs), [post.visible(m) for m in msgs]
+flat = '\n'.join(msgs); pos = [flat.index('• ' + x) for _, ls in big for x in ls]
+assert pos == sorted(pos) and flat.count('• ') == len(pos), 'a changelog line was lost, repeated or moved'
+assert all(m.count('<blockquote expandable>') == m.count('</blockquote>') == m.count('<b>') - 1 for m in msgs), 'unbalanced markup'
+assert '1 из %d' % len(msgs) in msgs[0], msgs[0][:80]
+real = post.test_sections
+sent.clear(); calls.clear(); post.test_sections = lambda: big
+assert post.main() == 0 and [c[0] for c in calls] == ['sendDocument'] and [f['text'] for _, f in sent] == msgs, len(sent)
+assert all(json.loads(f['reply_parameters'])['message_id'] == 42 and f['message_thread_id'] == '2' and f['disable_notification'] == 'true' for _, f in sent), sent[0]
+post.time = type('T', (), {'sleep': staticmethod(lambda s: None)}); tries = []
+def busy(token, method, fields):
+    tries.append(method); return {'ok': True} if len(tries) == 2 else {'ok': False, 'parameters': {'retry_after': 3}}
+keep_api, post.api = post.api, busy
+assert post.send_reply('t', {'text': 'x'}, '42') and len(tries) == 2, 'a busy answer was not tried again'
+tries.clear(); post.api = lambda *a: tries.append(1) or {}
+assert not post.send_reply('t', {'text': 'x'}, '42') and len(tries) == 1, 'a message with a lost answer was sent twice'
+post.api = keep_api; post.test_sections = real
 sent.clear(); post.test_lines = lambda: list(long); calls.clear(); sys.argv = ['telegram_post.py', 'release', z, 'V9']
 assert post.main() == 0 and sent == [], 'a release got a test changelog reply'
 # test47 (10.12.2026): the runner could not reach Telegram (HTTP 000) and the post was lost behind

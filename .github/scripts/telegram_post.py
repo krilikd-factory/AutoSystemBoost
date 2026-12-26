@@ -174,8 +174,50 @@ def caption(kind, ver, run_url=''):
 MESSAGE_LIMIT = 4096   # a plain message; the rest of a test changelog rides in one
 
 
+def split_sections(lines):
+    """(lines before the first '## ', [(section, [lines])]). A big build names its changes by
+    section; a small one has no section at all."""
+    lead, sections = [], []
+    for ln in lines:
+        if ln.startswith('## '):
+            sections.append((ln[3:].strip(), []))
+        elif sections:
+            sections[-1][1].append(ln)
+        else:
+            lead.append(ln)
+    return lead, [x for x in sections if x[1]]
+
+
 def test_lines():
-    return items('docs/TELEGRAM_POST.txt') or ['Подправил оптимизацию.', 'Подправил WebUI.']
+    return split_sections(items('docs/TELEGRAM_POST.txt'))[0] or ['Подправил оптимизацию.', 'Подправил WebUI.']
+
+
+def test_sections():
+    return split_sections(items('docs/TELEGRAM_POST.txt'))[1]
+
+
+def section_messages(sections):
+    """The sections as messages of at most MESSAGE_LIMIT, each section whole in its own folded
+    quote; only a section longer than one message is cut, between its lines."""
+    def block(head, lines):
+        return '<b>' + head + '</b>\n<blockquote expandable>' + '\n'.join('• ' + x for x in lines) + '</blockquote>'
+    parts = []
+    for head, lines in sections:
+        part = []
+        for ln in lines:
+            if part and visible(block(head, part + [ln])) > MESSAGE_LIMIT - 200:
+                parts.append(block(head, part))
+                part = []
+            part.append(ln)
+        parts.append(block(head, part))
+    out = []
+    for p in parts:
+        if out and visible(out[-1] + '\n\n' + p) <= MESSAGE_LIMIT - 200:
+            out[-1] += '\n\n' + p
+        else:
+            out.append(p)
+    n = len(out)
+    return ['📋 <b>Что нового%s</b>\n\n%s' % (' · %d из %d' % (i + 1, n) if n > 1 else '', m) for i, m in enumerate(out)]
 
 
 def overflow(ver, run_url=''):
@@ -272,6 +314,12 @@ def main():
         r = api(token, 'sendMessage', fields)
         if not r.get('ok'):
             print('::warning::the changelog reply was refused: %s' % str(r.get('description', ''))[:160])
+    if ok and kind == 'test':
+        messages = section_messages(test_sections())
+        sent = sum(send_reply(token, dict(base, text=m, disable_notification='true'), posted_id) for m in messages)
+        if messages:
+            print('%s::%d of %d changelog message(s) sent by section'
+                  % ('::notice' if sent == len(messages) else '::error', sent, len(messages)))
     if os.environ.get('TG_PIN', '').strip().lower() in ('1', 'true', 'yes') and posted_id.isdigit():
         r = api(token, 'pinChatMessage', {'chat_id': chat, 'message_id': posted_id,
                                           'disable_notification': 'false'})
@@ -280,6 +328,22 @@ def main():
         else:
             print('::warning::could not pin the post: %s' % str(r.get('description', ''))[:160])
     return 0
+
+
+def send_reply(token, fields, posted_id):
+    """One message under the post. Only "too many requests" is tried again: a message whose
+    answer was lost may have landed, and a second copy in the group is worse than a gap."""
+    if posted_id.isdigit():
+        fields['reply_parameters'] = json.dumps({'message_id': int(posted_id)})
+    for _ in range(3):
+        r = api(token, 'sendMessage', fields)
+        wait = int((r.get('parameters') or {}).get('retry_after', 0) or 0)
+        if r.get('ok') or not wait:
+            break
+        time.sleep(min(wait, 60) + 1)
+    if not r.get('ok'):
+        print('::warning::a changelog message was refused: %s' % str(r.get('description', 'no answer'))[:160])
+    return bool(r.get('ok'))
 
 
 def release_link(run_url):
