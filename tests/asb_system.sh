@@ -11126,7 +11126,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL logkit tick cost: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 C="$T/c.sh"
-sed "s#/sys/class/#$T/sys/class/#g; s#/sys/devices/#$T/sys/devices/#g; s#/proc/\(loadavg\|meminfo\)#$T/proc/\1#g" \
+sed "s#/sys/class/#$T/sys/class/#g; s#/sys/devices/#$T/sys/devices/#g; s#/proc/\(loadavg\|meminfo\|sys\)#$T/proc/\1#g; s#/dev/\(\.asb\|cpuctl\|cpuset\)#$T/dev/\1#g" \
   "$ROOT/tools/logkit/_asb_logkit_common.sh" > "$C"
 p() { mkdir -p "$T/$(dirname "$1")"; printf '%s\n' "$2" > "$T/$1"; }
 i=0; for v in 41200 42900 40100 33100 34000 32000 31000 30000 29500; do p "sys/class/thermal/thermal_zone$i/temp" "$v"; i=$((i+1)); done
@@ -11145,12 +11145,25 @@ MemAvailable:    6000000 kB
 SwapTotal:       8000000 kB
 SwapFree:        3000000 kB
 Dirty: 1 kB'
+p dev/.asb/state 'state=MODERATE
+profile=smart
+gpu_pct=12
+load1=3.40
+smart_app_hint=2
+smart_app_hint_inferred=0
+smart_pkg_detect_ok=1
+smart_media_guard_reason=none
+camera_hold=0
+smart_thermal_veto=1
+state=LATER'
+p dev/.asb/lpm_mode 'normal|handover=1|active=1'; p proc/sys/vm/swappiness 100
+p dev/cpuctl/foreground/cpu.uclamp.max max; p dev/cpuset/foreground/cpus 0-7
 J='{"state":"MODERATE","profile":"smart","cpu_max":[1000000,1200000],"temp":52,"temp_valid":1,"temp_age_s":3,"temp_read_epoch":1000,"temp_invalid_reason":"ok, really {yes}","skin_temp":36,"surface_hotspot":38,"board_temp":0,"thermal_cpu_zone":1,"thermal_cpu_type":"cpu-1","freq_table_n":"18,32","thermal_skin_zone":4,"thermal_surface_zone":-1,"headroom_pct":100,"headroom_valid":1,"headroom_invalid_reason":"ok","thermal_cpu_fallback_type":"none","screen":0,"dwell_sec":91,"ses_max_temp":86,"ses_max_surface_temp":39,"bat_deep_idle":5,"bat_light_idle":2,"bat_wake_cycles":1,"cap_owner":"asb","perf_cap_p0":2000000,"perf_cap_p6":2100000,"idle_q":-1,"last":7}'
 mkdir -p "$T/bin" "$T/out"
 for x in cat awk sed grep tr head cut mv rm printf basename sort; do
   printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' "$x" "$T/count" "$(PATH=/usr/bin:/bin command -v "$x" | grep / || echo "/usr/bin/$x")" > "$T/bin/$x"
 done
-printf '#!/bin/sh\necho date >> "%s"\ncase "$1" in +%%s) echo 1000 ;; *"|"*) echo "1000|2026-01-02 03:04:05" ;; *) echo "2026-01-02 03:04:05" ;; esac\n' "$T/count" > "$T/bin/date"
+printf '#!/bin/sh\necho date >> "%s"\ncase "$1" in +%%s) echo 1000 ;; *"|"*T*) echo "1000|2026-01-02T03:04:05" ;; *"|"*) echo "1000|2026-01-02 03:04:05" ;; *T*) echo "2026-01-02T03:04:05" ;; *) echo "2026-01-02 03:04:05" ;; esac\n' "$T/count" > "$T/bin/date"
 chmod +x "$T/bin/"*
 cat > "$T/run.sh" <<'X'
 set -u
@@ -11163,10 +11176,25 @@ PATH="$T/bin:$PATH"; : > "$T/count"
 lk_capture_perf_trace_row; lk_capture_battery_trace_row
 cp "$T/count" "$T/count.rows" 2>/dev/null || :
 lk_charge_trace_row
+ASB_LK_STATE_FILE="$T/dev/.asb/state"; LK_WAKELOCK_NAME=asb_logkit_1; LK_WAKEUP_SOURCES="$T/none"
+LK_TICK_POWER_OK=1; LK_TICK_WL_OK=1; LK_TICK_OFF=1; LK_DSP_LIVE_LAST=0; getprop() { echo 0; }
+LK_TICK_WAKELOCKS='Wake Locks: size=5
+  PARTIAL_WAKE_LOCK "asb_logkit_1" ACQ=-1s
+  PARTIAL_WAKE_LOCK "job/com.example.app/x" ACQ=-1s (uid=10100)
+  SCREEN_BRIGHT_WAKE_LOCK "x" ACQ=-1s
+	FULL_WAKE_LOCK "b" *
+  PARTIAL_WAKE_LOCK "c"
+  PARTIAL_WAKE_LOCK "d"'
+: > "$T/count"
+lk_capture_fsm_media_trace_row idle; lk_wakelock_live_row; lk_asb_feature_row
+cp "$T/count" "$T/count.state"
 X
 PERF='1000|2026-01-02 03:04:05||41|42|40|33|34|32|31|30|29|1000000|2000000|1000000|2000006|13|300000000|900000000|lvl:17|pwrlevel|400000|4000000|3.40|2.10|1.90|52|1|3|ok, really {yes}|cpu-1|1|4|-1|36|38|86|39|0|1|ok|none'
 BATT='1000|2026-01-02 03:04:05|MODERATE|smart|0|70|400000|4000000|300|52|36|38|0|-1|5|2||1|100|1|ok|cpu-1|none|5000000000|600|5000000000|6000|3.40|91|6000000|3000000|5000000|0|13'
 CHG='1000|2026-01-02 03:04:05|Charging|Fast|Unknown [SDP] DCP|1|?|70|400000|4000000|300|4000000|6000000|?|?|9000000|Good|50|?|MODERATE|smart'
+FSM='1000|2026-01-02T03:04:05|idle|MODERATE|smart|12|3.40|1|-|2|-|-|-|-|none|0'
+LIVE='1000|kactive=?|ktop=|plocks=PARTIAL_WAKE_LOCK "job/com.example.app/x" ACQ=-1s (uid=10100);FULL_WAKE_LOCK "b" *;PARTIAL_WAKE_LOCK "c";'
+FEAT='1000|2026-01-02 03:04:05|0|normal,handover=1,active=1|0|0|?|1||100|max|0-7'
 for sh in sh mksh; do
   command -v "$sh" >/dev/null 2>&1 || continue
   rm -f "$T/out/"*
@@ -11176,6 +11204,11 @@ for sh in sh mksh; do
   [ "$(cat "$T/out/charge_trace.txt")" = "$CHG" ] || fail "$sh: charge row changed: $(cat "$T/out/charge_trace.txt")"
   n="$(wc -l < "$T/count.rows")"
   [ "$n" -le 6 ] || fail "$sh: the two screen-off rows start $n programs: $(sort "$T/count.rows" | uniq -c | tr '\n' ' ')"
+  [ "$(cat "$T/out/fsm_media_trace.tsv")" = "$FSM" ] || fail "$sh: governor row changed: $(cat "$T/out/fsm_media_trace.tsv")"
+  [ "$(cat "$T/out/wake_live.txt")" = "$LIVE" ] || fail "$sh: wakelock row changed: $(cat "$T/out/wake_live.txt")"
+  [ "$(cat "$T/out/asb_features.txt")" = "$FEAT" ] || fail "$sh: feature row changed: $(cat "$T/out/asb_features.txt")"
+  n="$(wc -l < "$T/count.state")"
+  [ "$n" -le 6 ] || fail "$sh: the governor, wakelock and feature rows start $n programs: $(sort "$T/count.state" | uniq -c | tr '\n' ' ')"
 done
 # Every field against the `awk | awk` pair it replaced: present, missing, negative, and last.
 J2='{"state":"","temp":7,"screen":1,"profile":"a b","dwell_sec":12}'
@@ -11191,7 +11224,7 @@ for j in "$J" "$J2" '{}' ''; do
       eval "v=\$LKJ_$k"; [ "$v" = "$(s $k)" ] || echo "$k: [$v] not [$(s $k)]"; done' x "$C" > "$T/fields"
   [ ! -s "$T/fields" ] || fail "status fields: $(cat "$T/fields")"
 done
-echo 'PASS logkit tick cost: perf, battery and charge rows unchanged byte for byte, at most six programs for the two screen-off rows'
+echo 'PASS logkit tick cost: the rows of a tick are unchanged byte for byte, at most six programs for the two screen-off rows and six for the governor, wakelock and feature rows'
 )
 
 t_mglru_ttl_update_migration_dev55() (

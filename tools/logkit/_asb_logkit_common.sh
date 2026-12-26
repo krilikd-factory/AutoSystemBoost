@@ -1131,7 +1131,7 @@ lk_capture_display_trace_row() {
   # The recorder reads `dumpsys power` once per tick (LK_TICK_POWER_OK=1, asb_log_full_day.sh);
   # this row used to read it a second time a few seconds later.
   if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
-    _dwk="$(printf '%s\n' "${LK_TICK_WAKEFULNESS:-}" | grep -m1 -oE '^[A-Za-z]+')"
+    _dwk="${LK_TICK_WAKEFULNESS:-}"; _dwk="${_dwk%%[!A-Za-z]*}"
   else
     _dwk="$(dumpsys power 2>/dev/null | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
   fi
@@ -1149,7 +1149,7 @@ lk_capture_display_trace_row() {
   _blr=""; _blm=""
   for _bld in /sys/class/backlight/*; do
     [ -r "$_bld/brightness" ] || continue
-    _blr="$(cat "$_bld/brightness" 2>/dev/null)"; _blm="$(cat "$_bld/max_brightness" 2>/dev/null)"
+    lk_rd "$_bld/brightness"; _blr="$LK_RV"; lk_rd "$_bld/max_brightness"; _blm="$LK_RV"
     break
   done
   _blp=""
@@ -1163,9 +1163,10 @@ lk_capture_display_trace_row() {
     _dd=""
     case "$_hz" in *.*) _hz="${_hz%%.*}" ;; esac
   fi
-  _dma="$(cat /sys/class/power_supply/battery/current_now 2>/dev/null)"
+  lk_rd /sys/class/power_supply/battery/current_now; _dma="$LK_RV"
   case "$_dma" in ''|*[!0-9-]*) _dma='' ;; *) { [ "$_dma" -ge 100000 ] || [ "$_dma" -le -100000 ]; } 2>/dev/null && _dma=$(( _dma / 1000 )) ;; esac
-  echo "$(date +%s)|$(date '+%Y-%m-%d %H:%M:%S')|${_dph}|${_dscr}|${_blr}|${_blm}|${_blp}|${_hz}|${_dma}|${_dwk}|${_dst}" >> "$LK_OUT_DIR/display_trace.txt"
+  lk_row_time
+  echo "$LK_TS_E|$LK_TS_D|${_dph}|${_dscr}|${_blr}|${_blm}|${_blp}|${_hz}|${_dma}|${_dwk}|${_dst}" >> "$LK_OUT_DIR/display_trace.txt"
 }
 
 # ---- UI smoothness (fix121) -------------------------------------------------------------
@@ -1476,8 +1477,8 @@ lk_capture_jank_row() {
   _jt="$(lk_gfx_totals "$LK_OUT_DIR/.jank_pkg_now" "$LK_OUT_DIR/.jank_pkgx_now" "$LK_OUT_DIR/.jank_pkgx_prev")"
   if [ -z "$_jt" ]; then LK_JANK_PREV=""; LK_JANK_OFF=""; rm -f "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_off" "$LK_OUT_DIR/.jank_pkgx_prev" "$LK_OUT_DIR/.jank_pkgx_now" 2>/dev/null; return 0; fi
   _jnow="$(date +%s)"
-  _jst="$(lk_state_kv state)"; [ -n "$_jst" ] || _jst="-"
-  _jtc="$(lk_state_kv touch_starts | tr -dc '0-9')"
+  lk_state_fields state touch_starts
+  _jst="${LKV_state:--}"; lk_digits "$LKV_touch_starts"; _jtc="$LK_RV"
   if [ -z "${LK_JANK_PREV:-}" ] && [ -n "${LK_JANK_OFF:-}" ]; then
     _jwg=$(( _jnow - ${LK_JANK_OFF_TS:-0} ))
     if [ "$_jwg" -ge 0 ] && [ "$_jwg" -le "${ASB_LK_JANK_WAKE_MAX_S:-14400}" ]; then
@@ -3309,11 +3310,18 @@ lk_wakelock_live_row() {
   _plock="?"
   if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
     # This tick's `dumpsys power`, already read by the recorder (one per tick, not three).
-    [ "${LK_TICK_WL_OK:-1}" = 1 ] && \
-    _plock=$(printf '%s\n' "${LK_TICK_WAKELOCKS:-}" \
-             | grep -iE "PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK" \
-             | grep -iv "$LK_WAKELOCK_NAME" | head -3 \
-             | sed 's/^[[:space:]]*//' | tr '\n' ';')
+    if [ "${LK_TICK_WL_OK:-1}" = 1 ]; then
+      _plock=""; _pln=0; _pl_ifs="$IFS"; IFS='
+'; set -f
+      for _pll in ${LK_TICK_WAKELOCKS:-}; do
+        case "$_pll" in
+          *"$LK_WAKELOCK_NAME"*) ;;
+          *PARTIAL_WAKE_LOCK*|*FULL_WAKE_LOCK*)
+            _plock="$_plock${_pll#"${_pll%%[! 	]*}"};"; _pln=$((_pln + 1)); [ "$_pln" -lt 3 ] || break ;;
+        esac
+      done
+      set +f; IFS="$_pl_ifs"
+    fi
   elif lk_have dumpsys; then
     _pwl=$(lk_dumpsys power 2>/dev/null | sed -n '/Wake Locks:/,/^$/p' | head -n 400)
     [ -n "$_pwl" ] && \
@@ -3704,6 +3712,20 @@ lk_state_kv() {
   _k="$1"
   grep -m1 "^${_k}=" "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | sed "s/^${_k}=//"
 }
+# Several keys of the governor's state at once, one process for all of them: LKV_<key> for every
+# key named, empty when the file has none. A row calls it itself: the throttle row compares the
+# state with live nodes, so a reading from earlier in the tick would not do.
+lk_state_fields() {
+  _svp=""
+  for _svk in "$@"; do eval "LKV_$_svk="; _svp="$_svp|$_svk"; done
+  _svl="$(grep -E "^(${_svp#\|})=" "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null)"
+  _sv_ifs="$IFS"; IFS='
+'; set -f; set -- $_svl; set +f; IFS="$_sv_ifs"
+  for _svl in "$@"; do
+    _svk="${_svl%%=*}"; eval "[ -n \"\$LKV_$_svk\" ] || LKV_$_svk=\${_svl#*=}"
+  done
+  return 0
+}
 
 # Who set a ceiling that sits under ASB's profile rail (fix126).
 #   $1 live scaling_max_freq  $2 desired (the rail, before the thermal budget)
@@ -3771,22 +3793,20 @@ lk_fsm_media_trace_header() {
 
 lk_capture_fsm_media_trace_row() {
   _phase="$1"
-  _e=$(date +%s)
-  _d=$(date '+%Y-%m-%dT%H:%M:%S')
-  _state=$(lk_state_kv state); _profile=$(lk_state_kv profile)
-  _gpu=$(lk_state_kv gpu_pct); _load=$(lk_state_kv load1)
-  _pkgok=$(lk_state_kv smart_pkg_detect_ok); _pkgsrc=$(lk_state_kv smart_pkg_source)
-  _hint=$(lk_state_kv smart_app_hint); _media=$(lk_state_kv smart_media_guard_pkg_known)
-  _setting=$(lk_state_kv smart_media_guard_setting); _active=$(lk_state_kv smart_media_guard_active)
-  _age=$(lk_state_kv smart_media_guard_age_s); _reason=$(lk_state_kv smart_media_guard_reason)
+  lk_row_time '%Y-%m-%dT%H:%M:%S'; _e="$LK_TS_E"; _d="$LK_TS_D"
+  lk_state_fields state profile gpu_pct load1 smart_pkg_detect_ok smart_pkg_source smart_app_hint smart_app_hint_inferred \
+    smart_media_guard_pkg_known smart_media_guard_setting smart_media_guard_active smart_media_guard_age_s smart_media_guard_reason
+  _state="$LKV_state"; _profile="$LKV_profile"; _gpu="$LKV_gpu_pct"; _load="$LKV_load1"
+  _pkgok="$LKV_smart_pkg_detect_ok"; _pkgsrc="$LKV_smart_pkg_source"; _hint="$LKV_smart_app_hint"
+  _media="$LKV_smart_media_guard_pkg_known"; _setting="$LKV_smart_media_guard_setting"
+  _active="$LKV_smart_media_guard_active"; _age="$LKV_smart_media_guard_age_s"; _reason="$LKV_smart_media_guard_reason"
   # Appended to preserve every old column index: 1 means GPU/heat inference, 0 a package-table
   # game. The FSM state and the human report phase deliberately remain separate facts.
-  _inferred=$(lk_state_kv smart_app_hint_inferred)
+  _inferred="$LKV_smart_app_hint_inferred"
   for _v in _phase _state _profile _gpu _load _pkgok _pkgsrc _hint _media _setting _active _age _reason _inferred; do
     eval "_val=\${$_v}"; [ -n "$_val" ] || eval "$_v=-"
   done
-  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-    "$_e" "$_d" "$_phase" "$_state" "$_profile" "$_gpu" "$_load" "$_pkgok" "$_pkgsrc" "$_hint" "$_media" "$_setting" "$_active" "$_age" "$_reason" "$_inferred" \
+  echo "$_e|$_d|$_phase|$_state|$_profile|$_gpu|$_load|$_pkgok|$_pkgsrc|$_hint|$_media|$_setting|$_active|$_age|$_reason|$_inferred" \
     >> "$LK_OUT_DIR/fsm_media_trace.tsv"
 }
 
@@ -4318,8 +4338,6 @@ lk_config_watch_init() {
 
 lk_config_watch_row() {
   [ -n "$LK_CFG_SNAP" ] || return 0
-  _cwe=$(date +%s); _cwd=$(date '+%Y-%m-%d %H:%M:%S')
-
   for _cw in "$LK_CFG_MOD/config/governor.conf:governor" \
              "$LK_CFG_MOD/features.conf:features"; do
     _cwf="${_cw%%:*}"; _cwn="${_cw##*:}"
@@ -4327,6 +4345,7 @@ lk_config_watch_row() {
     _cwp="$LK_CFG_SNAP/$_cwn"
     if [ ! -f "$_cwp" ]; then cp -f "$_cwf" "$_cwp" 2>/dev/null; continue; fi
     cmp -s "$_cwf" "$_cwp" 2>/dev/null && continue
+    lk_row_time; _cwe="$LK_TS_E"; _cwd="$LK_TS_D"
     # Key-level diff, so the line says what changed rather than that something did.
     awk -F= -v E="$_cwe" -v D="$_cwd" -v SRC="$_cwn" '
       NR==FNR {
@@ -4344,8 +4363,9 @@ lk_config_watch_row() {
     cp -f "$_cwf" "$_cwp" 2>/dev/null
   done
 
-  _cwpr="$(cat "$LK_CFG_MOD/current_profile" 2>/dev/null)"
+  lk_rd "$LK_CFG_MOD/current_profile"; _cwpr="$LK_RV"
   if [ "$_cwpr" != "$LK_CFG_PROFILE_PREV" ]; then
+    lk_row_time; _cwe="$LK_TS_E"; _cwd="$LK_TS_D"
     echo "${_cwe}|${_cwd}|profile|current_profile|${LK_CFG_PROFILE_PREV:-?}|${_cwpr:-?}" \
       >> "$LK_OUT_DIR/config_changes.txt" 2>/dev/null
     LK_CFG_PROFILE_PREV="$_cwpr"
@@ -4417,13 +4437,16 @@ lk_asb_feature_header() {
 # whether the interactive bonus is suppressed under heat. A silent miss, because a name
 # that matches nothing reads the same as a feature that never fires.
 lk_asb_feature_row() {
-  _fe=$(date +%s); _fd=$(date '+%Y-%m-%d %H:%M:%S')
-  _fst() { grep -m1 "^$1=" /dev/.asb/state 2>/dev/null | cut -d= -f2; }
-  _fabi="?"
-  if [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
+  lk_row_time; _fe="$LK_TS_E"; _fd="$LK_TS_D"
+  lk_state_fields camera_hold smart_thermal_veto smart_battery_lean
+  # The library is searched once per recorder: it is hundreds of KB, and it can only change with
+  # a restart.
+  if [ -n "${LK_DSP_ABI:-}" ]; then _fabi="$LK_DSP_ABI"
+  elif [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
     if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then _fabi="aidl"
     else _fabi="legacy"; fi
-  fi
+    LK_DSP_ABI="$_fabi"
+  else _fabi="?"; fi
   # Strip the field separator out of the value, do not let it split the row.
   #
   # /dev/.asb/lpm_mode holds "normal|handover=1|active=1" - three pipes inside ONE
@@ -4448,18 +4471,13 @@ lk_asb_feature_row() {
   else
     _fdsp="$(lk_dsp_live_state)"; LK_DSP_LIVE_LAST="$_fdsp"
   fi
-  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-    "$_fe" "$_fd" \
-    "$(_fst camera_hold)" \
-    "$(cat /dev/.asb/lpm_mode 2>/dev/null | tr '|' ',')" \
-    "$_fdsp" \
-    "$(getprop persist.asb.dsp.gain_mb 2>/dev/null)" \
-    "$_fabi" \
-    "$(_fst smart_thermal_veto)" \
-    "$(_fst smart_battery_lean)" \
-    "$(cat /proc/sys/vm/swappiness 2>/dev/null)" \
-    "$(cat /dev/cpuctl/foreground/cpu.uclamp.max 2>/dev/null)" \
-    "$(cat /dev/cpuset/foreground/cpus 2>/dev/null)" \
+  lk_rd /dev/.asb/lpm_mode
+  _flpm="$LK_RV"; while :; do case "$_flpm" in *'|'*) _flpm="${_flpm%%\|*},${_flpm#*\|}" ;; *) break ;; esac; done
+  _fgain="$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"
+  lk_rd /proc/sys/vm/swappiness; _fsw="$LK_RV"
+  lk_rd /dev/cpuctl/foreground/cpu.uclamp.max; _fuc="$LK_RV"
+  lk_rd /dev/cpuset/foreground/cpus; _fcp="$LK_RV"
+  echo "$_fe|$_fd|${LKV_camera_hold%%=*}|$_flpm|$_fdsp|$_fgain|$_fabi|${LKV_smart_thermal_veto%%=*}|${LKV_smart_battery_lean%%=*}|$_fsw|$_fuc|$_fcp" \
     >> "$LK_OUT_DIR/asb_features.txt" 2>/dev/null
 }
 

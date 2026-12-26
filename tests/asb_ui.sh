@@ -18816,9 +18816,10 @@ lk_emit_smart_energy_rows "$TMP/energy.txt" | grep -F 'not gameplay detection' >
 # Provenance is appended, so every old fsm_media_trace column keeps its index.
 COMMON="$ROOT/tools/logkit/_asb_logkit_common.sh"
 need "$COMMON" '|guard_reason|app_hint_inferred'
-{ sed -n '/^lk_fsm_media_trace_header() {/,/^}/p' "$COMMON"; sed -n '/^lk_capture_fsm_media_trace_row() {/,/^}/p' "$COMMON"; } > "$TMP/fsm.sh"
+{ sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$COMMON" | sed '$d'; sed -n '/^lk_state_fields() {/,/^}/p' "$COMMON"
+  sed -n '/^lk_fsm_media_trace_header() {/,/^}/p' "$COMMON"; sed -n '/^lk_capture_fsm_media_trace_row() {/,/^}/p' "$COMMON"; } > "$TMP/fsm.sh"
 . "$TMP/fsm.sh"
-lk_state_kv() { case "$1" in smart_app_hint) echo 4 ;; smart_app_hint_inferred) echo 1 ;; esac; }
+printf 'smart_app_hint=4\nsmart_app_hint_inferred=1\n' > "$TMP/fsm_state"; ASB_LK_STATE_FILE="$TMP/fsm_state"
 LK_OUT_DIR="$TMP/fsm"; mkdir -p "$LK_OUT_DIR"
 lk_fsm_media_trace_header
 lk_capture_fsm_media_trace_row active

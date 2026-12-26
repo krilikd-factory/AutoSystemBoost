@@ -740,9 +740,11 @@ done
 LK_P0_HWMAX=$(cat /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq 2>/dev/null)
 LK_P6_HWMAX=$(cat "$LK_PRIME_POL/cpuinfo_max_freq" 2>/dev/null)
 lk_throttle_row() {
-  _ph="$1"; _e=$(date +%s)
-  _p0=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null)
-  _p6=$(cat "$LK_PRIME_POL/scaling_max_freq" 2>/dev/null)
+  _ph="$1"
+  lk_state_fields desired_cpu_max0 desired_cpu_max_prime desired_cpu_maxp cap_writer shell_cpu_max0 shell_cpu_max_prime \
+    requested_cpu_max0 requested_cpu_max_prime thermal_cooldown
+  lk_rd /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq; _p0="$LK_RV"
+  lk_rd "$LK_PRIME_POL/scaling_max_freq"; _p6="$LK_RV"
   _capped=0
   # Throttling means below what ASB ASKED for, not below hardware maximum.
   #
@@ -754,36 +756,37 @@ lk_throttle_row() {
   # The interesting event is the cap landing BELOW the module's own request: that is
   # thermal or vendor intervention, the thing a capture is read to find. desired_* is
   # published for exactly this comparison.
-  _d0="$(lk_state_kv desired_cpu_max0 | head -1 | tr -dc '0-9')"
+  lk_digits "$LKV_desired_cpu_max0"; _d0="$LK_RV"
   # The prime's own request (fix126). desired_cpu_maxp is governor slot 1 - the prime on a
   # two-cluster SoC but a middle cluster on a 1+3+2+1 part (OP12, Ace 5) - and it was
   # compared with the LAST policy's ceiling here. Older governors only have the slot-1 key.
-  _dp="$(lk_state_kv desired_cpu_max_prime | head -1 | tr -dc '0-9')"
-  [ -n "$_dp" ] || _dp="$(lk_state_kv desired_cpu_maxp | head -1 | tr -dc '0-9')"
+  lk_digits "$LKV_desired_cpu_max_prime"; _dp="$LK_RV"
+  [ -n "$_dp" ] || { lk_digits "$LKV_desired_cpu_maxp"; _dp="$LK_RV"; }
   # fix182: in battery/balanced the shell writes the ceilings and desired_* is a rail the
   # writer never sends. An OP15 Battery day logged all 224 samples here - the shell's own
   # 1747200 prime under the unsent 1862400 - and the verdict called it foreign ownership.
   # There the reference is what the shell wrote, and it is also the "requested" value: a
   # live ceiling under it is somebody else's clamp.
-  _cw="$(lk_state_kv cap_writer | head -1 | tr -dc 'a-z')"
+  _cw="${LKV_cap_writer%%[!a-z]*}"
   _sh0=""; _shp=""
   if [ "$_cw" = "shell" ]; then
-    _sh0="$(lk_state_kv shell_cpu_max0 | head -1 | tr -dc '0-9')"
-    _shp="$(lk_state_kv shell_cpu_max_prime | head -1 | tr -dc '0-9')"
+    lk_digits "$LKV_shell_cpu_max0"; _sh0="$LK_RV"
+    lk_digits "$LKV_shell_cpu_max_prime"; _shp="$LK_RV"
     case "$_sh0" in ''|0) _d0="" ;; *) _d0="$_sh0" ;; esac
     case "$_shp" in ''|0) _dp="" ;; *) _dp="$_shp" ;; esac
   fi
   [ -n "$_p0" ] && [ -n "$_d0" ] && [ "$_p0" -lt "$_d0" ] 2>/dev/null && _capped=1
   [ -n "$_p6" ] && [ -n "$_dp" ] && [ "$_p6" -lt "$_dp" ] 2>/dev/null && _capped=1
   [ "$_capped" = "0" ] && return 0
+  _e=$(date +%s)
   lk_status_fields
   _temp="$LKJ_temp"; _surf="$LKJ_surface_hotspot"; _own="$LKJ_cap_owner"
   # Per cluster, who put the ceiling under the rail (fix126). cap_owner is one word for the
   # whole phone: the fix124 capture logged 20 minutes as owner=asb while the prime sat at a
   # 1632000 vendor ceiling under ASB's 1862400 request, and the main cores under ASB's own
   # thermal-budget trim - two different causes behind one label.
-  _r0="$(lk_state_kv requested_cpu_max0 | head -1 | tr -dc '0-9')"
-  _rp="$(lk_state_kv requested_cpu_max_prime | head -1 | tr -dc '0-9')"
+  lk_digits "$LKV_requested_cpu_max0"; _r0="$LK_RV"
+  lk_digits "$LKV_requested_cpu_max_prime"; _rp="$LK_RV"
   [ "$_cw" = "shell" ] && { _r0="$_d0"; _rp="$_dp"; }
   _mb="$(lk_cap_cause "$_p0" "$_d0" "$_r0")"
   _pb="$(lk_cap_cause "$_p6" "$_dp" "$_rp")"
@@ -812,7 +815,7 @@ lk_throttle_row() {
   # per phase gives that directly: a sleep row with a high number is a night the module
   # actively cooled, and one with zero on a warm night means it never fired and the
   # threshold needs looking at.
-  case "$(grep -m1 '^thermal_cooldown=' /dev/.asb/state 2>/dev/null | cut -d= -f2)" in
+  case "$LKV_thermal_cooldown" in
     1) LK_PH_COOLDOWN=$(( ${LK_PH_COOLDOWN:-0} + 1 )) ;;
   esac
 }
@@ -3042,11 +3045,10 @@ lk_smart_feedback_observe() {
   case "${LK_JANK_FEEDBACK_PKG:-}" in ''|-|multi|*systemui*) lk_smart_feedback_reset_streak; return 0 ;; esac
   case "${LK_JANK_FEEDBACK_PHASE:-}" in gaming*|charging*|''|-) lk_smart_feedback_reset_streak; return 0 ;; esac
   [ "${LK_JANK_FEEDBACK_STATE:-mixed}" != mixed ] || { lk_smart_feedback_reset_streak; return 0; }
-  [ "$(lk_state_kv profile)" = smart ] || { lk_smart_feedback_reset_streak; return 0; }
-  [ "$(lk_state_kv smart_mode)" = 1 ] || { lk_smart_feedback_reset_streak; return 0; }
-  [ "$(lk_state_kv smart_pkg_detect_ok)" = 1 ] || { lk_smart_feedback_reset_streak; return 0; }
-  [ "$(lk_state_kv smart_thermal_veto)" != 1 ] || { lk_smart_feedback_reset_streak; return 0; }
-  _sfh="$(lk_state_kv smart_pkg_hash)"; _sfa="$(lk_state_kv smart_app_hint)"; _sfb="$(lk_state_kv smart_bucket_id)"
+  lk_state_fields profile smart_mode smart_pkg_detect_ok smart_thermal_veto smart_pkg_hash smart_app_hint smart_bucket_id
+  [ "$LKV_profile:$LKV_smart_mode:$LKV_smart_pkg_detect_ok" = smart:1:1 ] || { lk_smart_feedback_reset_streak; return 0; }
+  [ "$LKV_smart_thermal_veto" != 1 ] || { lk_smart_feedback_reset_streak; return 0; }
+  _sfh="$LKV_smart_pkg_hash"; _sfa="$LKV_smart_app_hint"; _sfb="$LKV_smart_bucket_id"
   case "$_sfh" in ''|*[!0-9a-fA-F]*) lk_smart_feedback_reset_streak; return 0 ;; esac
   [ "${#_sfh}" = 16 ] && [ "$_sfh" != 0000000000000000 ] || { lk_smart_feedback_reset_streak; return 0; }
   case "$_sfa:$_sfb" in *[!0-9:]*|:*|*:) lk_smart_feedback_reset_streak; return 0 ;; esac
