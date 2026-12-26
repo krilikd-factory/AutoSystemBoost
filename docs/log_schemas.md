@@ -321,6 +321,20 @@ network is on Stock, at Stock for both, and at uninstall. If the live setting is
 in `pdns.applied`, the user changed it: that choice stays, and is what `pdns.prev` holds from the
 next rule on. An empty mode or server means the key was absent.
 
+## `/data/adb/asb/net_offload_prev` — Spread Network Load and Transmit Queue
+
+What the two settings give back, one record a line, written before a setting's first write:
+
+| Line | Meaning |
+|---|---|
+| `V=2` | the file was checked for the mask `fc` that older builds wrote at every boot; without it `asb_net_offload.sh` corrects such records once |
+| `RFS_ENTRIES=<n>` | `rps_sock_flow_entries` |
+| `RPS:<queue dir>=<mask>` | receive mask; only while `net_rps` is not `stock` |
+| `TXQ:<interface>=<n>` | the device's own queue length; only while `net_txqueue` is in force |
+
+On `stock` a setting's lines are used and removed; for `wlan0` the active profile's queue length is
+written instead of the recorded one. Uninstall writes the recorded values. No file = both on `stock`.
+
 ## `runtime/asb_lsposed.sh status` and `/data/adb/asb/lsposed_verbose_prev` — LSPosed's verbose log (fix187)
 
 Read by the WebUI card *LSPosed Verbose Log* (`lsposed_verbose=keep|off`) and by asbdiag section 0f. `status` prints `key=value` lines:
