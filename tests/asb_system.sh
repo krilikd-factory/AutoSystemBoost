@@ -5226,7 +5226,7 @@ fail() { echo "FAIL fix207: $*"; exit 1; }
 #    signed drop, %/h) aggregated from the ledger.
 sh -n "$D" || fail "digest script has a syntax error"
 grep -qF 'printf "scr\ton_pctph=%.1f\toff_pctph=%.1f\ton_min=%d\toff_min=%d\tidle_pctph=%.1f\tidle_min=%d\tmusic_min=%d\n"' "$D" || fail "the digest lost the screen on/off split"
-grep -qF 'printf "phase\tname=%s\tmin=%d\tdrop=%d\tpctph=%.1f\n"' "$D" || fail "the digest lost the phase rows"
+grep -qF 'printf "phase\tname=%s\tmin=%d\tdrop=%d\tpctph=%.1f%s\n"' "$D" || fail "the digest lost the phase rows"
 grep -qF 'printf "kwk\ttag=%s\tmin=%d\n"' "$D" || fail "the digest lost the kernel charger holders"
 grep -qF 'ph ~ /_scr$/ || ph == "active" || ph == "gaming" || ph == "post_wake"' "$D" || fail "the split no longer uses the report writer's classification"
 grep -qF 'd.phases.push' "$H" || fail "the report parser dropped the phase table"
@@ -11426,9 +11426,9 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 C="$ROOT/tools/logkit/_asb_logkit_common.sh"; F="$ROOT/tools/logkit/asb_log_full_day.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL logkit wake trace: $*" >&2; exit 1; }
-mkdir -p "$T/kgsl"; echo 3 > "$T/kgsl/max_pwrlevel"; echo '27 %' > "$T/kgsl/gpu_busy_percentage"; printf 'state=MODERATE\nstate=x\n' > "$T/state"
+mkdir -p "$T/kgsl"; echo 3 > "$T/kgsl/max_pwrlevel"; echo '27 %' > "$T/kgsl/gpu_busy_percentage"; mkdir -p "$T/kgsl/devfreq"; echo 450000000 > "$T/kgsl/devfreq/max_freq"; printf 'state=MODERATE\nthermal_cooldown=2\n' > "$T/state"
 { sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d'; sed -n '/^lk_state_fields() {/,/^}/p' "$C"
-  sed -n '/^lk_detect_phase() {/,/^}/p' "$F" | sed "s#/sys/class/kgsl/kgsl-3d0#$T/kgsl#g"; } > "$T/fn.sh"
+  sed -n '/^lk_wake_gpu_row() {/,/^}/p; /^lk_detect_phase() {/,/^}/p' "$F" | sed "s#/sys/class/kgsl/kgsl-3d0#$T/kgsl#g"; } > "$T/fn.sh"
 cat > "$T/run.sh" <<'X'
 set -u
 . "$T/fn.sh"; LK_OUT_DIR="$T/$OUT"; mkdir -p "$LK_OUT_DIR"; ASB_LK_STATE_FILE="$T/state"
@@ -11451,7 +11451,7 @@ returned' ] || fail "$sh: phase after a wake: $out"
   out="$(T="$T" OUT=on ASB_LK_WAKE_GPU_TRACE=1 "$sh" "$T/run.sh" 2>&1)" || fail "$sh: $out"
   [ "$out" = 'post_wake
 returned' ] || fail "$sh: the trace holds the tick back: $out"
-  awk -F'\t' '$1 != NR - 1 || $2 != 3 || $3 != 27 || $4 != "MODERATE" || NF != 4 { bad = 1 } END { exit bad || NR != 20 }' "$T/on/wake_gpu_trace.tsv" || fail "$sh: rows: $(cat "$T/on/wake_gpu_trace.tsv")"
+  awk -F'\t' '$1 != NR - 1 || $2 != 3 || $3 != 27 || $4 != "MODERATE" || $5 != 2 || $6 != 450 || NF != 6 { bad = 1 } END { exit bad || NR != 20 }' "$T/on/wake_gpu_trace.tsv" || fail "$sh: rows: $(cat "$T/on/wake_gpu_trace.tsv")"
 done
 grep -q '^`wake_gpu_trace.tsv`' "$ROOT/docs/log_schemas.md" || fail "the option is not documented"
 echo "PASS logkit wake trace: no wait at a screen-on, 20 rows from the background on request"
@@ -15449,6 +15449,8 @@ printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 0.0 MB:.* go
 # ticks of 10 ms) over its age (uptime - starttime/100), as ms per hour. A comm with ") " in it
 # must not shift the fields.
 cp "$T/rm.sh" "$T/rmc.sh"
+# Without a file of its own a case must not read the one a live governor left in /dev/.asb.
+export ASB_HK_FILE="$T/no_hk" ASB_RW_FILE="$T/no_rw"
 mkdir -p "$T/proc/4242" "$T/proc/4300"
 echo '7200.00 1000.00' > "$T/proc/uptime"
 echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 360000 1000 50' > "$T/proc/4242/stat"

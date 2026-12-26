@@ -24336,7 +24336,7 @@ rm -f "$T/bin/ip"
 D="$ROOT/tools/asb_diag.sh"
 { printf 'P() { printf "%%s\\n" "$1"; }\nNOTE() { P "  (i) $1"; }\nSEC() { P "== $1"; }\nCONF="$MODDIR/config/governor.conf"\n'
   awk "/^_dns_awk='/ { on = 1 } on { print } on && /^'/ { exit }" "$D"
-  grep '^_s3h() {' "$D"
+  awk '/^_s3h\(\) \{/ { on = 1 } on { print } on && /\}$/ { exit }' "$D"
   awk '/^NOTE "private DNS \(N3\)/ { on = 1 } /^NOTE "Wi-Fi leave level/ { exit } on' "$D"
   awk '/^SEC "9\. WEBUI CONFIG/ { on = 1 } /^SEC "10\./ { exit } on' "$D"
 } > "$T/diag_dns.sh"
@@ -24370,6 +24370,7 @@ printf 'APP_FREEZER=0\n' > "$M/features.conf"; printf 'smart\n' > "$M/current_pr
 cp "$M/config/governor.conf" "$T/out/.cfg_snapshot/governor"
 cp "$M/config/governor.conf" "$T/out/epochs/epoch-001/.cfg_snapshot/governor"; echo kept > "$T/out/epochs/epoch-001/env.txt"
 { echo "LK_OUT_DIR='$T/out'; LK_MODDIR='$M'; ASB_LK_STATE_DIR='$T/state'"
+  sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$ROOT/tools/logkit/_asb_logkit_common.sh" | sed '$d'
   awk '/^lk_config_watch_(init|row)\(\) \{/ { on = 1 } on { print } on && /^\}/ { on = 0 }' "$ROOT/tools/logkit/_asb_logkit_common.sh"
   cat <<X
 lk_config_watch_init
