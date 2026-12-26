@@ -27242,6 +27242,18 @@ window.addEventListener('resize', function () { asbCloseLogMenu(); });
 
 /* Session log report: tools/logkit/asb_fullday_digest.sh (awk over the recorder's own files, no
  * dumpsys) and the plain words for it. It reads a RUNNING capture too. */
+/* One row of the smoothness tables. Where the digest tells the intervals that drew 20 frames a
+ * second or more from the near-still ones, the row is about the first: a handful of frames a
+ * second on a screen nobody touches miss their deadline in every state, and with them a calm
+ * LIGHT_IDLE read as a ceiling too tight. A digest without the split keeps its one share. */
+function logReportJankSplit(kv) {
+  const r = { intv: +kv.intv || 0, frames: +kv.frames || 0, pct: +kv.pct || 0, jps: +kv.jps || 0, still: 0, stillPct: 0 };
+  if (kv.act_frames !== undefined) {
+    r.frames = +kv.act_frames || 0; r.pct = +kv.act_pct || 0; r.jps = +kv.act_jps || 0;
+    r.still = +kv.still_frames || 0; r.stillPct = +kv.still_pct || 0;
+  }
+  return r;
+}
 function parseLogReport(txt) {
   const d = { ok: false, error: '', sections: {}, wl: [], wlive: [], wlt: [], wla: [], profs: [], phases: [], activities: [], kwk: [], japps: [], jphases: [], jstates: [], jwhys: [], hzs: [], hist: [], rapps: [], btdrops: [], cfg: {},
     /* eternal log plan: multi-row lines of the second digest pass */
@@ -27310,13 +27322,10 @@ function parseLogReport(txt) {
     } else if (tag === 'jphase') {
       /* fix220: smoothness by moment of the day (post_wake, active, audio) - where the
          day's stutter actually sits. */
-      if (kv.phase) d.jphases.push({ phase: kv.phase, intv: +kv.intv || 0, frames: +kv.frames || 0,
-        pct: +kv.pct || 0, jps: +kv.jps || 0 });
+      if (kv.phase) d.jphases.push(Object.assign({ phase: kv.phase }, logReportJankSplit(kv)));
     } else if (tag === 'jstate') {
-      /* fix220: smoothness by the governor's own state - a janky LIGHT_IDLE is the
-         signature of ceilings too tight for the moment. */
-      if (kv.state) d.jstates.push({ state: kv.state, intv: +kv.intv || 0, frames: +kv.frames || 0,
-        pct: +kv.pct || 0, jps: +kv.jps || 0 });
+      /* fix220: smoothness by the governor's own state. */
+      if (kv.state) d.jstates.push(Object.assign({ state: kv.state }, logReportJankSplit(kv)));
     } else if (tag === 'jwhy') {
       /* fix288: why the late frames were late, from Android's own per-frame times - GPU work
          over a frame, a slow UI thread, slow draw commands, or none of these (pacing). */
@@ -35631,15 +35640,14 @@ function* logReportRenderSteps(d, body) {
         logReportT('lr_sysui_draw_fmt', 'janky in {n} of {of} intervals · {pct}% of its frames', {
           n: String(sdraw.intv), of: String(sdraw.of), pct: String(sdraw.pct) }), true));
     /* fix220: where the day's stutter sits - by moment (the wake phase, bluetooth audio,
-       ordinary use) and by the governor's own state. A janky LIGHT_IDLE next to a calm
-       MODERATE is the signature of ceilings too tight for the moment, not of a slow phone. */
+       ordinary use) and by the governor's own state, over the intervals that really draw. */
+    const jr = function (p) { return [String(p.frames), p.frames ? { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 } : '—', p.frames ? String(p.jps) : '—']; };
     if (d.jphases.length) {
       sd.appendChild(logReportNote(T('lr_jphase_head', 'By moment of the day:')));
       sd.appendChild(logReportTable(
         [T('lr_th_phase', 'Phase'), T('lr_th_frames', 'Frames'), T('lr_th_jank', 'Jank'), T('lr_th_jps', 'Janky/s')],
         d.jphases.map(function (p) {
-          return [T('lr_ph_' + p.phase, p.phase), String(p.frames),
-                  { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 }, String(p.jps)];
+          return [T('lr_ph_' + p.phase, p.phase)].concat(jr(p));
         }), [1, 2, 3]));
     }
     if (d.jstates.length) {
@@ -35647,9 +35655,11 @@ function* logReportRenderSteps(d, body) {
       sd.appendChild(logReportTable(
         [T('lr_th_state', 'ASB state'), T('lr_th_frames', 'Frames'), T('lr_th_jank', 'Jank'), T('lr_th_jps', 'Janky/s')],
         d.jstates.map(function (p) {
-          return [String(p.state), String(p.frames),
-                  { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 }, String(p.jps)];
+          return [String(p.state)].concat(jr(p));
         }), [1, 2, 3]));
+      const still = d.jstates.reduce(function (n, p) { return n + p.still; }, 0);
+      if (still > 0) sd.appendChild(logReportNote(logReportT('lr_jstill_note', 'Left out of both tables: {n} frames of near-still intervals (under 20 a second), {pct}% of them late. A few redraws on a screen nobody touches miss their deadline in any state.',
+        { n: String(still), pct: (d.jstates.reduce(function (n, p) { return n + p.still * p.stillPct; }, 0) / still).toFixed(1) })));
     }
     /* fix288: why the late frames were late, per app and ASB state, and - for an app seen in
        two states - whether its GPU work ran over a frame more often under the lower ceiling. */

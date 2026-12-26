@@ -691,6 +691,7 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | `set`, `setsum`, `setchg` | `file key value stock`; `n schema src`; `at key old new` | Settings that differed from stock; changes during the capture (up to 20). |
 | `cfgrec` | `key value` | The capture's own value of each report setting (snapshot first, else the shipped default). |
 | `cfgna` | `key reason` | A report setting that had nothing to act on in this capture: `wifi_powersave` with `reason=no_wifi` when every network snapshot says Wi-Fi is disabled. `setverdict` leaves the capture out for that key; its history line carries `no_wifi:1` after the settings in the fingerprint. |
+| `jphase`, `jstate` | `phase`/`state intv frames pct jps`, `act_frames act_pct act_jps`, `still_frames still_pct` | Late frames by phase and by regulator state. The `act_*` fields count only the intervals that drew 20 frames a second or more, the `still_*` fields the rest; they are absent without `jank_trace.tsv`. |
 | `epoch`, `epochcur` | `id start end reason from to min dir on_min off_min on_pctph off_pctph night_pctph jank_pct`; `id start` | Closed epochs of this capture with the key numbers of `epoch_history.tsv` (`-` when absent), and the current one. |
 | `scen`, `nexttime` | `goal night screen charge media`; `do` | Which scenarios the capture covered; what to record next time (night, screen, longer, none). |
 | `tl` | `t on pct cpu chg ph` | 15-minute steps for the day strip (at most 400). |

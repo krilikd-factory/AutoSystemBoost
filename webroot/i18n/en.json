@@ -2587,6 +2587,7 @@
   "lr_jps_hero": "Stutter rate",
   "lr_jps_sub": "janky frames per second",
   "lr_jstate_head": "By regulator state:",
+  "lr_jstill_note": "Left out of both tables: {n} frames of near-still intervals (under 20 a second), {pct}% of them late. A few redraws on a screen nobody touches miss their deadline in any state.",
   "lr_jwake": "Unlocks & app opens",
   "lr_jwake_fmt": "{n} wakes · {pct}% janky (the day: {ord}%)",
   "lr_jwake_top": "At the wakes the most janky: {pkg} ({pct}% of its wake frames).",

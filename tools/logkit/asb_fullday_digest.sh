@@ -27,6 +27,8 @@
 #            [sysui_pct=<x.x> sysui_share=<n> rest_pct=<x.x> rest_frames=<n>]   SystemUI and everything else
 #   jphase   phase=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
 #   jstate   state=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
+#            jphase and jstate also carry act_frames= act_pct= act_jps= (intervals of 20 frames/s or
+#            more) and still_frames= still_pct= (the near-still ones) when the trace is there
 #   jactive  intv=<n> frames=<n> pct=<x.x> jps=<x.xx>  (ordinary >=20 FPS intervals only)
 #   hz       mode=<60|90|120|..>  share=<n>  ma=<n>    (one row per refresh rate)
 #   idleq    min=<n> drop=<x> pieces=<n> longest_min=<n> cc_s=<n> cc_mah=<x>     (idle pieces of 30+ min)
@@ -1964,18 +1966,31 @@ if [ -f "$_RPT" ]; then
   # smoothness headline - "phase  intervals  frames  janky  janky/s" and the same with
   # "ASB state". Headers are matched in full so the drain phase table (dur_min, pct/h)
   # further down cannot leak in.
-  awk '/^phase[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 1; next }
-       t && $1 ~ /^[a-z_]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9.]+%$/ {
-         p = $4; sub(/%$/, "", p)
-         printf "jphase\tphase=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s\n", $1, $2, $3, p, $5; next
-       }
-       t { exit }' "$_RPT" 2>/dev/null
-  awk '/^ASB state[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 1; next }
+  # The same rows split at 20 frames a second, the rule of jactive above: a few frames a second
+  # on a screen nobody touches miss their deadline in every state, and most of them fall into
+  # LIGHT_IDLE. Taken from the trace, so a recording of an earlier build is split too.
+  _jsp=""
+  [ -s "$_DIR/jank_trace.tsv" ] && _jsp="$(awk -F'|' '
+    /^#/ || NF < 13 || $18 == "wake" || $5 !~ /^[0-9]+$/ || $5 + 0 <= 0 || $9 !~ /^[0-9]+$/ || $10 !~ /^[0-9]+$/ { next }
+    { for (i = 1; i <= 2; i++) { k = (i == 1 ? "p:" $3 : "s:" $4); K[k] = 1
+        if ($9 / $5 >= 20) { af[k] += $9; aj[k] += $10; as[k] += $5 } else { sf[k] += $9; sj[k] += $10 } } }
+    END { for (k in K) printf "%s:%d:%s:%s:%d:%s ", k, af[k], (af[k] > 0 ? sprintf("%.1f", 100 * aj[k] / af[k]) : "-"), (as[k] > 0 ? sprintf("%.2f", aj[k] / as[k]) : "-"),
+        sf[k], (sf[k] > 0 ? sprintf("%.1f", 100 * sj[k] / sf[k]) : "-") }' "$_DIR/jank_trace.tsv" 2>/dev/null)"
+  awk -v SP="$_jsp" '
+       function split_of(k,   n, a, i, z) { n = split(SP, a, " ")
+         for (i = 1; i <= n; i++) if (index(a[i], k ":") == 1) { split(substr(a[i], length(k) + 2), z, ":")
+           return sprintf("\tact_frames=%s\tact_pct=%s\tact_jps=%s\tstill_frames=%s\tstill_pct=%s", z[1], z[2], z[3], z[4], z[5]) }
+         return "" }
+       !done && /^phase[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 1; done = 1; next }
+       /^ASB state[ \t]+intervals[ \t]+frames[ \t]+janky[ \t]+janky\/s[ \t]*$/ { t = 2; next }
        t && $1 ~ /^[A-Za-z_]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9.]+%$/ {
          p = $4; sub(/%$/, "", p)
-         printf "jstate\tstate=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s\n", $1, $2, $3, p, $5; next
+         if (t == 1 && $1 ~ /^[a-z_]+$/) printf "jphase\tphase=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s%s\n", $1, $2, $3, p, $5, split_of("p:" $1)
+         else if (t == 2) printf "jstate\tstate=%s\tintv=%s\tframes=%s\tpct=%s\tjps=%s%s\n", $1, $2, $3, p, $5, split_of("s:" $1)
+         next
        }
-       t { exit }' "$_RPT" 2>/dev/null
+       t == 2 { exit }
+       { t = 0 }' "$_RPT" 2>/dev/null
   # Late frames with a cluster at the ASB ceiling and below it. The split is by the share of
   # each interval spent at the ceiling (time_in_state, columns 14/15 of jank_trace.tsv; at the
   # ceiling = a fifth of the interval or more), with the intervals counted on both sides. The

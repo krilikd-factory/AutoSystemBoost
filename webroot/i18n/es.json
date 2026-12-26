@@ -2775,6 +2775,7 @@
   "lr_jps_hero": "Tasa de tirones",
   "lr_jps_sub": "fotogramas con tirones por segundo",
   "lr_jstate_head": "Por estado del gobernador:",
+  "lr_jstill_note": "Fuera de ambas tablas: {n} fotogramas de intervalos casi estáticos (menos de 20 por segundo), {pct}% de ellos tarde. Los pocos redibujados de una pantalla que nadie toca llegan tarde en cualquier estado.",
   "lr_jwake": "Desbloqueos y aperturas",
   "lr_jwake_fmt": "{n} activaciones · {pct}% con tirones (el día: {ord}%)",
   "lr_jwake_top": "En las activaciones el que más tira: {pkg} ({pct}% de sus frames al despertar).",

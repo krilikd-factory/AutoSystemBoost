@@ -2775,6 +2775,7 @@
   "lr_jps_hero": "Tasso di scatti",
   "lr_jps_sub": "frame con scatti al secondo",
   "lr_jstate_head": "Per stato del regolatore ASB:",
+  "lr_jstill_note": "Esclusi da entrambe le tabelle: {n} frame di intervalli quasi statici (meno di 20 al secondo), {pct}% in ritardo. I pochi ridisegni di uno schermo non toccato arrivano tardi in qualsiasi stato.",
   "lr_jwake": "Sblocchi e aperture app",
   "lr_jwake_fmt": "{n} risvegli · {pct}% a scatti (il giorno: {ord}%)",
   "lr_jwake_top": "Ai risvegli il più a scatti: {pkg} ({pct}% dei suoi frame al risveglio).",

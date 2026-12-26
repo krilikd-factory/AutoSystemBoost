@@ -7049,11 +7049,22 @@ cp -r "$CAP" "$T/capw"
   echo '1000|x|post_wake|MODERATE|60|-|-|1|30000|1500|0|0|0|-|-|com.example.app|com.android.systemui:900:6000,com.example.app:300:20000|wake'
   echo '2000|x|active|MODERATE|60|0|0|1|9000|900|0|0|0|5|5|com.example.app|com.android.systemui:800:4000'
   echo '3000|x|post_wake|MODERATE|60|-|-|1|30000|1500|0|0|0|-|-|com.example.app|com.example.app:400:20000,com.android.systemui:900:6000|wake'
+  i=0; while [ $i -lt 30 ]; do echo "$((4000 + i))|x|active|LIGHT_IDLE|50|0|0|0|550|44|0|0|0|5|5|com.example.app|-"; i=$((i + 1)); done
+  i=0; while [ $i -lt 20 ]; do echo "$((5000 + i))|x|active|MODERATE|50|0|0|1|3000|30|0|0|0|5|5|com.example.app|-"; i=$((i + 1)); done
 } > "$T/capw/jank_trace.tsv"
 outk="$(ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state0" ASB_CFG_FILE="$T/no-config" sh "$D" "$T/capw" 2>/dev/null)"
 printf '%s\n' "$outk" | grep '^jwake	wakes=23	.*	top_pct=14.5	sysui_pct=15.0	sysui_share=60	rest_pct=2.5	rest_frames=48000$' >/dev/null || fail "wake split: $(printf '%s\n' "$outk" | grep '^jwake')"
 printf '%s\n' "$outk" | grep '^kpi	id=smooth_wake_apps	v=2.5	unit=late_pct	.*	q=ok	' >/dev/null || fail "wake figure without SystemUI: $(printf '%s\n' "$outk" | grep 'smooth_wake')"
 printf '%s\n' "$out" | grep 'smooth_wake_apps' >/dev/null && fail "a wake figure without SystemUI from a capture that cannot tell it apart"
+# A screen that redraws a few frames a second and nobody touches: those frames stand apart, so
+# the state they gather in does not read as one with too tight a ceiling.
+printf '%s\n' "$outk" | grep '^jstate	state=LIGHT_IDLE	.*	act_frames=0	act_pct=-	act_jps=-	still_frames=16500	still_pct=8.0$' >/dev/null || fail "near-still frames by state: $(printf '%s\n' "$outk" | grep '^jstate')"
+printf '%s\n' "$outk" | grep '^jstate	state=MODERATE	.*	act_frames=69000	act_pct=2.2	act_jps=1.42	still_frames=0	still_pct=-$' >/dev/null || fail "active frames by state: $(printf '%s\n' "$outk" | grep '^jstate')"
+printf '%s\n' "$outk" | grep '^jphase	phase=active	.*	act_frames=69000	.*	still_frames=16500	' >/dev/null || fail "near-still frames by phase: $(printf '%s\n' "$outk" | grep '^jphase')"
+[ "$(printf '%s\n' "$outk" | grep -c '^jphase')" = 2 ] && [ "$(printf '%s\n' "$outk" | grep -c '^jstate')" = 3 ] || fail "the phase and state tables leaked into each other"
+mkdir -p "$T/capr"; cp "$T/capw/jank_trace.tsv" "$T/capr/"
+rj="$(LK_OUT_DIR="$T/capr" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_summary' "$ROOT/tools/logkit/_asb_logkit_common.sh")"
+printf '%s\n' "$rj" | grep '^  LIGHT_IDLE     - of 0 frames janky; near-still 8.0% of 16500$' >/dev/null || fail "the report does not set near-still frames apart: $rj"
 printf '%s\n' "$out" | grep '^jphase	phase=post_wake	intv=23	frames=61234	pct=7.3	jps=4.11$'  >/dev/null || fail "phase jank row: $(printf '%s\n' "$out" | grep '^jphase' | head -1)"
 printf '%s\n' "$out" | grep '^jphase	phase=active	intv=144	frames=305247	pct=4.6	jps=2.01$'  >/dev/null || fail "phase jank row 2"
 printf '%s\n' "$out" | grep '^jstate	state=LIGHT_IDLE	intv=100	frames=200000	pct=5.6	jps=2.60$'  >/dev/null || fail "state jank row: $(printf '%s\n' "$out" | grep '^jstate' | head -2 | tail -1)"
@@ -7452,7 +7463,7 @@ EOF
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
   for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
-    logReportSysuiSteady logReportWakeBad logReportWakeSysui logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
+    logReportSysuiSteady logReportWakeBad logReportWakeSysui logReportJankSplit logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
@@ -8196,6 +8207,15 @@ chk(allText(reportBody).indexOf(logReportT('lr_mwake_fmt', '', {n:'14',per:'2.6'
   const jw = [];
   (function walk(e) { if (String(e.className).indexOf('lgr-warn') >= 0) jw.push(e.textContent); e.children.forEach(walk); })(reportBody);
   chk(jw.indexOf('7.2%') >= 0 && jw.indexOf('10.4%') < 0 && jw.indexOf('8.5%') < 0, 'a jank share over a few hundred frames is flagged: ' + JSON.stringify(jw));
+  // With the near-still frames told apart the share is that of the intervals that draw: a calm
+  // LIGHT_IDLE carries no mark, a state that is late while drawing still does.
+  logReportRender(parseLogReport(['meta\telapsed_min=784\tprofile=smart', 'jank\tpct=2.4\tjps=0.98\tframes=407377',
+    'jstate\tstate=LIGHT_IDLE\tintv=30\tframes=16500\tpct=8.1\tjps=0.88\tact_frames=0\tact_pct=-\tact_jps=-\tstill_frames=16500\tstill_pct=8.1',
+    'jstate\tstate=MODERATE\tintv=20\tframes=5000\tpct=6.9\tjps=0.60\tact_frames=5000\tact_pct=7.0\tact_jps=0.60\tstill_frames=0\tstill_pct=-'].join('\n')));
+  jw.length = 0;
+  (function walk(e) { if (String(e.className).indexOf('lgr-warn') >= 0) jw.push(e.textContent); e.children.forEach(walk); })(reportBody);
+  chk(jw.indexOf('7%') >= 0 && jw.indexOf('8.1%') < 0, 'near-still frames flag a state, or an active one lost its mark: ' + JSON.stringify(jw));
+  chk(allText(reportBody).indexOf(logReportT('lr_jstill_note', '', { n: '16500', pct: '8.1' })) >= 0, 'the near-still frames are not mentioned');
 }
 logReportRender(mixDay);
 const mixText = allText(reportBody);

@@ -1711,6 +1711,7 @@ lk_emit_jank_summary() {
     { n++; F += $9; J += $10; D += $11; U += $12; I += $13; S += $5
       ph[$3] += $9; phj[$3] += $10; phn[$3]++; phs[$3] += $5
       st[$4] += $9; stj[$4] += $10; stn[$4]++; sts[$4] += $5
+      if ($5 + 0 > 0 && $9 / $5 >= 20) { sa[$4] += $9; saj[$4] += $10 }
       if ($6 == "1" || $6 == "0") { mc[$6] += $9; mcj[$6] += $10; mcn[$6]++; mcs[$6] += $5 }
       if ($7 == "1" || $7 == "0") { pc[$7] += $9; pcj[$7] += $10; pcn[$7]++; pcs[$7] += $5 }
       # fix125: share of the interval at the ceiling (time_in_state), and the app in front.
@@ -1768,6 +1769,11 @@ lk_emit_jank_summary() {
       for (p in ph) printf "%-16s %9d %9d %8s %8s\n", p, phn[p], ph[p], pct(phj[p], ph[p]), rate(phj[p], phs[p])
       printf "%-16s %9s %9s %8s %8s\n", "ASB state", "intervals", "frames", "janky", "janky/s"
       for (s in st) printf "%-16s %9d %9d %8s %8s\n", s, stn[s], st[s], pct(stj[s], st[s]), rate(stj[s], sts[s])
+      # A screen nobody touches redraws a few frames a second and misses deadlines on them for
+      # pacing reasons in every state; those intervals gather in LIGHT_IDLE because that is where
+      # an untouched screen is. The states compare by the intervals that really draw.
+      print "the same states, only intervals drawing 20 frames/s or more, the near-still ones apart:"
+      for (s in st) printf "  %-14s %s of %d frames janky; near-still %s of %d\n", s, pct(saj[s], sa[s]), sa[s], pct(stj[s] - saj[s], st[s] - sa[s]), st[s] - sa[s]
       # fix150: the wakes, apart. Janky share only - a wake row spans the screen-off time.
       if (wkn > 0) {
         printf "the wake itself: %d wake(s), last screen-on poll before each to the first after it - frames %d, janky %s (ordinary screen-on intervals: %s)\n", \
