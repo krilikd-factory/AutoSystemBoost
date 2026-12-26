@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The seal of KRILIKD FACTORY: seal.svg, and seal.png for the avatars (GitHub, Telegram: set by hand).
+seal_bot.png is the same seal for the profile of the Telegram bot: BOT and AI in place of FACTORY and KF.
 
 usage: python3 build_seal.py          (run from anywhere)
 
@@ -14,6 +15,7 @@ import math
 import pathlib
 import random
 import subprocess
+import tempfile
 
 from fontTools.ttLib import TTFont
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -147,11 +149,14 @@ folds=f'<path d="M160 {Y1}L232 624V{Y1}Z M864 {Y1}L792 624V{Y1}Z" fill="#5b390d"
 main=band(f"M160 {Y0}H864V{Y1}H160Z")+f'<path d="M172 {Y0+13}H852M172 {Y1-13}H852" stroke="#e4b75f" stroke-opacity=".5" stroke-width="2"/>'
 size=138; name=black.line("KRILIKD",size,C,Y0+119,6)
 word=f'<path d="{name}" transform="translate(5 7)" fill="{INK}" opacity=".85"/>'+"".join(f'<path d="{name}" transform="translate({k*.8:.1f} {k})" fill="#7a5118"/>' for k in (4,3,2,1))+f'<path d="{name}" fill="url(#pearl)" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>'
-fac=bold.line("FACTORY",42,C,664,15)
-pill=f'<rect x="318" y="618" width="388" height="64" rx="32" fill="{INK}" stroke="{INK}" stroke-width="14"/><rect x="318" y="618" width="388" height="64" rx="32" fill="url(#enamel)" stroke="url(#goldv)" stroke-width="5.5"/><path d="{fac}" fill="#fff6da"/>'
-kf=mono.line("KF",44,C,756,1)
-key=f'<path d="M458 704H566L548 776H476Z" fill="{INK}" stroke="{INK}" stroke-width="14" stroke-linejoin="round"/><path d="M458 704H566L548 776H476Z" fill="url(#goldv)" stroke="#fff3cf" stroke-width="2" stroke-linejoin="round"/><path d="{kf}" fill="#3a2207"/>'
-svg=f'''<?xml version="1.0" encoding="UTF-8"?>
+def pill(text,size,sp,w):
+    y,hh=(618,64) if size<50 else (612,86)
+    return (f'<rect x="{C-w/2:.0f}" y="{y}" width="{w}" height="{hh}" rx="{hh//2}" fill="{INK}" stroke="{INK}" stroke-width="14"/><rect x="{C-w/2:.0f}" y="{y}" width="{w}" height="{hh}" rx="{hh//2}" fill="url(#enamel)" stroke="url(#goldv)" stroke-width="5.5"/>'
+            f'<path d="{bold.line(text,size,C,round(y+hh/2+size*.333),sp)}" fill="#fff6da"/>')
+def key(text,dy=0):
+    d=poly(((458,704+dy),(566,704+dy),(548,776+dy),(476,776+dy)))
+    return f'<path d="{d}" fill="{INK}" stroke="{INK}" stroke-width="14" stroke-linejoin="round"/><path d="{d}" fill="url(#goldv)" stroke="#fff3cf" stroke-width="2" stroke-linejoin="round"/><path d="{mono.line(text,44,C,756+dy,1)}" fill="#3a2207"/>'
+def seal(plate,stone): return f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 {DEFS}{gd}</defs>
 <rect width="1024" height="1024" fill="url(#bg)"/>
@@ -165,13 +170,18 @@ svg=f'''<?xml version="1.0" encoding="UTF-8"?>
 <g filter="url(#drop)">{cap}</g>
 <g filter="url(#drop)">{eye}</g>
 <g filter="url(#drop)">{tails}{folds}</g><g filter="url(#drop)">{main}</g>{word}
-<g filter="url(#drop)">{pill}</g><g filter="url(#drop)">{key}</g>
+<g filter="url(#drop)">{plate}</g><g filter="url(#drop)">{stone}</g>
 </svg>
 '''
 HERE = pathlib.Path(__file__).resolve().parent
-(HERE / "seal.svg").write_text(svg, encoding="utf-8")
-SHOT = """const { chromium } = require('playwright'); (async () => { const [src, out] = process.argv.slice(1);
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1024, height: 1024 } });
+SHOT = """const { chromium } = require('playwright'); (async () => { const [src, out, size] = process.argv.slice(1);
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1024, height: 1024 }, deviceScaleFactor: size / 1024 });
   await p.goto('file://' + src); await p.screenshot({ path: out }); await b.close(); })();"""
-subprocess.run(["node", "-e", SHOT, str(HERE / "seal.svg"), str(HERE / "seal.png")], check=True)
-print("seal.svg", len(svg.encode()), "bytes; seal.png 1024x1024")
+svg = seal(pill("FACTORY", 42, 15, 388), key("KF"))
+(HERE / "seal.svg").write_text(svg, encoding="utf-8")
+with tempfile.TemporaryDirectory() as tmp:
+    bot = pathlib.Path(tmp) / "seal_bot.svg"
+    bot.write_text(seal(pill("BOT", 66, 30, 330), key("AI", 14)), encoding="utf-8")
+    for src, out, px in ((HERE / "seal.svg", "seal.png", 1024), (bot, "seal_bot.png", 1280)):
+        subprocess.run(["node", "-e", SHOT, str(src), str(HERE / out), str(px)], check=True)
+        print(out, f"{px}x{px}")
