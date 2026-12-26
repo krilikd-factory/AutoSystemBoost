@@ -24519,11 +24519,15 @@ async function cfgSet(key, val, ctl) {
         if (ctl) ctl.classList.remove('busy');
         return;
       }
-      /* Same flag, other direction: leaving manual must hand the point back to the
-       * profile now, not at the next boot. */
+      /* The writer settles who owns the point with the mode (Manual brings the last chosen
+       * number back, Stock and Smart hand it to the profile), so the slider card is told what
+       * was stored instead of keeping the number of the previous mode. */
       if (key === 'sustained_temp_mode') {
-        try { await run('sh ' + shQuote(MD + '/runtime/asb_config_safe.sh') + ' set sustained_temp_user_override ' +
-                        (String(val) === 'manual' ? '1' : '0') + ' ' + shQuote(snap) + ' >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        let tr = null;
+        try { tr = await run("grep -E '^sustained_temp_(enter|ceiling|user_override)=' " + CFG_FILE); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        String((tr && tr.stdout) || '').split('\n').forEach(function (l) {
+          const m = /^(sustained_temp_\w+)=(\d+)/.exec(l); if (m) _cfgVals[m[1]] = m[2];
+        });
       }
       /* BG_TRIM_LEVEL is applied by service.sh at boot, not by the governor. Off has a live
        * half - hand the buckets back now; safe/aggressive take the next boot, and the toast
@@ -24557,9 +24561,9 @@ async function cfgSet(key, val, ctl) {
       }
       if (key === 'sustained_temp_enter') {
         // cfgSet() committed sustained_temp_enter and sustained_temp_mode=manual
-        // together through asb_config_safe.sh. The marker is separate state, not
-        // configuration, and tells boot-time calibration not to rewrite a user choice.
-        try { await run("mkdir -p /data/adb/asb && : > /data/adb/asb/thermal_user_set"); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        // together through asb_config_safe.sh. Mirror the linked keys, or the mode card
+        // goes on naming a mode that is no longer active.
+        _cfgVals.sustained_temp_ceiling = val; _cfgVals.sustained_temp_mode = 'manual'; _cfgVals.sustained_temp_user_override = '1';
         try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();

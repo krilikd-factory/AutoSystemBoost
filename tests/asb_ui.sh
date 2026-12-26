@@ -818,6 +818,7 @@ exports.open = async function (webroot, root, dir, o) {
   const s = await rp.open(webroot, Object.assign({}, o, { init: `(function(){var ex=window.ksu.exec;window.__refuse='';window.__toasts=[];
     window.ksu.exec=function(cmd,opt,cb){var ans=function(r){window[cb]&&window[cb](r[0],r[1],r[2]);};
       if(/'@@asb-part:[a-z0-9]+:conf'/.test(cmd)){window.__cmds.push(cmd);window.__conf().then(function(t){ans([0,t+'\\n\\n'+/'(@@asb-part:[a-z0-9]+:conf)'/.exec(cmd)[1]+'\\n','']);});return;}
+      if(/^grep -E '\\^[^']*' \\S*governor\\.conf$/.test(cmd)){window.__cmds.push(cmd);window.__conf().then(function(t){var re=new RegExp(/'([^']*)'/.exec(cmd)[1]);ans([0,t.split('\\n').filter(function(l){return re.test(l);}).join('\\n'),'']);});return;}
       if(/asb_config_safe\\.sh/.test(cmd)){window.__cmds.push(cmd);if(window.__refuse){setTimeout(ans,2,[1,'','asb_config_safe: '+window.__refuse]);return;}window.__writer(cmd).then(ans);return;}
       return ex.call(this,cmd,opt,cb);};
     document.addEventListener('DOMContentLoaded',function(){var t=window.toast;window.toast=function(m,c){window.__toasts.push(String(m));return t(m,c);};});})();`,
@@ -22866,6 +22867,42 @@ const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { co
 JS
 node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
 echo 'PASS webui refused save: only a stored reboot-type value raises or clears the pending bar'
+)
+
+t_webui_throttle_owner_runtime() (
+# The mode card and the slider name the same owner of the throttling point. A slider move makes
+# the mode Manual on the card at once; Smart or Stock hands the point back to the profile (the
+# shipped numbers, no override, nothing left that keeps the boot resolver away); Manual brings
+# the chosen number back. The REAL page with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui throttle owner: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui throttle owner: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const K = ['mode', 'enter', 'ceiling', 'user_override'];
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, {});
+  await s.p.evaluate(async () => { openConfigPage(); await new Promise(r => setTimeout(r, 400)); cfgShowGroup('battery'); await new Promise(r => setTimeout(r, 300)); });
+  const st = async () => ({ file: K.map(k => s.val('sustained_temp_' + k)).join(' '), page: await s.p.evaluate(K => K.map(k => _cfgVals['sustained_temp_' + k]).join(' '), K),
+    on: await s.p.evaluate(() => { const row = document.querySelector('.cfg-row[data-key=sustained_temp_mode]'), b = row ? [...row.querySelectorAll('.cfg-seg button')] : []; return ['stock', 'smart', 'manual'][b.findIndex(x => x.classList.contains('on'))]; }) });
+  const cmds = [];
+  for (const [k, v, want] of [['enter', '60', 'manual 60 60 1'], ['mode', 'smart', 'smart 65 68 0'], ['mode', 'manual', 'manual 60 60 1'], ['mode', 'stock', 'stock 65 65 0']]) {
+    const r = await s.set('sustained_temp_' + k, v, 400), q = await st(); cmds.push(...r.cmds);
+    chk(q.file === want, k + '=' + v + ' stored ' + q.file + ', wanted ' + want);
+    chk(q.page === want, k + '=' + v + ' left the page at ' + q.page + ', wanted ' + want);
+    chk(q.on === want.split(' ')[0], k + '=' + v + ' highlights ' + q.on);
+  }
+  chk(!cmds.some(c => /thermal_user_set/.test(c)), 'the page still leaves a marker that nothing removes');
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui throttle owner: slider, mode card and stored keys agree after every change, Smart and Stock hand the point back, Manual returns the chosen number'
 )
 
 t_webui_hidden_attribute_contract() (

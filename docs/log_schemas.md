@@ -310,6 +310,11 @@ Plain `key=value` sidecar written atomically by `runtime/asb_config_safe.sh` aft
 
 `tools/asb_effective_policy.sh`, `asbdiag`, and logkit snapshots expose this record read-only. Absence means no writer transaction was captured yet; it is not an error by itself.
 
+`/data/adb/asb/thermal_manual_point` holds one number (°C): the last throttling point chosen in Manual
+mode. The writer keeps it while Smart or Stock own the point, puts it back when Manual is chosen again,
+and removes it when an import (a reset, a restored file) names a point for another mode. The former
+marker `thermal_user_set` is no longer written and is removed at boot.
+
 ---
 
 ## `runtime/asb_lsposed.sh status` and `/data/adb/asb/lsposed_verbose_prev` — LSPosed's verbose log (fix187)

@@ -1462,17 +1462,10 @@ asb_thermal_mode_apply() {
   # user had set.
   # Reported exactly that way: "I set 55 and after a reboot it is 90 again".
   case "$_tm" in ''|manual) return 0 ;; esac
-  # Smart resolves the device trip point, but not over a number the user chose.
-  #
-  # Reported as: set 55, reboot, it is 70. Both halves of this file rewrite
-  # sustained_temp_enter on every boot - the sanity check raises it and this resolver
-  # replaces it - so a deliberate choice survived exactly until the next restart. The
-  # WebUI writes the slider and nothing recorded that it had been touched, so there
-  # was no way to tell a user value from a leftover default.
-  if [ -f /data/adb/asb/thermal_user_set ]; then
-    asb_log "thermal mode=$_tm: user set the point by hand, leaving it alone"
-    return 0
-  fi
+  # A number the user chose is guarded by the mode itself: every slider move makes it manual.
+  # The marker file older builds also wrote was never taken back, so after a return to Smart or
+  # Stock it still kept the resolver away for good.
+  [ -f /data/adb/asb/thermal_user_set ] && rm -f /data/adb/asb/thermal_user_set 2>/dev/null
   _ts_source="$(grep -E '^SOURCE=' /data/adb/asb/thermal_stock 2>/dev/null \
                | head -1 | sed 's/.*=//' | tr -d ' \r')"
   if [ "$_ts_source" != "passive_trip_point" ]; then

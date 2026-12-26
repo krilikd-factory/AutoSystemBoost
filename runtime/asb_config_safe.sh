@@ -509,6 +509,61 @@ _recover_legacy_thermal_pair() {
   esac
 }
 
+_stage_one() {  # staged-file key value: one derived key of this transaction
+  _so_next="$1.derived.$$"
+  if ! { _update_one "$1" "$_so_next" "$2" "$3" && mv -f "$_so_next" "$1"; }; then
+    rm -f "$1" "$_so_next"
+    _die "cannot stage $2"
+  fi
+  _changed="$_changed $2"
+}
+
+# Who owns the throttling point follows from the mode, so it is settled here, in the same
+# transaction, for every caller (a tap, a reset, a restored file) instead of by each of them.
+# Manual: the chosen number outranks the profile presets and nothing walks it up. Stock and
+# Smart: the presets own it, and a number left by Manual must not stay behind as the Battery
+# point. That number is kept aside, so choosing Manual again brings it back. Keys the
+# transaction names itself are never replaced.
+_settle_thermal_owner() {
+  _to_f="$1"
+  _to_keep=""
+  case " $_changed " in *" sustained_temp_mode "*) ;; *) return 0 ;; esac
+  _to_file="$STATE/thermal_manual_point"
+  _to_mode="$(_cfg_val sustained_temp_mode "$_to_f")"
+  _to_was="$(_cfg_val sustained_temp_mode "$CONF")"
+  case " $_changed " in
+    *" sustained_temp_user_override "*) ;;
+    *) _to_ovr=0; [ "$_to_mode" = manual ] && _to_ovr=1
+       _stage_one "$_to_f" sustained_temp_user_override "$_to_ovr" ;;
+  esac
+  case " $_changed " in
+    *" sustained_temp_enter "*)
+      # A named number is the new truth: kept for Manual, forgotten after a reset.
+      if [ "$_to_mode" = manual ]; then _to_keep="$(_cfg_val sustained_temp_enter "$_to_f")"; else _to_keep=none; fi
+      return 0 ;;
+  esac
+  if [ "$_to_mode" = manual ]; then
+    _to_enter="$(_cfg_val sustained_temp_enter "$_to_f")"
+    if [ "$_to_was" != manual ] && [ -r "$_to_file" ]; then
+      _to_n="$(head -n 1 "$_to_file" 2>/dev/null | tr -dc '0-9')"
+      _to_x="$(_cfg_val sustained_temp_exit "$_to_f")"
+      _between "$_to_n" "$((${_to_x:-52} + 1))" 70 && _to_enter="$_to_n"
+    fi
+    _to_ceil="$_to_enter"
+    _to_keep="$_to_enter"
+  else
+    [ "$_to_was" = manual ] && _to_keep="$(_cfg_val sustained_temp_enter "$CONF")"
+    _to_enter="$(_cfg_val sustained_temp_enter "$SHIPPED" 2>/dev/null)"
+    _to_ceil="$(_cfg_val sustained_temp_ceiling "$SHIPPED" 2>/dev/null)"
+    [ -n "$_to_enter" ] || _to_enter=65
+    [ -n "$_to_ceil" ] || _to_ceil=68
+    # Only Smart lets the governor walk the point up from there.
+    [ "$_to_mode" = smart ] || _to_ceil="$_to_enter"
+  fi
+  _stage_one "$_to_f" sustained_temp_enter "$_to_enter"
+  case " $_changed " in *" sustained_temp_ceiling "*) ;; *) _stage_one "$_to_f" sustained_temp_ceiling "$_to_ceil" ;; esac
+}
+
 _check_pairs() {
   [ "$#" -gt 0 ] || _die "at least one KEY VALUE pair is required"
   [ $(( $# % 2 )) -eq 0 ] || _die "KEY VALUE pairs are incomplete"
@@ -538,6 +593,7 @@ _apply_pairs_locked() {
     shift 2
   done
   _heal_from_shipped "$_tmp"
+  _settle_thermal_owner "$_tmp"
   _recover_legacy_thermal_pair "$_tmp"
   _validate "$_tmp" || { rm -f "$_tmp"; exit 1; }
 
@@ -572,6 +628,11 @@ _apply_pairs_locked() {
     chmod 0644 "$_stmp" 2>/dev/null || true
     mv -f "$_stmp" "$_snapshot" || _die "atomic snapshot replace failed"
   fi
+  case "$_to_keep" in
+    '') ;;
+    none) rm -f "$_to_file" 2>/dev/null ;;
+    *) printf '%s\n' "$_to_keep" > "$_to_file" 2>/dev/null || true ;;
+  esac
   echo "ok"
 }
 

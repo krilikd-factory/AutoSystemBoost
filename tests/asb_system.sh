@@ -1106,6 +1106,28 @@ if run_writer import "$BACKUP" "$SNAP" sustained_temp_enter sustained_temp_mode 
 fi
 need_line "$MOD/config/governor.conf" "sustained_temp_enter=70"
 
+# The mode decides who owns the throttling point, whoever writes it: Manual raises the flag and
+# pins the ceiling at the number, Smart and Stock hand the point back to the presets, and the
+# number the user chose returns with Manual. An import that names a number keeps it.
+_owner() { sed -n 's/^sustained_temp_\(mode\|enter\|ceiling\|user_override\)=\([a-z0-9]*\).*/\2/p' "$1" | tr '\n' ' '; }
+run_writer set-many --snapshot "$SNAP" sustained_temp_enter 58 sustained_temp_ceiling 58 sustained_temp_mode manual >/dev/null
+[ "$(_owner "$MOD/config/governor.conf")" = 'manual 58 1 58 ' ] || fail "a manual point: $(_owner "$MOD/config/governor.conf")"
+for _m in 'smart 68' 'stock 65'; do
+  run_writer set sustained_temp_mode "${_m% *}" "$SNAP" >/dev/null
+  [ "$(_owner "$MOD/config/governor.conf")" = "$_m 0 65 " ] || fail "$_m left the manual point behind: $(_owner "$MOD/config/governor.conf")"
+  need_line "$SNAP" "sustained_temp_enter=65"
+  need_line "$SNAP" "sustained_temp_user_override=0"
+done
+run_writer set sustained_temp_mode manual "$SNAP" >/dev/null
+[ "$(_owner "$MOD/config/governor.conf")" = 'manual 58 1 58 ' ] || fail "Manual lost the chosen number: $(_owner "$MOD/config/governor.conf")"
+run_writer set gnss_trim 1 >/dev/null
+[ "$(_owner "$MOD/config/governor.conf")" = 'manual 58 1 58 ' ] || fail "an unrelated write moved the point: $(_owner "$MOD/config/governor.conf")"
+# A reset (the shipped file imported without the internal flag) also forgets the old number.
+run_writer import "$MOD/config/governor.conf.shipped" "$SNAP" sustained_temp_enter sustained_temp_mode sustained_temp_ceiling >/dev/null
+[ "$(_owner "$MOD/config/governor.conf")" = 'smart 68 0 65 ' ] || fail "a reset kept the manual override: $(_owner "$MOD/config/governor.conf")"
+run_writer set sustained_temp_mode manual "$SNAP" >/dev/null
+[ "$(_owner "$MOD/config/governor.conf")" = 'manual 65 1 65 ' ] || fail "a reset did not forget the old number: $(_owner "$MOD/config/governor.conf")"
+
 # A valid import is applied as one validated transaction and updates the snapshot.
 printf 'sustained_temp_enter=62\nsustained_temp_mode=manual\n' > "$BACKUP"
 run_writer import "$BACKUP" "$SNAP" sustained_temp_enter sustained_temp_mode >/dev/null
@@ -5564,7 +5586,8 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL boot override noop: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/mod/config" "$T/mod/runtime"
-awk '/^asb_thermal_mode_apply\(\) \{$/ { b = 1 } b { print } b && /^}$/ { exit }' "$ROOT/service.sh" > "$T/fn.sh"
+mkdir -p "$T/st"
+awk '/^asb_thermal_mode_apply\(\) \{$/ { b = 1 } b { print } b && /^}$/ { exit }' "$ROOT/service.sh" | sed "s#/data/adb/asb/#$T/st/#g" > "$T/fn.sh"
 [ -s "$T/fn.sh" ] || fail "function not found"
 printf 'echo "$*" >> "%s/calls"\n' "$T" > "$T/mod/runtime/asb_config_safe.sh"
 run() { ( MODDIR="$T/mod"; asb_log() { :; }; . "$T/fn.sh"; asb_thermal_mode_apply ) }
@@ -5575,7 +5598,16 @@ run; grep -qx 'set sustained_temp_user_override 1' "$T/calls" || fail "a changed
 : > "$T/calls"
 printf 'sustained_temp_mode=smart\nsustained_temp_user_override=1\n' > "$T/mod/config/governor.conf"
 run; grep -qx 'set sustained_temp_user_override 0' "$T/calls" || fail "leaving manual does not clear the flag"
-echo "PASS boot override noop: governor.conf is rewritten at boot only when the flag changes"
+# The mode alone guards a chosen number: a marker left by an older build does not keep the boot
+# resolver away from Smart, and Manual is never resolved over.
+printf 'SOURCE=passive_trip_point\nSTOCK_THERMAL=60\n' > "$T/st/thermal_stock"
+printf 'sustained_temp_mode=manual\nsustained_temp_user_override=1\nsustained_temp_enter=58\n' > "$T/mod/config/governor.conf"
+: > "$T/calls"; run; [ ! -s "$T/calls" ] || fail "a manual point was resolved over: $(cat "$T/calls")"
+: > "$T/st/thermal_user_set"
+printf 'sustained_temp_mode=smart\nsustained_temp_user_override=0\nsustained_temp_enter=65\n' > "$T/mod/config/governor.conf"
+run; [ -s "$T/calls" ] || fail "an old marker still keeps the resolver away"
+[ ! -e "$T/st/thermal_user_set" ] || fail "the old marker stays"
+echo "PASS boot override noop: governor.conf is rewritten at boot only when the flag changes; an old marker does not block the resolver"
 )
 
 t_offdrain_by_profile_runtime() (
