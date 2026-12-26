@@ -3026,7 +3026,11 @@ lk_recorder_overhead_line() {
         printf "recorder overhead: no wakelock taken (/sys/power/wake_lock not writable) over %d ticks\n", v["ticks"] + 0
       else if (v["ticks"] != "") {
         printf "recorder overhead: own wakelock %s held %s over %d ticks", (v["wakelock"] != "" ? v["wakelock"] : "asb_logkit"), dur(v["held_cs"] + 0), v["ticks"] + 0
-        printf " (screen off: %d ticks, %s held - only around the sysfs/proc reads; %d binder-heavy collector runs (dumpsys, settings) skipped or left for screen-on / a phase change)", v["screen_off_ticks"] + 0, dur(v["screen_off_held_cs"] + 0), v["deferred"] + 0
+        printf " (screen off: %d ticks, %s held, ", v["screen_off_ticks"] + 0, dur(v["screen_off_held_cs"] + 0)
+        # A capture written before these two were counted has neither line.
+        if (v["off_cpu_cs"] != "") printf "%s of CPU, %d power/audio dumps made; ", dur(v["off_cpu_cs"] + 0), v["off_dumps"] + 0
+        else printf "CPU and dumps not counted; "
+        printf "%d settings rows, reports and snapshots left for screen-on)", v["deferred"] + 0
         print ""
       }
       if (k != "") printf "recorder overhead: kernel wakeup source asb_logkit_* total %s this boot (/sys/class/wakeup)\n", dur(k / 10)
@@ -4488,6 +4492,7 @@ lk_sample_audio() {
   # variable printed through toybox printf read as no audio at all.
   _adf="$(lk_dumpsys_file audio)"
   if [ -z "$_adf" ]; then export LK_AUDIO_PLAY LK_AUDIO_ROUTE; return 0; fi
+  LK_AUDIO_DUMP_OK=1
   # A live player only: "AudioPlaybackConfiguration piid:.. state:started". The event history
   # further down the same dump records past starts ("player piid:63 state:started" on older
   # releases), and matching those labelled phases as audio after playback had stopped.

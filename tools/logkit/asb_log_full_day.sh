@@ -6,6 +6,7 @@ LK_SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)"
 . "$LK_SCRIPT_DIR/_asb_logkit_common.sh"
 # Codec / sample-rate timeline and the KRILIKD + KriZygisk stack timeline (owner request).
 [ -r "$LK_SCRIPT_DIR/asb_log_stack.sh" ] && . "$LK_SCRIPT_DIR/asb_log_stack.sh"
+[ -r "$LK_SCRIPT_DIR/../../runtime/asb_audio_activity.sh" ] && . "$LK_SCRIPT_DIR/../../runtime/asb_audio_activity.sh"
 
 # Auto-detach so the session capture survives Termux closure / phone sleep.
 if [ -t 0 ]; then
@@ -187,6 +188,42 @@ lk_self_cpu_cs() {
   LK_CPU_NOW=$(( ${12} + ${13} + ${14} + ${15} ))
   return 0
 }
+# The screen-off ticks' own share: their CPU, and the power and audio dumps they made. Their wall
+# time says nothing (the phone sleeps between two steps); CPU ticks stand still in suspend.
+LK_OFF_CPU_CS=0; LK_OFF_DUMPS=0; LK_OFF_CPU_T0=""
+lk_off_cpu_end() {   # a screen-off tick ends, or the screen came on inside it
+  [ -n "${LK_OFF_CPU_T0:-}" ] || return 0
+  lk_self_cpu_cs
+  [ -n "$LK_CPU_NOW" ] && [ "$LK_CPU_NOW" -ge "$LK_OFF_CPU_T0" ] && LK_OFF_CPU_CS=$(( ${LK_OFF_CPU_CS:-0} + LK_CPU_NOW - LK_OFF_CPU_T0 ))
+  LK_OFF_CPU_T0=""
+}
+# Nothing can have started playing since the last audio dump: that dump (at most ten minutes
+# old) had no player, no playback stream is running in the kernel, and this tick's power dump
+# was read and lists no audio wakelock - sound that leaves no stream there (Bluetooth encoded in
+# software) still holds one with the screen off. Then the dump, over 128 KB of it built by
+# system_server, is left out. Any doubt makes the dump. The signature is read every time: on a
+# phone without /proc/asound it compares two samples.
+LK_AUDIO_DUMP_UP=""
+lk_audio_quiet() {
+  command -v asb_audio_sig >/dev/null 2>&1 || return 1
+  asb_audio_sig
+  [ "${LK_TICK_OFF:-0}" = 1 ] && [ "${LK_AUDIO_PLAY:-0}" = 0 ] && [ -n "$_aa_mode" ] && [ -z "$_aa_sig" ] || return 1
+  [ "${LK_TICK_POWER_OK:-0}" = 1 ] && [ "${LK_TICK_WL_OK:-0}" = 1 ] || return 1
+  case "${LK_TICK_WAKEFULNESS:-}" in Asleep|Dozing) ;; *) return 1 ;; esac
+  case "${LK_TICK_WAKELOCKS:-}" in *[Aa]udio*) return 1 ;; esac
+  _aqu=""; read -r _aqu _aqr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  _aqu="${_aqu%%.*}"
+  case "$_aqu:${LK_AUDIO_DUMP_UP:-}" in :*|*:|*[!0-9:]*) return 1 ;; esac
+  [ $(( _aqu - LK_AUDIO_DUMP_UP )) -lt "${LK_AUDIO_DUMP_MAX_S:-600}" ]
+}
+lk_audio_dump() {
+  LK_AUDIO_DUMP_OK=0; LK_AUDIO_DUMP_UP=""
+  _adu=""; read -r _adu _adr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  lk_sample_audio
+  [ "$LK_AUDIO_DUMP_OK" = 1 ] && LK_AUDIO_DUMP_UP="${_adu%%.*}"
+  [ "${LK_TICK_OFF:-0}" = 1 ] && LK_OFF_DUMPS=$(( ${LK_OFF_DUMPS:-0} + 1 ))
+  return 0
+}
 # An epoch rotation re-executes this script in the same process: what the process had used up
 # to here belongs to the epoch just archived.
 if [ "${ASB_LK_EPOCH_ROTATED:-0}" = 1 ]; then lk_self_cpu_cs; LK_CPU_START="${LK_CPU_NOW:-0}"; fi
@@ -202,6 +239,7 @@ lk_recorder_overhead_load() {
   LK_REPORT_CS="$(_rov report_cs)"; LK_REPORT_N="$(_rov report_n)"
   LK_SNAP_CS="$(_rov snapshot_cs)"; LK_SNAP_N="$(_rov snapshot_n)"
   LK_STG_TICKS="$(_rov stage_ticks)"; LK_LIGHT_TICKS="$(_rov light_ticks)"
+  LK_OFF_CPU_CS="$(_rov off_cpu_cs)"; LK_OFF_DUMPS="$(_rov off_dumps)"
   LK_CPU_BASE="$(_rov cpu_cs)"; LK_CPU_SINCE="$(_rov cpu_since)"
   LK_STG_KEYS=""; LK_STG_NKEYS=0
   while IFS='=' read -r _rsk _rsv; do
@@ -234,6 +272,7 @@ lk_recorder_overhead_save() {
     "wake_from_prop=${LK_WAKE_FALLBACKS:-0}" "report_cs=${LK_REPORT_CS:-0}" "report_n=${LK_REPORT_N:-0}" \
     "snapshot_cs=${LK_SNAP_CS:-0}" "snapshot_n=${LK_SNAP_N:-0}" \
     "stage_ticks=${LK_STG_TICKS:-0}" "light_ticks=${LK_LIGHT_TICKS:-0}" "cpu_cs=$_ros_cpu" "cpu_since=${LK_CPU_SINCE:-0}" \
+    "off_cpu_cs=${LK_OFF_CPU_CS:-0}" "off_dumps=${LK_OFF_DUMPS:-0}" \
     $_ros_stg; do echo "$_ros_k"; done > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
 }
 lk_wl_put() {
@@ -3311,6 +3350,7 @@ while : ; do
   LK_WL_TICKS=$((LK_WL_TICKS + 1)); [ "$LK_TICK_OFF" = 1 ] && LK_WL_OFF_TICKS=$((LK_WL_OFF_TICKS + 1))
   _rows_done=0; _phase_changed=0
   _tick_t0="$(lk_wl_now_cs)"
+  LK_OFF_CPU_T0=""; [ "$LK_TICK_OFF" = 1 ] && { lk_self_cpu_cs; LK_OFF_CPU_T0="$LK_CPU_NOW"; }
   lk_wl_acquire
   lk_epoch_runtime_guard
   _guard_rc=$?
@@ -3327,6 +3367,7 @@ while : ; do
   fi
   lk_stage_mark power_dump
   lk_tick_power_read
+  [ "$LK_TICK_OFF" = 1 ] && LK_OFF_DUMPS=$(( ${LK_OFF_DUMPS:-0} + 1 ))
   _light=0
   if [ "$LK_TICK_OFF" = 0 ]; then lk_front_sig; lk_light_tick_ok "$_now" && _light=1; fi
   # The tick of a report or an hourly snapshot is a long one: with the full collectors left
@@ -3339,7 +3380,7 @@ while : ; do
     [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && [ "$_lt_age" -ge "${LK_SNAPSHOT_WAKE_S:-600}" ] && _light=0
   fi
   lk_stage_mark audio_dump
-  [ "$_light" = 1 ] || lk_sample_audio
+  [ "$_light" = 1 ] || lk_audio_quiet || lk_audio_dump
   lk_stage_mark kernel_state
   # Since the lock was let go the phone may have slept inside this tick, for minutes. The phase,
   # the moment of a wake and the rows from here on carry the time it is now: with the time of the
@@ -3352,11 +3393,11 @@ while : ; do
   lk_stage phase_detection
   lk_detect_phase "$_now"; _new_phase="$LK_PHASE_OUT"
   # A light tick that finds a change after all becomes a full one from here.
-  if [ "$_light" = 1 ] && { [ "$_new_phase" != "$_phase" ] || [ "${LK_LAST_SCREEN:-}" != Awake ]; }; then _light=0; lk_sample_audio; fi
+  if [ "$_light" = 1 ] && { [ "$_new_phase" != "$_phase" ] || [ "${LK_LAST_SCREEN:-}" != Awake ]; }; then _light=0; lk_audio_dump; fi
   if [ "$LK_TICK_OFF" = 1 ]; then
     case "${LK_LAST_SCREEN:-}" in
       Asleep|Dozing) : ;;
-      *) LK_TICK_OFF=0; lk_wl_acquire ;;   # the screen came on: the rest is a screen-on tick
+      *) lk_off_cpu_end; LK_TICK_OFF=0; lk_wl_acquire ;;   # the screen came on: the rest is a screen-on tick
     esac
   fi
   if [ "$_new_phase" != "$_phase" ]; then
@@ -3543,6 +3584,7 @@ while : ; do
   fi
   lk_wl_release tick
   lk_tick_end
+  lk_off_cpu_end
   _tick_cs=$(( $(lk_wl_now_cs) - _tick_t0 ))
   lk_tick_plan "$_tick_now" "$_phase" "$_light" "$_rows_done" "$_phase_changed" "$_tick_cs"
   lk_recorder_overhead_save

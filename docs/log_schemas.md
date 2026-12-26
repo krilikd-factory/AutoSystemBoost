@@ -437,10 +437,15 @@ Since dev46 the human `gaming` phase requires both `app_hint >= 4` and `app_hint
 `recorder_overhead.env` (full-day recorder) is the recorder's own cost: `wakelock` (its
 `asb_logkit_<pid>` name), `node` (`ok` when `/sys/power/wake_lock` was writable), `held_cs`
 (BOOTTIME centiseconds the recorder held it), `ticks`, `screen_off_ticks`,
-`screen_off_held_cs` and `deferred` (binder-heavy collector runs - `settings` rows, the
-interim report, the hourly snapshot - skipped or left for the next screen-on tick or phase
-change). A screen-off tick holds the lock only around its sysfs/proc rows; `dumpsys power` is
-read once per tick. `_wakelock_report.txt` and the full-day report print it as a
+`screen_off_held_cs` and `deferred` (`settings` rows, the interim report and the hourly
+snapshot left for a screen-on tick). `off_cpu_cs` is the CPU of the screen-off ticks, children
+included (centiseconds, part of `cpu_cs`), and `off_dumps` the `dumpsys power` / `dumpsys audio`
+runs they made. A screen-off tick holds the lock only around its sysfs/proc rows;
+`dumpsys power` is read once per tick. `dumpsys audio` is left out on a screen-off tick when
+nothing can have started playing since the last one: no player in it, no running playback
+stream (`runtime/asb_audio_activity.sh`), no audio wakelock in this tick's power dump, and at
+most ten minutes since. With the screen off and nothing playing, the audio route may therefore
+be up to ten minutes old. `_wakelock_report.txt` and the full-day report print it as a
 "recorder overhead" line, with the kernel's `asb_logkit_*` total where `/sys/class/wakeup` is
 readable; the holder rankings still leave the recorder's own lock out.
 
