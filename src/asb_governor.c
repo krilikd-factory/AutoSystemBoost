@@ -4030,7 +4030,7 @@ static int asb_unlock_touch_hold_ok(int profile_idx) {
 #define ASB_UNLOCK_DARK_WAKE_S 15     /* L12: only the wake burst itself */
 static int    g_unlock_dark_c  = 0;       /* last die reading taken with the screen off */
 static unsigned long g_unlock_cool_body = 0;  /* test44: warm-die lifts let through on a cool skin */
-static unsigned long g_unlock_hot_die = 0;    /* V67-test6: ticks the die was too hot for that */
+static unsigned long g_unlock_hot_die = 0;    /* V67-test6: screen-on passes the die was too hot for that */
 static time_t g_unlock_dark_ts = 0;
 /* V67-test6: a cool skin excuses a warm die, not one at the point where ASB itself starts cooling.
  * The skin follows the die by minutes, so a 13R kept lifting: 46 of 125 samples at 62 C and more had
@@ -4043,12 +4043,19 @@ static int asb_unlock_die_over(int die_c, int enter_c) {
  * SM8850 a single core's sensor passes 65 C for a tick on a phone whose skin is at 14 C; an
  * owner's 2.6 hours read "die at the sustained-heat mark: 272 tick(s)" and 51 of 315 wakes
  * not lifted at a 41 C die. Heat that is there holds for more than a tick: the mark counts
- * from the second reading in a row, or at once five degrees above it. */
+ * from the second reading in a row, or at once five degrees above it.
+ *
+ * "A tick" is a length of time, not a pass of the loop. A touch, a lock key and a cold start
+ * each run a pass of their own, a fraction of a second after the timer's, and the second pass
+ * reads the same burst again: counted in passes, the spike of the very touch that asks for
+ * the lift read as held heat. The second reading counts once it is one active tick after the
+ * first one over the mark; any reading under the mark in between starts again. */
 #define ASB_UNLOCK_OVER_AT_ONCE_C 5
-static int asb_unlock_die_over_held(int die_c, int enter_c, int *streak) {
-    if (!asb_unlock_die_over(die_c, enter_c)) { if (streak) *streak = 0; return 0; }
-    if (streak && *streak < 1000) (*streak)++;
-    return (streak && *streak >= 2) || die_c >= enter_c + ASB_UNLOCK_OVER_AT_ONCE_C;
+#define ASB_UNLOCK_OVER_HOLD_S    TIMER_ACTIVE_S
+static int asb_unlock_die_over_held(int die_c, int enter_c, time_t now, time_t *since) {
+    if (!asb_unlock_die_over(die_c, enter_c)) { *since = 0; return 0; }
+    if (*since <= 0 || now < *since) *since = now;
+    return now - *since >= ASB_UNLOCK_OVER_HOLD_S || die_c >= enter_c + ASB_UNLOCK_OVER_AT_ONCE_C;
 }
 static int asb_unlock_gate_die(int die_now, int dark_c, time_t dark_ts, time_t now) {
     if (die_now <= 0 || dark_c <= 0 || dark_ts <= 0 || now < dark_ts ||
@@ -11877,9 +11884,15 @@ int main(int argc, char **argv) {
                     ? asb_unlock_gate_die(metrics.therm.cpu_max_c, g_unlock_dark_c,
                                           g_unlock_dark_ts, _ul_now)
                     : metrics.therm.cpu_max_c;
-                static int _ul_over_n = 0;
-                int _ul_over = asb_unlock_die_over_held(_ul_die,
-                    asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx), &_ul_over_n);
+                /* Only a pass that read the zones is a reading: one that skipped them still
+                 * holds the last value, and would turn a single reading into held heat. */
+                static time_t _ul_over_since = 0;
+                static int _ul_over_held = 0;
+                if (need_thermal)
+                    _ul_over_held = asb_unlock_die_over_held(_ul_die,
+                        asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx),
+                        _ul_now, &_ul_over_since);
+                int _ul_over = _ul_over_held;
                 if (_ul_over && metrics.misc.screen_on) g_unlock_hot_die++;
                 /* L12: not on a battery goal - there the warm die vetoes the lift again. */
                 if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,

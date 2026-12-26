@@ -1821,7 +1821,7 @@ if [ -r "$_state" ]; then
       _ucb="$(_rget unlock_cool_body /dev/.asb/state 2>/dev/null)"
       [ "${_ucb:-0}" -gt 0 ] 2>/dev/null && NOTE "  warm die on a cool body: ${_ucb} tick(s) without the warm veto (die at the comfort mark, skin more than 8 C under thermal_skin_c - a burst, not heat)"
       _uhd="$(_rget unlock_hot_die /dev/.asb/state 2>/dev/null)"
-      [ "${_uhd:-0}" -gt 0 ] 2>/dev/null && NOTE "  die at the sustained-heat mark: ${_uhd} tick(s) with no lift allowed, however cool the skin"
+      [ "${_uhd:-0}" -gt 0 ] 2>/dev/null && NOTE "  die at the sustained-heat mark: ${_uhd} screen-on pass(es) of the loop in which a lift would be refused, however cool the skin (passes, not lifts refused)"
       [ "$(_rget unlock_smart_lean /dev/.asb/state 2>/dev/null)" = 1 ] && NOTE "  battery goal (smart_goal $(cfg smart_goal) >= 67): Battery's lift rules on Smart - a lift reaches $(_ulpn="$(lift_share_now "" "$(_rget lift_pct_now /dev/.asb/state 2>/dev/null)")" && echo "${_ulpn}% of hardware max now" || echo 'four fifths of the share'), routine touches every 30 s, no finger hold ($(_rget unlock_lean_holds /dev/.asb/state 2>/dev/null || echo 0) hold(s) not given), the warm die vetoes again; wakes, first touches, app switches and cold starts still lift"
       [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
       # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right

@@ -5548,7 +5548,13 @@ grep -qF 'fprintf(f, "lift_pct_now=%d\n", asb_unlock_lift_share(g_unlock_profile
 # V67-test6: the cool body excuses a warm die only below the profile's sustained-heat mark.
 grep -qF '_ul_over ||' "$G" && grep -qF '!_ul_over &&' "$G" && grep -q 'unlock_hot_die=%lu' "$G" ||
   fail "V67-test6: a die at the sustained-heat mark still lifts on a cool skin"
-grep -qF 'int _ul_over = asb_unlock_die_over_held(_ul_die,' "$G" || fail "test14: one tick at the sustained-heat mark still refuses a lift"
+grep -qF '_ul_over_held = asb_unlock_die_over_held(_ul_die,' "$G" && grep -qF 'int _ul_over = _ul_over_held;' "$G" ||
+  fail "test14: one tick at the sustained-heat mark still refuses a lift"
+# The hold is a length of time (one active tick), and only a pass that read the zones counts.
+grep -q '^#define ASB_UNLOCK_OVER_HOLD_S    TIMER_ACTIVE_S$' "$G" || fail "the sustained-heat hold is not one active tick"
+grep -B1 -F '_ul_over_held = asb_unlock_die_over_held(_ul_die,' "$G" | grep -qF 'if (need_thermal)' ||
+  fail "a pass that skipped the thermal zones counts as a second reading at the sustained-heat mark"
+grep -qF 'pass(es) of the loop in which a lift would be refused' "$ROOT/tools/asb_diag.sh" || fail "asbdiag reads the sustained-heat passes as lifts refused"
 grep -q '_ul_hot, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
 # L12: ASB's own cooling (SUSTAINED, cooldown, Smart veto) refuses lifts; the dark die judges the
 # wake only; a warm die stops a cold-start carry-over.
@@ -5596,7 +5602,8 @@ sed -n '/^static void wake_keys_park(int epfd, int park) {/,/^}/p' "$G" | grep '
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 [ -n "$CC" ] || { echo "PASS unlock lift (source pins only)"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-sed -n '/^#define ASB_UNLOCK_TOUCH_WINDOW_MS/,/^\/\* Smart night slot with the screen on (fix150)/p' "$G" | sed '$d' > "$T/u.c"
+{ grep -m1 '^#define TIMER_ACTIVE_S ' "$G"
+  sed -n '/^#define ASB_UNLOCK_TOUCH_WINDOW_MS/,/^\/\* Smart night slot with the screen on (fix150)/p' "$G" | sed '$d'; } > "$T/u.c"
 grep -q 'static void asb_unlock_lift_apply' "$T/u.c" || fail "lift block not found"
 
 cat > "$T/t.c" <<'X'
@@ -5643,12 +5650,17 @@ int main(void) {
     CHK(up(0, 0, 2000) == 0, "screen off");
     CHK(asb_unlock_die_over(65, 65) && asb_unlock_die_over(80, 65) && !asb_unlock_die_over(64, 65) &&
         !asb_unlock_die_over(0, 65) && !asb_unlock_die_over(90, 0), "sustained-heat mark");
-    { int st = 0;   /* test14: one reading at the mark is the burst; two in a row, or 5 C above, is heat */
-      CHK(!asb_unlock_die_over_held(66, 65, &st) && st == 1, "one tick at the mark refused the lift");
-      CHK(asb_unlock_die_over_held(65, 65, &st) && st == 2, "two ticks at the mark still lift");
-      CHK(!asb_unlock_die_over_held(64, 65, &st) && st == 0, "a cooler reading did not end the streak");
-      CHK(asb_unlock_die_over_held(70, 65, &st), "five degrees above the mark waits for a second tick");
-      st = 0; CHK(!asb_unlock_die_over_held(0, 65, &st) && !asb_unlock_die_over_held(90, 0, &st), "an unknown reading is over the mark"); }
+    { time_t st = 0;   /* test14: one reading at the mark is the burst; held for a tick, or 5 C above, is heat */
+      CHK(!asb_unlock_die_over_held(66, 65, 100, &st) && st == 100, "one reading at the mark refused the lift");
+      CHK(!asb_unlock_die_over_held(66, 65, 100, &st) && st == 100, "a second pass in the same moment (a touch, a lock key) counted as held heat");
+      CHK(!asb_unlock_die_over_held(67, 65, 100 + TIMER_ACTIVE_S - 1, &st), "a reading less than a tick later counted as held heat");
+      CHK(asb_unlock_die_over_held(65, 65, 100 + TIMER_ACTIVE_S, &st) && st == 100, "a tick at the mark still lifts");
+      CHK(asb_unlock_die_over_held(65, 65, 160, &st), "heat held for a minute still lifts");
+      CHK(!asb_unlock_die_over_held(64, 65, 161, &st) && st == 0, "a cooler reading did not end the hold");
+      CHK(!asb_unlock_die_over_held(66, 65, 162, &st) && st == 162, "the hold did not start again after a cooler reading");
+      CHK(!asb_unlock_die_over_held(66, 65, 150, &st) && st == 150, "a clock set back kept the old start");
+      st = 0; CHK(asb_unlock_die_over_held(70, 65, 200, &st), "five degrees above the mark waits for a second reading");
+      st = 0; CHK(!asb_unlock_die_over_held(0, 65, 300, &st) && !asb_unlock_die_over_held(90, 0, 300, &st) && st == 0, "an unknown reading is over the mark"); }
     CHK(up(1, 0, 10000) == 1 && g_unlock_lifts == 1, "a wake lifts");
     asb_profile_caps_t c = { { 1996800, 1862400, 0 }, { 0, 0, 0 }, 50, 32 };
     asb_unlock_lift_apply(&c);
