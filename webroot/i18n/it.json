@@ -6679,6 +6679,8 @@
   "lr_kpi_q_none": "nessun intervallo simile",
   "lr_th_value": "Valore",
   "lr_kpi_units": "mA e mW sono calcolati dalla capacità della batteria ({mah} mAh, {src}) e dalla sua tensione; sono stime, non una misura.",
+  "lr_kpi_cc_note": "Il contatore di carica ha misurato {mah} mAh per ogni 1% contro {nominal} mAh secondo la capacità, quindi i mA e mW calcolati dalla percentuale possono essere più alti di circa il {pct}% (una batteria usurata si presenta così).",
+  "lr_kpi_cc_note_low": "Il contatore di carica ha misurato {mah} mAh per ogni 1% contro {nominal} mAh secondo la capacità, quindi i mA e mW calcolati dalla percentuale possono essere più bassi di circa il {pct}%.",
   "lr_kpi_cap_passport": "dal telefono",
   "lr_kpi_cap_charge_trace": "dalla ricarica",
   "lr_phys_warn": "I contatori non concordano in {n} punto/i: {rules}. Leggi con cautela i valori che ne dipendono.",

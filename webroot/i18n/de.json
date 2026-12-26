@@ -6679,6 +6679,8 @@
   "lr_kpi_q_none": "kein solches Fenster",
   "lr_th_value": "Wert",
   "lr_kpi_units": "mA und mW sind aus der Akkukapazität ({mah} mAh, {src}) und ihrer Spannung berechnet; es sind Schätzungen, keine Messung.",
+  "lr_kpi_cc_note": "Der Ladungszähler maß {mah} mAh pro 1% gegenüber {nominal} mAh laut Kapazität; aus Prozent berechnete mA und mW können daher etwa {pct}% zu hoch sein (so zeigt sich ein gealterter Akku).",
+  "lr_kpi_cc_note_low": "Der Ladungszähler maß {mah} mAh pro 1% gegenüber {nominal} mAh laut Kapazität; aus Prozent berechnete mA und mW können daher etwa {pct}% zu niedrig sein.",
   "lr_kpi_cap_passport": "vom Telefon",
   "lr_kpi_cap_charge_trace": "aus dem Laden",
   "lr_phys_warn": "Zähler widersprechen sich an {n} Stelle(n): {rules}. Davon abhängige Werte mit Vorsicht lesen.",

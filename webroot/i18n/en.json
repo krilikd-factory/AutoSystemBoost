@@ -6490,6 +6490,8 @@
   "lr_kpi_q_none": "no such window",
   "lr_th_value": "Value",
   "lr_kpi_units": "mA and mW are worked out from the battery capacity ({mah} mAh, {src}) and its voltage; they are estimates, not a meter.",
+  "lr_kpi_cc_note": "The charge counter measured {mah} mAh per 1% against {nominal} mAh from the capacity, so mA and mW worked out from percent may be about {pct}% too high (a worn battery reads like this).",
+  "lr_kpi_cc_note_low": "The charge counter measured {mah} mAh per 1% against {nominal} mAh from the capacity, so mA and mW worked out from percent may be about {pct}% too low.",
   "lr_kpi_cap_passport": "from the phone",
   "lr_kpi_cap_charge_trace": "from charging",
   "lr_phys_warn": "Counters disagree in {n} place(s): {rules}. Read the figures that depend on them with care.",

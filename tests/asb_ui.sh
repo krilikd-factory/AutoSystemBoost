@@ -8612,6 +8612,24 @@ const costTile = function (dc) {
 };
 chk(costTile(dcostN(busyCost, usualCost)) === 'mid', 'the tile of a governor cost above the model norm is amber');
 chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same cost keeps a green tile');
+/* A charge counter that disagrees with the capacity is said under the key figures, with the
+   size and the direction of the gap; a counter that agrees, or too few points, says nothing. */
+const ccNotes = function (cc) {
+  const keep = window._asbLogReportNowKpis;
+  const sec = logReportKpiSec(parseLogReport(['meta\telapsed_min=400', 'units\tcap_mah=5000\tcap_src=passport\tmv=3900\tsign=discharge_positive', cc,
+    'kpi\tid=screen_use\tv=7.0\tunit=pctph\twin_min=200\tq=ok\twhy=-\tma=350\tmw=1365\tsrc=phases\tn=-', ''].join('\n')));
+  window._asbLogReportNowKpis = keep;
+  return sec.children.filter(function (c) { return c.className === 'lgr-note'; }).map(function (c) { return c._text; });
+};
+const ccHigh = ccNotes('cccheck\tok=0\tmah_per_pt=41.0\tnominal=50.0\tpts=40\tnote=counter_disagrees');
+chk(ccHigh.length === 2 && ccHigh[1] === logReportT('lr_kpi_cc_note', '', { mah: '41', nominal: '50', pct: '22' }) && !/\{[a-z]+\}/.test(ccHigh[1]) && /22/.test(ccHigh[1]),
+  'a counter that sees less charge per percent says the mA may be too high: ' + JSON.stringify(ccHigh));
+const ccLow = ccNotes('cccheck\tok=0\tmah_per_pt=60.0\tnominal=50.0\tpts=40\tnote=counter_disagrees');
+chk(ccLow.length === 2 && ccLow[1] === logReportT('lr_kpi_cc_note_low', '', { mah: '60', nominal: '50', pct: '17' }) && !/\{[a-z]+\}/.test(ccLow[1]),
+  'a counter that sees more charge per percent says the mA may be too low: ' + JSON.stringify(ccLow));
+chk(ccNotes('cccheck\tok=1\tmah_per_pt=49.0\tnominal=50.0\tpts=40\tnote=percent_lags_screen_off').length === 1, 'a counter that agrees adds no note');
+chk(ccNotes('cccheck\tok=0\tmah_per_pt=41.0\tnominal=50.0\tpts=20\tnote=counter_disagrees').length === 1, 'twenty points are too few to quote a ratio');
+chk(ccNotes('cccheck\tok=0\tmah_per_pt=0.0\tnominal=50.0\tpts=10\tnote=few_points').length === 1, 'a counter without enough points adds no note');
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
 function toast(msg, kind) { exportToasts.push({msg:msg, kind:kind}); }
 globalThis.MD = '/md';
@@ -8854,6 +8872,8 @@ PH.update({'lr_tip_smart_help_manual':['{n}'], 'lr_tip_smart_nohelp':['{n}'],
            'lr_zy_launch_balanced':['{n}','{ok}','{veto}','{unavailable}','{throttled}'],
            'lr_zy_launch_unresolved':['{n}','{ok}','{veto}','{unavailable}','{throttled}'],
            'lr_mwake_unconfirmed':['{n}','{sec}']})
+KEYS += ['lr_kpi_cc_note','lr_kpi_cc_note_low']
+PH.update({'lr_kpi_cc_note':['{mah}','{nominal}','{pct}'], 'lr_kpi_cc_note_low':['{mah}','{nominal}','{pct}']})
 files = sorted((root / 'webroot' / 'i18n').glob('*.json'))
 assert len(files) == 13, 'locale count'
 for p in files:

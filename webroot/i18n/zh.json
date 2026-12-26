@@ -6679,6 +6679,8 @@
   "lr_kpi_q_none": "无此时段",
   "lr_th_value": "数值",
   "lr_kpi_units": "mA 和 mW 由电池容量（{mah} mAh，{src}）和电压推算，是估算值，不是实测。",
+  "lr_kpi_cc_note": "电量计数器测得每 1% 为 {mah} mAh，而按容量应为 {nominal} mAh，因此按百分比推算的 mA 和 mW 可能偏高约 {pct}%（电池老化时会这样）。",
+  "lr_kpi_cc_note_low": "电量计数器测得每 1% 为 {mah} mAh，而按容量应为 {nominal} mAh，因此按百分比推算的 mA 和 mW 可能偏低约 {pct}%。",
   "lr_kpi_cap_passport": "来自手机",
   "lr_kpi_cap_charge_trace": "来自充电记录",
   "lr_phys_warn": "计数器有 {n} 处不一致：{rules}。依赖它们的数值请谨慎看待。",

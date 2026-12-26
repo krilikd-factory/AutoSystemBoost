@@ -34749,6 +34749,19 @@ function logReportKpiSec(d) {
   if (u && /^\d+$/.test(u.cap_mah || ''))
     s.appendChild(logReportNote(logReportT('lr_kpi_units', 'mA and mW are worked out from the battery capacity ({mah} mAh, {src}) and its voltage; they are estimates, not a meter.',
       { mah: u.cap_mah, src: T('lr_kpi_cap_' + u.cap_src, u.cap_src === 'passport' ? 'from the phone' : 'from charging') })));
+  /* The digest takes mA from the charge counter only when the counter agrees with the capacity.
+     When it does not, the figures above are percent times the nominal capacity, and a reader
+     comparing them with a current measured elsewhere in the report should know by how much
+     the two rulers differ. Thirty percent points make the ratio steady enough to quote. */
+  const cc = d.sections.cccheck || null;
+  if (cc && cc.ok === '0' && cc.note === 'counter_disagrees' && +cc.pts >= 30 && +cc.mah_per_pt > 0 && +cc.nominal > 0) {
+    const low = +cc.mah_per_pt > +cc.nominal, off = low ? 1 - cc.nominal / cc.mah_per_pt : cc.nominal / cc.mah_per_pt - 1;
+    s.appendChild(logReportNote(low
+      ? logReportT('lr_kpi_cc_note_low', 'The charge counter measured {mah} mAh per 1% against {nominal} mAh from the capacity, so mA and mW worked out from percent may be about {pct}% too low.',
+        { mah: String(+cc.mah_per_pt), nominal: String(+cc.nominal), pct: String(Math.round(off * 100)) })
+      : logReportT('lr_kpi_cc_note', 'The charge counter measured {mah} mAh per 1% against {nominal} mAh from the capacity, so mA and mW worked out from percent may be about {pct}% too high (a worn battery reads like this).',
+        { mah: String(+cc.mah_per_pt), nominal: String(+cc.nominal), pct: String(Math.round(off * 100)) })));
+  }
   const ps = d.sections.physsum || null;
   if (ps && (+ps.n || 0) > 0) {
     const pfb = { drain_window: 'drain vs its window', cover_sum: 'screen on + off', screen_counters: 'two screen counters',

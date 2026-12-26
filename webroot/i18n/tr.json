@@ -6679,6 +6679,8 @@
   "lr_kpi_q_none": "böyle bir aralık yok",
   "lr_th_value": "Değer",
   "lr_kpi_units": "mA ve mW, pil kapasitesi ({mah} mAh, {src}) ve voltajından hesaplanır; ölçüm değil, tahmindir.",
+  "lr_kpi_cc_note": "Şarj sayacı her %1 için {mah} mAh ölçtü, kapasiteye göre ise {nominal} mAh olmalıydı; bu yüzden yüzdeden hesaplanan mA ve mW yaklaşık %{pct} fazla olabilir (yıpranmış bir pil böyle görünür).",
+  "lr_kpi_cc_note_low": "Şarj sayacı her %1 için {mah} mAh ölçtü, kapasiteye göre ise {nominal} mAh olmalıydı; bu yüzden yüzdeden hesaplanan mA ve mW yaklaşık %{pct} eksik olabilir.",
   "lr_kpi_cap_passport": "telefondan",
   "lr_kpi_cap_charge_trace": "şarjdan",
   "lr_phys_warn": "Sayaçlar {n} yerde uyuşmuyor: {rules}. Bunlara bağlı rakamları dikkatle okuyun.",

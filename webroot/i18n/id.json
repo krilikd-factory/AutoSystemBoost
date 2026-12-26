@@ -6679,6 +6679,8 @@
   "lr_kpi_q_none": "tidak ada jendela ini",
   "lr_th_value": "Nilai",
   "lr_kpi_units": "mA dan mW dihitung dari kapasitas baterai ({mah} mAh, {src}) dan tegangannya; ini perkiraan, bukan pengukuran.",
+  "lr_kpi_cc_note": "Penghitung muatan mengukur {mah} mAh per 1%, sedangkan menurut kapasitas {nominal} mAh, sehingga mA dan mW yang dihitung dari persen bisa sekitar {pct}% terlalu tinggi (baterai yang sudah aus terbaca seperti ini).",
+  "lr_kpi_cc_note_low": "Penghitung muatan mengukur {mah} mAh per 1%, sedangkan menurut kapasitas {nominal} mAh, sehingga mA dan mW yang dihitung dari persen bisa sekitar {pct}% terlalu rendah.",
   "lr_kpi_cap_passport": "dari ponsel",
   "lr_kpi_cap_charge_trace": "dari pengisian",
   "lr_phys_warn": "Penghitung tidak cocok di {n} tempat: {rules}. Baca angka yang bergantung padanya dengan hati-hati.",
