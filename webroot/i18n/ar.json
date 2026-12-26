@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "حصة الاستيقاظ",
   "lr_nd_deep": "النوم العميق",
+  "lr_nd_doze": "Doze (يكبح Android التطبيقات)",
+  "lr_nd_doze_fmt": "خفيف {l}% · عميق {d}%",
   "lr_nd_holder": "المسؤول الرئيسي ليلًا",
   "lr_nd_ma": "متوسط التيار ليلًا",
   "lr_nd_radio": "البيانات الخلوية ليلًا",

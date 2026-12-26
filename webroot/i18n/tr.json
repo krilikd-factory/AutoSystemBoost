@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "Uyanık kalma payı",
   "lr_nd_deep": "Derin uyku",
+  "lr_nd_doze": "Doze (Android uygulamaları bekletir)",
+  "lr_nd_doze_fmt": "hafif %{l} · derin %{d}",
   "lr_nd_holder": "Gecenin ana sorumlusu",
   "lr_nd_ma": "Gece ortalama akım",
   "lr_nd_radio": "Gece mobil veri",

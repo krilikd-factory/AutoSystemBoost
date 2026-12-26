@@ -377,6 +377,12 @@ Pipe-delimited CSV. First non-comment line is the header (also starts with `#`).
 
 ---
 
+### `doze_trace.tsv` — time in light and deep Doze per screen-off stretch
+
+`epoch  phase  dur_s  light_ms  deep_ms  light_n  deep_n`, one row when a screen-off phase closes. The figures are the steps of Android's own totals ("Idle mode light time" / "Idle mode full time" and their counts) in the `dumpsys batterystats` the recorder takes at that moment anyway for the wakelock holders. `-` = no figure for this stretch: the first one of the capture, totals that went back (Android resets them on a full charge) or a step longer than the stretch. Android prints no line for a total of zero, so 0 is "not reached" - or a ROM that never reports it. Maintenance windows are not counted.
+
+---
+
 ### `wake_gpu_trace.tsv` — the GPU ceiling in the first 20 s after a wake
 
 No header, one row a second: `seconds since the wake | max_pwrlevel | GPU load % | ASB state | thermal_cooldown | devfreq max_freq in MHz` (tab-separated). A phone is capped through one of the two ceiling nodes and leaves the other at the top, so both are kept: a level of 0 beside 450 MHz is a capped GPU. Older captures have four or five columns and only the level.
@@ -552,6 +558,8 @@ zygov    coverage and Governor counters as *_start, *_latest, *_delta (from the 
 cover    on_min, off_min, on_pct          (only with >= 10 min of battery_trace)
 drain    pctph, total_drop, hours, ma     (discharging phases only)
 night    dur_min, drop, pctph, awake      (longest idle/sleep chain >= 15 min)
+doze     off_min, light, deep (% of off_min), n, deep_n (stretches that reached deep Doze);
+         night_min, night_light, night_deep over the night above (from doze_trace.tsv)
 idlemax  awake, phase, dur_min            (worst screen-off awake share)
 thermal  cpu, surf                        (peak temperatures)
 radio    mib                              (ledger rx+tx, >= 0.1 MiB)

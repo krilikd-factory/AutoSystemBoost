@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "唤醒占比",
   "lr_nd_deep": "深度睡眠",
+  "lr_nd_doze": "Doze（Android 限制应用活动）",
+  "lr_nd_doze_fmt": "浅度 {l}% · 深度 {d}%",
   "lr_nd_holder": "夜间主要持有者",
   "lr_nd_ma": "夜间平均电流",
   "lr_nd_radio": "夜间移动流量",

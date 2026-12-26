@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "Tiempo despierto",
   "lr_nd_deep": "Sueño profundo",
+  "lr_nd_doze": "Doze (Android frena las apps)",
+  "lr_nd_doze_fmt": "ligero {l}% · profundo {d}%",
   "lr_nd_holder": "Principal responsable nocturno",
   "lr_nd_ma": "Corriente media nocturna",
   "lr_nd_radio": "Datos móviles por la noche",

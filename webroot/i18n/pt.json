@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "Parte acordado",
   "lr_nd_deep": "Sono profundo",
+  "lr_nd_doze": "Doze (o Android segura os apps)",
+  "lr_nd_doze_fmt": "leve {l}% · profundo {d}%",
   "lr_nd_holder": "Principal responsável da noite",
   "lr_nd_ma": "Corrente média à noite",
   "lr_nd_radio": "Dados móveis à noite",

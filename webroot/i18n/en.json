@@ -2626,6 +2626,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "Awake share",
   "lr_nd_deep": "Deep sleep",
+  "lr_nd_doze": "Doze (Android holds apps back)",
+  "lr_nd_doze_fmt": "light {l}% · deep {d}%",
   "lr_nd_holder": "Main holder at night",
   "lr_nd_ma": "Average current at night",
   "lr_nd_radio": "Mobile data at night",

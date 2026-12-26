@@ -1125,7 +1125,13 @@ lk_phase_ledger_row() {
       gap|idle|sleep|audio|audio_bt|audio_spk|audio_wired|call)
         # One batterystats read per screen-off close: this phase's holders, and the baseline
         # for the next screen-off stretch (audio phases keep it current without printing).
-        lk_dumpsys batterystats 2>/dev/null | lk_wh_app_parse > "$LK_OUT_DIR/.wh_a_now" 2>/dev/null
+        # The same dump carries the time Android itself spent in light and deep Doze.
+        lk_dumpsys batterystats 2>/dev/null | lk_wh_app_parse "$LK_OUT_DIR/.doze_now" > "$LK_OUT_DIR/.wh_a_now" 2>/dev/null
+        [ -f "$LK_OUT_DIR/doze_trace.tsv" ] || printf '# epoch\tphase\tdur_s\tlight_ms\tdeep_ms\tlight_n\tdeep_n\n' > "$LK_OUT_DIR/doze_trace.tsv"
+        printf '%s %s %s %s\n' "$_end" "$_pl_name" "$_elapsed" "$(lk_doze_step "$LK_OUT_DIR/.doze_prev" "$LK_OUT_DIR/.doze_now" "$_elapsed")" \
+          | tr ' ' '\t' >> "$LK_OUT_DIR/doze_trace.tsv"
+        if [ -s "$LK_OUT_DIR/.doze_now" ]; then mv -f "$LK_OUT_DIR/.doze_now" "$LK_OUT_DIR/.doze_prev"
+        else rm -f "$LK_OUT_DIR/.doze_now" "$LK_OUT_DIR/.doze_prev" 2>/dev/null; fi
         case "$LK_CUR_PHASE" in gap|idle|sleep) _wh_show=1 ;; *) _wh_show=0 ;; esac
         if [ "$_wh_show" = 1 ] && [ "$_awake" -gt 15 ] 2>/dev/null; then
           lk_wh_kernel_snap > "$LK_OUT_DIR/.wh_k_now" 2>/dev/null || rm -f "$LK_OUT_DIR/.wh_k_now"
@@ -2292,6 +2298,7 @@ lk_emit_full_day_report() {
     echo ""
     echo "----- NIGHT / SCREEN-OFF CPU SLEEP -----"
     lk_emit_screenoff_sleep
+    lk_emit_doze
     echo ""
     lk_emit_capture_validity
     echo ""

@@ -846,6 +846,22 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     fi
   fi
   [ -n "$_h_night_line" ] && printf '%s\n' "$_h_night_line"
+  # Android's own Doze time (doze_trace.tsv): over all screen-off stretches with a figure, and
+  # over those inside the night above.
+  if [ -s "$_DIR/doze_trace.tsv" ]; then
+    awk -F'\t' -v w="$_h_night_win" '
+      BEGIN { nw = split(w, b, "\t") }
+      /^#/ || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $3 + 0 <= 0 { next }
+      { n++; s += $3; l += $4; d += $5; if ($5 + 0 > 0) dn++
+        if (nw == 2 && $1 > b[1] && $1 <= b[2] + 2) { ns += $3; nl += $4; nd += $5 } }
+      function pct(x, t,   v) { v = x / t / 10; return sprintf("%d", (v > 100 ? 100 : v) + 0.5) }
+      END {
+        if (!n) exit
+        printf "doze\toff_min=%d\tlight=%s\tdeep=%s\tn=%d\tdeep_n=%d", s / 60, pct(l, s), pct(d, s), n, dn
+        if (ns > 0) printf "\tnight_min=%d\tnight_light=%s\tnight_deep=%s", ns / 60, pct(nl, ns), pct(nd, ns)
+        print ""
+      }' "$_DIR/doze_trace.tsv" 2>/dev/null
+  fi
 
   # ----- idlemax (worst screen-off awake share) -----------------------------
   # awake% is the share of a screen-off phase the phone spent NOT in suspend. A high

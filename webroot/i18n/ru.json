@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "Доля бодрствования",
   "lr_nd_deep": "Глубокий сон",
+  "lr_nd_doze": "Doze (Android сдерживает приложения)",
+  "lr_nd_doze_fmt": "лёгкий {l}% · глубокий {d}%",
   "lr_nd_holder": "Главный держатель ночи",
   "lr_nd_ma": "Средний ток ночью",
   "lr_nd_radio": "Мобильный трафик ночью",

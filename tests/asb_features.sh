@@ -8979,6 +8979,10 @@ chmod +x "$T/bin/dumpsys"
 cat > "$T/defs.sh" <<'EOF'
 bs() {   # pedometer time, system *alarm* time
   cat > "$T/bs" <<EOB
+Statistics since last charge:
+  Time on battery: ${BAT:-1h 0m 0s 0ms} (99.8%) realtime, 20m 1s 5ms (33.4%) uptime
+  Time on battery screen off: 50m 0s 0ms (80.0%) realtime, 10m 0s 0ms (16.7%) uptime
+$DZ
 All kernel wake locks:
   Kernel Wake lock PowerManagerService.WakeLocks: 15m 2s 250ms (4 times) realtime
 All partial wake locks:
@@ -9034,6 +9038,20 @@ out="$(PATH="$T/bin:$PATH" FAKE_DIR="$T" LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T
   ph idle 2500 2490
   bs "8m 50s 533ms" "1m 13s 300ms"; wk 2200000 445000 99000
   cl 2700 2600
+  # 5. Doze: the steps of the same dump, then totals that Android reset on a full charge
+  ph sleep 2700 2600
+  BAT="2h 0m 0s 0ms"
+  DZ="    Device light idling: 45m 0s 0ms (60.0%) 9x
+    Idle mode light time: 9m 0s 0ms (10.0%) 3x -- longest 5m 0s 0ms
+    Device full idling: 41m 0s 0ms (50.0%) 1x
+    Idle mode full time: 40m 0s 0ms (50.0%) 2x -- longest 30m 0s 0ms"
+  bs "8m 50s 533ms" "1m 13s 300ms"; cl 5700 2700
+  ph idle 5700 2700
+  BAT="0h 5m 0s 0ms"; DZ="    Idle mode light time: 4m 0s 0ms (80.0%) 1x"
+  bs "0s 533ms" "0s 300ms"; cl 6000 2740
+  echo "--- doze"; cat "$LK_OUT_DIR/doze_trace.tsv"
+  echo "calls at the end: $(grep -c "^batterystats" "$T/dumpsys_calls")"
+  echo "--- doze report"; lk_emit_doze
   echo "--- holders"; cat "$LK_OUT_DIR/phase_wakeholders.txt"
   echo "--- files"; ls -a "$LK_OUT_DIR"
 ' "$C" "$T" 2>&1)"
@@ -9061,6 +9079,16 @@ printf '%s\n' "$blk" | grep '^  app:    +0m 04s  PedometerLib:tag  (u0a493)$' >/
 printf '%s\n' "$blk" | grep '\*alarm\*' >/dev/null && f "a sub-second step listed: $blk"
 printf '%s\n' "$out" | sed -n '/^--- files$/,$p' | grep '^\.wh_a_prev$' >/dev/null || f "baseline not kept: $out"
 printf '%s\n' "$out" | sed -n '/^--- files$/,$p' | grep -E '^\.wh_(a|k)_now$' >/dev/null && f "scratch files left: $out"
+
+# 5: time in Doze from the dump that is taken anyway. The first close has no earlier reading; an
+# absent line is a zero; "Device ... idling" (which runs on through deep Doze) is not read.
+dz="$(printf '%s\n' "$out" | sed -n '/^--- doze$/,/^calls at the end/p' | cut -f2-7)"
+[ "$(printf '%s\n' "$dz" | sed -n 3p)" = "$(printf 'gap\t60\t-\t-\t-\t-')" ] || f "a Doze figure without an earlier reading: $dz"
+[ "$(printf '%s\n' "$dz" | sed -n 6p)" = "$(printf 'idle\t200\t0\t0\t0\t0')" ] || f "no Doze in a stretch is a zero: $dz"
+[ "$(printf '%s\n' "$dz" | sed -n 7p)" = "$(printf 'sleep\t3000\t540000\t2400000\t3\t2')" ] || f "Doze time of the sleep phase: $dz"
+[ "$(printf '%s\n' "$dz" | sed -n 8p)" = "$(printf 'idle\t300\t-\t-\t-\t-')" ] || f "reset totals were read as this stretch's: $dz"
+printf '%s\n' "$out" | grep '^calls at the end: 6$' >/dev/null || f "Doze cost a dump of its own: $out"
+printf '%s\n' "$out" | grep '^  light 9 min (.*), deep 40 min (.*) of 62 min with the screen off in 4 stretches; deep Doze reached in 1, light only in 0$' >/dev/null || f "Doze lines of the report: $(printf '%s\n' "$out" | sed -n '/^--- doze report/,/^--- holders/p')"
 
 [ "$fail" = 0 ] && echo "PASS phase wakeholders: app and kernel time gained inside each screen-off phase, no blocks from interim snapshots"
 exit "$fail"

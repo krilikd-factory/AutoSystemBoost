@@ -2814,6 +2814,8 @@
   "lr_nav_zygisk": "Zygisk",
   "lr_nd_awake": "Արթունության բաժին",
   "lr_nd_deep": "Խորը քուն",
+  "lr_nd_doze": "Doze (Android-ը զսպում է հավելվածները)",
+  "lr_nd_doze_fmt": "թեթև {l}% · խորը {d}%",
   "lr_nd_holder": "Գիշերվա գլխավոր պահողը",
   "lr_nd_ma": "Գիշերային միջին հոսանք",
   "lr_nd_radio": "Գիշերային բջջային թրաֆիկ",

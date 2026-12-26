@@ -2923,8 +2923,12 @@ lk_wakelock_batterystats_dump() {
 #    again when it closes.
 
 # stdin: dumpsys batterystats. stdout: "uid<TAB>tag<TAB>ms" per "Wake lock <uid> <tag>: <time>".
+# $1 (optional): a file for Android's own Doze totals out of the same dump - "battery_ms light_ms
+# light_n deep_ms deep_n". The "Idle mode" times are taken, not "Device ... idling": the latter
+# keep counting light Doze through the deep one. Android prints no line for a total of zero, so
+# with a time on battery in the dump a missing line is a zero; without it nothing is written.
 lk_wh_app_parse() {
-  awk '
+  awk -v D="${1:-}" '
     function ms(s,   n, i, t, v) {
       n = split(s, t, " "); v = 0
       for (i = 1; i <= n; i++) {
@@ -2937,7 +2941,11 @@ lk_wh_app_parse() {
       }
       return v
     }
+    function times(s) { return match(s, / [0-9]+x( |$)/) ? substr(s, RSTART + 1, RLENGTH) + 0 : 0 }
     { sub(/^[ \t]+/, "") }
+    /^Time on battery: / { bat = ms(substr($0, 18)); hb = 1; next }
+    /^Idle mode light time: / { li = ms(substr($0, 23)); ln = times($0); next }
+    /^Idle mode full time: / { dp = ms(substr($0, 22)); dn = times($0); next }
     /^Wake lock (u[0-9]+a?[0-9]+|[0-9]+) / && / realtime/ {
       if (!match($0, /: ([0-9]+[dhms] )*[0-9]+ms /)) next
       head = substr($0, 11, RSTART - 11)
@@ -2945,7 +2953,38 @@ lk_wh_app_parse() {
       k = substr(head, 1, sp - 1) "\t" substr(head, sp + 1)
       v[k] += ms(substr($0, RSTART + 2, RLENGTH - 3))
     }
-    END { for (k in v) printf "%s\t%d\n", k, v[k] }'
+    END { for (k in v) printf "%s\t%d\n", k, v[k]
+      if (D != "" && hb) printf "%.0f %.0f %d %.0f %d\n", bat, li, ln, dp, dn > D }'
+}
+
+# $1 earlier, $2 later Doze totals (as above), $3 the phase's seconds. stdout: "light_ms deep_ms
+# light_n deep_n" gained in between, "- - - -" when that cannot be this phase's own: no earlier
+# reading, totals that went back (Android resets them on a full charge) or a step longer than
+# the phase.
+lk_doze_step() {
+  [ -s "$1" ] && [ -s "$2" ] || { echo "- - - -"; return 0; }
+  awk -v s="${3:-0}" 'NR == FNR { for (i = 1; i <= 5; i++) o[i] = $i; next }
+    { for (i = 1; i <= 5; i++) { d[i] = $i - o[i]; if (d[i] < 0) bad = 1 }
+      if (d[2] + d[4] > s * 1000 + 60000) bad = 1
+      if (bad) print "- - - -"; else printf "%.0f %.0f %d %d\n", d[2], d[4], d[3], d[5] }' "$1" "$2"
+}
+
+# The Doze lines of the report, from doze_trace.tsv.
+lk_emit_doze() {
+  [ -s "$LK_OUT_DIR/doze_trace.tsv" ] || return 0
+  awk -F'\t' '
+    /^#/ { next }
+    $4 !~ /^[0-9]+$/ || $3 + 0 <= 0 { na++; next }
+    { n++; s += $3; l += $4; d += $5; if ($5 + 0 > 0) dn++; else if ($4 + 0 > 0) ln++ }
+    function min(ms) { return sprintf("%d min", ms / 60000 + 0.5) }
+    END {
+      if (!n && !na) exit
+      print "Doze by Android'"'"'s own counters (light = network and jobs held back, deep = alarms too):"
+      if (!n) { print "  no screen-off stretch with a reading at both ends"; exit }
+      printf "  light %s (%.0f%%), deep %s (%.0f%%) of %s with the screen off in %d stretches; deep Doze reached in %d, light only in %d\n", \
+        min(l), l / s / 10, min(d), d / s / 10, min(s * 1000), n, dn, ln
+      if (na) printf "  %d stretch(es) without a figure: the first of the capture, or the counters were reset\n", na
+    }' "$LK_OUT_DIR/doze_trace.tsv" 2>/dev/null
 }
 
 # stdout: "name<TAB>total_ms" for every kernel wakeup source, same names summed - the
