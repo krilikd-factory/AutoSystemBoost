@@ -206,6 +206,40 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 echo "PASS asbdiag throttle point: load with the screen on is a note, a hot phone at rest a FAIL, a manual point a WARN, trip zones ignored"
 )
 
+t_asbdiag_shell_mirror_runtime() (
+# Runtime: asbdiag says so when a ROM fills the three shell sensors with the battery's reading,
+# because every skin figure in the report is then the battery's. The REAL block runs over fake
+# thermal zones; sensors that differ, or that agree away from the battery, get no note.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+fail() { echo "FAIL asbdiag shell mirror: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{ echo 'P() { echo "$*"; }; NOTE() { echo "(i) $1"; }'
+  awk '/^_tsh_n=0; _tsh_v=""; _tsh_b=""$/ { f = 1 } /^# thermal config \/ mitigation$/ { exit } f { print }' "$D" \
+    | sed "s#/sys/class/thermal/thermal_zone\*#$T/tz/thermal_zone*#"; } > "$T/b.sh"
+grep -q "$T/tz" "$T/b.sh" || fail "the thermal zone block was not found"
+run() {  # front frame back battery
+  rm -rf "$T/tz"; _i=0
+  for _z in "cpu-1-1-0 60000" "shell_front $1" "shell_frame $2" "shell_back $3" "skin-msm-therm 52000" "battery $4"; do
+    mkdir -p "$T/tz/thermal_zone$_i"
+    echo "${_z% *}" > "$T/tz/thermal_zone$_i/type"; echo "${_z#* }" > "$T/tz/thermal_zone$_i/temp"
+    _i=$((_i + 1))
+  done
+  sh -eu "$T/b.sh"
+}
+note() { printf '%s\n' "$1" | grep 'look like the battery thermistor' >/dev/null; }
+out="$(run 35000 35000 35000 35100)"
+printf '%s\n' "$out" | grep '\[shell_back\] = 35000' >/dev/null || fail "the zone list is gone: $out"
+note "$out" || fail "three mirrors of the battery get no note: $out"
+note "$(run 35000 34500 35400 35000)" && fail "shell sensors that differ were called mirrors"
+note "$(run 38000 38000 38000 35000)" && fail "equal shell sensors away from the battery were called mirrors"
+note "$(run 35000 35000 35100 35000)" && fail "one shell sensor off by a tenth was called a mirror"
+note "$(run '' '' '' 35000)" && fail "unreadable shell sensors were called mirrors"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo "PASS asbdiag shell mirror: three shell sensors equal to each other and to the battery are named as the battery's reading, real ones are not"
+)
+
 t_asbdiag_hires_owner_runtime() (
 # Runtime (V66): a release asbdiag on a OnePlus 15 read 92% with one FAIL, "Hi-res 384000 present
 # in audio policy: want 1, live 0", on an install whose audio tweaks were off: ASB never delivered
