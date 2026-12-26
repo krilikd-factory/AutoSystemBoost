@@ -9473,6 +9473,17 @@ gl 10; out="$(run status)"
 rm -rf "$T/d"; lab membus_on best 'bus 75%' - 0 0 0 0 0 0 0 - > "$T/lab"; run record >/dev/null
 i=0; while [ "$i" -lt 10 ]; do run note window "f=$i" >/dev/null; i=$((i + 1)); done
 run record >/dev/null; [ "$(wc -l < "$T/d/journal")" -le 8 ] && ! grep -q '|obs|' "$T/d/journal" || fail "a settled knob was observed again after the cut"
+# Only a run start the evaluator counts from is held: one it cannot prove (the pre-3.5 entry) and
+# one of another measurement generation go with the count limit like any other entry.
+rm -rf "$T/d"; mkdir -p "$T/d"; printf '%s|%s\n' "$body" "$(printf '%s' "$body" | sha256sum | cut -c1-64)" > "$T/d/journal"
+i=0; while [ "$i" -lt 9 ]; do run note window "f=$i" >/dev/null; i=$((i + 1)); done
+[ "$(wc -l < "$T/d/journal")" -le 8 ] && ! grep -q '|obs|' "$T/d/journal" && [ "$(run verify)" = journal=ok ] || fail "an unproven run start outlived the count limit: $(wc -l < "$T/d/journal") entries"
+rm -rf "$T/d"; gl 0; run record >/dev/null; gl 3; run record >/dev/null
+i=0; while [ "$i" -lt 6 ]; do run note window "f=$i" >/dev/null; i=$((i + 1)); done
+[ "$(wc -l < "$T/d/journal")" -gt 8 ] || fail "this generation's run start was not held: $(wc -l < "$T/d/journal") entries"
+man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" 4; run goal battery >/dev/null
+[ "$(wc -l < "$T/d/journal")" -le 8 ] && ! grep -q '|obs|' "$T/d/journal" && [ "$(run verify)" = journal=ok ] || fail "another generation's run start outlived the count limit: $(wc -l < "$T/d/journal") entries"
+man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" 3
 # Retention by age outranks a run start; an emptied journal behind its anchor still verifies, a
 # deleted one does not.
 rm -rf "$T/d"; gl 0; run record >/dev/null; gl 9; run record >/dev/null
