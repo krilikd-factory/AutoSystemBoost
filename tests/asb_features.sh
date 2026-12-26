@@ -12846,8 +12846,10 @@ t_smart7_budget_data_runtime() (
 # goes to Android's "rare" standby bucket; one that moves mobile data in the background while
 # unopened loses background data on metered networks. Both by tap, by an opted-in daily pass,
 # and - for budgets only, with stricter limits - on the Battery profile. Protected classes are
-# never touched; every change is journaled, undone and given back on uninstall. The REAL script
-# runs over stubbed am/cmd/pm/dumpsys.
+# never touched; every change is journaled, undone and given back on uninstall. The start ledger
+# begins at boot, so for the first 12 hours of uptime there is no per-day rate: no budget is
+# offered or applied, and the daily pass waits instead of being spent. The REAL script runs over
+# stubbed am/cmd/pm/dumpsys.
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -12858,11 +12860,11 @@ sed 1d "$S" | grep -E '^[[:space:]]*#' >/dev/null && fail "comments in module sh
 mkdir -p "$T/bin" "$T/run" "$T/mod"
 now=$(date +%s)
 ts() { date -d "@$1" '+%Y-%m-%d %H:%M:%S'; }
-printf 'com.game.idle 10\ncom.shop.rare 10\ncom.news.used 10\norg.telegram.messenger 10\ncom.feed.data 20\n' > "$T/buckets"
+printf 'com.game.idle 10\ncom.shop.rare 10\ncom.news.used 10\norg.telegram.messenger 10\ncom.feed.data 20\ncom.boot.twice 10\n' > "$T/buckets"
 : > "$T/deny"
 cat > "$T/bin/pm" <<'X'
 #!/bin/sh
-printf 'package:com.game.idle uid:10301\npackage:com.shop.rare uid:10302\npackage:com.news.used uid:10303\npackage:org.telegram.messenger uid:10304\npackage:com.feed.data uid:10305\n'
+printf 'package:com.game.idle uid:10301\npackage:com.shop.rare uid:10302\npackage:com.news.used uid:10303\npackage:org.telegram.messenger uid:10304\npackage:com.feed.data uid:10305\npackage:com.boot.twice uid:10306\n'
 X
 cat > "$T/bin/am" <<'X'
 #!/bin/sh
@@ -12889,6 +12891,7 @@ if [ "\$1" = usagestats ]; then
   echo "    package=com.news.used totalTimeUsed=\"00:30\" lastTimeUsed=\"$(ts $((now - 3600)))\""
   echo "    package=org.telegram.messenger totalTimeUsed=\"00:30\" lastTimeUsed=\"$(ts $((now - 30 * 86400)))\""
   echo "    package=com.feed.data totalTimeUsed=\"00:30\" lastTimeUsed=\"$(ts $((now - 5 * 86400)))\""
+  echo "    package=com.boot.twice totalTimeUsed=\"00:01\" lastTimeUsed=\"$(ts $((now - 30 * 86400)))\""
   exit 0
 fi
 if [ "\$1" = netstats ]; then
@@ -12906,7 +12909,7 @@ if [ "\$1" = netstats ]; then
 fi
 X
 chmod +x "$T/bin/"*
-printf 'L\tcom.game.idle\t20\t5\t0\t0\nL\tcom.shop.rare\t7\t1\t0\t0\nL\tcom.news.used\t30\t10\t5\t0\nL\torg.telegram.messenger\t40\t0\t0\t0\n' > "$T/run/state.arm64-v8a.tsv"
+printf 'L\tcom.game.idle\t20\t5\t0\t0\nL\tcom.shop.rare\t7\t1\t0\t0\nL\tcom.news.used\t30\t10\t5\t0\nL\torg.telegram.messenger\t40\t0\t0\t0\nL\tcom.boot.twice\t2\t0\t0\t0\n' > "$T/run/state.arm64-v8a.tsv"
 echo '86400.00 1.00' > "$T/up"; echo smart > "$T/mod/current_profile"
 run() { PATH="$T/bin:$PATH" S7_T="$T" MODDIR="$T/mod" ASB_S7_DIR="$T/s7" ASB_ZYGISK_RUN_DIR="$T/run" ASB_S7_UPTIME="$T/up" \
   ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_SYNC=1 sh "$S" "$@"; }
@@ -12919,6 +12922,22 @@ printf '%s\n' "$st" | grep -qx 'cand|budget|com.shop.rare|10302|9|8|0' || fail "
 printf '%s\n' "$st" | grep '^cand|[a-z]*|com.news.used|' >/dev/null && fail "a used app became a candidate"
 printf '%s\n' "$st" | grep '^cand|[a-z]*|org.telegram.messenger|' >/dev/null && fail "a messenger became a candidate"
 printf '%s\n' "$st" | grep -x 'cand|data|com.feed.data|10305|5|15|1' >/dev/null || fail "data candidate (background mobile only): $(printf '%s\n' "$st" | grep '^cand|data')"
+printf '%s\n' "$st" | grep '^cand|[a-z]*|com.boot.twice|' >/dev/null && fail "two background starts in a day became a candidate"
+# One hour after a restart, in folders of its own: the same two starts would read as eight a day.
+mkdir -p "$T/e"; cp "$T/buckets" "$T/e/buckets"; : > "$T/e/deny"; echo '3600.00 1.00' > "$T/e/up"
+erun() { PATH="$T/bin:$PATH" S7_T="$T/e" MODDIR="$T/mod" ASB_S7_DIR="$T/e/s7" ASB_ZYGISK_RUN_DIR="$T/run" ASB_S7_UPTIME="$T/e/up" \
+  ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_SYNC=1 sh "$S" "$@"; }
+erun refresh >/dev/null; se="$(erun status)"
+printf '%s\n' "$se" | grep -x 'ledger=1' >/dev/null && printf '%s\n' "$se" | grep -x 'usage=ok' >/dev/null || fail "status head an hour after a restart: $se"
+printf '%s\n' "$se" | grep '^cand|budget|' >/dev/null && fail "a budget was offered on the starts of the first hour after a restart: $(printf '%s\n' "$se" | grep '^cand|budget')"
+printf '%s\n' "$se" | grep -x 'cand|data|com.feed.data|10305|5|15|1' >/dev/null || fail "the data candidate does not depend on the uptime: $(printf '%s\n' "$se" | grep '^cand')"
+erun auto budget on >/dev/null; erun auto data on >/dev/null; erun tick
+cmp -s "$T/buckets" "$T/e/buckets" || fail "the automatic pass acted on the starts of the first hour after a restart: $(cat "$T/e/buckets")"
+[ -e "$T/e/s7/auto_at" ] && fail "the daily pass was spent before there was a day rate to judge"
+echo '86400.00 1.00' > "$T/e/up"; erun tick
+grep -qx 'com.game.idle 40' "$T/e/buckets" && grep -qx 'com.shop.rare 40' "$T/e/buckets" && grep -qx 10305 "$T/e/deny" && [ -s "$T/e/s7/auto_at" ] \
+  || fail "the waiting pass did not run once the uptime was long enough: $(cat "$T/e/buckets" "$T/e/deny")"
+grep -qx 'com.boot.twice 10' "$T/e/buckets" || fail "two background starts in a day were budgeted: $(cat "$T/e/buckets")"
 out="$(run apply budget com.game.idle)"; [ "$out" = result=ok ] && grep -qx 'com.game.idle 40' "$T/buckets" || fail "apply budget: $out $(cat "$T/buckets")"
 out="$(run apply data com.feed.data)"; [ "$out" = result=ok ] && grep -qx 10305 "$T/deny" || fail "apply data: $out"
 run status | grep -q '^cand|budget|com.game.idle|' && fail "an applied app is still offered"
@@ -12993,6 +13012,8 @@ t_lsposed_lite_runtime() (
 # The REAL C helper edits a database laid out like LSPosed's own; the REAL script decides
 # from Android's usage history, the Zygisk start ledger and crash records whose stack passes
 # through a module, and runs the two-phase A/B test over fake drain-meter and CPU counters.
+# The start ledger begins at boot: for the first 12 hours of uptime the background starts per
+# day read "not known" and the automatic pass waits.
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -13100,6 +13121,17 @@ out="$(run undo-all)"; printf '%s\n' "$out" | grep -x 'undone=2' >/dev/null || f
 for bad in 'com.x;id' '../x' 'lspd' ''; do out="$(run trim "$bad")"; [ "$out" = result=bad_request ] || [ "$bad" = lspd ] || fail "unsafe name accepted: $bad"; done
 out="$(run drop com.mod.alpha system 0)"; [ "$out" = result=bad_request ] && rows | sed -n 1p | grep 'com.mod.alpha:system' >/dev/null || fail "the framework scope could be dropped: $out"
 out="$(run drop com.mod.alpha com.android.systemui 0)"; [ "$out" = result=failed ] && rows | sed -n 1p | grep 'com.mod.alpha:com.android.systemui' >/dev/null || fail "the SystemUI scope could be dropped: $out"
+# One hour after a restart the starts counted so far are not a day rate.
+echo '3600.00 1000.00' > "$T/up"
+se="$(run status)"
+printf '%s\n' "$se" | grep -x 'ledger=1' >/dev/null || fail "status an hour after a restart: $se"
+printf '%s\n' "$se" | grep '^mod|com.mod.alpha|1|7|framework|watch|framework,systemui,unused|-1|' >/dev/null || fail "starts of the first hour after a restart were shown as a day rate: $(printf '%s\n' "$se" | grep '^mod|com.mod.alpha')"
+printf '%s\n' "$se" | grep -x 'cand|com.mod.alpha|com.app.idle|0|unused|-1|40|0|0' >/dev/null || fail "an unused app an hour after a restart (rate not known, by tap only): $(printf '%s\n' "$se" | grep '^cand')"
+printf '%s\n' "$se" | grep -E '^cand\|[^|]*\|[^|]*\|[0-9]+\|unused\|.*\|1$' >/dev/null && fail "an unused app went to the automatic pass on the starts of the first hour: $(printf '%s\n' "$se" | grep '^cand')"
+run auto on >/dev/null; run tick
+[ "$(rows)" = "$orig" ] || fail "the automatic pass acted in the first hour after a restart: $(rows)"
+[ -e "$T/ll/auto_at" ] && fail "the daily pass was spent before there was a day rate to judge"
+echo '86400.00 1000.00' > "$T/up"
 run auto on >/dev/null; run tick
 rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle' >/dev/null && fail "the automatic pass kept an unused, busy scope: $(rows)"
 rows | sed -n 1p | grep 'com.mod.beta:com.app.crash' >/dev/null && fail "the automatic pass kept a crash-loop scope: $(rows)"

@@ -9,6 +9,7 @@ NFL="${ASB_S7_NOTIF:-/data/adb/asb/notif_fix}"
 PROF="${ASB_S7_PROFILE:-$MODDIR/current_profile}"
 TTL="${ASB_S7_EVID_TTL:-21600}"
 AUTO_EVERY="${ASB_S7_AUTO_S:-86400}"
+MIN_UP="${ASB_S7_MIN_UP_S:-43200}"
 B_IDLE="${ASB_S7_B_IDLE:-7}"
 B_BG="${ASB_S7_B_BG:-6}"
 B_SOFT_IDLE="${ASB_S7_B_SOFT_IDLE:-14}"
@@ -121,7 +122,7 @@ _candidates() {
     _denied 2>/dev/null | sed 's/^/X|/'
   } | awk -v now="$(_now)" -v up="${_cup:-0}" -v bi="$B_IDLE" -v bb="$B_BG" -v si="$B_SOFT_IDLE" -v sb="$B_SOFT_BG" \
       -v ni="$N_IDLE" -v nm="$N_MIB" -v na="$N_AUTO_MIB" -v nd="$N_DAYS" -v soft="$( [ "$_cp" = battery ] && echo 1 || echo 0)" \
-      -v ab="$(_auto_on budget && echo 1 || echo 0)" '
+      -v ab="$(_auto_on budget && echo 1 || echo 0)" -v minup="$MIN_UP" '
     function prot(p) {
       if (p in K) return 1
       return (p ~ /authenticator|\.auth\.|\.otp\.|twofactor|passkey|\.mfa\.|bluetooth|wearable|\.wear\.|watch|fitbit|garmin|amazfit|zepp|huami|health|truecaller|callerid|callblock|easyMover|backuprestore|phoneclone|clonephone|huanji|android\.clone|swiftbackup|machiav3lli\.backup|smartswitch|vpn|wireguard|\.clock|alarm|maps|navi|waze|^org\.telegram\.|^com\.whatsapp|^org\.thoughtcrime\.securesms|^im\.vector\.|^com\.viber\.|^com\.discord$|^com\.Slack$|^com\.microsoft\.teams|^com\.skype\.|^jp\.naver\.line\.|^com\.facebook\.orca$|^com\.kakao\.talk$|^com\.tencent\.mm$|^com\.wire$|^ch\.threema\.|^com\.google\.android\.gm$|^com\.microsoft\.office\.outlook$|\.mail|\.email|^com\.zoom\.|^us\.zoom\.|launcher|\.home$|inputmethod|keyboard|^com\.android\.|^com\.google\.android\.gms|^com\.oplus\.|^com\.coloros\.|^com\.heytap\.|^com\.oneplus\./)
@@ -137,7 +138,7 @@ _candidates() {
       for (p in I) {
         if (prot(p)) continue
         idle = (us && (p in U)) ? int((now - U[p]) / 86400) : (us ? 9999 : -1)
-        if (led && us && !(("budget|" p) in J)) {
+        if (led && us && up >= minup && !(("budget|" p) in J)) {
           bg = int((BG[p] + 0) / upd + 0.5)
           if (idle >= bi && bg >= bb) {
             au = ab ? 1 : (soft && idle >= si && bg >= sb ? 1 : 0)
@@ -214,6 +215,9 @@ _auto_pass() {
   case "$_aa" in ''|*[!0-9]*) _aa=0 ;; esac
   [ $(( $(_now) - _aa )) -ge "$AUTO_EVERY" ] || return 0
   [ "$(_evid_age)" -ge 0 ] || return 0
+  _apu="$(_upsec)"
+  case "$_apu" in ''|*[!0-9]*) _apu=0 ;; esac
+  [ "$_apu" -ge "$MIN_UP" ] || return 0
   _ap_list="$(_candidates | awk -F'|' -v db="$(_auto_on data && echo 1 || echo 0)" '$1 == "cand" && $7 == 1 && ($2 == "budget" || db == 1) { print $2 "|" $3 }')"
   [ -n "$_ap_list" ] || { _now > "$D/auto_at"; return 0; }
   _now > "$D/auto_at"

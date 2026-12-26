@@ -20,6 +20,7 @@ WIDE="${ASB_LL_WIDE:-15}"
 BG_HEAVY="${ASB_LL_BG_HEAVY:-100}"
 TTL="${ASB_LL_EVID_TTL:-21600}"
 AUTO_EVERY="${ASB_LL_AUTO_S:-86400}"
+MIN_UP="${ASB_LL_MIN_UP_S:-43200}"
 AB_H="${ASB_LL_AB_H:-24}"
 AB_MAX_H="${ASB_LL_AB_MAX_H:-96}"
 AB_OFF_S="${ASB_LL_AB_OFF_S:-21600}"
@@ -149,7 +150,7 @@ _assess() {
     [ -s "$NFL" ] && cut -d'|' -f1 "$NFL" | sed 's/^/K|/'
     [ -s "$AB" ] && sed 's/^/A|/' "$AB"
     [ -s "$JOUR" ] && awk -F'|' 'NF == 9 && $4 == "scope_del" && $9 == "active" { print "J|" $5 "|" $6 "|" $1 }' "$JOUR"
-  } | awk -v now="$(_now)" -v up="${_aup:-0}" -v ud="$UNUSED_D" -v bgmin="$BG_MIN" -v cmin="$CRASH_MIN" -v wide="$WIDE" -v bgh="$BG_HEAVY" '
+  } | awk -v now="$(_now)" -v up="${_aup:-0}" -v ud="$UNUSED_D" -v bgmin="$BG_MIN" -v cmin="$CRASH_MIN" -v wide="$WIDE" -v bgh="$BG_HEAVY" -v minup="$MIN_UP" '
     function prot(p) {
       if (p in K) return 1
       return (p ~ /authenticator|\.auth\.|\.otp\.|twofactor|passkey|\.mfa\.|bluetooth|wearable|\.wear\.|watch|fitbit|garmin|amazfit|zepp|huami|health|truecaller|callerid|callblock|vpn|wireguard|\.clock|alarm|maps|navi|waze|^org\.telegram\.|^com\.whatsapp|^org\.thoughtcrime\.securesms|^im\.vector\.|^com\.viber\.|^com\.discord$|^com\.Slack$|^com\.microsoft\.teams|^com\.skype\.|^jp\.naver\.line\.|^com\.facebook\.orca$|^com\.kakao\.talk$|^com\.tencent\.mm$|^com\.wire$|^ch\.threema\.|^com\.google\.android\.gm$|^com\.microsoft\.office\.outlook$|\.mail|\.email|^com\.zoom\.|^us\.zoom\./)
@@ -179,7 +180,7 @@ _assess() {
         if (a == "system" || a == "android") { fw[m] = 1; continue }
         if (a == "com.android.systemui") { su[m] = 1; continue }
         if (a == m || en[m] != 1) continue
-        rate = led ? int((bg[a] + 0) / upd + 0.5) : -1
+        rate = (led && up >= minup) ? int((bg[a] + 0) / upd + 0.5) : -1
         if (rate > 0) bgt[m] += rate
         c = cr[m "|" a] + 0
         if (c > 0) crt[m] += c
@@ -211,7 +212,7 @@ _assess() {
         else if (crt[m] >= cmin || (abm == m && abr == "worse")) v = "heavy"
         else if (rs != "" && rs != ",ab_neutral") v = "watch"
         reach = fw[m] ? "framework" : (su[m] ? "systemui" : "apps")
-        printf "mod|%s|%d|%d|%s|%s|%s|%d|%d|%d\n", m, en[m], apps[m] + 0, reach, v, (rs == "" ? "-" : substr(rs, 2)), led ? bgt[m] + 0 : -1, uc[m] + 0, crt[m] + 0
+        printf "mod|%s|%d|%d|%s|%s|%s|%d|%d|%d\n", m, en[m], apps[m] + 0, reach, v, (rs == "" ? "-" : substr(rs, 2)), (led && up >= minup) ? bgt[m] + 0 : -1, uc[m] + 0, crt[m] + 0
       }
       printf "usage=%s\nledger=%d\n", us ? "ok" : "unknown", led
     }'
@@ -293,6 +294,9 @@ _auto_pass() {
   case "$_aa" in ''|*[!0-9]*) _aa=0 ;; esac
   [ $(( $(_now) - _aa )) -ge "$AUTO_EVERY" ] || return 0
   [ "$(_evid_age)" -ge 0 ] || return 0
+  _apu="$(_upsec)"
+  case "$_apu" in ''|*[!0-9]*) _apu=0 ;; esac
+  [ "$_apu" -ge "$MIN_UP" ] || return 0
   _now > "$AUTOAT"
   _pi="$(_inv)"
   for _pm in $(_assess "$_pi" | awk -F'|' '$1 == "cand" && $9 == 1 { print $2 }' | sort -u); do
