@@ -2775,7 +2775,7 @@
   "lr_jps_hero": "Taux de saccades",
   "lr_jps_sub": "images saccadées par seconde",
   "lr_jstate_head": "Par état du gouverneur :",
-  "lr_jstill_note": "Exclues des deux tableaux : {n} images d’intervalles presque fixes (moins de 20 par seconde), dont {pct}% en retard. Les rares rafraîchissements d’un écran que personne ne touche sont en retard dans tous les états.",
+  "lr_jstill_note": "Exclues des deux tableaux : {n} images d’intervalles presque fixes (moins de 20 par seconde), dont {pct}% en retard. Les rares rafraîchissements d’un écran presque fixe sont en retard dans tous les états.",
   "lr_jwake": "Déverrouillages et ouvertures",
   "lr_jwake_fmt": "{n} réveils · {pct}% saccadés (le jour : {ord}%)",
   "lr_jwake_top": "Aux réveils, le plus saccadé : {pkg} ({pct}% de ses frames au réveil).",

@@ -8526,7 +8526,7 @@ chk(wsH && wsH.owner === 'app', 'hook modules in SystemUI are not named as the s
 });
 const heatRows = logReportKpiDetail('heat', parseLogReport(['meta\telapsed_min=600', 'thermal\tcpu=90\tsurf=38',
   'heat\tpeak_phase=active\tpeak_c=90\twarm_min=5\tskin_min=0\twarm_episodes=1\twarm_run_min=5\tp95=48\tsensor=cpu-1-1-0'].join('\n'))).rows.map(r => r.join('|'));
-chk(heatRows.some(r => /90 °C · cpu-1-1-0/.test(r)) && heatRows.some(r => /48 °C/.test(r)), 'the heat sheet names neither the sensor nor the usual temperature: ' + JSON.stringify(heatRows));
+chk(heatRows.some(r => /90 °C$/.test(r)) && heatRows.some(r => /48 °C · cpu-1-1-0/.test(r)), 'the heat sheet does not name the usual temperature with its sensor, or puts that sensor on the peak: ' + JSON.stringify(heatRows));
 const capFairDay = parseLogReport('meta\telapsed_min=390\tprofile=battery\njank\tpct=6.6\tjps=3.35\tframes=1009444\njcap_main\tyes=5.6\tyes_f=188151\tyes_jps=2.90\tno=6.8\tno_f=821293\tno_jps=3.45\nvcap\tn=10\tprime_vendor=10\n');
 chk(logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_evidence') && !logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_bat'), 'measured at-cap evidence suppresses unsupported higher-ceiling advice');
 const thinDay = parseLogReport('meta\telapsed_min=180\tprofile=battery\nscr\ton_min=120\toff_min=60\ton_pctph=5\njank\tpct=6.0\tframes=1200\n');

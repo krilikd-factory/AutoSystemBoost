@@ -27244,7 +27244,7 @@ window.addEventListener('resize', function () { asbCloseLogMenu(); });
  * dumpsys) and the plain words for it. It reads a RUNNING capture too. */
 /* One row of the smoothness tables. Where the digest tells the intervals that drew 20 frames a
  * second or more from the near-still ones, the row is about the first: a handful of frames a
- * second on a screen nobody touches miss their deadline in every state, and with them a calm
+ * second on a nearly still screen miss their deadline in every state, and with them a calm
  * LIGHT_IDLE read as a ceiling too tight. A digest without the split keeps its one share. */
 function logReportJankSplit(kv) {
   const r = { intv: +kv.intv || 0, frames: +kv.frames || 0, pct: +kv.pct || 0, jps: +kv.jps || 0, still: 0, stillPct: 0 };
@@ -34413,8 +34413,9 @@ function logReportKpiDetail(id, d) {
     out.note = T('lr_kd_jank_n', 'Under 2% is smooth to the eye; spikes in one app point at that app, not at the phone.');
   } else if (id === 'heat') {
     const he = logReportHeatEvidence(S), h = S.heat || {}, th = S.thermal || {};
-    row('lr_kd_cpu_peak', 'CPU peak', (he.peak > 0 ? he.peak : +h.peak_c || 0) + ' °C' + (h.sensor && h.sensor !== '-' ? ' · ' + h.sensor : ''));
-    if (+h.p95 > 0) row('lr_kd_cpu_p95', '95% of screen-on readings up to', h.p95 + ' °C');
+    row('lr_kd_cpu_peak', 'CPU peak', (he.peak > 0 ? he.peak : +h.peak_c || 0) + ' °C');
+    /* The zone is that of the warmest twentieth of the readings; the single peak may be another one's. */
+    if (+h.p95 > 0) row('lr_kd_cpu_p95', '95% of screen-on readings up to', h.p95 + ' °C' + (h.sensor && h.sensor !== '-' ? ' · ' + h.sensor : ''));
     if (+th.surf > 0) row('lr_kd_surface', 'Surface peak', th.surf + ' °C');
     row('lr_kd_warm', 'Above 45 °C', logReportDur(he.wm || 0));
     if (+h.warm_episodes > 0) row('lr_kd_episodes', 'Warm episodes', h.warm_episodes);
@@ -35659,7 +35660,7 @@ function* logReportRenderSteps(d, body) {
           return [String(p.state)].concat(jr(p));
         }), [1, 2, 3]));
       const still = d.jstates.reduce(function (n, p) { return n + p.still; }, 0);
-      if (still > 0) sd.appendChild(logReportNote(logReportT('lr_jstill_note', 'Left out of both tables: {n} frames of near-still intervals (under 20 a second), {pct}% of them late. A few redraws on a screen nobody touches miss their deadline in any state.',
+      if (still > 0) sd.appendChild(logReportNote(logReportT('lr_jstill_note', 'Left out of both tables: {n} frames of near-still intervals (under 20 a second), {pct}% of them late. The few redraws of a nearly still screen miss their deadline in any state.',
         { n: String(still), pct: (d.jstates.reduce(function (n, p) { return n + p.still * p.stillPct; }, 0) / still).toFixed(1) })));
     }
     /* fix288: why the late frames were late, per app and ASB state, and - for an app seen in

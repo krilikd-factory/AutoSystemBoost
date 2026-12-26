@@ -1987,8 +1987,8 @@ if [ -f "$_RPT" ]; then
   # "ASB state". Headers are matched in full so the drain phase table (dur_min, pct/h)
   # further down cannot leak in.
   # The same rows split at 20 frames a second, the rule of jactive above: a few frames a second
-  # on a screen nobody touches miss their deadline in every state, and most of them fall into
-  # LIGHT_IDLE. Taken from the trace, so a recording of an earlier build is split too.
+  # on a nearly still screen miss their deadline in every state, and LIGHT_IDLE is mostly made
+  # of them. Taken from the trace, so a recording of an earlier build is split too.
   _jsp=""
   [ -s "$_DIR/jank_trace.tsv" ] && _jsp="$(awk -F'|' '
     /^#/ || NF < 13 || $18 == "wake" || $5 !~ /^[0-9]+$/ || $5 + 0 <= 0 || $9 !~ /^[0-9]+$/ || $10 !~ /^[0-9]+$/ { next }
