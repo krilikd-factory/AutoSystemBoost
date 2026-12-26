@@ -981,10 +981,11 @@ lk_emit_drift_summary() {
   [ -s "$_src" ] || { rm -f "$_src"; return 0; }
   {
     echo "# drift_summary v1"
-    echo "# events_total=$(grep -c 'cap-drift-up' "$_src" 2>/dev/null || echo 0)"
-    echo "# perf_hal_drift=$(grep -c 'PERF-HAL DRIFT' "$_src" 2>/dev/null || echo 0)"
-    echo "# severe_abs=$(grep -c 'drift(abs): severe' "$_src" 2>/dev/null || echo 0)"
-    echo "# severe_cap=$(grep -c 'drift(cap): severe' "$_src" 2>/dev/null || echo 0)"
+    # grep -c prints its own 0 and fails with it: an "|| echo 0" would put a second line here.
+    echo "# events_total=$(grep -c 'cap-drift-up' "$_src" 2>/dev/null || true)"
+    echo "# perf_hal_drift=$(grep -c 'PERF-HAL DRIFT' "$_src" 2>/dev/null || true)"
+    echo "# severe_abs=$(grep -c 'drift(abs): severe' "$_src" 2>/dev/null || true)"
+    echo "# severe_cap=$(grep -c 'drift(cap): severe' "$_src" 2>/dev/null || true)"
     echo ""
     echo "# Top minutes by drift density (max 10):"
     grep "cap-drift-up" "$_src" 2>/dev/null \

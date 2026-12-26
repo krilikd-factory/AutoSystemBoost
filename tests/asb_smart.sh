@@ -12162,6 +12162,13 @@ out="$(run start)"; echo "$out" | grep -qx knob=night_lte || fail "the next knob
 echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"
 fresh; run start night_wifi_ps | grep -qx result=started || fail "a radio the switch would change was not tried"
 rm -f "$T/mod/runtime/asb_wifi_ps.sh"
+# A verdict an older build broke over two lines has lost its time: the start of its plan stands in,
+# so the other knob gets its turn, and the knob is asked again once 60 days have passed.
+broken() { printf 'nverdict|exp=n%s|knob=night_wifi_ps|champ=off|chal=screen_off|verdict=too_few_nights|nights=0\n0|pairs=0|median_x1000=0|ts=%s\n' "$1" "$BASE" > "$T/d/night_verdicts.tsv"; }
+fresh; broken $((BASE - 29 * 86400)); run start | grep -qx knob=night_lte || fail "a broken old verdict gives the same knob another turn: $(cat "$T/d/night_plan")"
+fresh; broken $((BASE - 90 * 86400)); run start | grep -qx knob=night_wifi_ps || fail "a broken old verdict blocks its knob for good"
+_cz="$(grep -nE '^[^#]*grep -[a-zA-Z]*c .*\|\| *(echo|printf) .?0' "$ROOT"/*.sh "$ROOT"/runtime/*.sh "$ROOT"/tools/*.sh "$ROOT"/tools/logkit/*.sh || true)"
+[ -z "$_cz" ] || fail "grep -c prints its own 0 and an echo 0 behind it makes two lines: $_cz"
 # Live is the user's own mode, neither of the two settings compared.
 fresh; printf 'net_screen_off_lte=0\nwifi_powersave=live\n' > "$T/conf"
 out="$(run start night_wifi_ps)" || true; [ "$out" = result=not_started ] && [ ! -f "$T/d/night_arm" ] || fail "Live was taken for off: $out"
