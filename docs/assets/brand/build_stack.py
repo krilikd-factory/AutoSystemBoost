@@ -82,7 +82,7 @@ def chips(items, x, y, maxx, th):
 
 
 # One hue per layer (projects.py): ASB keeps the brand emerald, KRINTEGRITY its pale gold,
-# KriZygisk amber, KriSUFS ice cyan, the kernel a soft red. Each theme tints its card, chips,
+# KriZygisk amber, KriSUFS sky blue, the kernel a soft red. Each theme tints its card, chips,
 # dot, role line and the arrows that leave that layer.
 THEMES = {k: PROJECTS[k] for k in ORDER}
 
@@ -136,7 +136,6 @@ def build():
     for key, delay, items in LAYERS:
         th = THEMES[key]
         title, role = th['name'], th['role']
-        tw = text_w(title, 22)
         chip_svg, bottom = chips(items, X0 + 104, y + 54, X1 - 22, th)
         h = max(112, bottom - y + 20)
         box[key] = (y, h)
@@ -147,8 +146,7 @@ def build():
     <rect class="lit" x="{X0}" y="{y}" width="{X1 - X0}" height="{h}" rx="18" fill="url(#card_{key})" stroke="{th["tone"]}" stroke-width="1.3" style="animation-delay:{delay}"/>
     <g transform="translate({X0 + 20},{y + (h - 68) / 2:.0f})"><image width="68" height="68" clip-path="url(#ic)" href="{icons[key]}"/></g>
     <circle class="dot" cx="{X0 + 110}" cy="{y + 30}" r="5" fill="{th["tone"]}" filter="url(#glow)" style="animation-delay:{delay}"/>
-    <text class="t h" x="{X0 + 124}" y="{y + 38}">{esc(title)}</text>
-    <text class="t m r" x="{X0 + 124 + tw + 18:.1f}" y="{y + 37}" style="fill:{th["tone"]}">{esc(role)}</text>
+    <text class="t h" x="{X0 + 124}" y="{y + 38}">{esc(title)}<tspan class="m r" dx="14" style="fill:{th["tone"]}">{esc(role)}</tspan></text>
     <rect x="{X1 - 20 - ow:.1f}" y="{y + 20}" width="{ow:.1f}" height="20" rx="10" fill="none" stroke="{th["tone"]}" stroke-opacity=".3"/>
     <text class="t m o" x="{X1 - 20 - ow / 2:.1f}" y="{y + 33.5}" text-anchor="middle">{order}</text>
     {chip_svg}
@@ -174,7 +172,7 @@ def build():
     <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
       <path d="M24 0H0V24" fill="none" stroke="#34d399" stroke-opacity=".04"/>
     </pattern>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <filter id="glow" x="-300%" y="-300%" width="700%" height="700%">
       <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <clipPath id="ic"><rect width="68" height="68" rx="17"/></clipPath>

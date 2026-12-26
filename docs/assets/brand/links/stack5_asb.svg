@@ -14,7 +14,7 @@
     <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
       <path d="M24 0H0V24" fill="none" stroke="#34d399" stroke-opacity=".04"/>
     </pattern>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <filter id="glow" x="-300%" y="-300%" width="700%" height="700%">
       <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <clipPath id="ic"><rect width="68" height="68" rx="17"/></clipPath>
@@ -51,8 +51,7 @@
     <rect class="lit" x="62" y="132" width="836" height="130" rx="18" fill="url(#card_asb)" stroke="#34d399" stroke-width="1.3" style="animation-delay:2.4s"/>
     <g transform="translate(82,163)"><image width="68" height="68" clip-path="url(#ic)" href="data:image/jpeg;base64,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"/></g>
     <circle class="dot" cx="172" cy="162" r="5" fill="#34d399" filter="url(#glow)" style="animation-delay:2.4s"/>
-    <text class="t h" x="186" y="170">AutoSystemBoost</text>
-    <text class="t m r" x="392.1" y="169" style="fill:#34d399">SYSTEM SERVICE</text>
+    <text class="t h" x="186" y="170">AutoSystemBoost<tspan class="m r" dx="14" style="fill:#34d399">SYSTEM SERVICE</tspan></text>
     <rect x="766.4" y="152" width="111.6" height="20" rx="10" fill="none" stroke="#34d399" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="165.5" text-anchor="middle">install 3 of 5</text>
     <rect x="166.0" y="186" width="180.6" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
@@ -77,8 +76,7 @@
     <rect class="lit" x="62" y="306" width="836" height="130" rx="18" fill="url(#card_krintegrity)" stroke="#f4e3a1" stroke-width="1.3" style="animation-delay:1.8s"/>
     
     <circle class="dot" cx="172" cy="336" r="5" fill="#f4e3a1" filter="url(#glow)" style="animation-delay:1.8s"/>
-    <text class="t h" x="186" y="344">KRINTEGRITY</text>
-    <text class="t m r" x="351.8" y="343" style="fill:#f4e3a1">ATTESTATION</text>
+    <text class="t h" x="186" y="344">KRINTEGRITY<tspan class="m r" dx="14" style="fill:#f4e3a1">ATTESTATION</tspan></text>
     <rect x="766.4" y="326" width="111.6" height="20" rx="10" fill="none" stroke="#f4e3a1" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="339.5" text-anchor="middle">install 5 of 5</text>
     <rect x="166.0" y="360" width="272.6" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
@@ -103,8 +101,7 @@
     <rect class="lit" x="62" y="480" width="836" height="130" rx="18" fill="url(#card_krizygisk)" stroke="#f5b544" stroke-width="1.3" style="animation-delay:1.2s"/>
     
     <circle class="dot" cx="172" cy="510" r="5" fill="#f5b544" filter="url(#glow)" style="animation-delay:1.2s"/>
-    <text class="t h" x="186" y="518">KriZygisk</text>
-    <text class="t m r" x="305.4" y="517" style="fill:#f5b544">ZYGOTE RUNTIME</text>
+    <text class="t h" x="186" y="518">KriZygisk<tspan class="m r" dx="14" style="fill:#f5b544">ZYGOTE RUNTIME</tspan></text>
     <rect x="766.4" y="500" width="111.6" height="20" rx="10" fill="none" stroke="#f5b544" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="513.5" text-anchor="middle">install 2 of 5</text>
     <rect x="166.0" y="534" width="180.0" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
@@ -129,8 +126,7 @@
     <rect class="lit" x="62" y="654" width="836" height="130" rx="18" fill="url(#card_krisufs)" stroke="#60b6fb" stroke-width="1.3" style="animation-delay:.6s"/>
     
     <circle class="dot" cx="172" cy="684" r="5" fill="#60b6fb" filter="url(#glow)" style="animation-delay:.6s"/>
-    <text class="t h" x="186" y="692">KriSUFS</text>
-    <text class="t m r" x="297.1" y="691" style="fill:#60b6fb">ROOT HIDING</text>
+    <text class="t h" x="186" y="692">KriSUFS<tspan class="m r" dx="14" style="fill:#60b6fb">ROOT HIDING</tspan></text>
     <rect x="766.4" y="674" width="111.6" height="20" rx="10" fill="none" stroke="#60b6fb" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="687.5" text-anchor="middle">install 4 of 5</text>
     <rect x="166.0" y="708" width="173.0" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
@@ -157,8 +153,7 @@
     <rect class="lit" x="62" y="828" width="836" height="130" rx="18" fill="url(#card_kernel)" stroke="#f2706a" stroke-width="1.3" style="animation-delay:0s"/>
     
     <circle class="dot" cx="172" cy="858" r="5" fill="#f2706a" filter="url(#glow)" style="animation-delay:0s"/>
-    <text class="t h" x="186" y="866">KRILIKD Kernel</text>
-    <text class="t m r" x="366.4" y="865" style="fill:#f2706a">KERNEL SPACE</text>
+    <text class="t h" x="186" y="866">KRILIKD Kernel<tspan class="m r" dx="14" style="fill:#f2706a">KERNEL SPACE</tspan></text>
     <rect x="766.4" y="848" width="111.6" height="20" rx="10" fill="none" stroke="#f2706a" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="861.5" text-anchor="middle">install 1 of 5</text>
     <rect x="166.0" y="882" width="174.7" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>

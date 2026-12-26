@@ -14,7 +14,7 @@
     <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
       <path d="M24 0H0V24" fill="none" stroke="#34d399" stroke-opacity=".04"/>
     </pattern>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <filter id="glow" x="-300%" y="-300%" width="700%" height="700%">
       <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <clipPath id="ic"><rect width="68" height="68" rx="17"/></clipPath>
@@ -51,8 +51,7 @@
     <rect class="lit" x="62" y="132" width="836" height="130" rx="18" fill="url(#card_asb)" stroke="#34d399" stroke-width="1.3" style="animation-delay:2.4s"/>
     
     <circle class="dot" cx="172" cy="162" r="5" fill="#34d399" filter="url(#glow)" style="animation-delay:2.4s"/>
-    <text class="t h" x="186" y="170">AutoSystemBoost</text>
-    <text class="t m r" x="392.1" y="169" style="fill:#34d399">SYSTEM SERVICE</text>
+    <text class="t h" x="186" y="170">AutoSystemBoost<tspan class="m r" dx="14" style="fill:#34d399">SYSTEM SERVICE</tspan></text>
     <rect x="766.4" y="152" width="111.6" height="20" rx="10" fill="none" stroke="#34d399" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="165.5" text-anchor="middle">install 3 of 5</text>
     <rect x="166.0" y="186" width="180.6" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
@@ -77,8 +76,7 @@
     <rect class="lit" x="62" y="306" width="836" height="130" rx="18" fill="url(#card_krintegrity)" stroke="#f4e3a1" stroke-width="1.3" style="animation-delay:1.8s"/>
     
     <circle class="dot" cx="172" cy="336" r="5" fill="#f4e3a1" filter="url(#glow)" style="animation-delay:1.8s"/>
-    <text class="t h" x="186" y="344">KRINTEGRITY</text>
-    <text class="t m r" x="351.8" y="343" style="fill:#f4e3a1">ATTESTATION</text>
+    <text class="t h" x="186" y="344">KRINTEGRITY<tspan class="m r" dx="14" style="fill:#f4e3a1">ATTESTATION</tspan></text>
     <rect x="766.4" y="326" width="111.6" height="20" rx="10" fill="none" stroke="#f4e3a1" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="339.5" text-anchor="middle">install 5 of 5</text>
     <rect x="166.0" y="360" width="272.6" height="24" rx="12" fill="#f4e3a1" fill-opacity=".10" stroke="#f4e3a1" stroke-opacity=".40"/>
@@ -103,8 +101,7 @@
     <rect class="lit" x="62" y="480" width="836" height="130" rx="18" fill="url(#card_krizygisk)" stroke="#f5b544" stroke-width="1.3" style="animation-delay:1.2s"/>
     
     <circle class="dot" cx="172" cy="510" r="5" fill="#f5b544" filter="url(#glow)" style="animation-delay:1.2s"/>
-    <text class="t h" x="186" y="518">KriZygisk</text>
-    <text class="t m r" x="305.4" y="517" style="fill:#f5b544">ZYGOTE RUNTIME</text>
+    <text class="t h" x="186" y="518">KriZygisk<tspan class="m r" dx="14" style="fill:#f5b544">ZYGOTE RUNTIME</tspan></text>
     <rect x="766.4" y="500" width="111.6" height="20" rx="10" fill="none" stroke="#f5b544" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="513.5" text-anchor="middle">install 2 of 5</text>
     <rect x="166.0" y="534" width="180.0" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
@@ -129,8 +126,7 @@
     <rect class="lit" x="62" y="654" width="836" height="130" rx="18" fill="url(#card_krisufs)" stroke="#60b6fb" stroke-width="1.3" style="animation-delay:.6s"/>
     
     <circle class="dot" cx="172" cy="684" r="5" fill="#60b6fb" filter="url(#glow)" style="animation-delay:.6s"/>
-    <text class="t h" x="186" y="692">KriSUFS</text>
-    <text class="t m r" x="297.1" y="691" style="fill:#60b6fb">ROOT HIDING</text>
+    <text class="t h" x="186" y="692">KriSUFS<tspan class="m r" dx="14" style="fill:#60b6fb">ROOT HIDING</tspan></text>
     <rect x="766.4" y="674" width="111.6" height="20" rx="10" fill="none" stroke="#60b6fb" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="687.5" text-anchor="middle">install 4 of 5</text>
     <rect x="166.0" y="708" width="173.0" height="24" rx="12" fill="#60b6fb" fill-opacity=".10" stroke="#60b6fb" stroke-opacity=".40"/>
@@ -157,8 +153,7 @@
     <rect class="lit" x="62" y="828" width="836" height="130" rx="18" fill="url(#card_kernel)" stroke="#f2706a" stroke-width="1.3" style="animation-delay:0s"/>
     
     <circle class="dot" cx="172" cy="858" r="5" fill="#f2706a" filter="url(#glow)" style="animation-delay:0s"/>
-    <text class="t h" x="186" y="866">KRILIKD Kernel</text>
-    <text class="t m r" x="366.4" y="865" style="fill:#f2706a">KERNEL SPACE</text>
+    <text class="t h" x="186" y="866">KRILIKD Kernel<tspan class="m r" dx="14" style="fill:#f2706a">KERNEL SPACE</tspan></text>
     <rect x="766.4" y="848" width="111.6" height="20" rx="10" fill="none" stroke="#f2706a" stroke-opacity=".3"/>
     <text class="t m o" x="822.2" y="861.5" text-anchor="middle">install 1 of 5</text>
     <rect x="166.0" y="882" width="174.7" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>

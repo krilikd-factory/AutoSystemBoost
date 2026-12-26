@@ -90,6 +90,9 @@ def seal(cx, cy, r):
                         '<circle cx="512" cy="512" r="508" fill="url(#av-bg)"/>')
     assert RING3 in body
     body = body.replace(RING3, RING)
+    ring_text = '<text font-family="JetBrains Mono" font-weight="700" font-size="25"'      # keep the last space, where the ring closes
+    assert ring_text in body
+    body = body.replace(ring_text, ring_text.replace("<text", '<text xml:space="preserve"'))
     body = body.replace('font-family="Inter Display"', f'font-family="{DISPLAY}"')
     body = body.replace('font-family="JetBrains Mono"', f'font-family="{MONO_K}"').replace("✦", "✶")
     assert 'r="508" fill="url(#av-bg)"' in body
@@ -103,7 +106,7 @@ SEAL_FACES = "/*seal*/" + (font_face(INTER + "InterDisplay-Black.otf", "KFD", 90
               + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + "KF")) + "/*/seal*/"
 
 COMMON_DEFS = """
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <filter id="glow" x="-300%" y="-300%" width="700%" height="700%">
       <feGaussianBlur stdDeviation="7" result="b"/>
       <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
@@ -137,10 +140,11 @@ COMMON_CSS = f"""
       @keyframes blink {{ 50% {{ opacity: 0; }} }}
       .breathe {{ animation: breathe 3.6s ease-in-out infinite; }}
       @keyframes breathe {{ 0%,100% {{ opacity: .35; }} 50% {{ opacity: .9; }} }}
+      /* the entrance only moves: the first frame, which a preview or a still shows, has everything on it */
       .fade {{ animation: fade 1.1s ease-out both; }}
       .d1 {{ animation-delay: .2s; }} .d2 {{ animation-delay: .4s; }} .d3 {{ animation-delay: .6s; }}
       .d4 {{ animation-delay: .8s; }} .d5 {{ animation-delay: 1s; }} .d6 {{ animation-delay: 1.2s; }}
-      @keyframes fade {{ from {{ opacity: 0; transform: translateY(8px); }} to {{ opacity: 1; transform: none; }} }}
+      @keyframes fade {{ from {{ transform: translateY(6px); }} to {{ transform: none; }} }}
 """
 
 
@@ -196,7 +200,7 @@ def factory_banner():
       <rect x="{mid - 26}" y="{py + 13}" width="52" height="52" rx="14" fill="{p["tone"]}" opacity=".45" filter="url(#soft)" class="breathe" style="animation-delay:{i * .9:.1f}s"/>
       <clipPath id="pc{i}"><rect x="{mid - 26}" y="{py + 13}" width="52" height="52" rx="12"/></clipPath>
       <image href="{ICONS[key]}" x="{mid - 26}" y="{py + 13}" width="52" height="52" clip-path="url(#pc{i})"/>
-      <text class="f" x="{mid}" y="{py + 87}" text-anchor="middle" font-size="14" font-weight="800" fill="#ecfdf5" letter-spacing=".2">{p["name"]}</text>
+      <text class="f" x="{mid}" y="{py + 87}" text-anchor="middle" font-size="13.6" font-weight="800" fill="#ecfdf5" letter-spacing=".1">{p["name"]}</text>
       <text class="f" x="{mid}" y="{py + 105}" text-anchor="middle" font-size="11.5" font-weight="500" fill="#9fd8c2">{p["pill"]}</text>
     </g>""")
         if i < len(ORDER) - 1:
@@ -291,6 +295,8 @@ def profile_hero():
     W, H = 1280, 640
     cx, cy, R = 975, 330, 205
     S = 92
+    # a point of an orbit; the moving dots start in the gaps between the projects, not on their labels
+    at = lambda r, deg: (round(cx + r * math.cos(math.radians(deg)), 1), round(cy + r * math.sin(math.radians(deg)), 1))
     # the five projects on one orbit, clockwise from the lower left in the order of the layers
     nodes = []
     for i, key in enumerate(ORDER):
@@ -308,8 +314,8 @@ def profile_hero():
       <clipPath id="ic{i}"><rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="21"/></clipPath>
       <image href="{ICONS[key]}" x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" clip-path="url(#ic{i})"/>
       <rect x="{x - S / 2}" y="{y - S / 2}" width="{S}" height="{S}" rx="21" fill="none" stroke="{p["tone"]}" stroke-opacity=".6" stroke-width="1.5"/>
-      <text class="f" x="{x}" y="{y + S / 2 + 22}" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">{p["name"]}</text>
-      <text class="f" x="{x}" y="{y + S / 2 + 40}" text-anchor="middle" font-size="12" fill="#8fcab4">{p["sub"]}</text>
+      <text class="f tag" x="{x}" y="{y + S / 2 + 22}" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">{p["name"]}</text>
+      <text class="f tag" x="{x}" y="{y + S / 2 + 40}" text-anchor="middle" font-size="12" fill="#8fcab4">{p["sub"]}</text>
     </g>""")
 
     rows = [
@@ -324,7 +330,8 @@ def profile_hero():
         row_svg.append(f'<g class="fade d{3 + i}"><text class="m" x="66" y="{y}" font-size="16.5" xml:space="preserve">'
                        f'<tspan fill="#34d399">{k:<7}</tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">{v}</tspan></text></g>')
 
-    cycle = "\n      ".join(f'<text class="l" style="animation-delay:{i * 4}s" x="90" y="543" fill="#ecfdf5">{PROJECTS[k]["name"]} — {t}</text>'
+    # the first line stands typed out at the start and in a still; the lines change while the clip is shut
+    cycle = "\n      ".join(f'<text class="l{" l0" if i == 0 else ""}" style="animation-delay:{i * 4 - 1.36:.2f}s" x="90" y="543" fill="#ecfdf5">{PROJECTS[k]["name"]} — {t}</text>'
                               for i, (k, t) in enumerate(HERO_LINES))
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: {NAMES_EN} for OnePlus">
   <defs>
@@ -334,8 +341,8 @@ def profile_hero():
       <stop offset="1" stop-color="#020807"/>
     </radialGradient>{COMMON_DEFS}
     <clipPath id="frame"><rect width="{W}" height="{H}" rx="26"/></clipPath>
-    <clipPath id="typeclip"><rect x="90" y="520" width="0" height="34">
-      <animate attributeName="width" values="0;600;600;0;0" keyTimes="0;.28;.8;.94;1" dur="4s" repeatCount="indefinite"/>
+    <clipPath id="typeclip"><rect x="90" y="520" width="600" height="34">
+      <animate attributeName="width" values="600;600;0;0;600;600" keyTimes="0;.46;.6;.68;.96;1" dur="4s" repeatCount="indefinite"/>
     </rect></clipPath>
     <style>{SEAL_FACES}{COMMON_CSS}
       .spin {{ transform-origin: {cx}px {cy}px; animation: spin 34s linear infinite; }}
@@ -344,6 +351,8 @@ def profile_hero():
       .bob {{ animation: bob 5.5s ease-in-out infinite; }}
       @keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-4px); }} }}
       .l {{ animation: cyc 20s infinite; opacity: 0; }}
+      .l0 {{ opacity: 1; }}
+      .tag {{ paint-order: stroke; stroke: #06231a; stroke-width: 6px; stroke-linejoin: round; }}
       @keyframes cyc {{ 0% {{ opacity: 0; }} 1.2% {{ opacity: 1; }} 18.8% {{ opacity: 1; }} 20% {{ opacity: 0; }} 100% {{ opacity: 0; }} }}
     </style>
   </defs>
@@ -371,13 +380,13 @@ def profile_hero():
   <circle cx="{cx}" cy="{cy}" r="150" fill="#10b981" opacity=".16" filter="url(#soft)"/>
   <g class="spinr">
     <circle cx="{cx}" cy="{cy}" r="{R + 46}" fill="none" stroke="url(#ring)" stroke-width="1.3" stroke-dasharray="3 12"/>
-    <circle cx="{cx + R + 46}" cy="{cy}" r="4.5" fill="#2dd4bf" filter="url(#glow)"/>
-    <circle cx="{cx - 174}" cy="{cy - 174}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+    <circle cx="{at(R + 46, 306)[0]}" cy="{at(R + 46, 306)[1]}" r="4.5" fill="#2dd4bf" filter="url(#glow)"/>
+    <circle cx="{at(R + 46, 168)[0]}" cy="{at(R + 46, 168)[1]}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
   </g>
   <g class="spin">
     <circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="#34d399" stroke-opacity=".26" stroke-width="1.3"/>
-    <circle cx="{cx + R}" cy="{cy}" r="4" fill="#5eead4" filter="url(#glow)"/>
-    <circle cx="{cx - R}" cy="{cy}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+    <circle cx="{at(R, 234)[0]}" cy="{at(R, 234)[1]}" r="4" fill="#5eead4" filter="url(#glow)"/>
+    <circle cx="{at(R, 90)[0]}" cy="{at(R, 90)[1]}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
   </g>
   {''.join(links)}
   {seal(cx, cy, 84)}
