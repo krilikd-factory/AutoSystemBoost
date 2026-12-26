@@ -14,6 +14,11 @@ if [ -f "$MODDIR/bin/asb_dsp_attach" ]; then
 fi
 
 chmod 0755 "$MODDIR/system/bin/asb" 2>/dev/null
+# First boot after an update: settings chosen while it waited for this reboot. Before anything
+# here reads the config - the binds and the audio switches below take their values from it.
+if [ -f /data/adb/asb/update_base.conf ] && [ -f "$MODDIR/runtime/asb_update_apply.sh" ]; then
+  sh "$MODDIR/runtime/asb_update_apply.sh" boot-carry >/dev/null 2>&1 || true
+fi
 mkdir -p /dev/.asb_profile_state 2>/dev/null
 cp -f "$MODDIR/config/governor.conf" /dev/.asb_profile_state/governor.boot.conf 2>/dev/null || true
 

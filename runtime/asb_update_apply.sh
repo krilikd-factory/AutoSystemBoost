@@ -42,6 +42,7 @@
 #   binds-digest   fingerprint of the bind payloads (customize.sh, before the install)
 #   classify OLD NEW
 #   hot            the live apply (runtime/asb_hot_apply.sh)
+#   boot-carry     first boot of the new version: settings changed after the install finished
 #   hot-verify     late governor check, started by "hot" when the governor is slow to start
 #   soft-restart   the quick-restart hook (emulated-soft-reboot.sh): stop the stack, note it
 #   soft-apply     WebUI: start ksud's quick userspace restart for a pending update
@@ -53,6 +54,8 @@ case "$_upd_self" in */*) _upd_here="${_upd_self%/*}" ;; *) _upd_here=. ;; esac
 MODDIR="${ASB_UPD_MODDIR:-${_upd_here%/runtime}}"
 STATE_DIR="${ASB_UPD_STATE_DIR:-/data/adb/asb}"
 STATE="$STATE_DIR/update_apply.state"
+SNAPSHOT="$STATE_DIR/governor.conf.snapshot"
+BASE="$STATE_DIR/update_base.conf"
 TRASH_DIR="${ASB_UPD_TRASH_DIR:-/data/adb/ksu/hot_install_trash}"
 STAGED="${ASB_UPD_STAGED:-/data/adb/modules_update/$MODID}"
 BOOT_ID_FILE="${ASB_UPD_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
@@ -262,6 +265,7 @@ status=first_install
 reason=first_install
 detail=
 EOF
+    rm -f "$BASE" 2>/dev/null
     echo "hot=0"
     return 0
   fi
@@ -316,6 +320,15 @@ EOF
       _pp_decision=reboot; _pp_status=pending_reboot; _pp_reason=request_write_failed
       rm -rf "$_pp_new/.asb_update" 2>/dev/null
     fi
+  fi
+  # Until the new version boots, the WebUI keeps writing to the running module dir and to the
+  # durable snapshot. Keep the snapshot as the installer left it, with the keys it migrates:
+  # what differs from it at the first boot was chosen in between (see boot-carry).
+  rm -f "$BASE" 2>/dev/null
+  if [ -s "$SNAPSHOT" ] && [ -n "${ASB_UPD_USER_KEYS:-}" ]; then
+    { echo "#keys "${ASB_UPD_USER_KEYS}; cat "$SNAPSHOT"; } > "$BASE.tmp.$$" 2>/dev/null \
+      && mv -f "$BASE.tmp.$$" "$BASE" 2>/dev/null
+    rm -f "$BASE.tmp.$$" 2>/dev/null
   fi
   _upd_state_write <<EOF
 ts=$_pp_ts
@@ -376,6 +389,18 @@ _upd_trash_dir() {
   [ -n "$_td_best" ] && echo "$_td_best"
 }
 
+# Write the key=value lines of a file through the config writer, like every runtime change:
+# validated, atomic, and the durable snapshot follows.
+_upd_write_keys() {
+  _wk_f="$1"
+  set --
+  while IFS= read -r _wk_l; do
+    [ -n "$_wk_l" ] && set -- "$@" "${_wk_l%%=*}" "${_wk_l#*=}"
+  done < "$_wk_f"
+  MODDIR="$MODDIR" ASB_CONFIG_STATE="$STATE_DIR" sh "$MODDIR/runtime/asb_config_safe.sh" \
+    set-many --snapshot "$SNAPSHOT" "$@" >/dev/null 2>&1
+}
+
 # Settings changed in the OLD module dir between the installer's migration and the stop (a
 # WebUI tap during the install): carry exactly those keys over. Only keys the installer itself
 # migrates are carried; everything else in the new config stays as the installer wrote it.
@@ -398,16 +423,7 @@ _upd_carry_settings() {
     ' "$_cs_old/config/governor.conf" > "$_cs_ch" 2>/dev/null
     _cs_n="$(awk 'NF' "$_cs_ch" 2>/dev/null | wc -l | tr -d ' ')"
     if [ "${_cs_n:-0}" -gt 0 ] 2>/dev/null; then
-      # Through the config writer, like every runtime change: validated, atomic, and the
-      # durable snapshot follows.
-      set --
-      while IFS= read -r _cs_l; do
-        [ -n "$_cs_l" ] && set -- "$@" "${_cs_l%%=*}" "${_cs_l#*=}"
-      done < "$_cs_ch"
-      if ! MODDIR="$MODDIR" ASB_CONFIG_STATE="$STATE_DIR" sh "$MODDIR/runtime/asb_config_safe.sh" \
-           set-many --snapshot "$STATE_DIR/governor.conf.snapshot" "$@" >/dev/null 2>&1; then
-        _cs_n="failed"
-      fi
+      _upd_write_keys "$_cs_ch" || _cs_n="failed"
     fi
     rm -f "$_cs_ch" 2>/dev/null
   fi
@@ -423,6 +439,44 @@ _upd_carry_settings() {
     rm -f "$MODDIR/current_profile.asbcarry.$$" 2>/dev/null
   fi
   echo "carried_keys=${_cs_n:-0} carried_profile=$_cs_p"
+}
+
+# First boot after an update that needed a restart: the WebUI wrote to the old module dir while
+# the update was waiting, and that dir is gone now. Those choices are still in the durable
+# snapshot, so the keys that moved there since the install are written to the new config - and
+# only those: migrated values and new defaults stay as the installer wrote them. Both files are
+# in the installer's key format, so nothing old-format can come back this way.
+# "last" (service.sh) gives up for good after a failed write; post-fs-data leaves it one more try.
+upd_boot_carry() {
+  [ -f "$BASE" ] || return 0
+  # The new version is not in place yet: this is still the old dir.
+  [ -f "$STAGED/module.prop" ] && return 0
+  [ -f "$MODDIR/config/governor.conf" ] || return 0
+  if [ ! -s "$SNAPSHOT" ]; then rm -f "$BASE" 2>/dev/null; return 0; fi
+  _bc_ch="$STATE_DIR/update_carry.$$"
+  awk '
+    function kv(line,   k) { if (line !~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=/) return ""; k = line; sub(/^[ \t]*/, "", k); sub(/=.*/, "", k); return k }
+    function val(line) { sub(/^[^=]*=/, "", line); gsub(/\r/, "", line); return line }
+    FNR == 1 { f++ }
+    f == 1 && FNR == 1 { n = split($0, a, " "); for (i = 2; i <= n; i++) allow[a[i]] = 1; next }
+    { k = kv($0); if (k == "" || (f SUBSEP k) in seen) next; seen[f, k] = 1; v = val($0) }
+    f == 1 { base[k] = v; next }
+    f == 2 { live[k] = v; next }
+    (k in allow) && (k in live) && v != "" && live[k] != v && (!(k in base) || base[k] != v) { print k "=" v }
+  ' "$BASE" "$MODDIR/config/governor.conf" "$SNAPSHOT" > "$_bc_ch" 2>/dev/null
+  _bc_n="$(awk 'NF' "$_bc_ch" 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "${_bc_n:-0}" -gt 0 ] 2>/dev/null; then
+    # A lock left by the reboot must not hold up the boot for the writer's usual ten seconds.
+    ASB_CONFIG_LOCK_WAIT_TICKS="${ASB_CONFIG_LOCK_WAIT_TICKS:-10}"; export ASB_CONFIG_LOCK_WAIT_TICKS
+    if ! _upd_write_keys "$_bc_ch"; then
+      if [ "${1:-}" != last ]; then rm -f "$_bc_ch" 2>/dev/null; echo "carried_keys=retry"; return 0; fi
+      _bc_n=failed
+    fi
+  fi
+  rm -f "$BASE" "$_bc_ch" 2>/dev/null
+  _upd_state_set "carried_keys=${_bc_n:-0}"
+  echo "carried_keys=${_bc_n:-0}"
+  return 0
 }
 
 _upd_count() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -n 1; }
@@ -485,6 +539,8 @@ EOF
     [ -d "$ARBITER_LOCK" ] && rmdir "$ARBITER_LOCK" 2>/dev/null
   fi
   _ht_carry="$(_upd_carry_settings "$(_upd_trash_dir)")"
+  # Carried here already; after a failed write the next boot tries again from the snapshot.
+  case "$_ht_carry" in *failed*) ;; *) rm -f "$BASE" 2>/dev/null ;; esac
   # The read-only boot probes post-fs-data runs before the service: the new service and
   # governor may read fields an older probe did not write.
   # Bounded: ksud stops waiting for this script after 30 s.
@@ -645,6 +701,12 @@ upd_status_line() {
   _sl_r="$(printf '%s\n' "$_sl" | sed -n 's/^reason=//p')"
   _sl_d="$(printf '%s\n' "$_sl" | sed -n 's/^detail=//p')"
   _sl_when="$(date -d "@$(_upd_get ts)" '+%Y-%m-%d %H:%M' 2>/dev/null || _upd_get ts)"
+  _sl_c="$(_upd_get carried_keys)"
+  case "$_sl_c" in
+    ''|0) _sl_c="" ;;
+    failed) _sl_c="; settings changed before the restart could NOT be carried over" ;;
+    *) _sl_c="; $_sl_c setting(s) changed before the restart were carried over" ;;
+  esac
   _sl_head="${_sl_from:-?} -> ${_sl_to:-?} ($_sl_when)"
   case "$_sl_v" in
     live_active) echo "$_sl_head: applied live, no restart (runtime files only)$([ "$(_upd_get cli_stale)" = 1 ] && echo '; /system/bin/asbdiag is the previous copy until a restart')" ;;
@@ -652,9 +714,9 @@ upd_status_line() {
     live_failed) echo "$_sl_head: live apply FAILED ($_sl_r) - reboot to finish" ;;
     pending_soft) echo "$_sl_head: pending - a quick userspace restart applies it ($_sl_r${_sl_d:+: $_sl_d})" ;;
     pending_reboot) echo "$_sl_head: pending - reboot needed ($_sl_r${_sl_d:+: $_sl_d})" ;;
-    applied_soft) echo "$_sl_head: applied by a quick userspace restart ($_sl_r)" ;;
+    applied_soft) echo "$_sl_head: applied by a quick userspace restart ($_sl_r)$_sl_c" ;;
     reboot_still_needed) echo "$_sl_head: moved in by a quick restart, but it changes mounted files - full reboot still needed ($_sl_r${_sl_d:+: $_sl_d})" ;;
-    applied_reboot) echo "$_sl_head: applied by reboot ($(_upd_get decision): $_sl_r${_sl_d:+: $_sl_d})" ;;
+    applied_reboot) echo "$_sl_head: applied by reboot ($(_upd_get decision): $_sl_r${_sl_d:+: $_sl_d})$_sl_c" ;;
     *)
       case "$(_upd_get status)" in
         first_install) echo "$_sl_head: first install" ;;
@@ -670,9 +732,10 @@ case "${1:-}" in
   classify)     upd_classify "${2:?old dir}" "${3:?new dir}" ;;
   digest)       _upd_digest "${2:?dir}" ;;
   hot)          upd_hot ;;
+  boot-carry)   upd_boot_carry "${2:-}" ;;
   hot-verify)   upd_hot_verify "${2:-}" ;;
   soft-restart) upd_soft_restart ;;
   soft-apply)   upd_soft_apply ;;
   status)       if [ "${2:-}" = --line ]; then upd_status_line; else upd_status; fi ;;
-  *) echo "usage: asb_update_apply.sh prepare|binds-digest|classify OLD NEW|digest DIR|hot|hot-verify TS|soft-restart|soft-apply|status [--line]" >&2; exit 64 ;;
+  *) echo "usage: asb_update_apply.sh prepare|binds-digest|classify OLD NEW|digest DIR|hot|boot-carry [last]|hot-verify TS|soft-restart|soft-apply|status [--line]" >&2; exit 64 ;;
 esac

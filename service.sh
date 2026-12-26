@@ -436,6 +436,11 @@ asb_migrate_governor_conf() {
 }
 asb_migrate_governor_conf
 
+# Normally done in post-fs-data already; still here when the config was locked that early.
+if [ -f /data/adb/asb/update_base.conf ] && [ -f "$MODDIR/runtime/asb_update_apply.sh" ]; then
+  asb_log "update: $(sh "$MODDIR/runtime/asb_update_apply.sh" boot-carry last 2>/dev/null)"
+fi
+
 # Config guard (V66 test39): a governor.conf back at the shipped defaults while the durable
 # snapshot or the last pre-update backup still holds the user's choices is a reset nobody
 # asked for - restore it before the governor reads it. A WebUI "reset all" marks itself and

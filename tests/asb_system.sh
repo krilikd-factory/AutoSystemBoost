@@ -13976,6 +13976,76 @@ printf '%s\n' "$out" | grep -qx 'hot=0' && [ "$(st status)" = first_install ] ||
 echo "PASS live update prepare: live only for runtime-only updates over an enabled module with hot install; quick restart / reboot otherwise, with the reason; first install unchanged"
 )
 
+t_update_boot_carry_runtime() (
+# An update that needs a restart is migrated at install time, but until that restart the WebUI
+# writes to the old module dir and the durable snapshot. Those choices have to be in the new
+# config after the boot, and nothing else may move. Real prepare, config writer and carry run.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL update boot carry: $*" >&2; exit 1; }
+S="$T/asb"; OLD="$T/modules/AutoSystemBoost"; NEW="$T/modules_update/AutoSystemBoost"; SNAP="$S/governor.conf.snapshot"
+KEYS="touch_report_rate media_loudness BG_TRIM_LEVEL anim_speed gone_key"
+mk() {
+  mkdir -p "$1/config" "$1/runtime"; cp "$ROOT/config/governor.conf.shipped" "$1/config/governor.conf.shipped" 2>/dev/null || cp "$ROOT/config/governor.conf" "$1/config/governor.conf.shipped"
+  cp "$1/config/governor.conf.shipped" "$1/config/governor.conf"
+  cp "$ROOT/runtime/asb_config_safe.sh" "$ROOT/runtime/asb_update_apply.sh" "$1/runtime/"
+  printf 'id=AutoSystemBoost\nversion=%s\nversionCode=660\n' "$2" > "$1/module.prop"
+}
+val() { sed -n "s/^[[:space:]]*$1=//p" "$2" | head -n 1 | tr -d ' \r'; }
+put() { MODDIR="$1" ASB_CONFIG_STATE="$S" sh "$1/runtime/asb_config_safe.sh" set-many --snapshot "$SNAP" $2 >/dev/null; }
+upd() { ASB_UPD_MODDIR="$OLD" ASB_UPD_STATE_DIR="$S" ASB_UPD_STAGED="$NEW" ASB_UPD_BOOT_ID_FILE="$T/boot_id" sh "$OLD/runtime/asb_update_apply.sh" "$@"; }
+install() { # a finished install: both dirs hold the migrated choice, the snapshot is written from it
+  rm -rf "$T/modules" "$T/modules_update" "$S"; mkdir -p "$S"; echo boot-1 > "$T/boot_id"
+  mk "$OLD" V1; mk "$NEW" V2; put "$OLD" "BG_TRIM_LEVEL off"; put "$NEW" "BG_TRIM_LEVEL off"
+  # A key whose snapshot value differed from the live config all along is not a new choice.
+  sed -i '/^anim_speed=/d' "$SNAP"; echo 'anim_speed=2' >> "$SNAP"
+  ASB_UPD_STATE_DIR="$S" ASB_UPD_BOOT_ID_FILE="$T/boot_id" ASB_UPD_OLD="$OLD" ASB_UPD_NEW="$NEW" ASB_UPD_HOT=0 \
+    ASB_UPD_MANAGER=magisk ASB_UPD_BINDS_BEFORE=none ASB_UPD_USER_KEYS="$KEYS" sh "$NEW/runtime/asb_update_apply.sh" prepare >/dev/null
+}
+reboot() { rm -rf "$OLD"; mv "$NEW" "$OLD"; echo "$1" > "$T/boot_id"; cp "$OLD/config/governor.conf" "$T/before"; }
+
+install
+put "$OLD" "touch_report_rate save media_loudness mild"
+echo 'gone_key=1' >> "$SNAP"
+upd boot-carry >/dev/null; [ -f "$S/update_base.conf" ] || fail 'the old version consumed the baseline before the reboot'
+reboot boot-2
+[ "$(upd boot-carry)" = carried_keys=2 ] || fail "carried: $(cat "$S/config_last_txn" 2>/dev/null)"
+[ "$(val touch_report_rate "$OLD/config/governor.conf")" = save ] && [ "$(val media_loudness "$OLD/config/governor.conf")" = mild ] \
+  || fail 'settings changed before the reboot were lost'
+[ "$(diff "$T/before" "$OLD/config/governor.conf" | grep -c '^>')" = 2 ] || fail "other keys moved: $(diff "$T/before" "$OLD/config/governor.conf")"
+[ ! -e "$S/update_base.conf" ] || fail 'the baseline stayed'
+upd status --line | grep -q '2 setting(s) changed before the restart' || fail "status line: $(upd status --line)"
+# The next boot carries nothing: a value the user has changed since stays.
+put "$OLD" "media_loudness stock"
+[ -z "$(upd boot-carry)" ] && [ "$(val media_loudness "$OLD/config/governor.conf")" = stock ] || fail 'carried again on the second boot'
+
+# "Reset all" while the update waits is a choice like any other.
+install
+put "$OLD" "BG_TRIM_LEVEL $(val BG_TRIM_LEVEL "$OLD/config/governor.conf.shipped")"
+reboot boot-2; upd boot-carry >/dev/null
+[ "$(val BG_TRIM_LEVEL "$OLD/config/governor.conf")" = "$(val BG_TRIM_LEVEL "$OLD/config/governor.conf.shipped")" ] || fail 'a reset before the reboot was undone'
+
+# Nothing changed, or no baseline (an update installed by an older version): nothing is written.
+install; reboot boot-2; upd boot-carry >/dev/null
+cmp -s "$T/before" "$OLD/config/governor.conf" || fail 'wrote with nothing to carry'
+install; put "$OLD" "media_loudness mild"; rm -f "$S/update_base.conf"; reboot boot-2; upd boot-carry >/dev/null
+cmp -s "$T/before" "$OLD/config/governor.conf" || fail 'wrote without a baseline'
+
+# A config lock left by the reboot: the early try keeps the baseline, a later one finishes.
+install; put "$OLD" "media_loudness mild"; reboot boot-2; mkdir "$S/config.lock"
+[ "$(ASB_CONFIG_LOCK_WAIT_TICKS=2 upd boot-carry)" = carried_keys=retry ] && [ -f "$S/update_base.conf" ] || fail 'a locked config dropped the baseline'
+rmdir "$S/config.lock"
+[ "$(upd boot-carry last)" = carried_keys=1 ] && [ "$(val media_loudness "$OLD/config/governor.conf")" = mild ] || fail 'the second try did not finish'
+
+# Before the config is read for the boot, and again before the guard and the governor.
+_c="$(grep -n 'asb_update_apply.sh" boot-carry' "$ROOT/post-fs-data.sh" | cut -d: -f1)"
+_g="$(grep -n 'governor.boot.conf' "$ROOT/post-fs-data.sh" | head -n 1 | cut -d: -f1)"
+[ -n "$_c" ] && [ "$_c" -lt "$_g" ] || fail 'post-fs-data reads the config before the carry'
+grep -q 'boot-carry last' "$ROOT/service.sh" || fail 'service.sh has no second try'
+echo "PASS update boot carry: settings changed while an update waits for the reboot are kept, once, and only those"
+)
+
 t_lifecycle_stop_start_runtime() (
 # V66 test36: asb_lifecycle.sh stops exactly ASB's service stack - the service.sh shell and its
 # forked loops, a resident watcher, the governor (argv0 bin/asb, no argument) and everything
