@@ -24057,8 +24057,6 @@ async function cfgSet(key, val, ctl) {
   /* Loudness 0 switches the DSP off: its rows say so themselves, one toast is enough. */
   const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(key, val, cfgCurVal);
   const _also = _fix.concat(_mirror);
-  cfgMarkPending(key, val);
-  _also.forEach(function(c) { cfgMarkPending(c.key, c.val); });
   if (ctl) ctl.classList.add('busy');
   const safeWriter = MD + '/runtime/asb_config_safe.sh';
   const snap = '/data/adb/asb/governor.conf.snapshot';
@@ -24096,6 +24094,10 @@ async function cfgSet(key, val, ctl) {
     _cfgLoadSig = '';
     _cfgVals[key] = val;
     _also.forEach(function(c) { _cfgVals[c.key] = c.val; });
+    /* Only a stored value can wait for a reboot: marked before the write, a refused save
+     * left the bar asking for a restart that would change nothing. */
+    cfgMarkPending(key, val);
+    _also.forEach(function(c) { cfgMarkPending(c.key, c.val); });
     /* The other card changed: re-draw it, then explain why. */
     if (_fix.length) { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     cfgRuleNotice(key, _fix, _notes);

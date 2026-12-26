@@ -22832,6 +22832,42 @@ node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
 echo 'PASS webui eq group save: one transaction for every selected route, live DSP path, no conflict notice, no repaint; a settled conflict keeps its full pass and notice'
 )
 
+t_webui_refused_save_pending_runtime() (
+# "Changes await a reboot" counts stored values only. A save the writer refuses (a held lock)
+# leaves the bar as it was, a stored one shows it, a refused way back keeps it, a stored way
+# back to the booted value clears it. The REAL page with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui refused save: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui refused save: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, { conf: { audio_dac_hifi: '0' } });
+  const bar = () => s.p.evaluate(() => { const b = document.getElementById('cfgPendingBar'); return (b.style.display === 'none' ? 'hidden' : b.textContent) + ' ' + Object.keys(_pendingReboot).join(); });
+  const refuse = w => s.p.evaluate(w => { __refuse = w; }, w);
+  const start = await bar(); chk(/^hidden $/.test(start), 'the bar is up before any change: ' + start);
+  await refuse('config lock timeout');
+  let r = await s.set('audio_dac_hifi', '1');
+  chk(r.toasts.some(t => /config lock timeout/.test(t)) && s.val('audio_dac_hifi') === '0', 'the save was not refused: ' + r.toasts);
+  chk(await bar() === start, 'a refused save asks for a reboot: ' + await bar());
+  await refuse(''); await s.set('audio_dac_hifi', '1');
+  chk(/ 1 audio_dac_hifi$/.test(await bar()), 'a stored change does not show the bar: ' + await bar());
+  await refuse('config lock timeout'); await s.set('audio_dac_hifi', '0');
+  chk(/ 1 audio_dac_hifi$/.test(await bar()), 'a refused way back cleared the bar: ' + await bar());
+  await refuse(''); await s.set('audio_dac_hifi', '0');
+  chk(await bar() === start || /^hidden /.test(await bar()), 'back at the booted value the bar stays: ' + await bar());
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui refused save: only a stored reboot-type value raises or clears the pending bar'
+)
+
 t_webui_hidden_attribute_contract() (
 # test57 screenshot (owner, 04.12): the Infirmary showed "Calls without 3G" as an empty frame
 # and "Google features on the Chinese ROM" with an empty chip and an empty button. Both cards
