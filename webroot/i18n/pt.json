@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "{pct}% dos quadros atrasaram, e nem a barra de status, nem um app, nem os tetos de frequência explicam isso.",
   "lr_dx_smooth_wake": "As travadas se concentram ao desbloquear e abrir apps: ali {pct}% dos quadros atrasam contra {ord}% no dia - o impulso ao toque não eleva o bastante as frequências neste aparelho.",
   "lr_dx_smooth_wake_external": "As travadas se concentram ao desbloquear e abrir apps: ali {pct}% dos quadros atrasam contra {ord}% no dia. O firmware manteve os núcleos prime abaixo do teto do ASB em {n} de {of} verificações, então o impulso ao toque do ASB não consegue elevá-los; esta captura não mostra que o ASB causou esses atrasos.",
+  "lr_dx_smooth_wake_sysui": "As travadas se concentram ao desbloquear e abrir apps: ali {pct}% dos quadros atrasam contra {ord}% no dia. {share}% desses atrasos são desenhados pela interface do sistema (tela de bloqueio, tela sempre ativa, barra de status); nos apps atrasam {rest}% dos quadros, então isso não aponta para o impulso ao toque do ASB.",
   "lr_dx_src_clocksec": "o relógio mostra os segundos - ele é redesenhado a cada segundo",
   "lr_dx_src_hooks": "outros apps carregam seu código no SystemUI ({hooks})",
   "lr_dx_src_livewp": "há um papel de parede animado - ele é redesenhado enquanto está visível",

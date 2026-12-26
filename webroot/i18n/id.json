@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "{pct}% frame terlambat, dan baik bilah status, satu aplikasi, maupun batas frekuensi tidak menjelaskannya.",
   "lr_dx_smooth_wake": "Tersendat terpusat saat membuka kunci dan membuka aplikasi: di sana {pct}% frame terlambat dibanding {ord}% sepanjang hari - dorongan saat sentuh tidak cukup menaikkan frekuensi di perangkat ini.",
   "lr_dx_smooth_wake_external": "Tersendat terpusat saat membuka kunci dan membuka aplikasi: di sana {pct}% frame terlambat dibanding {ord}% sepanjang hari. Firmware menahan inti prime di bawah batas ASB pada {n} dari {of} pemeriksaan, sehingga dorongan sentuh ASB tidak dapat menaikkannya; rekaman ini tidak menunjukkan bahwa ASB penyebab keterlambatan itu.",
+  "lr_dx_smooth_wake_sysui": "Tersendat terpusat saat membuka kunci dan membuka aplikasi: di sana {pct}% frame terlambat dibanding {ord}% sepanjang hari. {share}% dari keterlambatan itu digambar oleh antarmuka sistem (layar kunci, layar selalu aktif, bilah status), sedangkan pada aplikasi {rest}% frame terlambat, jadi ini tidak mengarah ke dorongan sentuh ASB.",
   "lr_dx_src_clocksec": "jam menampilkan detik - digambar ulang setiap detik",
   "lr_dx_src_hooks": "aplikasi lain memuat kodenya ke SystemUI ({hooks})",
   "lr_dx_src_livewp": "wallpaper hidup terpasang - digambar ulang selama terlihat",

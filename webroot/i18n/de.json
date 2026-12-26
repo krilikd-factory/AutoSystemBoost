@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "{pct}% der Bilder kamen zu spät, und weder die Statusleiste noch eine einzelne App noch die Frequenzgrenzen erklären es.",
   "lr_dx_smooth_wake": "Das Ruckeln häuft sich beim Entsperren und App-Öffnen: dort {pct}% verspätete Bilder gegenüber {ord}% über den Tag - der Touch-Boost hebt die Takte auf diesem Gerät nicht genug an.",
   "lr_dx_smooth_wake_external": "Ruckler häufen sich beim Entsperren und Öffnen von Apps: dort {pct}% verspätete Frames gegenüber {ord}% über den Tag. Die Firmware hielt die Prime-Kerne in {n} von {of} Prüfungen unter der ASB-Grenze, daher kann der Touch-Boost von ASB sie nicht anheben; diese Aufzeichnung zeigt nicht, dass ASB diese Verspätungen verursacht hat.",
+  "lr_dx_smooth_wake_sysui": "Ruckler häufen sich beim Entsperren und Öffnen von Apps: dort {pct}% verspätete Frames gegenüber {ord}% über den Tag. {share}% davon zeichnet die Systemoberfläche (Sperrbildschirm, Always-on-Display, Statusleiste); bei Apps sind es {rest}% ihrer Frames, das spricht also nicht gegen den Touch-Boost von ASB.",
   "lr_dx_src_clocksec": "die Uhr Sekunden zeigt - sie zeichnet sich jede Sekunde neu",
   "lr_dx_src_hooks": "andere Apps ihren Code in SystemUI laden ({hooks})",
   "lr_dx_src_livewp": "ein Live-Hintergrund gesetzt ist - er zeichnet sich neu, solange er sichtbar ist",

@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "El {pct}% de los fotogramas llegó tarde y no lo explican ni la barra de estado, ni una app, ni los techos de frecuencia.",
   "lr_dx_smooth_wake": "Los tirones se concentran al desbloquear y abrir apps: allí el {pct}% de los fotogramas llega tarde frente al {ord}% del día - el impulso al tocar no sube bastante las frecuencias en este dispositivo.",
   "lr_dx_smooth_wake_external": "Los tirones se concentran al desbloquear y abrir apps: allí el {pct}% de los fotogramas llega tarde frente al {ord}% del día. El firmware mantuvo los núcleos prime por debajo del techo de ASB en {n} de {of} comprobaciones, así que el impulso al tocar de ASB no puede subirlos; esta captura no demuestra que ASB causara esos retrasos.",
+  "lr_dx_smooth_wake_sysui": "Los tirones se concentran al desbloquear y abrir apps: allí el {pct}% de los fotogramas llega tarde frente al {ord}% del día. El {share}% de esos retrasos lo dibuja la interfaz del sistema (pantalla de bloqueo, pantalla siempre activa, barra de estado) y en las apps llega tarde el {rest}% de los suyos, así que no apunta al impulso al tocar de ASB.",
   "lr_dx_src_clocksec": "el reloj muestra los segundos - se redibuja cada segundo",
   "lr_dx_src_hooks": "otras apps cargan su código en SystemUI ({hooks})",
   "lr_dx_src_livewp": "hay un fondo animado - se redibuja mientras está visible",

@@ -1781,6 +1781,12 @@ lk_emit_jank_summary() {
           line = line (line == "" ? "" : ", ") sprintf("%s %d of %d janky (%s)", best, wgj[best], wgf[best], pct(wgj[best], wgf[best])); shown++
         }
         if (line != "") print "  at the wakes, by app: " line
+        # The lock animation, the always-on display and the notification shade are all drawn by
+        # SystemUI, and a wake row is mostly that. Told apart from the rest, the line answers
+        # whether the apps were late after the unlock too - the part clocks could help.
+        sy = "com.android.systemui"
+        if (wgf[sy] > 0 && wF > wgf[sy] && wJ >= wgj[sy])
+          printf "  SystemUI %d of %d late (%s), everything else %d of %d late (%s)\n", wgj[sy], wgf[sy], pct(wgj[sy], wgf[sy]), wJ - wgj[sy], wF - wgf[sy], pct(wJ - wgj[sy], wF - wgf[sy])
         print "  (the unlock, the lock-screen swipe and the first seconds of use; an always-on display adds its few frames)"
       }
       # fix143: the frame-rate bands and, when the quiet intervals miss deadlines about as

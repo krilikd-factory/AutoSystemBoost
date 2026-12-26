@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "Il {pct}% dei fotogrammi è arrivato in ritardo e non lo spiegano né la barra di stato, né un'app, né i limiti di frequenza.",
   "lr_dx_smooth_wake": "Gli scatti si concentrano su sblocco e apertura delle app: lì il {pct}% dei fotogrammi è in ritardo contro il {ord}% della giornata - il boost al tocco non alza abbastanza le frequenze su questo dispositivo.",
   "lr_dx_smooth_wake_external": "Gli scatti si concentrano su sblocco e apertura delle app: lì il {pct}% dei fotogrammi è in ritardo contro il {ord}% della giornata. Il firmware ha tenuto i core prime sotto il limite di ASB in {n} controlli su {of}, quindi il boost al tocco di ASB non può alzarli; questa cattura non dimostra che i ritardi siano causati da ASB.",
+  "lr_dx_smooth_wake_sysui": "Gli scatti si concentrano su sblocco e apertura delle app: lì il {pct}% dei fotogrammi è in ritardo contro il {ord}% della giornata. Il {share}% di questi ritardi è disegnato dall'interfaccia di sistema (schermata di blocco, display sempre attivo, barra di stato); nelle app è in ritardo il {rest}%, quindi non dipende dal boost al tocco di ASB.",
   "lr_dx_src_clocksec": "l'orologio mostra i secondi - si ridisegna ogni secondo",
   "lr_dx_src_hooks": "altre app caricano il proprio codice in SystemUI ({hooks})",
   "lr_dx_src_livewp": "è impostato uno sfondo animato - si ridisegna finché è visibile",

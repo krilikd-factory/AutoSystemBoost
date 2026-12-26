@@ -683,7 +683,7 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | Tag | Keys | Meaning |
 |---|---|---|
 | `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates. |
-| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
+| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, smooth, smooth_wake, heat, throttle, asb_cost, stability, bt; `smooth_wake_apps` beside `smooth_wake` when SystemUI can be told apart: late frames at the wakes without the lock screen, always-on display and shade that SystemUI draws, the part to compare across models (the `jwake` row carries the split as `sysui_pct sysui_share rest_pct rest_frames`). `q`: ok, short, nosignal, none. |
 | `asbcoston` | `cpu_ms_onh on_min` | V67-test6: the governor's CPU time per screen-on hour. The clock-hour figure (`asb_cost`) also falls when the phone simply sleeps longer. |
 | `reccost` | `held_msh off_held_msh off_min ticks_h deferred` | The recorder's own wakelock in ms per hour of the capture, and with the screen off in ms per recorded screen-off hour (`off_min` is that window; `-` without one), samples per hour. |
 | `phys`, `physsum` | `rule a b`; `n rules` | Consistency checks between counters: drain_window, cover_sum, screen_counters, sleep_gt_off, phase_sum, temp_zero, current_zero. |

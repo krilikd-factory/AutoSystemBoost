@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "{pct}% des images en retard, sans que la barre d'état, une application ou les plafonds de fréquence l'expliquent.",
   "lr_dx_smooth_wake": "Les saccades se concentrent au déverrouillage et à l'ouverture des applications : {pct}% d'images en retard contre {ord}% sur la journée - le boost au toucher ne relève pas assez les fréquences sur cet appareil.",
   "lr_dx_smooth_wake_external": "Les saccades se concentrent au déverrouillage et à l'ouverture des applications : {pct}% d'images en retard contre {ord}% sur la journée. Le firmware a maintenu les cœurs prime sous le plafond d'ASB dans {n} relevés sur {of}, le boost au toucher d'ASB ne peut donc pas les relever ; cette capture ne montre pas qu'ASB a causé ces retards.",
+  "lr_dx_smooth_wake_sysui": "Les saccades se concentrent au déverrouillage et à l'ouverture des applications : {pct}% d'images en retard contre {ord}% sur la journée. {share}% de ces retards viennent de l'interface système (écran de verrouillage, affichage permanent, barre d'état) ; les applications en ont {rest}%, cela ne met donc pas en cause le boost au toucher d'ASB.",
   "lr_dx_src_clocksec": "l'horloge affiche les secondes - elle se redessine chaque seconde",
   "lr_dx_src_hooks": "d'autres applications chargent leur code dans SystemUI ({hooks})",
   "lr_dx_src_livewp": "un fond d'écran animé est défini - il se redessine dès qu'il est visible",

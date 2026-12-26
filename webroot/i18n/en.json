@@ -2535,6 +2535,7 @@
   "lr_dx_smooth_unknown": "{pct}% of frames were late, and neither the status bar, one app nor the frequency ceilings explain it.",
   "lr_dx_smooth_wake": "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day - the touch boost does not lift the clocks enough on this device.",
   "lr_dx_smooth_wake_external": "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day. The firmware held the prime cores below ASB's ceiling in {n} of {of} checks, so ASB's touch boost cannot lift them; this recording does not show that ASB caused these late frames.",
+  "lr_dx_smooth_wake_sysui": "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day. {share}% of those late frames are drawn by the system interface (lock screen, always-on display, status bar), while apps are late in {rest}% of theirs, so this does not point to ASB's touch boost.",
   "lr_dx_src_clocksec": "the clock shows seconds - it redraws every second",
   "lr_dx_src_hooks": "other apps load their code into SystemUI ({hooks})",
   "lr_dx_src_livewp": "a live wallpaper is set - it redraws whenever it is visible",

@@ -28028,6 +28028,14 @@ function logReportJwhyTop(d) {
 function logReportWakeBad(jw) {
   return !!(jw && (+jw.wakes || 0) >= 5 && (+jw.pct || 0) >= 6 && (+jw.pct || 0) >= (+jw.ord || 0) + 0.8);
 }
+/* Wake stutter that is SystemUI's own drawing: the lock animation, the always-on display and the
+ * shade make over half of the late frames there, while the apps opened after it are as smooth as
+ * during the day. Clocks that came up too late would show in both. A digest without the split
+ * (an older recording) keeps the plain rule. */
+function logReportWakeSysui(jw) {
+  if (!logReportWakeBad(jw) || jw.rest_pct === undefined || jw.rest_pct === '') return false;
+  return (+jw.sysui_share || 0) >= 50 && !((+jw.rest_pct || 0) >= 6 && (+jw.rest_pct || 0) >= (+jw.ord || 0) + 0.8);
+}
 /* V66: a prime-core cap the vendor power HAL holds in most checks is not ASB's ceiling, and ASB's
  * touch boost cannot lift it. Two release captures (OnePlus 15, ColorOS 16) flagged wake stutter
  * as ASB's problem while the firmware held the prime cores in 92 of 140 and 143 of 146 checks. */
@@ -28181,7 +28189,7 @@ function logReportAnalyze(d) {
 
   if (jank && (+jank.frames || 0) >= 20000) {
     const jp = +jank.pct || 0;
-    const wakeBad = logReportWakeBad(jwake), wakeOwn = wakeBad && !logReportVendorHeld(s.vcap || null);
+    const wakeBad = logReportWakeBad(jwake), wakeOwn = wakeBad && !logReportVendorHeld(s.vcap || null) && !logReportWakeSysui(jwake);
     /* test38: SystemUI missing frames in nearly every screen-on interval, or restarting with
        injected code, is the smoothness card's own action - the tile no longer reads "good" next
        to it (the report watchdog flagged good_vs_action smoothness:lr_tip_sysui_hooks). */
@@ -28190,7 +28198,7 @@ function logReportAnalyze(d) {
       !!(_sinj && _sinj.pkg && (+_sinj.n || 0) > 0 && _sysT && (+_sysT.count || 0) > 0);
     verdict('smoothness', wakeOwn || jp >= 6 ? 'problem' : jp <= 2 && !wakeBad && !sysuiBad ? 'good' : 'normal', jp.toFixed(1) + '%',
       'lr_sum_smooth_detail', { frames: String(jank.frames), wake: jwake ? String(jwake.pct) + '%' : '—' },
-      wakeOwn ? 'wake_jank_concentration' : wakeBad ? 'wake_jank_vendor_cap' : 'frame_deadlines');
+      wakeOwn ? 'wake_jank_concentration' : logReportWakeSysui(jwake) ? 'wake_jank_sysui' : wakeBad ? 'wake_jank_vendor_cap' : 'frame_deadlines');
   } else verdict('smoothness', 'unknown', '—', 'lr_sum_need_frames', {}, 'under_20000_frames');
 
   if (night && (+night.dur_min || 0) >= 120) {
@@ -33515,6 +33523,7 @@ function logReportDxT(key, vars) {
     lr_dx_smooth_wake: "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day - the touch boost does not lift the clocks enough on this device.",
     lr_dx_also_cap_ok: "In this capture, at-cap jank is not higher: {yes}% at the ceiling versus {no}% below it. This is correlation, not controlled proof that ceilings never affect smoothness.",
     lr_dx_smooth_wake_external: "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day. The firmware held the prime cores below ASB's ceiling in {n} of {of} checks, so ASB's touch boost cannot lift them; this capture does not show that ASB caused these late frames.",
+    lr_dx_smooth_wake_sysui: "Stutter concentrates at unlocks and app opens: {pct}% of frames late there against {ord}% over the day. {share}% of those late frames are drawn by the system interface (lock screen, always-on display, status bar), while apps are late in {rest}% of theirs, so this does not point to ASB's touch boost.",
     lr_dx_smooth_cap_external: "At the {cl} ceiling jank was {yes}% versus {no}% below it, but the ROM held that cluster in most checks. This correlation does not establish that an ASB ceiling caused the jank; do not raise it from this capture alone.",
     lr_dx_frames_thin: "Only {frames} HWUI frames were usable, so no stable smoothness verdict is made. A thin sample is unknown evidence, not proof of smoothness; GL/Vulkan game surfaces can be outside this metric.",
     lr_dx_frames_absent: "No usable HWUI frame sample was collected during substantial screen-on time. Smoothness remains unknown, not zero-jank; missing counters can reflect unsupported collection or non-HWUI surfaces.",
@@ -33778,7 +33787,11 @@ function logReportDiagnose(d) {
     if (wakeBad && vendorHeld)
       item('smooth', 'normal', 'lr_dx_smooth_wake_external', { pct: String(jwake.pct), ord: String(jwake.ord),
         n: String(vcap.prime_vendor), of: String(vcap.n) }, 'rom');
-    else if (wakeBad)
+    else if (logReportWakeSysui(jwake)) {
+      const wh = String((sinj && sinj.hooks) || (sdraw && sdraw.hooks) || '');
+      item('smooth', 'normal', 'lr_dx_smooth_wake_sysui', { pct: String(jwake.pct), ord: String(jwake.ord),
+        share: String(jwake.sysui_share), rest: String(jwake.rest_pct) }, wh ? 'app' : 'unknown', wh ? 'lr_dx_fix_hooks' : 'lr_dx_fix_sysui');
+    } else if (wakeBad)
       item('smooth', 'problem', 'lr_dx_smooth_wake', { pct: String(jwake.pct), ord: String(jwake.ord) }, 'asb', 'lr_dx_fix_send', {}, true);
     const bh = s.bhold || null;
     const bhIt = it || out.filter(function (x) { return x.area === 'smooth'; }).pop();

@@ -24,6 +24,7 @@
 #   jank     pct=<x.x>  jps=<x.x>  frames=<n>
 #   japp     pkg=<package>  frames=<n>  pct=<x.x>      (up to 4 rows, most frames first)
 #   jwake    wakes=<n>  pct=<x.x>  ord=<x.x>  frames=<n>  top=<pkg>  top_pct=<x.x>   (fix220)
+#            [sysui_pct=<x.x> sysui_share=<n> rest_pct=<x.x> rest_frames=<n>]   SystemUI and everything else
 #   jphase   phase=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
 #   jstate   state=<name>  intv=<n>  frames=<n>  pct=<x.x>  jps=<x.xx>               (fix220)
 #   jactive  intv=<n> frames=<n> pct=<x.x> jps=<x.xx>  (ordinary >=20 FPS intervals only)
@@ -164,7 +165,7 @@ _digest_post() {
   $1 == "sleepb" { hsb = 1; sbo = g("off_s"); sbk = g("ok"); sbs = g("sleep_s"); sba = g("awake_s") }
   $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); kook = g("ss_ok_off"); kofl = g("ss_fail_off"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
   $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv"); jout = g("out"); if (jout != "") { jap = g("rest_pct"); jaf = g("rest_frames") } }
-  $1 == "jwake" { jwp = g("pct"); jwn = g("wakes") }
+  $1 == "jwake" { jwp = g("pct"); jwn = g("wakes"); jwr = g("rest_pct"); jwrf = g("rest_frames") }
   $1 == "thermal" { tcpu = g("cpu") }
   $1 == "heat" { hwarm = g("warm_min"); hpk = g("peak_c") }
   # L12: the KPI is heat throttling. The ASB caps (screen-off ceilings, Battery) are policy,
@@ -244,6 +245,9 @@ _digest_post() {
     else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? (jout == "" ? "" : "one_app_left_out") : "few_frames"), "", "gfxinfo", jaf)
     if (jwp == "") kpi("smooth_wake", "", "late_pct", "", "none", "no_wakes")
     else kpi("smooth_wake", jwp, "late_pct", "", (jwn + 0 >= 5 ? "ok" : "short"), (jwn + 0 >= 5 ? "" : "few_wakes"), "", "gfxinfo", jwn)
+    # Without SystemUI: its lock and always-on frames differ from model to model whatever ASB
+    # does, so only this part compares across phones. Printed only when the split is known.
+    if (jwr != "") kpi("smooth_wake_apps", jwr, "late_pct", "", (jwn + 0 >= 5 && jwrf + 0 >= 5000 ? "ok" : "short"), (jwn + 0 >= 5 ? (jwrf + 0 >= 5000 ? "" : "few_frames") : "few_wakes"), "", "gfxinfo", jwn)
     if (st["cpu_temp"] == "missing" || tcpu == "" || tcpu + 0 <= 0) kpi("heat", "", "c", "", "nosignal", (st["cpu_temp"] == "missing" ? "no_zone" : "no_temp_data"))
     else kpi("heat", tcpu, "c", el, "ok", "", "", "zones", hwarm)
     hon = (son != "" ? son : con) + 0
@@ -1945,8 +1949,15 @@ if [ -f "$_RPT" ]; then
     _wo="$(printf '%s\n' "$_wk" | sed -n 's/.*ordinary screen-on intervals: \([0-9.][0-9.]*\)%.*/\1/p')"
     _wt="$(sed -n 's/^  at the wakes, by app: \([a-z0-9._]*\) [0-9][0-9]* of [0-9][0-9]* janky (\([0-9.][0-9.]*\)%.*/\1 \2/p' "$_RPT" 2>/dev/null | head -n 1)"
     if [ -n "$_wn" ] && [ -n "$_wp" ]; then
-      printf 'jwake\twakes=%s\tpct=%s\tord=%s\tframes=%s\ttop=%s\ttop_pct=%s\n' \
-        "$_wn" "$_wp" "${_wo:-0}" "${_wf:-0}" "${_wt%% *}" "${_wt##* }"
+      # SystemUI apart from everything else, from the trace itself so a recording of an earlier
+      # build gets it too: how late SystemUI was, its share of the late frames, and the rest.
+      _ws=""
+      [ -s "$_DIR/jank_trace.tsv" ] && _ws="$(awk -F'|' '
+        !/^#/ && NF >= 18 && $18 == "wake" { F += $9; J += $10; m = split($17, kk, ",")
+          for (x = 1; x <= m; x++) if (split(kk[x], z, ":") == 3 && z[1] == "com.android.systemui") { sj += z[2]; sf += z[3] } }
+        END { if (sf > 0 && F > sf && J >= sj && J > 0) printf "\tsysui_pct=%.1f\tsysui_share=%d\trest_pct=%.1f\trest_frames=%d", 100 * sj / sf, 100 * sj / J + 0.5, 100 * (J - sj) / (F - sf), F - sf }' "$_DIR/jank_trace.tsv" 2>/dev/null)"
+      printf 'jwake\twakes=%s\tpct=%s\tord=%s\tframes=%s\ttop=%s\ttop_pct=%s%s\n' \
+        "$_wn" "$_wp" "${_wo:-0}" "${_wf:-0}" "${_wt%% *}" "${_wt##* }" "$_ws"
     fi
   fi
   # Smoothness by phase and by ASB state (fix220): the two small tables under the

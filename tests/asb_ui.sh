@@ -7042,6 +7042,18 @@ printf '%s\n' "$out" | grep '^radio	mib=17.5	on=16.4$'  >/dev/null || fail "radi
 printf '%s\n' "$out" | grep '^jank	pct=5.1	jps=2.50	frames=366481$'  >/dev/null || fail "jank headline"
 # fix220: wake smoothness, the per-phase and per-state jank tables and the gauge check.
 printf '%s\n' "$out" | grep '^jwake	wakes=23	pct=7.3	ord=5.1	frames=61234	top=com.android.systemui	top_pct=14.5$'  >/dev/null || fail "wake jank line: $(printf '%s\n' "$out" | grep '^jwake')"
+# The same wakes with their trace: SystemUI told apart from everything else (the ordinary row
+# between them is not a wake), and the figure without it as a key figure of its own.
+cp -r "$CAP" "$T/capw"
+{ echo '# epoch'
+  echo '1000|x|post_wake|MODERATE|60|-|-|1|30000|1500|0|0|0|-|-|com.example.app|com.android.systemui:900:6000,com.example.app:300:20000|wake'
+  echo '2000|x|active|MODERATE|60|0|0|1|9000|900|0|0|0|5|5|com.example.app|com.android.systemui:800:4000'
+  echo '3000|x|post_wake|MODERATE|60|-|-|1|30000|1500|0|0|0|-|-|com.example.app|com.example.app:400:20000,com.android.systemui:900:6000|wake'
+} > "$T/capw/jank_trace.tsv"
+outk="$(ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state0" ASB_CFG_FILE="$T/no-config" sh "$D" "$T/capw" 2>/dev/null)"
+printf '%s\n' "$outk" | grep '^jwake	wakes=23	.*	top_pct=14.5	sysui_pct=15.0	sysui_share=60	rest_pct=2.5	rest_frames=48000$' >/dev/null || fail "wake split: $(printf '%s\n' "$outk" | grep '^jwake')"
+printf '%s\n' "$outk" | grep '^kpi	id=smooth_wake_apps	v=2.5	unit=late_pct	.*	q=ok	' >/dev/null || fail "wake figure without SystemUI: $(printf '%s\n' "$outk" | grep 'smooth_wake')"
+printf '%s\n' "$out" | grep 'smooth_wake_apps' >/dev/null && fail "a wake figure without SystemUI from a capture that cannot tell it apart"
 printf '%s\n' "$out" | grep '^jphase	phase=post_wake	intv=23	frames=61234	pct=7.3	jps=4.11$'  >/dev/null || fail "phase jank row: $(printf '%s\n' "$out" | grep '^jphase' | head -1)"
 printf '%s\n' "$out" | grep '^jphase	phase=active	intv=144	frames=305247	pct=4.6	jps=2.01$'  >/dev/null || fail "phase jank row 2"
 printf '%s\n' "$out" | grep '^jstate	state=LIGHT_IDLE	intv=100	frames=200000	pct=5.6	jps=2.60$'  >/dev/null || fail "state jank row: $(printf '%s\n' "$out" | grep '^jstate' | head -2 | tail -1)"
@@ -7440,7 +7452,7 @@ EOF
   sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
   for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
-    logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
+    logReportSysuiSteady logReportWakeBad logReportWakeSysui logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
@@ -8478,6 +8490,20 @@ chk(woDx && woDx.owner === 'asb' && woDx.send && woDx.state === 'problem' && !lo
 chk(logReportAnalyze(wakeOwn).verdicts.find(v => v.domain === 'smoothness').state === 'problem', 'V66: wake stutter under ASB\'s caps no longer marks the tile');
 const wakeFew = parseLogReport(wakeRows.concat(['vcap\tn=6\tprime_vendor=6']).join('\n'));
 chk(logReportDiagnose(wakeFew).some(x => x.cause === 'lr_dx_smooth_wake'), 'V66: six cap checks are not enough to hand the wake stutter to the ROM');
+/* Wake stutter that is SystemUI's own drawing, with the apps as smooth as during the day, is not
+   put on ASB; apps late there too, or a digest that cannot tell them apart, keep the old card. */
+const wakeSplit = function (share, rest, more) { return parseLogReport(['meta\telapsed_min=600\ttarget_h=0\trunning=1\tprofile=smart', 'jank\tpct=2.4\tjps=1.10\tframes=405195',
+  'jwake\twakes=15\tpct=6.5\tord=3.1\tframes=90000\ttop=com.android.systemui\ttop_pct=15.0' + (share === null ? '' : '\tsysui_pct=15.0\tsysui_share=' + share + '\trest_pct=' + rest + '\trest_frames=60000')].concat(more || []).join('\n')); };
+const wsD = wakeSplit('54', '3.0'), wsI = logReportDiagnose(wsD).filter(x => x.area === 'smooth'), wsC = wsI.find(x => x.cause === 'lr_dx_smooth_wake_sysui');
+chk(wsC && wsC.owner === 'unknown' && wsC.state === 'normal' && !wsC.send && !wsI.some(x => x.owner === 'asb'), 'SystemUI wake stutter is put on ASB: ' + JSON.stringify(wsI));
+chk(logReportDxT('lr_dx_smooth_wake_sysui', wsC.cv).indexOf('{') < 0, 'the SystemUI wake card does not fill its placeholders');
+chk(logReportAnalyze(wsD).verdicts.find(v => v.domain === 'smoothness').state === 'normal', 'the smoothness tile turned red on SystemUI wake stutter');
+const wsH = logReportDiagnose(wakeSplit('54', '3.0', ['sysuidraw\tintv=2\tof=20\tpct=4.0\tnetspeed=0\tclocksec=0\tlivewp=0\thooks=com.example.hook'])).find(x => x.cause === 'lr_dx_smooth_wake_sysui');
+chk(wsH && wsH.owner === 'app', 'hook modules in SystemUI are not named as the side to look at: ' + JSON.stringify(wsH));
+[['54', '7.2'], ['30', '3.0'], [null, null]].forEach(function (c) {
+  const g = logReportDiagnose(wakeSplit(c[0], c[1])).find(x => x.cause === 'lr_dx_smooth_wake');
+  chk(g && g.owner === 'asb' && g.send, 'wake stutter beyond SystemUI lost its card: ' + c.join());
+});
 const capFairDay = parseLogReport('meta\telapsed_min=390\tprofile=battery\njank\tpct=6.6\tjps=3.35\tframes=1009444\njcap_main\tyes=5.6\tyes_f=188151\tyes_jps=2.90\tno=6.8\tno_f=821293\tno_jps=3.45\nvcap\tn=10\tprime_vendor=10\n');
 chk(logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_evidence') && !logReportTips(capFairDay, true).some(t => t.key === 'lr_tip_jank_bad_bat'), 'measured at-cap evidence suppresses unsupported higher-ceiling advice');
 const thinDay = parseLogReport('meta\telapsed_min=180\tprofile=battery\nscr\ton_min=120\toff_min=60\ton_pctph=5\njank\tpct=6.0\tframes=1200\n');
@@ -8950,7 +8976,7 @@ KEYS += ['lr_sec_dx','lr_dx_fix_label','lr_dx_send','lr_dx_send_btn','lr_dx_area
          'lr_dx_screen_hz','lr_dx_fix_screen_hz','lr_dx_also_hz','lr_dx_sysui_set','lr_dx_screen_unknown','lr_dx_smooth_sysui','lr_dx_src_netspeed','lr_dx_src_clocksec',
          'lr_dx_src_livewp','lr_dx_src_hooks','lr_dx_src_other','lr_dx_fix_netspeed','lr_dx_fix_clocksec','lr_dx_fix_livewp',
          'lr_dx_fix_hooks','lr_dx_fix_sysui','lr_dx_smooth_app','lr_dx_fix_smooth_app','lr_dx_smooth_ok','lr_dx_smooth_unknown',
-         'lr_dx_smooth_cap','lr_dx_smooth_cap_bat','lr_dx_fix_cap_bat','lr_dx_smooth_wake','lr_dx_smooth_wake_external','lr_dx_also_cap_ok','lr_dx_also_bhold','lr_dx_also_vendor',
+         'lr_dx_smooth_cap','lr_dx_smooth_cap_bat','lr_dx_fix_cap_bat','lr_dx_smooth_wake','lr_dx_smooth_wake_external','lr_dx_smooth_wake_sysui','lr_dx_also_cap_ok','lr_dx_also_bhold','lr_dx_also_vendor',
          'lr_dx_heat_long','lr_dx_fix_heat','lr_dx_fix_heat_set','lr_dx_heat_some','lr_dx_heat_ok','lr_dx_also_clamps','lr_dx_asb_crash',
          'lr_dx_fix_asbdiag','lr_dx_asb_cost','lr_dx_asb_ok','lr_dx_asb_norm','lr_dx_sysui_inj','lr_dx_fix_inj','lr_dx_crashes','lr_dx_fix_crashes',
          'lr_dx_gauge','lr_dx_short']
@@ -8963,7 +8989,7 @@ PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], '
       'lr_dx_screen_hz':['{pct}','{share}'], 'lr_dx_also_hz':['{share}','{hz}','{ms}'], 'lr_dx_sysui_set':['{n}','{m}'], 'lr_dx_screen_unknown':['{pct}'], 'lr_dx_smooth_sysui':['{pct}','{n}','{of}','{spct}','{src}'],
       'lr_dx_src_hooks':['{hooks}'], 'lr_dx_smooth_app':['{pct}','{app}','{apct}'], 'lr_dx_smooth_ok':['{pct}'], 'lr_dx_smooth_unknown':['{pct}'],
       'lr_dx_smooth_cap':['{cl}','{yes}','{no}'], 'lr_dx_smooth_cap_bat':['{cl}','{yes}','{no}','{prof}'], 'lr_dx_smooth_wake':['{pct}','{ord}'],
-      'lr_dx_smooth_wake_external':['{pct}','{ord}','{n}','{of}'], 'lr_dx_also_cap_ok':['{yes}','{no}'], 'lr_dx_also_bhold':['{k}','{r}','{t}'], 'lr_dx_also_vendor':['{n}','{of}'], 'lr_dx_heat_long':['{min}','{phase}','{cpu}'],
+      'lr_dx_smooth_wake_external':['{pct}','{ord}','{n}','{of}'], 'lr_dx_smooth_wake_sysui':['{pct}','{ord}','{share}','{rest}'], 'lr_dx_also_cap_ok':['{yes}','{no}'], 'lr_dx_also_bhold':['{k}','{r}','{t}'], 'lr_dx_also_vendor':['{n}','{of}'], 'lr_dx_heat_long':['{min}','{phase}','{cpu}'],
       'lr_dx_fix_heat_set':['{set}'], 'lr_dx_heat_some':['{min}','{cpu}'], 'lr_dx_heat_ok':['{cpu}'], 'lr_dx_also_clamps':['{n}'],
       'lr_dx_asb_crash':['{n}'], 'lr_dx_asb_cost':['{ms}','{per}'], 'lr_dx_asb_ok':['{ms}','{per}'], 'lr_dx_asb_norm':['{ms}','{lo}','{hi}','{per}','{wakes}'], 'lr_dx_sysui_inj':['{n}','{m}','{pkg}'],
       'lr_dx_fix_inj':['{pkg}'], 'lr_dx_crashes':['{n}'], 'lr_dx_gauge':['{x}'], 'lr_dx_short':['{min}']})
@@ -18512,6 +18538,7 @@ printf '%s\n' "$outw" | grep 'the wake itself: 1 wake(s), last screen-on poll be
 printf '%s\n' "$outw" | grep '  at the wakes, by app: com.android.systemui 1 of 100 janky (1.0%), com.google.android.youtube 1 of 100 janky (1.0%)' >/dev/null \
   || printf '%s\n' "$outw" | grep '  at the wakes, by app: com.google.android.youtube 1 of 100 janky (1.0%), com.android.systemui 1 of 100 janky (1.0%)' >/dev/null \
   || f "wake apps missing: $outw"
+printf '%s\n' "$outw" | grep '^  SystemUI 1 of 100 late (1.0%), everything else 1 of 100 late (1.0%)$' >/dev/null || f "SystemUI is not told apart at the wakes: $outw"
 
 # fix125: time at the ceiling from time_in_state, and the app in front from the top-app cgroup.
 mkdir -p "$T/cpufreq/policy0/stats" "$T/cpufreq/policy6/stats" "$T/proc/2001" "$T/proc/1000" "$T/out2"

@@ -2723,6 +2723,7 @@
   "lr_dx_smooth_unknown": "Karelerin %{pct} kadarı gecikti ve bunu ne durum çubuğu, ne tek bir uygulama ne de frekans tavanları açıklıyor.",
   "lr_dx_smooth_wake": "Takılmalar kilit açma ve uygulama açılışlarında yoğunlaşıyor: orada karelerin %{pct} kadarı gecikiyor, gün geneli ise %{ord} - dokunma desteği bu cihazda frekansları yeterince yükseltmiyor.",
   "lr_dx_smooth_wake_external": "Takılmalar kilit açma ve uygulama açılışlarında yoğunlaşıyor: orada karelerin %{pct} kadarı gecikiyor, gün geneli ise %{ord}. Yazılım, güçlü çekirdekleri {of} kontrolün {n} tanesinde ASB tavanının altında tuttu, bu yüzden ASB'nin dokunma desteği onları yükseltemez; bu kayıt gecikmelere ASB'nin neden olduğunu göstermiyor.",
+  "lr_dx_smooth_wake_sysui": "Takılmalar kilit açma ve uygulama açılışlarında yoğunlaşıyor: orada karelerin %{pct} kadarı gecikiyor, gün geneli ise %{ord}. Bu gecikmelerin %{share} kadarını sistem arayüzü (kilit ekranı, sürekli açık ekran, durum çubuğu) çiziyor; uygulamalarda karelerin %{rest} kadarı gecikiyor, yani sorun ASB'nin dokunma desteği değil.",
   "lr_dx_src_clocksec": "saat saniyeleri gösteriyor - her saniye yeniden çiziliyor",
   "lr_dx_src_hooks": "başka uygulamalar kodlarını SystemUI'ye yüklüyor ({hooks})",
   "lr_dx_src_livewp": "canlı duvar kağıdı ayarlı - göründüğü sürece yeniden çiziliyor",
