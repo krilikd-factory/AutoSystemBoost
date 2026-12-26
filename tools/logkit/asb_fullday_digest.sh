@@ -61,6 +61,7 @@
 #   scr      on_pctph=<x.x>  off_pctph=<x.x>  on_min=<n>  off_min=<n>
 #   phase    name=<p>  min=<n>  drop=<signed n>  pctph=<x.x>  [ma=<n>]   (up to 10 rows, longest first; ma by the charge counter)
 #   chg      min=<n>  gain=<n>  sess=<n>
+#   chgh     min=<n> full_min=<n> run_min=<n> peak_c=<x.x|-> hot_min=<n|-> cycles=<n|-> limit=<0|1|->   (charge_trace)
 #   ltpo     n=<n>  min=<n>  basis=<capture|lifetime>  [state=covered]   (touch idle covers it)
 #   aod      lit=<n>  of=<n>
 #   crash    count=<n>  asb=<n>  latest=<cmdline|none>  ltime=<HH:MM>
@@ -1651,6 +1652,9 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
        }' "$_DIR/_full_day_report.txt" 2>/dev/null
 fi
 
+# The module this digest belongs to: its shipped defaults fill a key the snapshot leaves out.
+_MD="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
+
 # ----- charging sessions (fix206) -------------------------------------------------
 # The user on 5W wireless all day gained 62% across nearly 400 minutes of charging and
 # the old sheet said nothing about it. Ledger rows are charging_idle/charging_active;
@@ -1667,6 +1671,31 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     END {
       if (tot >= 300) printf "chg\tmin=%d\tgain=%d\tsess=%d\n", tot / 60, gain, sess
     }' 2>/dev/null
+fi
+# What the time on the charger did to the battery: minutes held at 100 % and the longest of them
+# in one go, the peak temperature, minutes at 40 C or more, the cycle count. An interval counts
+# by the row that opens it; a hole over ten minutes is unplugged time or a stopped recorder. A
+# reading the phone does not give is left out. limit is the night ceiling during the capture.
+if [ -s "$_DIR/charge_trace.txt" ]; then
+  _ncl=""
+  if [ -s "$_DIR/settings_snapshot.tsv" ]; then
+    _ncl="$(awk -F'\t' '$1 == "governor" && $2 == "night_charge_enable" { v = $3 } END { print v }' "$_DIR/settings_snapshot.tsv" 2>/dev/null)"
+    [ -n "$_ncl" ] || _ncl="$(grep -E '^[[:space:]]*night_charge_enable=' "${ASB_CFG_SHIPPED:-$_MD/config/governor.conf.shipped}" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
+  fi
+  awk -F'|' -v lim="${_ncl:--}" '
+    $1 !~ /^[0-9]+$/ || NF < 18 { next }
+    { e = $1 + 0; g = (pe != "" && e > pe && e - pe <= 600) ? e - pe : 0
+      tot += g
+      if (g && pf) { full += g; run += g; if (run > best) best = run } else run = 0
+      if (g && ph) hot += g
+      t = ($11 ~ /^[0-9]+$/ && $11 + 0 > 0) ? $11 + 0 : 0
+      if (t > pk) pk = t
+      if ($18 ~ /^[0-9]+$/ && $18 + 0 > 0) cyc = $18
+      pe = e; pf = ($3 == "Full" || $8 == "100"); ph = (t >= 400) }
+    END {
+      if (tot >= 300) printf "chgh\tmin=%d\tfull_min=%d\trun_min=%d\tpeak_c=%s\thot_min=%s\tcycles=%s\tlimit=%s\n", tot / 60, full / 60, best / 60, \
+        (pk ? sprintf("%.1f", pk / 10) : "-"), (pk ? int(hot / 60) : "-"), (cyc != "" ? cyc : "-"), lim
+    }' "$_DIR/charge_trace.txt" 2>/dev/null
 fi
 
 # ----- native crashes inside the capture window ------------------------------
@@ -2299,7 +2328,6 @@ fi
 # Read from the CURRENT config, not the capture: a saved week's-old log should still give
 # advice that matches the settings as they are now. The list is fixed; values are
 # sanitized to one word.
-_MD="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
 _CFG="${ASB_CFG_FILE:-$_MD/config/governor.conf}"
 _h_cfg=""
 # Wi-Fi power saving acts only while Wi-Fi is on. A capture whose every network snapshot says

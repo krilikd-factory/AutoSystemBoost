@@ -7441,7 +7441,7 @@ EOF
   sed -n '/^const INF_MSG_RE = /p' "$H"
   for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportMixedBudget logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportScreenOffSleep logReportIdleFigure logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportAudioBase logReportAsbCostState logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
-    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportPhaseCoarse logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
+    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportPhaseCoarse logReportChargeHealth logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
@@ -8840,6 +8840,20 @@ chk(costTile(dcostN(busyCost, null)) === 'good', 'without a model norm the same 
   chk(tb.indexOf('−1% · 260 ' + mA) >= 0 && tb.indexOf('0% · 400 ' + mA) >= 0 && tb.indexOf('10.0%/') < 0, 'the phase table names the currents: ' + tb);
   chk(cellOf(phDay(false)).indexOf(mA) < 0, 'a digest without currents keeps the percent cells');
 }
+/* Time on the charger: minutes at 100 %, temperature and cycles replace the recorder's raw types;
+   the night limit is named only for a long stretch at full in a capture that ran without it. */
+{
+  const chg = function (run, limit, extra) { return logReportChargeHealth(parseLogReport('meta\telapsed_min=600\nchgh\tmin=570\tfull_min=' + run + '\trun_min=' + run +
+    (extra || '\tpeak_c=42.0\thot_min=12\tcycles=300') + '\tlimit=' + limit + '\n').sections.chgh); };
+  const set = Tcfg('night_charge_enable', 'name', 'Night Charge Limit'), long = chg(300, '0');
+  chk(long.length === 2 && allText(long[1]).indexOf(set) >= 0 && allText(long[1]).indexOf(logReportDur(300)) >= 0, 'hours at 100 % without the limit name the switch: ' + long.map(allText).join(' | '));
+  chk(allText(long[0]).indexOf('42.0 °C') > 0 && allText(long[0]).indexOf('300') > 0 && allText(long[0]).indexOf(logReportDur(12)) > 0 && !/\{[a-z]+\}/.test(long.map(allText).join('')), 'temperature, hot minutes and cycles are one row: ' + allText(long[0]));
+  chk(allText(chg(300, '1')[0]).split(logReportDur(300)).length === 2 && allText(logReportChargeHealth({ full_min: '90', run_min: '50' })[0]).indexOf(logReportDur(50)) > 0, 'the longest stretch is named only when it is not all of it');
+  chk(chg(300, '1').length === 1 && chg(300, '-').length === 1 && chg(40, '0').length === 1, 'the limit on, not recorded or a short stretch gives no note');
+  chk(!/°C|\d+ *\/|lr_/.test(allText(chg(300, '1', '\tpeak_c=-\thot_min=-\tcycles=-')[0])), 'readings the phone does not give are left out');
+  const page = function (rows) { logReportRender(parseLogReport(['meta\telapsed_min=600', 'drain\tpctph=5.0\ttotal_drop=20\thours=4', 'charge\ttypes=Fast(17) N/A(197)', 'chg\tmin=570\tgain=60\tsess=2'].concat(rows, '').join('\n'))); return allText(reportBody); };
+  chk(page(['chgh\tmin=570\tfull_min=90\trun_min=90\tpeak_c=36.0\thot_min=0\tcycles=100\tlimit=0']).indexOf('N/A(197)') < 0 && page([]).indexOf('N/A(197)') >= 0, 'the raw charge types stay only in a digest without the health row');
+}
 /* A charge counter that disagrees with the capacity is said under the key figures, with the
    size and the direction of the gap; a counter that agrees, or too few points, says nothing. */
 const ccNotes = function (cc) {
@@ -9588,6 +9602,24 @@ CAP2="$T/asb_log_full_day_2"; mkdir -p "$CAP2"
   row post_wake $((S0 + 4560)) $((S0 + 5160)) 83 82 100 400 soc; } > "$CAP2/phase_ledger.tsv"
 out="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP2" 2>&1 | grep '^phase	')"
 [ "$out" = "$(printf 'phase\tname=active\tmin=60\tdrop=6\tpctph=6.0\nphase\tname=post_wake\tmin=20\tdrop=1\tpctph=3.0\nphase\tname=idle\tmin=6\tdrop=1\tpctph=10.0\tma=260')" ] || fail "phase currents of a short capture: $out"
+# Charge health: 10 minutes to 100 %, half an hour full at 42.0 C at the peak, and after a hole of
+# two hours another 5 minutes. The last row before the hole opens no interval.
+ct() { printf '%s|d|%s|%s|x|1|?|%s|0|4000000|%s|1|5000000|?|?|?|Good|%s|?|S|smart\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+mkct() { # $1 = temperature column of every full row, $2 = cycle column
+  echo 'epoch|datetime|status|charge_type|usb_type|online_usb|online_wl|bat_pct|bat_mA|bat_uV|bat_dC|chg_counter_uAh|chg_full_uAh|icl_uA|ccc_max_uA|vbus_uV|health|cycles|skin_c|fsm_state|profile'
+  i=0; while [ $i -lt 10 ]; do ct $((S0 + i * 60)) Charging Fast $((80 + i)) "$1" "$2"; i=$((i + 1)); done
+  while [ $i -le 40 ]; do ct $((S0 + i * 60)) Full N/A 100 "$1" "$2"; i=$((i + 1)); done
+  ct $((S0 + 9600)) Charging Fast 60 "$1" "$2"; ct $((S0 + 9900)) Charging Fast 70 "$1" "$2"; }
+dgh() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP2" 2>&1 | grep '^chgh	' || true; }
+mkct 420 300 > "$CAP2/charge_trace.txt"
+[ "$(dgh)" = "$(printf 'chgh\tmin=45\tfull_min=30\trun_min=30\tpeak_c=42.0\thot_min=45\tcycles=300\tlimit=-')" ] || fail "charge health: $(dgh)"
+printf 'governor\tdoze_level\tnight\n' > "$CAP2/settings_snapshot.tsv"
+mkct '?' '?' > "$CAP2/charge_trace.txt"
+[ "$(dgh)" = "$(printf 'chgh\tmin=45\tfull_min=30\trun_min=30\tpeak_c=-\thot_min=-\tcycles=-\tlimit=0')" ] || fail "charge health without a temperature: $(dgh)"
+printf 'governor\tnight_charge_enable\t1\n' >> "$CAP2/settings_snapshot.tsv"
+case "$(dgh)" in *"$(printf '\tlimit=1')") ;; *) fail "the night limit of the capture: $(dgh)" ;; esac
+head -n 1 "$CAP2/charge_trace.txt" > "$CAP2/ct"; mv "$CAP2/ct" "$CAP2/charge_trace.txt"
+[ -z "$(dgh)" ] || fail "a charge row without a charger: $(dgh)"
 # No snapshot pair reproduces the report's rate: no window, and no per-screen-on-hour figure
 # made of the whole capture's ratio. A report without "this capture" keeps the old figure.
 sed -i 's/^governor_cpu_ms=2050$/governor_cpu_ms=3050/' "$CAP/snapshot_$((S0 + 3600)).txt"

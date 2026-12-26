@@ -34504,6 +34504,24 @@ function logReportKpiToggle(grid, el, d) {
   grid._kpiPanel = panel; grid._kpiOpen = el;
   return panel;
 }
+/* What the time on the charger did to the battery (digest chgh). A battery held at 100 % for two
+   hours or longer in one go names the switch that holds it lower - as a note, never a change, and
+   only when the capture ran with it off and this phone is not known to lack the control. */
+function logReportChargeHealth(c) {
+  const full = +c.full_min || 0, run = +c.run_min || 0, hot = +c.hot_min || 0, parts = [];
+  if (full >= 1) parts.push(full > run ? logReportT('lr_chgh_full', 'at 100% for {min} (longest stretch {run})', { min: logReportDur(full), run: logReportDur(run) }) :
+    logReportT('lr_chgh_full_one', 'at 100% for {min}', { min: logReportDur(full) }));
+  if (+c.peak_c > 0) parts.push(logReportT('lr_chgh_peak', 'up to {c} °C', { c: String(c.peak_c) }));
+  if (hot >= 1) parts.push(logReportT('lr_chgh_hot', '40 °C or more for {min}', { min: logReportDur(hot) }));
+  if (+c.cycles > 0) parts.push(logReportT('lr_chgh_cycles', 'charge cycles: {n}', { n: String(+c.cycles) }));
+  if (!parts.length) return [];
+  const out = [logReportRow(T('lr_chgh', 'Battery on the charger'), parts.join(' · '), hot >= 30)];
+  const probe = typeof _tweakProbe === 'object' && _tweakProbe && _tweakProbe.rows ? _tweakProbe.rows.charge_limit : null;
+  if (run >= 120 && c.limit === '0' && !(probe && probe.state !== 'ok'))
+    out.push(logReportNote(logReportT('lr_chgh_note', 'The battery stood at 100% on the charger for {run} in one go; long hours at full charge age it. If the phone charges overnight, “{set}” in Settings holds it lower.',
+      { run: logReportDur(run), set: Tcfg('night_charge_enable', 'name', 'Night Charge Limit') })));
+  return out;
+}
 /* fix242: the gauge steps in whole percent - a rate from one step or over a few minutes
    ("-1% - 11.0%/h" for a five-minute gap) is resolution, not drain. */
 function logReportPhaseCoarse(p) { return p.drop < 2 || p.min < 20; }
@@ -35433,7 +35451,8 @@ function* logReportRenderSteps(d, body) {
         ((+audio.ma || 0) > 0 ? ' · ' + String(audio.ma) + ' ' + T('lr_unit_ma', 'mA') : ''),
         (+audio.pctph || 0) >= 8 && (+audio.spk_min || 0) >= 30));
     }
-    if (charge && charge.types) s.appendChild(logReportRow(T('lr_charge_types', 'Charging seen'), String(charge.types)));
+    const chgh = d.sections.chgh || null;
+    if (charge && charge.types && !chgh) s.appendChild(logReportRow(T('lr_charge_types', 'Charging seen'), String(charge.types)));
     /* fix206: time on the charger is part of the day too - the 5W-wireless tester gained
        62% over ~400 minutes and the old sheet never mentioned it. */
     if (chg) {
@@ -35441,6 +35460,7 @@ function* logReportRenderSteps(d, body) {
         logReportT('lr_chg_fmt', '{min} · +{gain}% · {sess} sessions', {
           min: logReportDur(chg.min), gain: String(chg.gain), sess: String(chg.sess) })));
     }
+    if (chgh) logReportChargeHealth(chgh).forEach(function (e) { s.appendChild(e); });
     /* fix206: an always-on display is a steady idle drain - name its share of screen-off
        checks once it is more than a rounding error.
        fix211: red asks for a sample that can carry it - one lit check out of four is

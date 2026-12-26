@@ -567,6 +567,10 @@ audio    spk_min, pctph, ma               (speaker playback, from the phase tabl
                                            header carries pct/h - never the sampled-
                                            current table, which reuses the column for mA)
 charge   types                            (e.g. "Fast(17) N/A(197)")
+chgh     min, full_min, run_min,          (from charge_trace.txt: minutes on the charger, at 100 %
+         peak_c, hot_min, cycles, limit    and the longest of them in one go; peak battery
+                                           temperature, minutes at 40 C or more, cycle count, the
+                                           night charge limit during the capture; `-` = not given)
 wifileave releases, out_of_range, no_internet, returned, failed, recovered
                                            (Wi-Fi Leave action counters from the report)
 smart    watching, testing, helped, nothelped, ctxlearn   (smooth| line of
