@@ -287,7 +287,7 @@ night_learn_text() {
       if (!have) exit
       n = split(d, a, ","); m = 0; why = ""
       for (i = 1; i <= n; i++) { split(a[i], b, ":"); if (b[2] + 0 > 0) { m += b[2]; why = why (why == "" ? "" : ", ") say(b[1]) " x" b[2] } }
-      printf "nights since the governor started: %d learned, %d dark stretch(es) not learned%s\n", acc, m, why == "" ? "" : " (" why ")"
+      printf "nights since the governor started: %d learned, %d dark stretch(es) not learned%s\n", acc, m, (why == "" ? "" : " (" why ")")
       n = c == "" ? 0 : split(c, a, ",")
       for (i = 1; i <= n; i++) { split(a[i], b, ":"); printf "  %s-%s, dark %d h %02d min: %s\n", hm(b[1]), hm(b[2]), int(b[3] / 60), b[3] % 60, say(b[4]) }
     }' "$1" 2>/dev/null
@@ -2423,19 +2423,20 @@ if [ -n "$_asb_mem" ]; then
     _ms="$(sed 's/.*) //' "/proc/$_mp/stat" 2>/dev/null)"
     printf '%s %s %s\n' "$_mn" "${_mk:-0}" "$_ms"
   done)"
-  _asb_mem="$(printf '%s\n' "$_asb_rows" | awk '{ k[$1] += $2; c[$1]++; t += $2; n++ }
+  _asb_mem="$(printf '%s\n' "$_asb_rows" | awk '{ if (!($1 in k)) o[++m] = $1; k[$1] += $2; c[$1]++; t += $2; n++ }
     END { printf "%d processes, PSS %.1f MB:", n, t / 1024
-          for (x in k) printf " %s %.1f MB%s;", x, k[x] / 1024, (c[x] > 1 ? " (" c[x] ")" : "") }')"
+          for (i = 1; i <= m; i++) { x = o[i]; printf " %s %.1f MB%s;", x, k[x] / 1024, (c[x] > 1 ? " (" c[x] ")" : "") } }')"
   NOTE "ASB resident memory: ${_asb_mem%;}"
   # One script's processes share its oldest one's age: a subshell forked a second ago would
   # turn a few ticks into seconds per hour (V66 owner log: io_scheduler 3.3 M ms/h).
   _asb_cpu="$(printf '%s\n' "$_asb_rows" | awk -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '
     NF >= 22 { age = up - $22 / 100; if (age <= 0) next
+      if (!($1 in t)) o[++m] = $1   # listed as found: the order of "for (x in a)" differs between awks
       t[$1] += ($14 + $15 + $16 + $17) * 10; if (age > a[$1]) a[$1] = age }
     # V67-test7: a script started under a minute ago has no hourly figure (24 s of work read as
     # 2463158 ms/h): its CPU so far is given with its age.
-    END { for (x in a) if (a[x] >= 60) printf " %s=%d", x, t[x] * 3600 / a[x] + 0.5
-          for (x in a) if (a[x] < 60) printf " %s=%dms-in-%ds(just-started)", x, t[x], a[x] + 0.5
+    END { for (i = 1; i <= m; i++) { x = o[i]; if (a[x] >= 60) printf " %s=%d", x, t[x] * 3600 / a[x] + 0.5 }
+          for (i = 1; i <= m; i++) { x = o[i]; if (a[x] < 60) printf " %s=%dms-in-%ds(just-started)", x, t[x], a[x] + 0.5 }
           # 13R 24.12: at 845 s of uptime the table read two to four times the steady figures and
           # went into a comparison all the same - boot_inflated=1 is the flag a parser can drop it by.
           if (up + 0 < 900) printf " boot_inflated=1 (uptime %d s: boot work counted over a few minutes, read it again later)", up }')"
