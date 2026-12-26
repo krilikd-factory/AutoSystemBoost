@@ -1370,6 +1370,8 @@ if [ -f /data/adb/asb/ltpo_bind_manifest.txt ]; then
     else
       V "LTPO patch live (bound, but live content differs from payload)" "match" "differs"
     fi
+  elif grep 'action=ltpo_bind ' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 1 | grep -q 'result=restaged'; then
+    NOTE "the ROM's own file changed: it is in use for this boot, a new patched copy is ready for the next one"
   elif [ "$_lt_force" = "1" ]; then
     V "LTPO bind active (toggle is ON)" "bound" "not bound"
     NOTE " toggle is on but nothing is mounted - check vendor_mounts.log for ltpo_bind lines"
@@ -1437,6 +1439,8 @@ if [ -f /data/adb/asb/mmfeed_bind_manifest.txt ]; then
         *)       V "isOpen through the bind is false" "false" "${_mf_open:-<unreadable>}" ;;
       esac
     fi
+  elif grep 'action=mmfeed_bind ' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 1 | grep -q 'result=restaged'; then
+    NOTE "the ROM's own file changed: it is in use for this boot, a new patched copy is ready for the next one"
   elif [ "$_mf_off" = "1" ]; then
     V "MMFEED bind active (toggle is ON)" "bound" "not bound"
     NOTE " toggle is on but nothing is mounted - check vendor_mounts.log for mmfeed_bind lines"
@@ -1444,7 +1448,22 @@ if [ -f /data/adb/asb/mmfeed_bind_manifest.txt ]; then
     NOTE "toggle is off - nothing should be mounted, and nothing is (correct)"
   fi
 elif [ "$_mf_state" = "already" ]; then
-  NOTE "no manifest: this device's feedback list already ships closed - nothing to patch"
+  # The installer's word is from install time; the live file says whether it still holds.
+  _mf_open=""; _mf_t=""
+  for _mf_d in /my_product /odm /vendor /system_ext /product; do
+    [ -f "$_mf_d/etc/Multimedia_Feedback_List.xml" ] && { _mf_t="$_mf_d/etc/Multimedia_Feedback_List.xml"; break; }
+  done
+  [ -n "$_mf_t" ] && _mf_open="$(_ns_cat "$_mf_t" | grep -m1 '<isOpen>' | tr -d ' \r')"
+  case "$_mf_open" in
+    *true*)
+      if [ "$_mf_off" = "1" ]; then
+        V "MMFEED collector closed (no manifest, state says already)" "false" "$_mf_open"
+        NOTE "  the live list is open and nothing is staged - installing ASB again stages the patch"
+      else
+        NOTE "no manifest: the state says the list ships closed, but the live list is open ($_mf_t)"
+      fi ;;
+    *) NOTE "no manifest: this device's feedback list already ships closed - nothing to patch" ;;
+  esac
 elif [ "$_mf_state" = "unsupported" ]; then
   NOTE "no manifest: no Multimedia_Feedback_List.xml found on this device - the tweak has nothing to bind"
 elif [ "$_mf_state" = "ready" ]; then
@@ -2331,6 +2350,15 @@ P "  module flags:"
 for _fl in disable remove update skip_mount; do
   [ -f "$MODDIR/$_fl" ] && P "    - $_fl present (!!)" || P "    - $_fl absent (ok)"
 done
+# Boot fuse: post-fs-data counts the boots that never finish while a bind or the generated overlay
+# is in place; a finished boot sets the count back to zero.
+_bf_dir="${ASB_DIAG_FUSE_DIR:-/data/adb/asb}"
+P "  boot fuse: unfinished boots counted = $(cat "$_bf_dir/vendor_boot_counter" 2>/dev/null || echo 0)"
+_bf_last="$(grep -s 'action=boot counter=' "${ASB_DIAG_MOUNTS_LOG:-$_bf_dir/vendor_mounts.log}" | tail -n 1)"
+[ -n "$_bf_last" ] && P "    last count: $_bf_last"
+if grep -qs '^boot_fuse ' "$_bf_dir/vendor_overlay_blocked"; then
+  NOTE "boot fuse TRIPPED ($(head -n 1 "$_bf_dir/vendor_overlay_blocked")): the phone did not finish booting several times in a row, so ASB removed its overlay and binds; the next module install builds them again"
+fi
 # governor process
 _gov_pid="$(pgrep -f '/bin/asb$' 2>/dev/null | head -1)"
 if [ "$(cat "$MODDIR/current_profile" 2>/dev/null)" = "stock" ]; then

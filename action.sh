@@ -3486,7 +3486,15 @@ if [ "$(_cfg mmfeed_off)" = 1 ]; then
   if [ -f /data/adb/asb/mmfeed_bind.active ]; then _lc ui ok
   else
     case "$(cat /data/adb/asb/mmfeed_state 2>/dev/null | tr -d ' \r\n')" in
-      already)     _lc ui ok ;;
+      already)
+        # "Ships closed" is what the installer saw: a system update can open the list again.
+        _mf_open=0
+        for _mf_f in /my_product /odm /vendor /system_ext /product; do
+          [ -f "$_mf_f/etc/Multimedia_Feedback_List.xml" ] || continue
+          grep -q '<isOpen>[[:space:]]*true' "$_mf_f/etc/Multimedia_Feedback_List.xml" 2>/dev/null && _mf_open=1
+          break
+        done
+        if [ "$_mf_open" = 1 ]; then _lc ui bad "$(_s "$T_LC_OFF" mmfeed_off)"; else _lc ui ok; fi ;;
       unsupported) _lc ui nosup mmfeed_off ;;
       ready)       _lc ui wait ;;
       *)           _lc ui bad "$(_s "$T_LC_OFF" mmfeed_off)" ;;

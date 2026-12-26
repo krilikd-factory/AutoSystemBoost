@@ -436,6 +436,11 @@ asb_migrate_governor_conf() {
 }
 asb_migrate_governor_conf
 
+# Normally done in post-fs-data already; still here when the config was locked that early.
+if [ -f /data/adb/asb/update_base.conf ] && [ -f "$MODDIR/runtime/asb_update_apply.sh" ]; then
+  asb_log "update: $(sh "$MODDIR/runtime/asb_update_apply.sh" boot-carry last 2>/dev/null)"
+fi
+
 # Config guard (V66 test39): a governor.conf back at the shipped defaults while the durable
 # snapshot or the last pre-update backup still holds the user's choices is a reset nobody
 # asked for - restore it before the governor reads it. A WebUI "reset all" marks itself and
@@ -789,6 +794,11 @@ asb_migrate_perf_thermal
     else
       asb_log "audio_dsp: skipped (AUDIO disabled)"
     fi
+  else
+    # Slower than the wait above (a first boot after a ROM update): the policy work is skipped,
+    # but a boot that does finish must not stay counted as a failed one in the boot fuse.
+    until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; do sleep 10; done
+    echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null
   fi
 ) >/dev/null 2>&1 &
 case "$(grep -E '^[[:space:]]*bt_ldac_(quality|rate)=' "$MODDIR/config/governor.conf" 2>/dev/null | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
@@ -4853,6 +4863,11 @@ esac
   if [ -r "$MODDIR/runtime/asb_ltpo_apply.sh" ]; then
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ltpo_apply.sh" apply >/dev/null 2>&1 || true
   fi
+  # After a system update the two patched ROM files are made again from the new ones, for the
+  # next boot. Last, so that nothing in this boot binds a copy the display has not started with.
+  for _rs_s in asb_ltpo_apply.sh asb_mmfeed_apply.sh; do
+    [ -r "$MODDIR/runtime/$_rs_s" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_rs_s" restage >/dev/null 2>&1
+  done
   # HeyTap MCS package state persists in PackageManager; no ART job belongs to this tweak.
   asb_log "post_boot_tweaks: complete"
   asb_timeline_mark post_boot_tweaks_complete

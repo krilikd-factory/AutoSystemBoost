@@ -79,6 +79,22 @@ _mmfeed_guard() {
   [ "$_g_n" -gt 0 ]
 }
 
+# The payload is a copy of one ROM's file: after a system update the old copy must not go in
+# front of the new file. The stock one stays for this boot, "restage" makes a new copy after it.
+[ -r "$MODDIR/runtime/asb_bind_stage.sh" ] && . "$MODDIR/runtime/asb_bind_stage.sh"
+_mmfeed_base() {
+  command -v asb_bind_base_ok >/dev/null 2>&1 || return 0
+  asb_bind_base_ok "$STATE_DIR" mmfeed && return 0
+  rm -f "$ACTIVE" 2>/dev/null
+  _log "action=mmfeed_bind result=skipped reason=$asb_bind_why"
+  return 1
+}
+_mmfeed_restage() {
+  command -v asb_bind_restage >/dev/null 2>&1 || return 0
+  _rs="$(asb_bind_restage "$STATE_DIR" mmfeed)"
+  [ -z "$_rs" ] || _log "action=mmfeed_bind $_rs"
+}
+
 _is_bound() {
   # A bind-mounted file appears as its own mountpoint; the stock file on the partition
   # does not. This is what "we own a bind here" means. The mounts table is injectable
@@ -180,7 +196,7 @@ _mmfeed_unbind_all() {
 
 case "${1:-apply}" in
   apply)
-    if [ "$(_cfg mmfeed_off)" = "1" ] && [ ! -f "$BLOCK" ] && _mmfeed_guard; then
+    if [ "$(_cfg mmfeed_off)" = "1" ] && [ ! -f "$BLOCK" ] && _mmfeed_guard && _mmfeed_base; then
       if _mmfeed_bind_all; then
         _log 'action=mmfeed_bind result=applied'
       fi
@@ -195,6 +211,9 @@ case "${1:-apply}" in
   remove)
     # Uninstall path: drop whatever we own regardless of the toggle state.
     _mmfeed_unbind_all && _log 'action=mmfeed_bind result=removed reason=uninstall'
+    ;;
+  restage)
+    _mmfeed_restage
     ;;
   status)
     if [ ! -f "$MAN" ]; then

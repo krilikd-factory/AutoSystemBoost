@@ -91,6 +91,22 @@ _ltpo_guard() {
   [ "$_g_n" -gt 0 ]
 }
 
+# The payload is a copy of one ROM's file: after a system update the old copy must not go in
+# front of the new file. The stock one stays for this boot, "restage" makes a new copy after it.
+[ -r "$MODDIR/runtime/asb_bind_stage.sh" ] && . "$MODDIR/runtime/asb_bind_stage.sh"
+_ltpo_base() {
+  command -v asb_bind_base_ok >/dev/null 2>&1 || return 0
+  asb_bind_base_ok "$STATE_DIR" ltpo && return 0
+  rm -f "$ACTIVE" 2>/dev/null
+  _log "action=ltpo_bind result=skipped reason=$asb_bind_why"
+  return 1
+}
+_ltpo_restage() {
+  command -v asb_bind_restage >/dev/null 2>&1 || return 0
+  _rs="$(asb_bind_restage "$STATE_DIR" ltpo)"
+  [ -z "$_rs" ] || _log "action=ltpo_bind $_rs"
+}
+
 _is_bound() {
   # A bind-mounted file appears as its own mountpoint; the stock file on the partition
   # does not. This is what "we own a bind here" means. The mounts table is injectable
@@ -416,7 +432,7 @@ case "${1:-apply}" in
         # Explicit ASB enable has priority only after its independent touch controller is
         # actually live. A missing input node/getevent/panel mode must not strand the user
         # with both touch writers stopped.
-        if [ ! -f "$BLOCK" ] && _ltpo_guard; then
+        if [ ! -f "$BLOCK" ] && _ltpo_guard && _ltpo_base; then
           _ltpo_bind_all && _log 'action=ltpo_bind result=applied owner=asb'
         elif [ -f "$ACTIVE" ]; then
           _ltpo_unbind_all && _log 'action=ltpo_bind result=removed reason=guard'
@@ -455,6 +471,10 @@ case "${1:-apply}" in
     _ltpo_framework_up && _ltpo_range_restore
     _ltpo_extreme_restore
     _ltpo_external_resume
+    ;;
+  restage)
+    # Another module's table in front says nothing about the ROM.
+    _ltpo_external_bind || _ltpo_restage
     ;;
   range)
     # Diagnostics: what the range half did. The floor key is deleted on purpose once the
