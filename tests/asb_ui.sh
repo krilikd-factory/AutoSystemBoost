@@ -22947,6 +22947,37 @@ node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
 echo 'PASS webui bulk reset: no manual override survives, the pending bar follows the stored values, the reboot is mentioned after a reset and a restore'
 )
 
+t_webui_slider_ends_accepted_runtime() (
+# Both ends of every slider on the Settings page are values the config writer accepts: the
+# throttling slider used to start one degree below what the writer takes, so dragging it fully
+# down always ended in a red error. The REAL page saves each end through the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui slider ends: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui slider ends: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); const bad = [];
+(async () => {
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, {});
+  const items = await s.p.evaluate(() => CFG_ITEMS.filter(x => x.type === 'range').map(x => ({ key: x.key, ends: [x.min, x.max].map(v => x.stockAt !== undefined && v <= x.stockAt ? x.stock : String(v)) })));
+  for (const it of items) for (const v of it.ends) {
+    const r = await s.set(it.key, v);
+    const e = r.toasts.filter(t => /Failed to write config/.test(t))[0];
+    if (e || s.val(it.key) !== v) bad.push(it.key + '=' + v + ': ' + (e || 'stored ' + s.val(it.key)));
+  }
+  if (items.length < 20) bad.push('only ' + items.length + ' sliders were found');
+  if (s.errs.length) bad.push('page errors ' + s.errs.join(' | '));
+  await s.close(); if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+  console.log(items.length + ' sliders');
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+out="$(node "$T/t.js" "$WEB" "$ROOT")" || fail "$out"
+echo "PASS webui slider ends: the writer accepts the lowest and the highest position of every slider ($out)"
+)
+
 t_webui_hidden_attribute_contract() (
 # test57 screenshot (owner, 04.12): the Infirmary showed "Calls without 3G" as an empty frame
 # and "Google features on the Chinese ROM" with an empty chip and an empty button. Both cards

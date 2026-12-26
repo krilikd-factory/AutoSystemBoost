@@ -15574,7 +15574,8 @@ const CFG_ITEMS = [
     desc:'End hour of Quiet Night until ASB has learned your own sleep window. A window may cross midnight.' },
   { key:'sustained_temp_mode', type:'seg', def:'smart', stock:'stock', opts:['stock','smart','manual'], name:'Throttling Point',
     desc:'The temperature at which ASB starts holding performance back under long heavy load. The vendor\'s own thermal protection always stays active.\n\n🔋 Battery life / cooler phone: Manual with a lower temperature\n⚡ Performance: Smart\n✋ Not sure: Smart' },
-  { key:'sustained_temp_enter', type:'range', def:'65', min:52, max:70, step:1, name:'Throttling Temperature',
+  /* 53: the governor and the writer need the point above its release temperature (52 as shipped). */
+  { key:'sustained_temp_enter', type:'range', def:'65', min:53, max:70, step:1, name:'Throttling Temperature',
     desc:'Manual mode only: the CPU temperature at which ASB starts limiting long heavy load. Lower means earlier and cooler but slower; higher means more speed and more heat. The vendor\'s limits stay in force.\n\n🔋 Battery life: 58-60\n⚡ Performance: 68-70\n✋ Not sure: 65' },
   { key:'perf_ceiling_pct', type:'range', def:'100', min:65, max:100, step:5, stock:'100', name:'Performance Ceiling',
     desc:'Caps the highest CPU and GPU speed ASB allows, as a share of the device maximum. Light work rarely reaches the cap; heavy work becomes slower but cooler. A lower cap does not always save battery: slower work keeps the chip awake longer.\n\n🔋 Battery life: 85\n⚡ Performance: 100\n✋ Not sure: 100' },
