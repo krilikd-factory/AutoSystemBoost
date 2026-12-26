@@ -19228,6 +19228,11 @@ grep -Fx -- '-n persist.example.changed 1' "$CALLS" >/dev/null
 : > "$CALLS"; SNAP_FAIL=1; export SNAP_FAIL
 sh "$ROOT/runtime/asb_apply_managed_props.sh"
 grep -Fx -- '--delete persist.bt.absent' "$CALLS" >/dev/null
+# The attestation properties belong to KRINTEGRITY, KriSUFS and KriZygisk; the shipped list writes
+# without asking whether the phone has the key, so it would even invent one.
+if grep -nE '^(ro\.secure|ro\.adb\.secure|ro\.debuggable|ro\.force\.debuggable|ro\.build\.(type|tags|fingerprint)|ro\.boot\.(verifiedbootstate|veritymode|flash\.locked|vbmeta\.device_state))=' "$ROOT/runtime/asb_managed.props"; then
+  echo 'FAIL managed properties: an attestation property is in the shipped list' >&2; exit 1
+fi
 printf 'PASS managed properties: absent Bluetooth deletes skipped, empty values and failed snapshot handled safely\n'
 )
 
