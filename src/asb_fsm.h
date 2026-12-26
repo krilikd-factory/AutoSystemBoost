@@ -3161,7 +3161,7 @@ if (!can_leave &&
         float keep = (100 - g_asb_cfg.thermal_overlay_pct) / 100.0f;
         /* Leaving SUSTAINED while still hot must not hand back what its step took. */
         if (_hot_steps * 6 > g_asb_cfg.thermal_overlay_pct)
-            keep = (100 - _hot_steps * 6) / 100.0f;
+            keep = (float)(100 - _hot_steps * 6) / 100.0f;
         for (int i = 0; i < 3; i++)
             new_caps.cpu_max[i] = (int)(new_caps.cpu_max[i] * keep);
         int gpu_drop = g_asb_cfg.thermal_overlay_pct;
