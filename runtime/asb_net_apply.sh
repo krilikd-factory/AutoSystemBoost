@@ -58,6 +58,14 @@ _sysctl_w() {
   echo "$_v" > "$_p" 2>/dev/null || return 1
   return 0
 }
+# A system-wide key back on auto: the value the device had before ASB, if it is not in force.
+# apply_net in service.sh writes that too, but leaves the key alone while a per-link choice is
+# set - and then the value pinned before stayed until the next reboot under a card on Auto.
+_stock_back() {
+  _sb_v="$(grep -m1 "^$1=" "${ASB_NET_STOCK:-/data/adb/asb/net_stock.env}" 2>/dev/null | sed 's/.*=//' | tr -d ' \r')"
+  case "$_sb_v" in ''|*[!a-z0-9_]*) return 0 ;; esac
+  [ "$(cat "/proc/sys/$(printf '%s' "$2" | tr '.' '/')" 2>/dev/null)" = "$_sb_v" ] || _sysctl_w "$2" "$_sb_v"
+}
 
 _out=""
 # "routes": only the per-route congestion pass, for the route watcher after a reconnect.
@@ -268,6 +276,8 @@ fi
 _cc="$(_cfg net_congestion)"
 case "$_cc" in
   ''|auto)
+    # Without per-route congctl the system-wide value is the per-link one of the link in use.
+    [ "$_congctl_ok" != 1 ] || _stock_back STOCK_TCP_CC net.ipv4.tcp_congestion_control
     _global_fallback
     ;;
   *)
@@ -364,7 +374,7 @@ _qd_tried=0
 _qd_ok=0
 _qd_noqueue=0
 case "$_qd" in
-  ''|auto) : ;;
+  ''|auto) _stock_back STOCK_QDISC net.core.default_qdisc ;;
   *) _sysctl_w net.core.default_qdisc "$_qd" ;;
 esac
 

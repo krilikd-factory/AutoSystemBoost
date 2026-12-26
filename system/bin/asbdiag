@@ -617,6 +617,12 @@ else
   asb_appops() { appops "$@" </dev/null; }
 fi
 
+# A private DNS name can carry the id of the user's own profile at the provider, and this report is
+# made to be shared: only the well-known public resolvers are named, any other server is "custom".
+_dns_awk='function dnsv(v) { return (v == "" || v == "none" || v == "null" || tolower(v) ~ /^(dns\.google|one\.one\.one\.one|1dot1dot1dot1\.cloudflare-dns\.com|dns\.quad9\.net|dns\.adguard-dns\.com)$/) ? v : "custom" }
+  function dnsk(k, v) { return k ~ /(_host|private_dns_specifier)$/ ? dnsv(v) : v }
+'
+
 cfg() { grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -1 | sed 's/^[^=]*=//' | tr -d ' \r'; }
 
 # =====================================================================
@@ -4233,13 +4239,16 @@ fi
 _dip=ip; for _ipb in /system/bin/ip /vendor/bin/ip; do [ -x "$_ipb" ] && { _dip="$_ipb"; break; }; done
 if command -v ip >/dev/null 2>&1 || [ -x "$_dip" ]; then
   # table all: Android has no default route in main - one table per network.
-  "$_dip" route show table all 2>/dev/null | grep '^default' | while IFS= read -r _dr; do
+  # IPv6 rows are marked v6: ASB sets the ramp on IPv4 routes, so there the two can differ.
+  { "$_dip" route show table all 2>/dev/null | grep '^default'
+    "$_dip" -6 route show table all 2>/dev/null | sed -n 's/^default/v6 &/p'; } | while IFS= read -r _dr; do
     _di="$(printf '%s' "$_dr" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
     [ -n "$_di" ] || continue
     case "$_di" in lo|dummy*|ifb*|vgate*|sit*|ip6tnl*) continue ;; esac
     _dcc="$(printf '%s' "$_dr" | grep -oE 'congctl [a-z0-9_]+' | cut -d' ' -f2)"
     _dw="$(printf '%s' "$_dr" | grep -oE 'initcwnd [0-9]+ initrwnd [0-9]+')"
     _dq="$(tc qdisc show dev "$_di" 2>/dev/null | head -1 | awk '{print $2}')"
+    case "$_dr" in "v6 "*) _di="$_di v6" ;; esac
     NOTE "link $_di: qdisc=${_dq:-?} congctl=${_dcc:-<global>} ${_dw:-no-window-tuning}"
   done
 fi
@@ -4260,7 +4269,7 @@ fi
 # the process exited, it never started, it was blocked by the duplicate guard, or SELinux
 # refused it - and they need opposite responses. A single negative sentence sent two people
 # hunting for a runtime defect when the answer was a config value.
-if pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
   if [ "$(cat /data/adb/asb/net_routes_watch.mode 2>/dev/null)" = poll ]; then
     NOTE "route link watcher: running in fallback poll (1 check/min; ip monitor ended: $(cat /data/adb/asb/net_routes_watch.exit 2>/dev/null))"
   else
@@ -5734,9 +5743,9 @@ if [ -s "$_led" ]; then
     # Name them. A count says the device is fighting the module; only the keys say where.
     # The verdict is each key's LAST result, so a key that failed once at boot and was
     # applied later is not reported as broken - and repeated attempts count once.
-    _badk="$(awk -F'|' '{ k = $2 "/" $3; last[k] = $7; why[k] = $8; req[k] = $4; now[k] = $6; n[k]++ }
+    _badk="$(awk -F'|' "$_dns_awk"'{ k = $2 "/" $3; last[k] = $7; why[k] = $8; req[k] = $4; now[k] = $6; n[k]++ }
       END { for (k in last) if (last[k] == "readback_mismatch" || last[k] == "not_writable")
-              printf "%s|%s|%s|%s|%s|%d\n", k, last[k], why[k], req[k], now[k], n[k] }' "$_led" 2>/dev/null | sort)"
+              printf "%s|%s|%s|%s|%s|%d\n", k, last[k], why[k], dnsk(k, req[k]), dnsk(k, now[k]), n[k] }' "$_led" 2>/dev/null | sort)"
     if [ -n "$_badk" ]; then
       NOTE "-> $(printf '%s\n' "$_badk" | grep -c .) key(s) the device did not accept - not in effect (key: result - wanted -> device has):"
       printf '%s\n' "$_badk" | head -15 | while IFS='|' read -r _bk _br _bw _bq _bn _bc; do
@@ -6975,7 +6984,11 @@ NOTE "animation scales (I1): window=$(cfg anim_window) transition=$(cfg anim_tra
 NOTE "screen size (I2): $(_s3h asb_ui_scale.sh status)"
 NOTE "vibration kinds (E3): ring=$(cfg haptic_ring_strength) notifications=$(cfg haptic_notif_strength) alarm=$(cfg haptic_alarm_strength) (-1 = as alerts)"
 NOTE "DC dimming (E5): mode=$(cfg feel_dc_dimming) below=$(cfg feel_dc_auto_below)% · switch now $(settings get secure display_dc_settings_switch 2>/dev/null) · $(_s3h asb_display_ui_apply.sh probe-backlight)"
-NOTE "private DNS (N3): $(_s3h asb_private_dns.sh status)"
+NOTE "private DNS (N3): $(_s3h asb_private_dns.sh status | awk "$_dns_awk"'
+  { for (i = 1; i <= NF; i++) {
+      if ($i ~ /^specifier=/) $i = "specifier=" dnsv(substr($i, 11))
+      else if ($i ~ /^applied=/ && match($i, /[|][^|]*$/)) $i = substr($i, 1, RSTART) dnsv(substr($i, RSTART + 1)) }
+    print }')"
 NOTE "Wi-Fi leave level (N5): $(cfg net_wifi_leave_dbm) dBm · $(_s3h asb_wifi_fallback.sh rssi)"
 _s3nc="$(_s3h asb_night_charge.sh status)"
 NOTE "charge limit (B1): enabled=$(printf '%s' "$_s3nc" | tr ' ' '\n' | sed -n 's/^enabled=//p' | head -n 1) source=$(printf '%s' "$_s3nc" | tr ' ' '\n' | sed -n 's/^source=//p' | head -n 1) (config night_charge_enable=$(cfg night_charge_enable)) mode=$(cfg charge_limit_mode) target=$(cfg charge_limit_pct)% · $(printf '%s' "$_s3nc" | tr ' ' '\n' | grep -E '^(state|interface|full_once)=' | tr '\n' ' ')"
@@ -7059,7 +7072,12 @@ fi
 SEC "9. WEBUI CONFIG  (governor.conf — what the user selected)"
 if [ -f "$CONF" ]; then
   P "  $CONF :"
-  grep -vE '^[[:space:]]*#|^[[:space:]]*$' "$CONF" 2>/dev/null | while IFS= read -r _line; do P "    $_line"; done
+  awk "$_dns_awk"'
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    /^[[:space:]]*[A-Za-z0-9_]*_host[[:space:]]*=/ {
+      i = index($0, "="); v = substr($0, i + 1); sub(/#.*/, "", v); gsub(/[[:space:]]/, "", v)
+      print substr($0, 1, i) dnsv(v); next }
+    { print }' "$CONF" 2>/dev/null | while IFS= read -r _line; do P "    $_line"; done
 else
   P "  governor.conf not found"
 fi
@@ -7591,8 +7609,8 @@ _ux_rows="$( {
   _ux_conf_rows S "$_ux_ship"
   _ux_conf_rows C "$CONF"
   _ux_conf_rows B "$_ux_boot"
-} | awk -F'|' '
-  function cut(v) { return length(v) > 36 ? substr(v, 1, 33) "..." : v }
+} | awk -F'|' "$_dns_awk"'
+  function cut(k, v) { v = dnsk(k, v); return length(v) > 36 ? substr(v, 1, 33) "..." : v }
   # Owner 12.12: the EQ bands are no CFG_ITEMS cards and printed as bare dsp_eq_speaker_b0_f.
   function nm(k,   e) {
     if (k in N) return N[k]
@@ -7617,9 +7635,9 @@ _ux_rows="$( {
       if (!(k in S) || !(k in C) || S[k] == C[k]) continue
       g = (k in G) ? G[k] : (k ~ /^dsp_/ ? "audio" : "ui"); x = (g in gi) ? gi[g] : 6
       p = (nb && (k in R) && (k in B) && B[k] != C[k]) ? 1 : 0
-      printf "A|%d|%s|%s|%s|%s|%s|%d\n", x, gn[x], nm(k), k, cut(S[k]), cut(C[k]), p
+      printf "A|%d|%s|%s|%s|%s|%s|%d\n", x, gn[x], nm(k), k, cut(k, S[k]), cut(k, C[k]), p
     }
-    for (k in R) if (nb && (k in B) && (k in C) && B[k] != C[k]) printf "P|%s|%s|%s|%s\n", nm(k), k, cut(B[k]), cut(C[k])
+    for (k in R) if (nb && (k in B) && (k in C) && B[k] != C[k]) printf "P|%s|%s|%s|%s\n", nm(k), k, cut(k, B[k]), cut(k, C[k])
     printf "T|%d|%d\n", tot, nb ? 1 : 0
   }' | sort -t'|' -k1,1 -k2,2n -k4,4)"
 # Informational read-only snapshot; deliberately excluded from PASS/FAIL and pass_ratio.
@@ -7910,10 +7928,10 @@ if [ -s "$_ux_led" ]; then
   # refusals - "the ROM blocks this write" sent people chasing a permission problem that
   # is not there. The summary names the count only when there is one, so a device with
   # no absent keys prints exactly the line it always did.
-  _ux_ls="$(awk -F'|' '$2 != "reconcile" { k = $2 "/" $3; last[k] = $7; req[k] = $4; now[k] = $6; why[k] = $8 }
+  _ux_ls="$(awk -F'|' "$_dns_awk"' $2 != "reconcile" { k = $2 "/" $3; last[k] = $7; req[k] = $4; now[k] = $6; why[k] = $8 }
     END { for (k in last) { c[last[k]]++;
-            if (last[k] == "not_writable" || last[k] == "readback_mismatch") printf "X|%s|%s|%s|%s\n", k, req[k], now[k], (why[k] ~ /not retried/ ? "skip" : "");
-            else if (last[k] == "unsupported" && k ~ /^settings\//) { u++; printf "U|%s|%s\n", k, req[k] } }
+            if (last[k] == "not_writable" || last[k] == "readback_mismatch") printf "X|%s|%s|%s|%s\n", k, dnsk(k, req[k]), dnsk(k, now[k]), (why[k] ~ /not retried/ ? "skip" : "");
+            else if (last[k] == "unsupported" && k ~ /^settings\//) { u++; printf "U|%s|%s\n", k, dnsk(k, req[k]) } }
           printf "C|%d|%d|%d|%d\n", c["applied"], c["already_set"], c["not_writable"] + c["readback_mismatch"], u }' "$_ux_led" 2>/dev/null)"
   _ux_c="$(printf '%s\n' "$_ux_ls" | grep '^C|')"
   _ux_refused="$(printf '%s' "$_ux_c" | cut -d'|' -f4)"

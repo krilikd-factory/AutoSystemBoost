@@ -19,7 +19,9 @@
 # aggressive one class higher than measured, for people who know their link off restore what
 # the routes had before ASB touched them
 #
-# Usage: asb_net_routes.sh [apply|restore|watch]
+# Usage: asb_net_routes.sh [apply|restore|watch|alive]
+#   watch  follow the network; exits at once when a watcher already runs
+#   alive  exit code 0 while a watcher runs
 
 case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
@@ -28,6 +30,43 @@ MODE="${1:-apply}"
 WATCH_DIR="${ASB_NET_STATE_DIR:-/data/adb/asb}"
 STATE="$WATCH_DIR/net_routes_orig"
 APPLIED="$WATCH_DIR/net_routes_applied"
+WLOCK="$WATCH_DIR/net_routes_watch.lock"
+
+# One watcher, decided by a lock and not by pgrep. "pgrep -f" also matches another pgrep that
+# looks for the same words at that moment: at boot the private DNS helper and service.sh ask
+# together, each saw the other's question, and nobody started the watcher until the half-hour
+# maintenance pass. The holder is checked by its command line - the lock survives a reboot and
+# the number in it may then belong to any process.
+_watch_alive() {
+  _wl_pid=""
+  { read -r _wl_pid < "$WLOCK/pid"; } 2>/dev/null
+  case "$_wl_pid" in ''|*[!0-9]*|$$) return 1 ;; esac
+  case "$( { tr '\000' ' ' < "/proc/$_wl_pid/cmdline"; } 2>/dev/null)" in
+    *"asb_net_routes.sh watch"*) return 0 ;;
+  esac
+  return 1
+}
+# Two starts can both find a dead holder's lock and both replace it: the last one to write its
+# number stays, the other sees a foreign number a second later and leaves.
+_watch_lock() {
+  mkdir -p "$WATCH_DIR" 2>/dev/null
+  if ! mkdir "$WLOCK" 2>/dev/null; then
+    _watch_alive && return 1
+    sleep 1
+    _watch_alive && return 1
+    rm -rf "$WLOCK" 2>/dev/null
+    mkdir "$WLOCK" 2>/dev/null || return 1
+  fi
+  echo "$$" > "$WLOCK/pid" 2>/dev/null
+  sleep 1
+  _watch_mine
+}
+_watch_mine() {
+  _wl_pid=""
+  { read -r _wl_pid < "$WLOCK/pid"; } 2>/dev/null
+  [ "$_wl_pid" = "$$" ]
+}
+[ "$MODE" != alive ] || { _watch_alive; exit $?; }
 
 _cfg() {
   grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'
@@ -423,6 +462,8 @@ _watch() {
     printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" \
       > $WATCH_DIR/net_routes_watch.exit 2>/dev/null || true
   }
+  _watch_lock || exit 0
+  trap '_watch_mine && rm -rf "$WLOCK" 2>/dev/null' EXIT
   [ -x "$ASB_IP" ] || _has "$ASB_IP" || { _nrw_note "missing_ip"; exit 0; }
   rm -f $WATCH_DIR/net_routes_watch.exit 2>/dev/null
   mkdir -p "$WATCH_DIR" 2>/dev/null

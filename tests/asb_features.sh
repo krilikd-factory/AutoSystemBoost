@@ -6969,6 +6969,90 @@ grep -q 'dev wlan0 .*initcwnd 16 initrwnd 64' "$ROUTES4" || fail 'Wi-Fi window n
 echo 'PASS net route VPN: no underlying writes with VPN (also per-app/IKEv2), exact handback, reconnect and uninstall restore'
 )
 
+t_net_apply_boot_owner() (
+# The boot and reconcile writer (apply_net in service.sh) and the profile writer. With only a
+# per-link ramp or queue set, the system-wide one is left alone: an earlier version logged that
+# and then wrote the first value of its fallback list. tcp_mtu_probing has one writer, the card's.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL net apply owner: $*" >&2; fail=1; }
+mkdir -p "$T/mod/config"
+sed -n '/^apply_net() {/,/^}/p' "$ROOT/service.sh" > "$T/fn.sh"
+sed -n '/^asb_apply_net() {/,/^}/p' "$ROOT/runtime/profile_core.sh" > "$T/prof.sh"
+[ -s "$T/fn.sh" ] && [ -s "$T/prof.sh" ] || f 'the writers are not where the case looks'
+run() { # $1 = stock ramp, $2 = stock queue, then config lines
+  _s1="$1"; _s2="$2"; shift 2; printf '%s\n' "$@" > "$T/mod/config/governor.conf"
+  S1="$_s1" S2="$_s2" MODDIR="$T/mod" ASB_PROFILE=smart $SH -c '
+  asb_log() { :; }; asb_net_stock_capture() { :; }; asb_nt_smart_win() { [ "${WIN:-}" = "$1 $2" ]; }
+  asb_net_stock_get() { case "$1" in STOCK_TCP_CC) echo "$S1" ;; *) echo "$S2" ;; esac; }
+  sysctlw() { echo "$1=$2"; }; sysctl_try() { echo "$1=$2"; }
+  . "$1"; apply_net' x "$T/fn.sh" 2>/dev/null; }
+CC=net.ipv4.tcp_congestion_control; QD=net.core.default_qdisc
+KERN="$(cat /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null)"; ST="${KERN%% *}"; ST="${ST:-reno}"
+for SH in sh $(command -v mksh || true); do
+  o="$(run "$ST" pfifo net_congestion=auto net_qdisc=auto net_congestion_wifi=cubic net_qdisc_mobile=fq)"
+  printf '%s\n' "$o" | grep -q "^$CC=" && f 'a per-link ramp still writes the system-wide one'
+  printf '%s\n' "$o" | grep -q "^$QD=" && f 'a per-link queue still writes the system-wide one'
+  printf '%s\n' "$o" | grep -q '^net.ipv4.tcp_sack=1$' || f 'the rest of the pass did not run'
+  o="$(WIN='mobile cc' run "$ST" pfifo net_congestion=auto net_qdisc=auto)"
+  printf '%s\n' "$o" | grep -q "^$CC=" && f 'a ramp Smart holds for one link still writes the system-wide one'
+  printf '%s\n' "$o" | grep -qx "$QD=pfifo" || f 'a held ramp stopped the stock queue'
+  o="$(run "$ST" pfifo net_congestion=auto net_qdisc=auto)"
+  printf '%s\n' "$o" | grep -qx "$CC=$ST" && printf '%s\n' "$o" | grep -qx "$QD=pfifo" || f 'auto does not write the stock values'
+  o="$(run '' '' net_congestion=auto net_qdisc=auto)"
+  printf '%s\n' "$o" | grep -qx "$CC=cubic" && printf '%s\n' "$o" | grep -qx "$QD=fq_codel" || f 'no stock value known: the fallback list is gone'
+  o="$(run "$ST" pfifo "net_congestion=$ST" net_qdisc=fq net_congestion_wifi=cubic net_qdisc_wifi=pfifo)"
+  printf '%s\n' "$o" | grep -qx "$CC=$ST" && printf '%s\n' "$o" | grep -qx "$QD=fq" || f 'a system-wide choice of the user is not written'
+  for p in balanced battery performance; do
+    o="$($SH -c 'sysctlw() { echo "$1=$2"; }; asb_feature_enabled() { return 0; }; . "$1"; . "$2"; asb_apply_net' x "$ROOT/profiles/$p.sh" "$T/prof.sh" 2>/dev/null)"
+    printf '%s\n' "$o" | grep -q '^net.ipv4.tcp_fin_timeout=' || f "$p: the profile writer did not run"
+    printf '%s\n' "$o" | grep -q tcp_mtu_probing && f "$p: the profile writes tcp_mtu_probing over the card"
+  done
+done
+grep -v '^[[:space:]]*#' "$ROOT/service.sh" | grep -q 'sysctlw.*tcp_mtu_probing' && f 'service.sh writes tcp_mtu_probing'
+# "On" as the only network choice still needs the pass after boot; "Stock" does not.
+l="$(grep "net_mtu_probing=on' .*_asb_net_any=1" "$ROOT/service.sh")"
+[ -n "$l" ] || f 'the pass after boot does not look at the MTU card'
+for v in on stock; do
+  echo "net_mtu_probing=$v" > "$T/mod/config/governor.conf"
+  _asb_net_any=0; MODDIR="$T/mod"; eval "$l"
+  case "$v$_asb_net_any" in on1|stock0) : ;; *) f "MTU card on $v: pass after boot = $_asb_net_any" ;; esac
+done
+# The user puts the system-wide keys back on auto while a per-link one stays set: the applier the
+# WebUI runs returns the device's own values, as the boot writer no longer touches them.
+P="$T/ps/net"; mkdir -p "$P/ipv4" "$P/core" "$T/bin"
+sed "s#/proc/sys/#$T/ps/#g" "$ROOT/runtime/asb_net_apply.sh" > "$T/mod/apply.sh"
+printf 'STOCK_TCP_CC=cubic\nSTOCK_QDISC=pfifo_fast\n' > "$T/stock.env"; echo 'reno cubic bbr' > "$P/ipv4/tcp_available_congestion_control"
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"route get"*) echo '1.1.1.1 dev wlan0 src 192.0.2.9' ;;
+  *"route show"*) echo "default via 192.0.2.1 dev wlan0 table wlan0${PERROUTE:+ congctl reno}" ;;
+  *) [ -n "${PERROUTE:-}" ] ;;
+esac
+X
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/settings"; cp "$T/bin/settings" "$T/bin/cmd"; chmod +x "$T"/bin/*
+app() { # $1 = per-route congctl or empty, $2 = mode, then config lines; prints ramp and queue in force
+  _pr="$1"; _md="$2"; shift 2; printf '%s\n' "$@" > "$T/mod/config/governor.conf"
+  echo bbr > "$P/ipv4/tcp_congestion_control"; echo fq > "$P/core/default_qdisc"
+  PERROUTE="$_pr" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_NET_STOCK="$T/stock.env" ASB_NET_RESULT="$T/res" ASB_AA_DIR="$T/aa" ASB_RO_DIR="$T/ro" ASB_NT_DIR="$T/nt" \
+    $SH "$T/mod/apply.sh" $_md >/dev/null 2>&1
+  echo "$(cat "$P/ipv4/tcp_congestion_control") $(cat "$P/core/default_qdisc")"; }
+for SH in sh $(command -v mksh || true); do
+  o="$(app 1 all net_congestion=auto net_qdisc=auto net_congestion_wifi=reno net_qdisc_wifi=fq)"
+  [ "$o" = 'cubic pfifo_fast' ] || f "$SH: back on auto, still in force: $o"
+  o="$(app '' all net_congestion=auto net_qdisc=auto net_congestion_wifi=reno)"
+  [ "$o" = 'reno pfifo_fast' ] || f "$SH: without per-route ramps the link in use lost its own: $o"
+  o="$(app 1 all net_congestion=bbr net_qdisc=fq net_congestion_wifi=reno)"
+  [ "$o" = 'bbr fq' ] || f "$SH: a system-wide choice of the user is overwritten: $o"
+  o="$(app 1 routes net_congestion=auto net_qdisc=auto net_congestion_wifi=reno)"
+  [ "$o" = 'bbr fq' ] || f "$SH: a reconnect pass writes a system-wide value: $o"
+done
+[ "$fail" = 0 ] && echo 'PASS net apply owner: a per-link choice leaves the system-wide ramp and queue alone, the MTU card is the only writer of tcp_mtu_probing'
+exit "$fail"
+)
+
 t_net_mtu_probing_runtime() (
 # Runtime: opt-in PMTUD black-hole recovery applies tcp_mtu_probing=1, captures the
 # device's own 0/1/2 exactly once, restores it on stock/uninstall, and never writes
@@ -12500,6 +12584,61 @@ nt="$T/out/network_trace.txt"
 [ "$(grep -c '^  nr_state: phone=0 ' "$nt")" = "$n" ] && [ "$(grep -c '^  phys_chan: phone=0 n=2 ' "$nt")" = "$n" ] || fail "snapshot lacks the lines: $(cat "$nt" 2>/dev/null)"
 grep '^  nr_state:\|^  phys_chan:' "$nt" | grep -qE 'mCi|mPci|PhysicalCellId|ChannelNumber|Frequency=|15550100' && fail "the snapshot's lines carry an identifier"
 echo "PASS logkit 5G carrier lines: NR state and the physical channel list are recorded without identifiers"
+)
+
+t_logkit_default_routes_runtime() (
+# Runtime: a capture could not tell whether IPv6 traffic runs the ramp chosen for its link - no
+# log listed an IPv6 route. The REAL lk_snapshot_network and the asbdiag link list show both
+# families, without an address, and a key left on auto no longer reads as a failed apply.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL logkit default routes: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/out" "$T/mod/config"
+printf 'net_congestion=auto\nnet_qdisc=fq\n' > "$T/mod/config/governor.conf"
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"route get 1.1.1.1"*) echo '1.1.1.1 dev wlan0 table wlan0 src 192.0.2.9 uid 0' ;;
+  "-6 route show table all") [ -z "${NO6:-}" ] || exit 0
+    echo 'default via fe80::a1b2 dev wlan0 table wlan0 proto ra metric 1024 expires 1500sec pref medium'
+    echo 'default via fe80::a1b3 dev wlan0 table wlan0 proto ra metric 1024 expires 900sec pref medium'
+    echo 'default dev rmnet_data2 table rmnet_data2 proto static metric 1024 initcwnd 20 initrwnd 60 pref medium'
+    echo 'default dev dummy0 table dummy0 proto static metric 1024'
+    echo '2001:db8:1::/64 dev wlan0 table wlan0 proto kernel' ;;
+  *"route show table all") echo 'default via 192.0.2.1 dev wlan0 table wlan0 proto static congctl bbr initcwnd 24 initrwnd 64'
+    echo '192.0.2.0/24 dev wlan0 proto kernel scope link src 192.0.2.9' ;;
+esac
+X
+printf '#!/bin/sh\necho "qdisc htb 1: root refcnt 5"\necho "qdisc fq 10: parent 1:1"\n' > "$T/bin/tc"
+printf '#!/bin/sh\n[ -z "${NOIW:-}" ] || exit 1\necho "Power save: on"\n' > "$T/bin/iw"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/dumpsys"
+chmod +x "$T"/bin/*; PATH="$T/bin:$PATH"
+nt="$T/out/network_trace.txt"
+for SH in sh $(command -v mksh || true); do
+  snap() { rm -f "$nt"; $SH -c 'LK_SCRIPT_DIR="$1/tools/logkit"; . "$1/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
+    LK_OUT_DIR="$2/out"; MODDIR="$2/mod"; lk_snapshot_network hourly' x "$ROOT" "$T" >/dev/null 2>&1; }
+  snap
+  has() { grep -qxF "  $1" "$nt" || fail "$SH: no \"$1\" in: $(cat "$nt" 2>/dev/null)"; }
+  has 'route_v4: dev=wlan0 congctl=bbr initcwnd=24'
+  has 'route_v6: dev=wlan0 congctl=global initcwnd=- expires=yes'
+  has 'route_v6: dev=rmnet_data2 congctl=global initcwnd=20 expires=no'
+  [ "$(grep -c '^  route_v' "$nt")" = 3 ] || fail "$SH: a repeated or a dummy route is listed: $(grep '^  route_v' "$nt")"
+  has 'active_queue: dev=wlan0 qdisc=htb'
+  has 'wifi_power_save: on'
+  has 'net_congestion: requested=auto result=auto'
+  has 'net_qdisc: requested=fq result=not_applied'
+  grep -v '^  default_route:' "$nt" | grep -qE '192\.0\.2|fe80|2001:db8' && fail "$SH: an address is written"
+  NO6=1 NOIW=1; export NO6 NOIW; snap; unset NO6 NOIW
+  has 'route_v6: none'; has 'wifi_power_save: unreadable'
+  # The same links in asbdiag, the IPv6 rows marked.
+  sed -n '/^_dip=ip; /,/^fi$/p' "$ROOT/tools/asb_diag.sh" > "$T/d.sh"
+  d="$($SH -c 'NOTE() { echo "$*"; }; . "$1"' x "$T/d.sh")"
+  printf '%s\n' "$d" | grep -qx 'link wlan0: qdisc=htb congctl=bbr initcwnd 24 initrwnd 64' || fail "$SH: asbdiag IPv4 row: $d"
+  printf '%s\n' "$d" | grep -qx 'link wlan0 v6: qdisc=htb congctl=<global> no-window-tuning' || fail "$SH: asbdiag IPv6 row: $d"
+  printf '%s\n' "$d" | grep -qx 'link rmnet_data2 v6: qdisc=htb congctl=<global> initcwnd 20 initrwnd 60' || fail "$SH: asbdiag mobile IPv6 row: $d"
+done
+echo "PASS logkit default routes: both families with their ramp and first window, the active queue and Wi-Fi power save, no addresses; auto is not a failed apply"
 )
 
 t_logkit_listed_not_held_runtime() (
@@ -23726,7 +23865,104 @@ for v in 'https://x.org' 'x' '-x.org.' 'a..b'; do
 done
 grep -q 'pdns.watch' "$ROOT/runtime/asb_net_routes.sh" || fail 'route watcher does not re-apply on network change'
 grep -q 'asb_private_dns.sh" stock' "$ROOT/uninstall.sh" || fail 'uninstall does not restore private DNS'
+# Under a VPN the route names the tunnel. The rule of the network the tunnel runs over applies, the
+# excepted Wi-Fi included, and with no telling which one that is nothing is written.
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"route get 1.1.1.1"*) echo '1.1.1.1 dev tun0 table tun0 src 10.0.0.2 uid 0' ;;
+  *"rule show"*) echo '13000: from all fwmark 0x0/0x20000 iif lo uidrange 0-99999 lookup tun0'
+    echo '16000: from all fwmark 0x0/0xffff iif lo uidrange 10100-10100 lookup rmnet_data1'
+    [ -z "${UNDER:-}" ] || echo "31000: from all fwmark 0x0/0xffff iif lo lookup $UNDER" ;;
+  *"route show table all"*) echo 'default dev tun0 table tun0 proto static'
+    for _d in ${DEFS:-}; do echo "default via 10.0.0.1 dev $_d table $_d proto static"; done ;;
+esac
+X
+chmod +x "$T/bin/ip"
+under() { ( unset ASB_PDNS_TRANSPORT ASB_RO_TRANSPORT; export UNDER="$1" DEFS="$2"; shift 2; "$@" ); }
+cfg off none host dns.quad9.net
+for SH in sh $(command -v mksh || true); do
+  N() { $SH "$M/runtime/asb_private_dns.sh" "$@"; }
+  N stock >/dev/null
+  o="$(under wlan0 'wlan0 rmnet_data2' N apply)"; [ "$o" = 'pdns|off|wifi|' ] || fail "VPN over Wi-Fi: $o"
+  o="$(under rmnet_data2 'wlan0 rmnet_data2' N apply)"; [ "$o" = 'pdns|hostname|mobile|dns.quad9.net' ] || fail "VPN over mobile: $o"
+  o="$(under '' wlan0 N apply)"; [ "$o" = 'pdns|off|wifi|' ] || fail "VPN, only Wi-Fi has a default route: $o"
+  o="$(under '' v4-rmnet_data2 N apply)"; [ "$o" = 'pdns|hostname|mobile|dns.quad9.net' ] || fail "VPN, only mobile has a default route: $o"
+  o="$(under '' 'wlan0 rmnet_data2' N apply)"; [ "$o" = 'pdns|kept|no_network' ] || fail "VPN over an unknown link: $o"
+  for u in 'wlan0|wifi' 'rmnet_data2|mobile' '|none'; do
+    o="$(under "${u%%|*}" 'wlan0 rmnet_data2' $SH "$ROOT/runtime/asb_readouts.sh" conn-status | sed -n 's/^cp|transport|//p')"
+    [ "$o" = "${u##*|}" ] || fail "line check link under a VPN ($u): $o"
+  done
+done
+N() { sh "$M/runtime/asb_private_dns.sh" "$@"; }
+cfg host dns.quad9.net host dns.google
+o="$(under wlan0 wlan0 N apply)"; [ "$o" = 'pdns|hostname|wifi|dns.quad9.net' ] || fail "VPN over Wi-Fi, server: $o"
+under wlan0 wlan0 N exclude-current on >/dev/null
+o="$(under wlan0 wlan0 N apply)"; [ "$o" = 'pdns|off|wifi|unchanged' ] || fail "the Wi-Fi exception is lost under a VPN: $o"
+under wlan0 wlan0 N exclude-current off >/dev/null; N stock >/dev/null
+both() { awk '/^_ip\(\) \{/ { on = 1 } /^_transport\(\) \{/ { exit } on' "$1"; }
+[ -n "$(both "$ROOT/runtime/asb_readouts.sh")" ] && [ "$(both "$ROOT/runtime/asb_readouts.sh")" = "$(both "$ROOT/runtime/asb_private_dns.sh")" ] || fail 'the two copies of the VPN look differ'
+rm -f "$T/bin/ip"
+# asbdiag is made to be shared: its private DNS line and its copy of the settings name only the
+# well-known public resolvers, while the WebUI still gets the real name from the same command.
+D="$ROOT/tools/asb_diag.sh"
+{ printf 'P() { printf "%%s\\n" "$1"; }\nNOTE() { P "  (i) $1"; }\nSEC() { P "== $1"; }\nCONF="$MODDIR/config/governor.conf"\n'
+  awk "/^_dns_awk='/ { on = 1 } on { print } on && /^'/ { exit }" "$D"
+  grep '^_s3h() {' "$D"
+  awk '/^NOTE "private DNS \(N3\)/ { on = 1 } /^NOTE "Wi-Fi leave level/ { exit } on' "$D"
+  awk '/^SEC "9\. WEBUI CONFIG/ { on = 1 } /^SEC "10\./ { exit } on' "$D"
+} > "$T/diag_dns.sh"
+cfg host abc123.dns.example.net host DNS.Google; printf '# note\nnet_congestion=auto\n' >> "$M/config/governor.conf"
+N apply >/dev/null
+N status | grep -qx 'specifier=abc123.dns.example.net' || fail 'the WebUI lost the real name'
+o="$(sh "$T/diag_dns.sh")"
+printf '%s\n' "$o" | grep -q abc123 && fail "asbdiag prints a private DNS name: $o"
+printf '%s\n' "$o" | grep -q '(i) private DNS (N3): wifi=host mobile=host transport=wifi mode=hostname specifier=custom applied=wifi|hostname|custom ' || fail "asbdiag DNS line: $o"
+printf '%s\n' "$o" | grep -qx '    pdns_wifi_host=custom' || fail "settings copy: $o"
+printf '%s\n' "$o" | grep -qx '    pdns_mobile_host=DNS.Google' || fail "a public resolver is not named: $o"
+printf '%s\n' "$o" | grep -qx '    net_congestion=auto' || fail "settings copy lost a key: $o"
+printf '%s\n' "$o" | grep -q '# note' && fail 'settings copy prints comments'
+ASB_PDNS_TRANSPORT=mobile N apply >/dev/null
+sh "$T/diag_dns.sh" | grep -q 'specifier=dns.google applied=mobile|hostname|dns.google ' || fail 'a public resolver is hidden in the DNS line'
 echo 'PASS private DNS N3: Wi-Fi and mobile modes, a hashed per-network exception, bad host falls back to automatic, both Stock and uninstall restore the mode and server from before ASB, the probe leaves nothing'
+)
+
+t_logkit_config_copy_private_runtime() (
+# The recorder compares governor.conf with a copy of it to log what the user changed. A tester sends
+# the capture folder, so the copy (app lists, the private DNS server) is kept out of it, and a DNS
+# server that was changed is logged without its name.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_cfgcopy.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL recorder config copy: $*" >&2; exit 1; }
+M="$T/mod"; mkdir -p "$M/config" "$T/out/.cfg_snapshot" "$T/out/epochs/epoch-001/.cfg_snapshot"
+printf 'some_list=com.example.app\npdns_wifi_host=none\nnet_qdisc=auto\n' > "$M/config/governor.conf"
+printf 'APP_FREEZER=0\n' > "$M/features.conf"; printf 'smart\n' > "$M/current_profile"
+cp "$M/config/governor.conf" "$T/out/.cfg_snapshot/governor"
+cp "$M/config/governor.conf" "$T/out/epochs/epoch-001/.cfg_snapshot/governor"; echo kept > "$T/out/epochs/epoch-001/env.txt"
+{ echo "LK_OUT_DIR='$T/out'; LK_MODDIR='$M'; ASB_LK_STATE_DIR='$T/state'"
+  awk '/^lk_config_watch_(init|row)\(\) \{/ { on = 1 } on { print } on && /^\}/ { on = 0 }' "$ROOT/tools/logkit/_asb_logkit_common.sh"
+  cat <<X
+lk_config_watch_init
+lk_config_watch_row
+printf 'some_list=com.example.app\npdns_wifi_host=abc123.dns.example.net\nnet_qdisc=fq\n' > "$M/config/governor.conf"
+lk_config_watch_row
+lk_config_watch_row
+printf 'some_list=com.example.app\nnet_qdisc=fq\n' > "$M/config/governor.conf"
+lk_config_watch_row
+LK_RESUME=1; printf 'some_list=com.example.app\nnet_qdisc=auto\n' > "$M/config/governor.conf"
+lk_config_watch_init
+lk_config_watch_row
+X
+} > "$T/run.sh"
+sh "$T/run.sh"
+if grep -rqE 'abc123|com\.example\.app' "$T/out"; then fail "the capture folder holds: $(grep -rnE 'abc123|com\.example\.app' "$T/out")"; fi
+[ ! -e "$T/out/.cfg_snapshot" ] && [ ! -e "$T/out/epochs/epoch-001/.cfg_snapshot" ] || fail 'a copy from an older recorder stays in the capture folder'
+[ -s "$T/out/epochs/epoch-001/env.txt" ] || fail 'a closed epoch lost its files'
+o="$(cut -d'|' -f3- "$T/out/config_changes.txt" | tail -n +2 | tr '\n' ' ')"
+[ "$o" = 'governor|pdns_wifi_host|none|hostname governor|net_qdisc|auto|fq governor|pdns_wifi_host|hostname|(removed) governor|net_qdisc|fq|auto ' ] || fail "changes: $o"
+echo 'PASS recorder config copy: kept out of the capture folder, a DNS server change logged without the name, a change over a resume still logged'
 )
 
 t_wifi_leave_dbm_n5() (

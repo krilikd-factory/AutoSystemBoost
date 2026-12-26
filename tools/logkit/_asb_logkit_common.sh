@@ -4242,7 +4242,13 @@ LK_AUDIO_ROUTE="none"
 # the active profile, and writes one line per changed key with old and new values, on the
 # same epoch clock as every other trace so the two can be lined up directly.
 lk_config_watch_init() {
-  LK_CFG_SNAP="$LK_OUT_DIR/.cfg_snapshot"
+  # The copy to compare with is the whole governor.conf: app lists, the private DNS server. It stays
+  # in ASB's own directory - the capture folder is what a tester sends. Older recorders kept it in
+  # there, and the update that brings this one files that copy with the epoch it closes.
+  LK_CFG_SNAP="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/cfg_snapshot"
+  for _cw in "$LK_OUT_DIR/.cfg_snapshot" "$LK_OUT_DIR"/epochs/*/.cfg_snapshot; do
+    [ -d "$_cw" ] && rm -rf "$_cw" 2>/dev/null
+  done
   mkdir -p "$LK_CFG_SNAP" 2>/dev/null || true
   LK_CFG_MOD="${LK_MODDIR:-$(lk_resolve_moddir)}"
   if [ "${LK_RESUME:-0}" = 1 ] && [ -s "$LK_OUT_DIR/config_changes.txt" ]; then
@@ -4284,18 +4290,20 @@ lk_config_watch_row() {
     if [ ! -f "$_cwp" ]; then cp -f "$_cwf" "$_cwp" 2>/dev/null; continue; fi
     cmp -s "$_cwf" "$_cwp" 2>/dev/null && continue
     # Key-level diff, so the line says what changed rather than that something did.
+    # A DNS server is written as "hostname": the time of the change matters, the name identifies.
     awk -F= -v E="$_cwe" -v D="$_cwd" -v SRC="$_cwn" '
+      function v(k, x) { return k ~ /_host$/ && x ~ /[.]/ ? "hostname" : x }
       NR==FNR {
         if ($0 ~ /^[[:space:]]*[A-Za-z_]+=/) { k=$1; sub(/^[[:space:]]+/,"",k); old[k]=$2 }
         next
       }
       $0 ~ /^[[:space:]]*[A-Za-z_]+=/ {
         k=$1; sub(/^[[:space:]]+/,"",k)
-        if (!(k in old))      printf "%s|%s|%s|%s|(absent)|%s\n", E, D, SRC, k, $2
-        else if (old[k]!=$2)  printf "%s|%s|%s|%s|%s|%s\n",       E, D, SRC, k, old[k], $2
+        if (!(k in old))      printf "%s|%s|%s|%s|(absent)|%s\n", E, D, SRC, k, v(k, $2)
+        else if (old[k]!=$2)  printf "%s|%s|%s|%s|%s|%s\n",       E, D, SRC, k, v(k, old[k]), v(k, $2)
         seen[k]=1
       }
-      END { for (k in old) if (!(k in seen)) printf "%s|%s|%s|%s|%s|(removed)\n", E, D, SRC, k, old[k] }
+      END { for (k in old) if (!(k in seen)) printf "%s|%s|%s|%s|%s|(removed)\n", E, D, SRC, k, v(k, old[k]) }
     ' "$_cwp" "$_cwf" >> "$LK_OUT_DIR/config_changes.txt" 2>/dev/null
     cp -f "$_cwf" "$_cwp" 2>/dev/null
   done
@@ -4764,13 +4772,38 @@ lk_nr_carrier_lines() {
     }' 2>/dev/null
 }
 
+# The default routes of both families with the ramp and the first window each carries. IPv6 is
+# listed because ASB sets the ramp on IPv4 routes only, and traffic prefers IPv6 where there is
+# one. No address and no gateway is kept: an IPv6 one names the subscriber's line.
+lk_default_routes() {
+  _dr_ip=ip; [ -x /system/bin/ip ] && _dr_ip=/system/bin/ip
+  for _dr_f in 4 6; do
+    "$_dr_ip" "-$_dr_f" route show table all 2>/dev/null | awk -v F="$_dr_f" '
+      $1 == "default" {
+        dev = cc = cw = ""; ex = "no"
+        for (i = 2; i < NF; i++) {
+          if ($i == "dev") dev = $(i + 1); else if ($i == "congctl") cc = $(i + 1)
+          else if ($i == "initcwnd") cw = $(i + 1); else if ($i == "expires") ex = "yes" }
+        if (dev == "" || dev ~ /^(lo|dummy|ifb|vgate|sit|ip6tnl)/) next
+        l = "  route_v" F ": dev=" dev " congctl=" (cc == "" ? "global" : cc) " initcwnd=" (cw == "" ? "-" : cw) (F == 6 ? " expires=" ex : "")
+        if (!seen[l]++) print l; n++ }
+      END { if (!n) print "  route_v" F ": none" }'
+  done
+}
+
 lk_snapshot_network() {
   _tag="$1"
   _nf="$LK_OUT_DIR/network_trace.txt"
   {
     echo "===== NETWORK [$_tag] $(date -u '+%Y-%m-%dT%H:%M:%SZ') ====="
     echo "# data path"
-    echo "  default_route: $(ip route get 1.1.1.1 2>/dev/null | head -1)"
+    _ndr="$(ip route get 1.1.1.1 2>/dev/null | head -1)"
+    echo "  default_route: $_ndr"
+    lk_default_routes
+    case "$_ndr" in *" dev "*) _ndv="${_ndr#* dev }"; _ndv="${_ndv%% *}" ;; *) _ndv="" ;; esac
+    _ntc=tc; [ -x /system/bin/tc ] && _ntc=/system/bin/tc
+    _nq="$([ -n "$_ndv" ] && "$_ntc" qdisc show dev "$_ndv" 2>/dev/null | awk '{ print $2; exit }')"
+    echo "  active_queue: dev=${_ndv:-none} qdisc=${_nq:-unreadable}"
     echo "  up_ifaces: $(ip -o link show up 2>/dev/null | awk -F': ' '{print $2}' | tr '\n' ' ')"
     echo "# carrier / radio"
     echo "  operator: $(lk_get_prop gsm.operator.alpha) numeric: $(lk_get_prop gsm.operator.numeric) roaming: $(lk_get_prop gsm.operator.isroaming)"
@@ -4806,6 +4839,11 @@ lk_snapshot_network() {
     [ -n "$_wlf" ] && rm -f "$_wlf" 2>/dev/null
     echo "  link: ${_wll:-not connected, or the ROM printed no link line}"
     [ -n "$_wlw" ] && printf '%s\n' "$_wlw"
+    case "$(iw dev wlan0 get power_save 2>/dev/null)" in
+      *[Pp]"ower save: on"*) echo "  wifi_power_save: on" ;;
+      *[Pp]"ower save: off"*) echo "  wifi_power_save: off" ;;
+      *) echo "  wifi_power_save: unreadable" ;;
+    esac
     echo "# tcp params (current, ASB may have tuned)"
     echo "  congestion: $(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)"
     echo "  tcp_rmem: $(cat /proc/sys/net/ipv4/tcp_rmem 2>/dev/null)"
@@ -4818,7 +4856,10 @@ lk_snapshot_network() {
     _ncfg() { grep -E "^[[:space:]]*$1=" "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/^[^=]*=//' | tr -d ' \r'; }
     for _nk in net_congestion net_qdisc net_congestion_wifi net_congestion_mobile net_qdisc_wifi net_qdisc_mobile; do
       _nr="$(grep -E "^$_nk=" /data/adb/asb/net_apply_result 2>/dev/null | tail -1 | sed 's/^[^=]*=//' | tr -d ' \r')"
-      echo "  $_nk: requested=$(_ncfg "$_nk") result=${_nr:-not_applied}"
+      # Nothing recorded for a key on auto is the normal state: auto asks for nothing.
+      _nrq="$(_ncfg "$_nk")"
+      [ -n "$_nr" ] || case "$_nrq" in ''|auto) _nr=auto ;; *) _nr=not_applied ;; esac
+      echo "  $_nk: requested=$_nrq result=$_nr"
     done
     [ -r /data/adb/asb/net_stock.env ] && echo "  stock: $(tr '\n' ' ' < /data/adb/asb/net_stock.env)"
     echo "# rmnet / wlan counters"

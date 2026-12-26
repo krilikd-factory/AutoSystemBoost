@@ -1557,12 +1557,16 @@ apply_net() {
     case "$_u_qd" in
       ''|auto)
         if [ "$_pl_qd" = "1" ]; then
-          _qd_want=""
+          _qd_want="-"
           asb_log "apply_net: per-link qdisc override present, global left alone"
         fi
         ;;
     esac
-  if [ -n "$_qd_want" ]; then
+  # "-" is the stand-down: left alone means no write. Empty means no stock value is known, and
+  # only that takes the first of the fallback list.
+  if [ "$_qd_want" = "-" ]; then
+    :
+  elif [ -n "$_qd_want" ]; then
     sysctlw net.core.default_qdisc "$_qd_want" 2>/dev/null \
       || sysctl_try net.core.default_qdisc fq_codel fq pfifo_fast
   else
@@ -1587,14 +1591,16 @@ apply_net() {
   case "$_u_cc" in
     ''|auto)
       if [ "$_pl_set" = "1" ]; then
-        _cc_want=""
+        _cc_want="-"
         asb_log "apply_net: per-link congestion override present, global left alone"
       fi
       ;;
   esac
   # Availability still decides: asking for bbr on a kernel without it would leave the
   # sysctl at whatever it was, and silently. Fall back in the documented order instead.
-  if [ -n "$_cc_want" ] && { [ -z "$_cc_avail" ] || echo "$_cc_avail" | grep -qw "$_cc_want"; }; then
+  if [ "$_cc_want" = "-" ]; then
+    :
+  elif [ -n "$_cc_want" ] && { [ -z "$_cc_avail" ] || echo "$_cc_avail" | grep -qw "$_cc_want"; }; then
     sysctlw net.ipv4.tcp_congestion_control "$_cc_want"
     [ -e /proc/sys/net/ipv6/tcp_congestion_control ] \
       && sysctlw net.ipv6.tcp_congestion_control "$_cc_want"
@@ -1630,7 +1636,6 @@ apply_net() {
   sysctlw net.ipv4.udp_wmem_min 65536
   [ -e /proc/sys/net/ipv6/udp_rmem_min ] && sysctlw net.ipv6.udp_rmem_min 65536
   [ -e /proc/sys/net/ipv6/udp_wmem_min ] && sysctlw net.ipv6.udp_wmem_min 65536
-  sysctlw net.ipv4.tcp_mtu_probing "$_P_TCP_MTU_PROBING"
   sysctlw net.ipv4.tcp_slow_start_after_idle 0
   sysctlw net.ipv4.tcp_recovery 1
   sysctlw net.ipv4.tcp_retrans_collapse 0
@@ -4367,7 +4372,7 @@ grep -qE '^[[:space:]]*net_per_network=1' "$MODDIR/config/governor.conf" 2>/dev/
 case "$_rw_mode" in
   auto|conservative|aggressive|cc_only)
     if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1 \
-       && ! pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+       && ! sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
       ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
       asb_log "net routes: link watcher restarted (was not running)"
     fi
@@ -4714,6 +4719,8 @@ esac
             | head -1 | sed 's/.*=//' | tr -d ' \r')" in
       unusable|aggressive) _asb_net_any=1 ;;
     esac
+    # asb_net_mtu.sh is the only writer of tcp_mtu_probing and runs inside this pass.
+    grep -qE '^[[:space:]]*net_mtu_probing=on' "$MODDIR/config/governor.conf" 2>/dev/null && _asb_net_any=1
     [ -f /data/adb/asb/avoid_bad_wifi.prev ] && _asb_net_any=1
     { asb_nt_smart_win wifi cc || asb_nt_smart_win wifi q || asb_nt_smart_win mobile cc || asb_nt_smart_win mobile q; } && _asb_net_any=1
     if [ "$_asb_net_any" = "1" ]; then
@@ -4745,7 +4752,7 @@ esac
     case "$_asb_rt" in
       auto|conservative|aggressive|cc_only)
         if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1; then
-          if ! pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
+          if ! sh "$MODDIR/runtime/asb_net_routes.sh" alive >/dev/null 2>&1; then
             ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
             asb_log "net routes: link watcher started (post-boot)"
           fi
