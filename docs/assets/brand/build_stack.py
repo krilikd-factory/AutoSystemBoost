@@ -17,8 +17,9 @@ from the repositories:
                           (KRINTEGRITY krintegrity_backends/pif/zygisk)
   KriZygisk -> ASB        the Zygisk API carries ASB's in-app features
   ASB -> kernel           ASB steers the kernel's power features (kernel docs/asb-integration.md)
-The number on each card is its place in the install order the READMEs of KRINTEGRITY and
-KriSUFS give. Icons are the brand PNGs, downscaled and embedded so the SVG works from a raw URL.
+The install order the READMEs of KRINTEGRITY and KriSUFS give is not the order of the layers,
+so the cards carry no numbers (top to bottom they read 3, 5, 2, 4, 1): it has a line of its own
+under the cards, from 1 to 5. Icons are the brand PNGs, downscaled and embedded so the SVG works from a raw URL.
 
     python3 docs/assets/brand/build_stack.py
 """
@@ -28,7 +29,7 @@ import os
 
 from PIL import Image
 
-from projects import ORDER, ORG, PROJECTS, RAW
+from projects import INSTALL_ORDER, ORDER, ORG, PROJECTS, RAW
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 W = 960
@@ -139,20 +140,17 @@ def build():
         chip_svg, bottom = chips(items, X0 + 104, y + 54, X1 - 22, th)
         h = max(112, bottom - y + 20)
         box[key] = (y, h)
-        order = f'install {th["install"]} of {len(ORDER)}'
-        ow = len(order) * 6.4 + 22          # JetBrains Mono at 10.5 px
         cards_svg.append(f"""
   <g>
     <rect class="lit" x="{X0}" y="{y}" width="{X1 - X0}" height="{h}" rx="18" fill="url(#card_{key})" stroke="{th["tone"]}" stroke-width="1.3" style="animation-delay:{delay}"/>
     <g transform="translate({X0 + 20},{y + (h - 68) / 2:.0f})"><image width="68" height="68" clip-path="url(#ic)" href="{icons[key]}"/></g>
     <circle class="dot" cx="{X0 + 110}" cy="{y + 30}" r="5" fill="{th["tone"]}" filter="url(#glow)" style="animation-delay:{delay}"/>
     <text class="t h" x="{X0 + 124}" y="{y + 38}">{esc(title)}<tspan class="m r" dx="14" style="fill:{th["tone"]}">{esc(role)}</tspan></text>
-    <rect x="{X1 - 20 - ow:.1f}" y="{y + 20}" width="{ow:.1f}" height="20" rx="10" fill="none" stroke="{th["tone"]}" stroke-opacity=".3"/>
-    <text class="t m o" x="{X1 - 20 - ow / 2:.1f}" y="{y + 33.5}" text-anchor="middle">{order}</text>
     {chip_svg}
   </g>""")
         y += h + GAP
-    hw_y = y - GAP + 18
+    in_y = y - GAP + 18                 # the install order, 1 to 5
+    hw_y = in_y + 88
     H = hw_y + 30 + 46
     top_of = lambda k: box[k][0]
     bot_of = lambda k: box[k][0] + box[k][1]
@@ -181,7 +179,6 @@ def build():
       .m {{ font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace; }}
       .h {{ font-size: 22px; font-weight: 800; }}
       .r {{ font-size: 10.5px; font-weight: 700; letter-spacing: 1.8px; }}
-      .o {{ font-size: 10.5px; font-weight: 700; fill: #8fb3a8; }}
       .c {{ font-size: 12.5px; }}
       .s {{ font-size: 13px; fill: #9fc9bb; }}
       .l {{ font-size: 12px; font-weight: 700; }}
@@ -205,6 +202,20 @@ def build():
   <rect x="{X0}" y="{hw_y}" width="{X1 - X0}" height="30" rx="12" fill="#0e1416" stroke="#94a3b8" stroke-opacity=".25"/>
   <text class="t s" x="{(X0 + X1) / 2}" y="{hw_y + 20}" text-anchor="middle" style="fill:#aab6c3">OnePlus · Snapdragon · Android GKI — measured on real phones, no made-up numbers</text>""")
     p.extend(cards_svg)
+
+    # The install order: five steps of one width across the cards, each in the colour of its layer.
+    gap = 20
+    sw = (X1 - X0 - gap * (len(ORDER) - 1)) / len(ORDER)
+    p.append(f'<text class="t" x="{cx}" y="{in_y + 16}" text-anchor="middle" style="font-size:13px;font-weight:700;fill:#aab6c3">'
+             'install in this order · порядок установки</text>')
+    for i, k in enumerate(INSTALL_ORDER):
+        th, x = THEMES[k], X0 + i * (sw + gap)
+        if i:
+            p.append(f'<path d="M{x - gap + 4:.1f} {in_y + 50} H{x - 5:.1f} m-5 -4.5 l5 4.5 l-5 4.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
+        p.append(f'<rect x="{x:.1f}" y="{in_y + 32}" width="{sw:.1f}" height="36" rx="18" fill="url(#card_{k})" stroke="{th["tone"]}" stroke-opacity=".7" stroke-width="1.3"/>'
+                 f'<circle cx="{x + 18:.1f}" cy="{in_y + 50}" r="11" fill="{th["tone"]}"/>'
+                 f'<text class="t" x="{x + 18:.1f}" y="{in_y + 54.5}" text-anchor="middle" style="font-size:13px;font-weight:800;fill:#07131a">{i + 1}</text>'
+                 f'<text class="t" x="{x + 35:.1f}" y="{in_y + 54.3}" style="font-size:12.5px;font-weight:700">{esc(th["name"])}</text>')
 
     # Hand-offs, each drawn in the colour of the layer that gives and ending in the gap under
     # the layer that receives. Left of a gap: what comes up the left side; right: the right side.

@@ -20,9 +20,9 @@ room for text descenders and a gap opens between the banner and the strip. The b
 top corners rounded and the strip only its bottom ones, so the six images read as one cover.
 
 --row writes only the five tiles for project KEY (kernel, krisufs, krizygisk, krintegrity, asb)
-into OUT_DIR: for a repository that keeps its own banner, as KRINTEGRITY and KriSUFS do. The strip
-then stands alone, all four corners rounded; with --attached it has square top corners and joins a
-banner of this generator above it.
+into OUT_DIR: for a repository that keeps its own banner. The strip then stands alone, all four
+corners rounded; with --attached it has square top corners and joins a banner of this generator
+above it. The covers of KRINTEGRITY and KriSUFS are built with their strips by build_module_covers.py.
 Rename the files when the design changes: GitHub's image proxy may keep serving an old file
 (the three-card strip was readme-link-1..3.svg).
 
