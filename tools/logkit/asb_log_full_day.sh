@@ -859,6 +859,13 @@ lk_awake_read() {
 # existing recorder loop, plus the stage about to run. If a binder call or snapshot blocks,
 # the file deliberately stops advancing and its stage names the last operation entered.
 # There is no heartbeat daemon and no wall-clock freshness decision across a reboot.
+LK_CLK_EPOCH=0; LK_CLK_UP=0
+# $1 = the epoch the loop has just read, tied to the uptime of the same moment.
+lk_clock_set() {
+  _cku=""; read -r _cku _ckr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  _cku="${_cku%%.*}"
+  case "$_cku:$1" in :*|*:|*[!0-9:]*) LK_CLK_UP=0 ;; *) LK_CLK_UP="$_cku"; LK_CLK_EPOCH="$1" ;; esac
+}
 lk_stage() {
   [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
   _lhs_stage="${1:-unknown}"
@@ -885,11 +892,22 @@ lk_stage() {
     case "$_lhs_stage:$_lhs_f" in dumpsys:*) ;; *:[0-9][0-9]) lk_stage_account "$_lhs_stage" $(( _lhs_up * 100 + ${_lhs_f#0} )) ;; esac
   fi
   lk_awake_read "$_lhs_stage"
-  {
-    printf '%s\n' 'schema=1' "pid=$$" "epoch=$(date +%s 2>/dev/null || echo 0)" \
-      "mono=$_lhs_up" "tick=${LK_TICK_COUNT:-0}" "poll_s=${LK_SLEEP_S:-${LK_POLL_S:-45}}" \
-      "stage=${_lhs_stage:-unknown}" "boot_id=$LK_HB_BOOT_ID" ${_aw_s:+"awake=$_aw_s"}
-  } > "$_lhs_tmp" 2>/dev/null && mv -f "$_lhs_tmp" "$_lhs_file" 2>/dev/null || rm -f "$_lhs_tmp" 2>/dev/null || true
+  # A dozen stages per tick: the epoch comes from the loop's own clock read plus the seconds
+  # since (/proc/uptime counts suspend too), and the text is one built-in echo.
+  if [ "${LK_CLK_UP:-0}" -gt 0 ] && [ "$_lhs_up" -ge "$LK_CLK_UP" ]; then
+    _lhs_ep=$(( LK_CLK_EPOCH + _lhs_up - LK_CLK_UP ))
+  else
+    _lhs_ep="$(date +%s 2>/dev/null || echo 0)"
+  fi
+  echo "schema=1
+pid=$$
+epoch=$_lhs_ep
+mono=$_lhs_up
+tick=${LK_TICK_COUNT:-0}
+poll_s=${LK_SLEEP_S:-${LK_POLL_S:-45}}
+stage=${_lhs_stage:-unknown}
+boot_id=$LK_HB_BOOT_ID${_aw_s:+
+awake=$_aw_s}" > "$_lhs_tmp" 2>/dev/null && mv -f "$_lhs_tmp" "$_lhs_file" 2>/dev/null || rm -f "$_lhs_tmp" 2>/dev/null || true
 }
 
 lk_mono_s() {
@@ -3251,6 +3269,7 @@ lk_phase_ledger_live
 
 while : ; do
   _now=$(date +%s)
+  lk_clock_set "$_now"
   _elapsed=$(( _now - LK_START_EPOCH ))
   [ "$LK_MAX_SEC" -gt 0 ] && [ "$_elapsed" -ge "$LK_MAX_SEC" ] && break
 

@@ -11045,19 +11045,24 @@ hb_sleep "$T/timer" sleep | grep -x 'awake=700' >/dev/null || fail 'the sleep st
 ! hb_sleep "$T/timer" sampling | grep '^awake=' >/dev/null || fail 'a sampling stage reads the awake clock'
 ! hb_sleep "$T/absent" sleep | grep '^awake=' >/dev/null || fail 'an unreadable awake clock was invented'
 # The heartbeat runs about a dozen times per poll, so its own cost is pinned: after the first
-# stage of a recorder only `date` and the atomic `mv` start a process. The boot identity is
+# stage of a recorder only `date` and the atomic `mv` start a process, and once the loop has
+# read the clock (lk_clock_set) only `mv`; the epoch then follows the uptime, suspend included. The boot identity is
 # read once, the uptime is read by the shell, and an odd stage name is still sanitized.
 mkdir -p "$T/count" "$T/hb"
-for x in date mv cat tr cut awk rm; do
+for x in date mv cat tr cut awk rm printf; do
   printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' "$x" "$T/count/log" "$(command -v "$x")" > "$T/count/$x"
   chmod +x "$T/count/$x"
 done
 printf 'boot-one\n' > "$T/boot_id"; printf '1234.75 99.00' > "$T/uptime.nonl"
 out="$(PATH="$T/count" /bin/sh -c '. "$1"; LK_OUT_DIR="$2"; ASB_LK_UPTIME_FILE="$3"; ASB_LK_BOOT_ID_FILE="$4"
   lk_stage init; : > "$5"; lk_stage sampling; lk_stage dumpsys:media.audio_flinger; lk_stage wake
+  lk_clock_set 50000; echo "1300.10 5.0" > "$3"; lk_stage sampling; while IFS= read -r l; do case "$l" in epoch=*) echo "ticked=${l#epoch=}" ;; esac; done < "$2/recorder_heartbeat.env"
+  printf "1234.75 99.00" > "$3"; lk_clock_set ""
   printf "boot-two\n" > "$4"; lk_stage "bad|stage	x"; cat "$2/recorder_heartbeat.env"' x "$T/heartbeat.sh" "$T/hb" "$T/uptime.nonl" "$T/boot_id" "$T/count/log")"
-[ "$(sed -n 1,6p "$T/count/log" | sort | uniq -c | awk '{printf "%s:%s ", $2, $1}')" = 'date:3 mv:3 ' ] \
-  || fail "a heartbeat stage starts more than date and mv: $(sed -n 1,6p "$T/count/log" | tr '\n' ' ')"
+[ "$(sed -n 1,7p "$T/count/log" | sort | uniq -c | awk '{printf "%s:%s ", $2, $1}')" = 'date:3 mv:4 ' ] \
+  || fail "a heartbeat stage starts more than date and mv: $(sed -n 1,7p "$T/count/log" | tr '\n' ' ')"
+printf '%s\n' "$out" | grep -x 'ticked=50066' >/dev/null || fail "the heartbeat's epoch does not follow the uptime: $out"
+grep -q '^  lk_clock_set "\$_now"$' "$F" || fail 'the loop does not give the heartbeat its clock read'
 printf '%s\n' "$out" | grep -x 'mono=1234' >/dev/null || fail "uptime without a trailing newline: $out"
 printf '%s\n' "$out" | grep -x 'boot_id=boot-one' >/dev/null || fail "boot identity re-read inside one recorder: $out"
 printf '%s\n' "$out" | grep -x 'stage=badstagex' >/dev/null || fail "unsafe stage text reached the heartbeat: $out"
