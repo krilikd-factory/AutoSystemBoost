@@ -14858,6 +14858,22 @@ test ! -e "$TMP/asb/device_pack_verified" || fail "announce wrote the manifest"
 rm -rf "$TMP/mod/odm"
 asb_write_device_pack_manifest OnePlus12 write
 ! grep -q '^domain=camera' "$TMP/asb/device_pack_verified" || fail "camera domain without overlay"
+# A hiding module rewrites the build type and the keys in the live fingerprint, before or after
+# ASB saved it: the same build, in both directions. Another build is still refused.
+R="$TMP/rt"; mkdir -p "$R/bin" "$R/state"
+printf '#!/bin/sh\ncat "%s/fp"\n' "$R" > "$R/bin/getprop"; chmod +x "$R/bin/getprop"
+raw='test/vendor/device:16/TEST/1:userdebug/test-keys'; shown='test/vendor/device:16/TEST/1:user/release-keys'
+boot() {   # $1 saved, $2 live at boot, $3 live later -> what each stage decides
+  printf 'tier=validated\nfingerprint=%s\ndomain=camera\n' "$1" > "$R/state/device_pack_verified"; echo "$2" > "$R/fp"
+  PATH="$R/bin:$PATH" MODDIR="$ROOT" ASB_CONFIG_STATE="$R/state" sh "$ROOT/runtime/asb_device_pack_manifest.sh"
+  echo "$3" > "$R/fp"
+  printf '%s %s\n' "$(sed -n 's/^status=//p' "$R/state/device_pack.state")" "$(PATH="$R/bin:$PATH" sh -c '. "$1"; asb_device_tier_file="$2"; asb_device_tier_name camera' _ "$ROOT/runtime/asb_device_tier.sh" "$R/state/device_pack_verified")"
+}
+[ "$(boot "$raw" "$raw" "$shown")" = 'validated validated' ] || fail "saved before the rewrite: $(boot "$raw" "$raw" "$shown")"
+[ "$(boot "$shown" "$raw" "$shown")" = 'validated validated' ] || fail "saved after the rewrite: $(boot "$shown" "$raw" "$shown")"
+[ "$(boot "$shown" "$shown" "$shown")" = 'validated validated' ] || fail "a plain release build"
+other='test/vendor/device:16/TEST/2:user/release-keys'
+[ "$(boot "$raw" "$other" "$other")" = 'blocked generic' ] && [ ! -e "$R/state/device_pack_verified" ] || fail "another build was accepted"
 echo "PASS: device pack manifest after overlays"
 )
 
