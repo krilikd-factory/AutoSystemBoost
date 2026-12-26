@@ -102,6 +102,7 @@ T_A_ON_NONE="agit sur : %s · lecture en cours sur %s → non traité, effet non
 T_A_HEAT="gain réduit à cause de la chaleur : batterie %s °C, haut-parleur · complet à nouveau sous 40 °C"
 T_A_SUSP="mis en pause par Android : une app a son propre effet sonore sur cette sortie"
 T_A_ON_STRAND="agit sur : %s · lecture en cours sur %s → NON traité : l'effet est resté sur une autre sortie (%s), la musique passe par %s à %s Hz ; ASB le rattache quelques secondes après le début de la lecture"
+T_A_ON_STRAND_OS="agit sur : %s · lecture en cours sur %s → NON traité : Android garde l'effet sur une autre sortie (%s), ce son passe par %s à %s Hz ; le rattacher n'y a rien changé sur ce téléphone"
 T_A_ON_DIRECT="agit sur : %s · lecture en cours sur %s → NON traité : la musique va vers une sortie directe à %s Hz (%s), où Android n'accepte aucun effet ; réglez la fréquence de sortie du lecteur sur Auto / 48 kHz (Poweramp : pilote Hi-Res, fréquence Auto) - la musique passe alors par le mixeur et le DSP ; AAudio et la sortie directe 192 kHz le contournent, le codec Bluetooth reste à 192 kHz"
 T_A_ON_OFFLOAD="agit sur : %s · lecture en cours sur %s → pas encore traité : le lecteur envoie la musique sur le chemin offload matériel (%s Hz), qui n'accepte aucun effet ; ASB coupe l'offload pour la musique tant que le DSP est actif, la piste suivante (ou après pause/lecture) passe par le DSP"
 T_A_LAT_HEAD="DSP aux derniers démarrages de musique (le plus récent d'abord ; vu sous = combien de temps un démarrage peut passer inaperçu) :"

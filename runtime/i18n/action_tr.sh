@@ -102,6 +102,7 @@ T_A_ON_NONE="çalıştığı yer: %s · şu an %s üzerinde çalıyor → işlen
 T_A_HEAT="ısı nedeniyle kazanç düşürüldü: pil %s °C, hoparlör · 40 °C altında yeniden tam"
 T_A_SUSP="Android tarafından duraklatıldı: bir uygulama bu çıkışta kendi ses efektini kullanıyor"
 T_A_ON_STRAND="şurada çalışır: %s · şu an %s üzerinde çalıyor → İŞLENMİYOR: efekt başka bir çıkışta kaldı (%s), müzik %s üzerinden %s Hz ile gidiyor; ASB çalma başladıktan birkaç saniye sonra onu yeniden bağlar"
+T_A_ON_STRAND_OS="şurada çalışır: %s · şu an %s üzerinde çalıyor → İŞLENMİYOR: Android efekti başka bir çıkışta tutuyor (%s), bu ses %s üzerinden %s Hz ile gidiyor; yeniden bağlamak bu telefonda bunu değiştirmedi"
 T_A_ON_DIRECT="şurada çalışır: %s · şu an %s üzerinde çalıyor → İŞLENMİYOR: müzik doğrudan %s Hz çıkışa gidiyor (%s) ve Android buna hiçbir efekt sokmuyor; oynatıcının çıkış hızını Otomatik / 48 kHz yapın (Poweramp: Hi-Res sürücü, hız Otomatik) - müzik o zaman mikser ve DSP üzerinden gider; AAudio ve doğrudan 192 kHz çıkış onu atlar, Bluetooth kodeği yine 192 kHz taşır"
 T_A_ON_OFFLOAD="şurada çalışır: %s · şu an %s üzerinde çalıyor → henüz İŞLENMİYOR: oynatıcı müziği donanım offload yoluna (%s Hz) gönderiyor ve oraya efekt girmiyor; DSP açıkken ASB müzik için offload'u kapatır, sonraki parça (ya da duraklat/oynat sonrası) DSP'den geçer"
 T_A_LAT_HEAD="Son müzik başlangıçlarında DSP (en yeni üstte; fark edilme = bir başlangıcın ne kadar süre fark edilmeyebileceği):"

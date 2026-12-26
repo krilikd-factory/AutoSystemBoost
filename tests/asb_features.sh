@@ -20214,6 +20214,49 @@ run stranded stranded 4
 [ "$(st stranded_stranded_4 result)" = limit ] || f "limit: result $(st stranded_stranded_4 result)"
 run stranded stranded 1
 [ "$(st stranded_stranded_1 result)" = reattached_still_stranded ] || f "still stranded: result $(st stranded_stranded_1 result)"
+# A placement the audio policy will not change: with the pid of audioserver known, two restarts
+# that leave the same pair stranded are enough. The third and later starts are recorded without a
+# restart, a kill or a second look, and the hourly budget stays for what a restart repairs.
+HR="$T/run_held"; mkdir -p "$HR/bin"
+again() { # $1 phase now, $2 phase a new attacher leaves
+  echo "$1" > "$HR/phase"; : > "$HR/launch"; : > "$HR/dumps"
+  printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$HR" "$2" "$HR" > "$HR/att"; chmod +x "$HR/att"
+  PATH="$HR/bin:$PATH" MODDIR="$HR/mod" ASB_DSP_FOLLOW_STATE="$HR/dev/follow" ASB_DSP_FOLLOW_HELD="$HR/dev/held" \
+    ASB_DSP_ATTACH_BIN="$HR/att" ASB_DSP_FOLLOW_LOG="$HR/events" ASB_DSP_OFFLOAD_STATE="$HR/dev/offload" \
+    sh "$HR/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+  wait
+  hres="$(sed -n 's/^result=//p' "$HR/dev/follow") $(sed -n 's/^restarts=//p' "$HR/dev/follow") $(wc -l < "$HR/launch" | tr -d ' ')"
+}
+run stranded stranded 0
+cp -r "$T/run_stranded_stranded_0/." "$HR/"; rm -f "$HR/dev/"* "$HR/events"
+printf '#!/bin/sh\necho x >> %s/dumps\ncat "%s/$(cat %s/phase)"\n' "$HR" "$T" "$HR" > "$HR/bin/dumpsys"
+printf '#!/bin/sh\n[ "$1" = audioserver ] && cat %s/aspid\n' "$HR" > "$HR/bin/pidof"; chmod +x "$HR/bin/pidof"
+echo 4000 > "$HR/aspid"
+again stranded stranded; [ "$hres" = "reattached_still_stranded 1 1" ] || f "held: first start $hres"
+again stranded stranded; [ "$hres" = "reattached_still_stranded 2 1" ] || f "held: second start $hres"
+grep -q ' result=reattached_still_stranded restarts=2 fails=2$' "$HR/events" || f "held: the count is not in the event line"
+again stranded stranded; [ "$hres" = "stranded_policy 2 0" ] || f "held: third start $hres (want no restart, budget untouched)"
+[ "$(wc -l < "$HR/dumps" | tr -d ' ')" = 1 ] || f "held: $(wc -l < "$HR/dumps") AudioFlinger dumps for a held pair, want 1"
+again stranded stranded; [ "$hres" = "stranded_policy 2 0" ] || f "held: fourth start $hres"
+# Music heard on the effect's own output leaves the record: it says nothing about the other one.
+sed -e '1,/Standby/s/Standby: yes/Standby: no/' -e '/name AudioOut_9D/,/Standby/s/Standby: no/Standby: yes/' "$T/stranded" > "$T/onother"
+sed -i 's/AUDIO_DEVICE_OUT_SPEAKER/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP/' "$T/onother"
+again onother onother; [ "$hres" = "ok 2 0" ] || f "held: music on the effect's own output: $hres"
+[ -f "$HR/dev/held" ] || f "held: music on another output cleared the record"
+# asbdiag and the action screen word the held pair through the same function.
+( . "$ROOT/runtime/asb_dsp_live.sh"; PATH="$HR/bin:$PATH"; ASB_DSP_FOLLOW_HELD="$HR/dev/held"
+  s="$(asb_dsp_live_where "$T/stranded" bt)"
+  asb_dsp_live_held "$s" bt || f "held: the record is not recognised"
+  asb_dsp_live_held "$s ring=moved ring_th=AudioOut_D" bt && f "held: a misplaced ringtone instance is held back too"
+  asb_dsp_live_held "$s" speaker && f "held: another route is held back"
+  : > "$HR/aspid"; asb_dsp_live_held "$s" bt && f "held: held back without knowing audioserver"
+  [ "$fail" = 0 ] ) || fail=1
+# A restarted audioserver places effects anew: one more try, counted from one.
+echo 5000 > "$HR/aspid"
+again stranded stranded; [ "$hres" = "reattached_still_stranded 3 1" ] || f "held: after an audioserver restart $hres"
+grep -q ' audioserver=5000 fails=1$' "$HR/dev/held" || f "held: record after an audioserver restart: $(cat "$HR/dev/held")"
+again onmusic onmusic; [ "$hres" = "ok 3 0" ] || f "held: the effect on the music $hres"
+[ -f "$HR/dev/held" ] && f "held: the record outlived the effect reaching that output"
 for ph in direct onmusic idle none; do
   run "$ph" onmusic 0
   [ -s "$T/run_${ph}_onmusic_0/launch" ] && f "$ph: the attacher was restarted"
@@ -20304,7 +20347,7 @@ grep -q 'where=none\*) _f "       $T_A_ON_NONE"' "$ROOT/action.sh" || f "action.
 grep -q 'where=idle\*) _f "       $T_A_ON_ROUTE"' "$ROOT/action.sh" || f "action.sh calls an idle route processed"
 grep -q '\[ "${_dsp_on:-0}" = "1" \] && \[ "$_dsp_attacher" = "✗" \] && _dsp_wh="where=none"' "$ROOT/action.sh" || f "action.sh calls processed with no attacher"
 grep -q '"✗:"\*|\*:where=none\*) _add_bad "$(_s "$T_B_DSP_AF"' "$ROOT/action.sh" || f "the Audio check list has no AudioFlinger registration item"
-for k in T_A_ON_STRAND T_A_ON_DIRECT T_A_ON_OFFLOAD T_A_ON_NONE T_B_DSP_AF; do
+for k in T_A_ON_STRAND T_A_ON_STRAND_OS T_A_ON_DIRECT T_A_ON_OFFLOAD T_A_ON_NONE T_B_DSP_AF; do
   want=5; [ "$k" = T_A_ON_DIRECT ] && want=4; [ "$k" = T_A_ON_OFFLOAD ] && want=3
   case "$k" in T_A_ON_NONE|T_B_DSP_AF) want=2 ;; esac
   for fl in "$ROOT/action.sh" "$ROOT"/runtime/i18n/action_*.sh; do

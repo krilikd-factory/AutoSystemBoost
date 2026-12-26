@@ -181,6 +181,11 @@ This is **not** JSON despite logkit's `lk_status_json()` parsing it. Each line i
   `shell_cpu_max_prime` — the ceilings the shell recorded for slot 0 and the prime, 0 when not
   the owner or no record yet. In `shell` mode `desired_*` is a rail the writer does not send:
   compare live ceilings with `shell_cpu_max*` (fix182).
+- `/dev/.asb/dsp_follow_held` - written by `runtime/asb_dsp_follow.sh` after a restart of the
+  attacher that left the effect on another output than the music: one line
+  `route= eff= play= audioserver=<pid> fails=<n>`. From `fails=2` on the same pair is not
+  restarted for any more (`result=stranded_policy` in `/dev/.asb/dsp_follow` and in the latency
+  journal); removed once the effect is seen on `play=`, void after an audioserver restart.
 - `/dev/.asb/shell_cpu_caps` (fix182) — written by service.sh `apply_cpufreq_caps` with mv:
   `profile=`, `screen_on=` (the rung used), `ts=`, then `policyN=kHz` per policy written (the
   request, or the read-back when the kernel rounded it up). The governor trusts it only for

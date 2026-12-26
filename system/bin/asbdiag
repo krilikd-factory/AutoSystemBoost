@@ -3211,6 +3211,15 @@ fi
 grep -E 'action=dsp_attach_started|action=dsp_follow' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 3 \
   | while IFS= read -r _al; do NOTE "  $_al"; done
 [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
+# The output pair two restarts did not change (asb_dsp_live_held): starts on it read
+# path=failed result=stranded_policy below, and none of them restarts the attacher any more.
+if [ -r "${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}" ]; then
+  _dsp_hl="$(head -n 1 "${ASB_DSP_FOLLOW_HELD:-/dev/.asb/dsp_follow_held}" 2>/dev/null)"
+  case "${_dsp_hl##* fails=}" in
+    ''|0|1|*[!0-9]*) NOTE "  effect placement: $_dsp_hl - a re-attach left it there once" ;;
+    *) NOTE "  effect placement: $_dsp_hl - on this phone Android keeps the effect on the first output, playback on the second is not processed; no more re-attaches for it until the audio service restarts" ;;
+  esac
+fi
 # DSP plan D1: the latency journal, one line per music start (asb_dsp_follow.sh keeps the last
 # 20). within = how long the start could go unseen, sig / landed = seconds from the moment it was
 # seen to the attacher's signal / to the effect on the music output, path = how it got there.
@@ -3309,7 +3318,8 @@ elif [ "$_dsp_on" = "1" ]; then
       NOTE "  effect vs music output: $_dsp_wh"
       case "$_dsp_wh" in
         where=on_music*) NOTE "    -> the effect sits on the output the music plays on" ;;
-        where=stranded*) P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)" ;;
+        where=stranded*) if asb_dsp_live_held "$_dsp_wh" "$(getprop persist.asb.dsp.route 2>/dev/null)"; then P "  [WARN] DSP not on the music output: Android keeps the effect on its own choice of output (deep buffer on most phones) and two re-attaches did not change it - what plays on the other output now (often the primary / fast one: short sounds, games, some apps) is not processed; ASB asks again after the audio service restarts"
+          else P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)"; fi ;;
         where=offload*) P "  [WARN] music plays on a compress-offload output (decoded in the audio DSP): Android admits no effect there, so nothing is processed; ASB turns offload off for music while the DSP is on - the next track, or pause/play, goes through the DSP (audio.offload.disable=$(getprop audio.offload.disable 2>/dev/null))" ;;
         where=direct*) P "  [WARN] music plays on a direct / bit-perfect / MMAP output: Android lets no effect into it, so the DSP cannot process this stream (a player's Hi-Res at 192 kHz or AAudio); a player rate of Auto / 48 kHz goes through the mixer and the DSP, the Bluetooth codec still carries 192 kHz" ;;
         where=idle*) NOTE "    -> nothing plays on this route now - start music and run asbdiag again to check" ;;

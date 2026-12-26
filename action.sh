@@ -950,6 +950,7 @@ T_A_ON_NONE="works on: %s · now playing on %s → not processing, effect not cr
 T_A_HEAT="gain lowered for heat: battery %s °C, speaker · full again below 40 °C"
 T_A_SUSP="paused by Android: an app has its own sound effect on this output"
 T_A_ON_STRAND="works on: %s · now playing on %s → NOT processed: the effect stayed on another output (%s) while the music plays on %s at %s Hz; ASB re-attaches it a few seconds after playback starts"
+T_A_ON_STRAND_OS="works on: %s · now playing on %s → NOT processed: Android keeps the effect on another output (%s) while this sound plays on %s at %s Hz; re-attaching did not change that on this phone"
 T_A_ON_DIRECT="works on: %s · now playing on %s → NOT processed: the music goes to a direct %s Hz output (%s), and Android lets no effect into it; set the player's output rate to Auto / 48 kHz (Poweramp: Hi-Res driver, rate Auto) - then the music goes through the mixer and the DSP; AAudio and 192 kHz direct output bypass it, the Bluetooth codec still carries 192 kHz"
 T_A_ON_OFFLOAD="works on: %s · now playing on %s → NOT processed yet: the player sends the music to the hardware offload path (%s Hz), which takes no effect; ASB turns offload off for music while the DSP is on, so the next track (or after pause/play) goes through the DSP"
 T_A_LAT_HEAD="DSP at the last music starts (newest first; seen within = how long a start can go unnoticed):"
@@ -2301,6 +2302,7 @@ if [ "$_a_dsp" != "off" ]; then
         if [ "${_dsp_on:-0}" = "1" ] && [ "$_dsp_attacher" != "✗" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
           . "$MODDIR/runtime/asb_dsp_live.sh"
           _dsp_wh="$(asb_dsp_live_where "" "$_dsp_rt")"
+          asb_dsp_live_held "$_dsp_wh" "$_dsp_rt" && T_A_ON_STRAND="$T_A_ON_STRAND_OS"
         fi
         _dsp_whv() { printf '%s\n' "$_dsp_wh" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
         # 06.12 field log: attacher ✗ with enable=1 still read "processed" - with no attach
