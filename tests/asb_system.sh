@@ -7112,7 +7112,8 @@ for _connect_call in \
   [ -n "$_connect_line" ] && [ "$_connect_line" -gt "$_conn_line" ] || fail "connectivity call not deferred: $_connect_call"
 done
 # Receive steering belongs to asb_net_offload.sh alone: a boot-time default ran over the user's choice.
-grep -v '^[[:space:]]*#' "$SERVICE" | grep -q 'rps_cpus"\|xps_cpus' && fail 'service.sh writes a receive or transmit steering mask'
+# One grep, no pipe: with pipefail a "grep -q" that stops early makes the first grep the failure.
+grep -qE '^[[:space:]]*[^#[:space:]].*[rx]ps_cpus' "$SERVICE" && fail 'service.sh writes a receive or transmit steering mask'
 need "$SERVICE" 'asb_wifi_link_reassert() {'
 need "$SERVICE" 'never launched during the init/service startup path'
 
