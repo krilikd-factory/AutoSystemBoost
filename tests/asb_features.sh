@@ -27210,6 +27210,7 @@ touch "$T/gate_c"; rm -rf "$MODPATH"
 run "$COPY"
 [ -e "$A" ] && f "c: the fallback no longer cleans up"
 [ -e "$COPY" ] && f "c: the fallback did not remove itself"
+[ -e "$NVBASE/.asb_uninstall_boot" ] && f "c: the fallback left its run marker"
 
 # d. Killed half way with the module directory still there: the manager runs the script again,
 #    and commands queued from ledgers that are already gone must survive that.
@@ -27357,6 +27358,23 @@ boot; boot
 mk off; ltpo; echo 'ltpo_force=0' > "$M/config/governor.conf"
 boot
 [ "$(ctr)" = none ] || f "counted a payload that is switched off"
+
+# The install after a trip builds the binds again too: on a reference model the flag goes before
+# the generators that honour it, a block somebody else set stays. The real installer lines run.
+B="$T/blocked"
+inst() { # $1 = content of the flag
+  echo "$1" > "$B"
+  { echo 'ASB_IS_OP15=true; ASB_IS_OP13=false; ASB_IS_OP12=false'
+    sed -n '/^# A reference model whose boot fuse tripped/,/^fi$/p' "$ROOT/common/install.sh" | sed "s#/data/adb/asb/vendor_overlay_blocked#$B#g"; } > "$T/inst.sh"
+  sh "$T/inst.sh"
+}
+inst 'boot_fuse counter=3 fuse_max=3 active=ltpo'; [ ! -e "$B" ] || f "the install after a trip still skips the binds"
+inst ''; [ -e "$B" ] || f "a block of the overlay guard was cleared with the fuse's"
+_l1="$(grep -n "grep -qs '^boot_fuse '" "$ROOT/common/install.sh" | head -n 1 | cut -d: -f1)"
+for _g in asb_apply_device_native_tuning.*OnePlus15 asb_prepare_ltpo_patch'$' asb_prepare_mmfeed_patch'$'; do
+  _l2="$(grep -n "^ *$_g" "$ROOT/common/install.sh" | head -n 1 | cut -d: -f1)"
+  [ -n "$_l1" ] && [ "$_l1" -lt "${_l2:-0}" ] || f "the fuse flag is cleared after $_g"
+done
 
 # A boot slower than the 180 s policy wait still clears the count once it finishes.
 sed -n '/^  _t=0$/,/^) >\/dev\/null 2>&1 &$/p' "$ROOT/service.sh" | grep -A2 'until \[ "$(getprop sys.boot_completed' \

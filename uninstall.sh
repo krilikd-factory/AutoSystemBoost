@@ -950,3 +950,5 @@ fi
 # The service.d copy ends with a line that deletes it. A resumed run stops short of that, so the
 # next boot can check once more and only then remove the copy.
 [ "$_ASB_RESUME" = "1" ] && exit 0
+# The copy ran as the fallback and goes now, so nobody is left to read the run marker.
+case "$MODDIR" in */service.d) rm -f "$_ASB_RUN" 2>/dev/null ;; esac

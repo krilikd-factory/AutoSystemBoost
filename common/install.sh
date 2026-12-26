@@ -3816,6 +3816,14 @@ if [ -f "$MODPATH/tools/asb_install_probe.sh" ]; then
   fi
 fi
 
+# A reference model whose boot fuse tripped builds everything again with this install. Further
+# down the flag is cleared for every model anyway, but only after the /odm binds, the refresh
+# table and the feedback list were skipped because of it: those settings stayed on in the WebUI
+# and dead on the phone until one more install. Other models keep their own retry rule below.
+if [ "$ASB_IS_OP15" = "true" ] || [ "$ASB_IS_OP13" = "true" ] || [ "$ASB_IS_OP12" = "true" ]; then
+  grep -qs '^boot_fuse ' /data/adb/asb/vendor_overlay_blocked && rm -f /data/adb/asb/vendor_overlay_blocked 2>/dev/null
+fi
+
 if [ "$ASB_IS_OP15" = "true" ]; then
   asb_apply_device_native_tuning "${ASB_DEVICE_NAME:-OnePlus} (canoe)" "OnePlus15"
 
