@@ -23510,6 +23510,44 @@ for v in 'https://x.org' 'x' '-x.org.' 'a..b'; do
 done
 grep -q 'pdns.watch' "$ROOT/runtime/asb_net_routes.sh" || fail 'route watcher does not re-apply on network change'
 grep -q 'asb_private_dns.sh" stock' "$ROOT/uninstall.sh" || fail 'uninstall does not restore private DNS'
+# Under a VPN the route names the tunnel. The rule of the network the tunnel runs over applies, the
+# excepted Wi-Fi included, and with no telling which one that is nothing is written.
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"route get 1.1.1.1"*) echo '1.1.1.1 dev tun0 table tun0 src 10.0.0.2 uid 0' ;;
+  *"rule show"*) echo '13000: from all fwmark 0x0/0x20000 iif lo uidrange 0-99999 lookup tun0'
+    echo '16000: from all fwmark 0x0/0xffff iif lo uidrange 10100-10100 lookup rmnet_data1'
+    [ -z "${UNDER:-}" ] || echo "31000: from all fwmark 0x0/0xffff iif lo lookup $UNDER" ;;
+  *"route show table all"*) echo 'default dev tun0 table tun0 proto static'
+    for _d in ${DEFS:-}; do echo "default via 10.0.0.1 dev $_d table $_d proto static"; done ;;
+esac
+X
+chmod +x "$T/bin/ip"
+under() { ( unset ASB_PDNS_TRANSPORT ASB_RO_TRANSPORT; export UNDER="$1" DEFS="$2"; shift 2; "$@" ); }
+cfg off none host dns.quad9.net
+for SH in sh $(command -v mksh || true); do
+  N() { $SH "$M/runtime/asb_private_dns.sh" "$@"; }
+  N stock >/dev/null
+  o="$(under wlan0 'wlan0 rmnet_data2' N apply)"; [ "$o" = 'pdns|off|wifi|' ] || fail "VPN over Wi-Fi: $o"
+  o="$(under rmnet_data2 'wlan0 rmnet_data2' N apply)"; [ "$o" = 'pdns|hostname|mobile|dns.quad9.net' ] || fail "VPN over mobile: $o"
+  o="$(under '' wlan0 N apply)"; [ "$o" = 'pdns|off|wifi|' ] || fail "VPN, only Wi-Fi has a default route: $o"
+  o="$(under '' v4-rmnet_data2 N apply)"; [ "$o" = 'pdns|hostname|mobile|dns.quad9.net' ] || fail "VPN, only mobile has a default route: $o"
+  o="$(under '' 'wlan0 rmnet_data2' N apply)"; [ "$o" = 'pdns|kept|no_network' ] || fail "VPN over an unknown link: $o"
+  for u in 'wlan0|wifi' 'rmnet_data2|mobile' '|none'; do
+    o="$(under "${u%%|*}" 'wlan0 rmnet_data2' $SH "$ROOT/runtime/asb_readouts.sh" conn-status | sed -n 's/^cp|transport|//p')"
+    [ "$o" = "${u##*|}" ] || fail "line check link under a VPN ($u): $o"
+  done
+done
+N() { sh "$M/runtime/asb_private_dns.sh" "$@"; }
+cfg host dns.quad9.net host dns.google
+o="$(under wlan0 wlan0 N apply)"; [ "$o" = 'pdns|hostname|wifi|dns.quad9.net' ] || fail "VPN over Wi-Fi, server: $o"
+under wlan0 wlan0 N exclude-current on >/dev/null
+o="$(under wlan0 wlan0 N apply)"; [ "$o" = 'pdns|off|wifi|unchanged' ] || fail "the Wi-Fi exception is lost under a VPN: $o"
+under wlan0 wlan0 N exclude-current off >/dev/null; N stock >/dev/null
+both() { awk '/^_ip\(\) \{/ { on = 1 } /^_transport\(\) \{/ { exit } on' "$1"; }
+[ -n "$(both "$ROOT/runtime/asb_readouts.sh")" ] && [ "$(both "$ROOT/runtime/asb_readouts.sh")" = "$(both "$ROOT/runtime/asb_private_dns.sh")" ] || fail 'the two copies of the VPN look differ'
+rm -f "$T/bin/ip"
 # asbdiag is made to be shared: its private DNS line and its copy of the settings name only the
 # well-known public resolvers, while the WebUI still gets the real name from the same command.
 D="$ROOT/tools/asb_diag.sh"

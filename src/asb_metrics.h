@@ -1105,8 +1105,11 @@ int cpu_prio = -1;
             cpu_prio = 1;
             cpu_reason = "priority=1 socd die hotspot (real peak)";
         } else if (strstr(type, "cpu-1-1-")) {
+            /* The name is cluster-core, and what cluster 1 is depends on the chip: the prime
+             * pair on an 8 Elite, the middle cores on an 8 Gen 3. It is one fixed core either
+             * way, not the die's peak; the comfort thresholds are calibrated to it. */
             cpu_prio = 2;
-            cpu_reason = "priority=2 cpu-1-1-* prime core";
+            cpu_reason = "priority=2 cpu-1-1-* control core";
         } else if (strstr(type, "cpu-0-5-")) {
             cpu_prio = 3;
             cpu_reason = "priority=3 cpu-0-5-* top perf core";
