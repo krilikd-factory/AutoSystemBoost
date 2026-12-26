@@ -9257,8 +9257,8 @@ lk_direct_temps 76; lk_direct_temps ''; lk_direct_temps 99")"
 [ "$r" = "34|32
 34|40
 34|40" ] || fail "direct temps must read the governor's surface zone first: $r"
-grep -q 'lk_direct_temps "$(echo "$_j" | awk -F'"'"'"thermal_surface_zone":'"'"'' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "the phase ledger does not pass the governor's surface zone"
-grep -q 'lk_direct_temps "$(echo "$_j" | awk -F'"'"'"thermal_surface_zone":'"'"'' "$C" || fail "the battery trace does not pass the governor's surface zone"
+grep -q 'lk_direct_temps "$LKJ_thermal_surface_zone"' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "the phase ledger does not pass the governor's surface zone"
+grep -q 'lk_direct_temps "$LKJ_thermal_surface_zone"' "$C" || fail "the battery trace does not pass the governor's surface zone"
 echo "PASS digest trace truth: sync/worker/alarm holders named and deduped, peaks and hot minutes from the trace, night peaks inside the chain, ledger fallback, surface zone first"
 )
 
@@ -19478,7 +19478,7 @@ r="$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_lo
        LK_THERMAL_BASE="$T/tz" TZ_CPU_PRIME= TZ_CPU_PERF= TZ_SYSTHERM6=79 TZ_BOARD= lk_direct_temps) )"
 [ "$r" = "|27" ] || fail "missing CPU zones must leave the field empty, not shift the surface into it: $r"
 F="$ROOT/tools/logkit/asb_log_full_day.sh"
-grep -q '"temp_read_epoch":' "$F" || fail "phase accumulation ignores the reading's age"
+grep -q 'lk_digits "$LKJ_temp_read_epoch"; _tre="$LK_RV"' "$F" || fail "phase accumulation ignores the reading's age"
 # V67-test15: assigned from the command's output, not read through a here-document.
 grep -q '_temp="${_dtp%%\\|\*}"; _surf=""' "$F" || fail "stale reading not replaced by the zones"
 grep -q 'temp_read_epoch' "$ROOT/src/asb_governor.c" || fail "governor no longer publishes the read time"
@@ -24995,7 +24995,7 @@ t_gpu_cap_hw_max_test38() (
   [ "$(asb_gpu_pick_pct 44)" = 484000000 ] || { echo "FAIL gpu cap: the share shrank with the previous cap" >&2; exit 1; }
   rm "$D/available_frequencies"; echo 1100000000 > "$D/max_freq"
   [ "$(asb_gpu_pick_pct 50)" = 550000000 ] || { echo "FAIL gpu cap: no table, max_freq fallback broken" >&2; exit 1; }
-  grep -qF '_gmax=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/max_freq)' tools/logkit/_asb_logkit_common.sh || { echo "FAIL gpu cap: perf_trace gpu_max does not read the cap in force" >&2; exit 1; }
+  grep -qF 'lk_rd /sys/class/kgsl/kgsl-3d0/devfreq/max_freq; _gmax="$LK_RV"' tools/logkit/_asb_logkit_common.sh || { echo "FAIL gpu cap: perf_trace gpu_max does not read the cap in force" >&2; exit 1; }
   grep -qF '{ "carx",         ASB_APP_GAMING }' src/asb_smart.h || { echo "FAIL gpu cap: CarX is not a game" >&2; exit 1; }
   grep -qF 'if (state == ASB_STATE_GAMING && !fsm_profile_is_battery)' src/asb_fsm.h || { echo "FAIL gpu cap: GAMING does not free the GPU" >&2; exit 1; }
   grep -qF 'caps->gpu_max_pct > 0 && fsm->state != ASB_STATE_GAMING' src/asb_governor.c || { echo "FAIL gpu cap: budget trims the GPU in GAMING" >&2; exit 1; }

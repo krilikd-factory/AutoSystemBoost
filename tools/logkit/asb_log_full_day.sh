@@ -776,10 +776,8 @@ lk_throttle_row() {
   [ -n "$_p0" ] && [ -n "$_d0" ] && [ "$_p0" -lt "$_d0" ] 2>/dev/null && _capped=1
   [ -n "$_p6" ] && [ -n "$_dp" ] && [ "$_p6" -lt "$_dp" ] 2>/dev/null && _capped=1
   [ "$_capped" = "0" ] && return 0
-  _j=$(lk_status_json)
-  _temp=$(echo "$_j" | awk -F'"temp":' '{print $2}' | awk -F, '{print $1}')
-  _surf=$(echo "$_j" | awk -F'"surface_hotspot":' '{print $2}' | awk -F, '{print $1}')
-  _own=$(echo "$_j"  | awk -F'"cap_owner":"' '{print $2}' | awk -F'"' '{print $1}')
+  lk_status_fields
+  _temp="$LKJ_temp"; _surf="$LKJ_surface_hotspot"; _own="$LKJ_cap_owner"
   # Per cluster, who put the ceiling under the rail (fix126). cap_owner is one word for the
   # whole phone: the fix124 capture logged 20 minutes as owner=asb while the prime sat at a
   # 1632000 vendor ceiling under ASB's 1862400 request, and the main cores under ASB's own
@@ -792,10 +790,9 @@ lk_throttle_row() {
   # ASB's own boost-time registration with msm_performance is a second ceiling the kernel
   # also obeys (fix186). The governor flags a node it wrote itself (headroom reason own_cap);
   # a live ceiling equal to that node's value is then ASB's, not the vendor's.
-  _hir=$(echo "$_j" | awk -F'"headroom_invalid_reason":"' '{print $2}' | awk -F'"' '{print $1}')
-  if [ "$_hir" = own_cap ]; then
-    _pc0=$(echo "$_j" | awk -F'"perf_cap_p0":' '{print $2}' | awk -F, '{print $1}' | tr -dc '0-9')
-    _pc6=$(echo "$_j" | awk -F'"perf_cap_p6":' '{print $2}' | awk -F, '{print $1}' | tr -dc '0-9')
+  if [ "$LKJ_headroom_invalid_reason" = own_cap ]; then
+    lk_digits "$LKJ_perf_cap_p0"; _pc0="$LK_RV"
+    lk_digits "$LKJ_perf_cap_p6"; _pc6="$LK_RV"
     [ "$_mb" = vendor ] && [ -n "$_pc0" ] && [ "$_p0" = "$_pc0" ] && _mb=asb_msm
     [ "$_pb" = vendor ] && [ -n "$_pc6" ] && [ "$_p6" = "$_pc6" ] && _pb=asb_msm
   fi
@@ -1292,24 +1289,24 @@ lk_phase_ledger_open() {
 }
 
 lk_phase_ledger_accumulate() {
-  _j=$(lk_status_json)
-  _temp=$(echo "$_j" | awk -F'"temp":' '{print $2}' | awk -F, '{print $1}' | tr -dc '0-9')
-  _surf=$(echo "$_j" | awk -F'"surface_hotspot":' '{print $2}' | awk -F, '{print $1}' | tr -dc '0-9')
+  lk_status_fields
+  lk_digits "$LKJ_temp"; _temp="$LK_RV"
+  lk_digits "$LKJ_surface_hotspot"; _surf="$LK_RV"
   # The governor's reading can be hours old (fix141): deep-idle economy skips the zones, so
   # capture 2830's sleep row read "cpuT 41 surfT 36" - mostly the 01:03 value, held for 7 h - while the
   # capture's own zone reads sat at 26-35 C. Older than two minutes: read the zones here.
-  _tre=$(echo "$_j" | awk -F'"temp_read_epoch":' '{print $2}' | awk -F, '{print $1}' | tr -dc '0-9')
+  lk_digits "$LKJ_temp_read_epoch"; _tre="$LK_RV"
   # No governor reading at all - Stock (fix177): the phase table printed cpuT 0 and surfT -
   # for every phase of a Stock capture. The zones are read here instead, as for a stale one.
   if { [ -n "$_tre" ] && [ "$_tre" -gt 0 ] 2>/dev/null && [ $(( $(date +%s) - _tre )) -gt 120 ] 2>/dev/null; } \
      || [ -z "$_temp" ]; then
-    _dtp="$(lk_direct_temps "$(echo "$_j" | awk -F'"thermal_surface_zone":' '{print $2}' | awk -F, '{print $1}')")"
+    _dtp="$(lk_direct_temps "$LKJ_thermal_surface_zone")"
     _temp="${_dtp%%\|*}"; _surf=""
     case "$_dtp" in *'|'*) _surf="${_dtp#*\|}" ;; esac
   fi
   # The top cluster wherever it is: a hard-coded policy6 read nothing on a 4-cluster SoC
   # (SM8650 is policy0/2/5/7), and an OnePlus 12 capture printed p6MHz 0 for every phase.
-  _p6=$(cat "${LK_PRIME_POL:-/sys/devices/system/cpu/cpufreq/policy6}/scaling_cur_freq" 2>/dev/null)
+  lk_rd "${LK_PRIME_POL:-/sys/devices/system/cpu/cpufreq/policy6}/scaling_cur_freq"; _p6="$LK_RV"
   # 0 means "no surface sensor found", not 0 degC: averaged in, it printed surfT 0 for
   # every phase on the same phone.
   [ "${_surf:-0}" -gt 0 ] 2>/dev/null || _surf=""
@@ -1352,7 +1349,7 @@ lk_phase_ledger_accumulate() {
   # other way round - discharge is positive, charge is negative - so charging samples are
   # skipped outright rather than flipped. A phase that is entirely charging simply has no
   # current figure, which is honest: there is no discharge to report.
-  _ma=$(cat /sys/class/power_supply/battery/current_now 2>/dev/null)
+  lk_rd /sys/class/power_supply/battery/current_now; _ma="$LK_RV"
   case "$_ma" in ''|*[!0-9-]*) _ma='' ;; esac
   if [ -n "$_ma" ]; then
     [ "$_ma" -ge 100000 ] 2>/dev/null && _ma=$(( _ma / 1000 ))

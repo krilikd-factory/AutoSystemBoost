@@ -12604,6 +12604,7 @@ FULL="$ROOT/tools/logkit/asb_log_full_day.sh"; COM="$ROOT/tools/logkit/_asb_logk
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL logkit shell cap reference: $*" >&2; exit 1; }
 {
+  sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$COM" | sed '$d'
   sed -n '/^lk_state_kv() {/,/^}/p' "$COM"
   sed -n '/^lk_cap_cause() {/,/^}/p' "$COM"
   sed -n '/^lk_throttle_row() {/,/^}/p' "$FULL" | sed "s#/sys/devices/system/cpu/cpufreq/policy0#$T/policy0#g"

@@ -11111,6 +11111,84 @@ echo 'PASS logkit recorder freshness: atomic monotonic stage heartbeat at two pr
 )
 
 
+t_logkit_tick_cost_runtime() (
+# The infinite log's rows were built from one `cat`, `grep | sed` or `awk | awk` per value: a
+# tick cost hundreds of processes and the recorder was the largest CPU user of the module, under
+# its own wakelock with the screen off. The rows are read with shell built-ins now. This runs the
+# real functions on a fixture tree and pins the rows byte for byte and the programs they start.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL logkit tick cost: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+C="$T/c.sh"
+sed "s#/sys/class/#$T/sys/class/#g; s#/sys/devices/#$T/sys/devices/#g; s#/proc/\(loadavg\|meminfo\)#$T/proc/\1#g" \
+  "$ROOT/tools/logkit/_asb_logkit_common.sh" > "$C"
+p() { mkdir -p "$T/$(dirname "$1")"; printf '%s\n' "$2" > "$T/$1"; }
+i=0; for v in 41200 42900 40100 33100 34000 32000 31000 30000 29500; do p "sys/class/thermal/thermal_zone$i/temp" "$v"; i=$((i+1)); done
+p sys/class/thermal/thermal_zone9/temp 22
+for q in 0 6; do p "sys/devices/system/cpu/cpufreq/policy$q/scaling_cur_freq" 1000000; p "sys/devices/system/cpu/cpufreq/policy$q/scaling_max_freq" 200000$q; done
+G=sys/class/kgsl/kgsl-3d0; p $G/gpu_busy_percentage '13 %'; p $G/gpuclk 300000000; p $G/devfreq/max_freq 900000000; p $G/min_pwrlevel 17; p $G/max_pwrlevel 3
+B=sys/class/power_supply/battery; p $B/capacity 70; p $B/current_now 400000; p $B/voltage_now 4000000; p $B/temp 300; p $B/status Charging
+p $B/charge_type Fast; p $B/charge_counter 4000000; p $B/charge_full 6000000; p $B/health Good; p $B/cycle_count 50
+U=sys/class/power_supply/usb; p $U/online 1; p $U/usb_type 'Unknown [SDP] DCP'; p $U/voltage_now 9000000
+for n in 0 1 2 3; do p "sys/class/net/rmnet_data$n/statistics/rx_bytes" "$((n * 1000000000))"; p "sys/class/net/rmnet_data$n/statistics/tx_bytes" "$((n * 1000))"; done
+rm -f "$T/sys/class/net/rmnet_data1/statistics/rx_bytes"
+p sys/class/net/wlan0/statistics/rx_bytes 5000000000; p sys/class/net/wlan0/statistics/tx_bytes 600
+p proc/loadavg '3.40 2.10 1.90 2/900 1234'
+p proc/meminfo 'MemTotal: 15000000 kB
+MemAvailable:    6000000 kB
+SwapTotal:       8000000 kB
+SwapFree:        3000000 kB
+Dirty: 1 kB'
+J='{"state":"MODERATE","profile":"smart","cpu_max":[1000000,1200000],"temp":52,"temp_valid":1,"temp_age_s":3,"temp_read_epoch":1000,"temp_invalid_reason":"ok, really {yes}","skin_temp":36,"surface_hotspot":38,"board_temp":0,"thermal_cpu_zone":1,"thermal_cpu_type":"cpu-1","freq_table_n":"18,32","thermal_skin_zone":4,"thermal_surface_zone":-1,"headroom_pct":100,"headroom_valid":1,"headroom_invalid_reason":"ok","thermal_cpu_fallback_type":"none","screen":0,"dwell_sec":91,"ses_max_temp":86,"ses_max_surface_temp":39,"bat_deep_idle":5,"bat_light_idle":2,"bat_wake_cycles":1,"cap_owner":"asb","perf_cap_p0":2000000,"perf_cap_p6":2100000,"idle_q":-1,"last":7}'
+mkdir -p "$T/bin" "$T/out"
+for x in cat awk sed grep tr head cut mv rm printf basename sort; do
+  printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' "$x" "$T/count" "$(PATH=/usr/bin:/bin command -v "$x" | grep / || echo "/usr/bin/$x")" > "$T/bin/$x"
+done
+printf '#!/bin/sh\necho date >> "%s"\ncase "$1" in +%%s) echo 1000 ;; *"|"*) echo "1000|2026-01-02 03:04:05" ;; *) echo "2026-01-02 03:04:05" ;; esac\n' "$T/count" > "$T/bin/date"
+chmod +x "$T/bin/"*
+cat > "$T/run.sh" <<'X'
+set -u
+LK_SCRIPT_DIR="$2"; . "$1" >/dev/null 2>&1
+LK_OUT_DIR="$T/out"; LK_GPU_NOW=13; LK_NET_WLAN_IF=wlan0; MODDIR="$T/mod"
+TZ_CPU_PRIME=0; TZ_CPU_PERF=1; TZ_CPULLC=2; TZ_SHELL_FRONT=3; TZ_SHELL_FRAME=4; TZ_SHELL_BACK=5
+TZ_SYSTHERM6=6; TZ_BOARD=7; TZ_BATTERY=8; TZ_SOCD=9
+LK_TICK_STATUS_JSON="$J"; LK_TICK_STATUS_OK=1
+PATH="$T/bin:$PATH"; : > "$T/count"
+lk_capture_perf_trace_row; lk_capture_battery_trace_row
+cp "$T/count" "$T/count.rows" 2>/dev/null || :
+lk_charge_trace_row
+X
+PERF='1000|2026-01-02 03:04:05||41|42|40|33|34|32|31|30|29|1000000|2000000|1000000|2000006|13|300000000|900000000|lvl:17|pwrlevel|400000|4000000|3.40|2.10|1.90|52|1|3|ok, really {yes}|cpu-1|1|4|-1|36|38|86|39|0|1|ok|none'
+BATT='1000|2026-01-02 03:04:05|MODERATE|smart|0|70|400000|4000000|300|52|36|38|0|-1|5|2||1|100|1|ok|cpu-1|none|5000000000|600|5000000000|6000|3.40|91|6000000|3000000|5000000|0|13'
+CHG='1000|2026-01-02 03:04:05|Charging|Fast|Unknown [SDP] DCP|1|?|70|400000|4000000|300|4000000|6000000|?|?|9000000|Good|50|?|MODERATE|smart'
+for sh in sh mksh; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  rm -f "$T/out/"*
+  T="$T" J="$J" "$sh" "$T/run.sh" "$C" "$ROOT/tools/logkit" 2>"$T/err" || fail "$sh: rows failed: $(cat "$T/err")"
+  [ "$(cat "$T/out/perf_trace.txt")" = "$PERF" ] || fail "$sh: perf row changed: $(cat "$T/out/perf_trace.txt")"
+  [ "$(cat "$T/out/battery_trace.txt")" = "$BATT" ] || fail "$sh: battery row changed: $(cat "$T/out/battery_trace.txt")"
+  [ "$(cat "$T/out/charge_trace.txt")" = "$CHG" ] || fail "$sh: charge row changed: $(cat "$T/out/charge_trace.txt")"
+  n="$(wc -l < "$T/count.rows")"
+  [ "$n" -le 6 ] || fail "$sh: the two screen-off rows start $n programs: $(sort "$T/count.rows" | uniq -c | tr '\n' ' ')"
+done
+# Every field against the `awk | awk` pair it replaced: present, missing, negative, and last.
+J2='{"state":"","temp":7,"screen":1,"profile":"a b","dwell_sec":12}'
+for j in "$J" "$J2" '{}' ''; do
+  T="$T" J="$j" sh -c '. "$1" >/dev/null 2>&1; LK_TICK_STATUS_OK=1; LK_TICK_STATUS_JSON="$J"; lk_status_fields
+    n() { echo "$J" | awk -F"\"$1\":" "{print \$2}" | awk -F, "{print \$1}" | tr -d "}"; }
+    s() { echo "$J" | awk -F"\"$1\":\"" "{print \$2}" | awk -F"\"" "{print \$1}"; }
+    for k in temp temp_valid temp_age_s temp_read_epoch thermal_cpu_zone thermal_skin_zone thermal_surface_zone skin_temp surface_hotspot \
+             ses_max_temp ses_max_surface_temp board_temp headroom_valid headroom_pct screen idle_q bat_deep_idle bat_light_idle \
+             bat_wake_cycles dwell_sec perf_cap_p0 perf_cap_p6 skin_c; do
+      eval "v=\$LKJ_$k"; [ "$v" = "$(n $k)" ] || echo "$k: [$v] not [$(n $k)]"; done
+    for k in state profile cap_owner temp_invalid_reason thermal_cpu_type thermal_cpu_fallback_type headroom_invalid_reason; do
+      eval "v=\$LKJ_$k"; [ "$v" = "$(s $k)" ] || echo "$k: [$v] not [$(s $k)]"; done' x "$C" > "$T/fields"
+  [ ! -s "$T/fields" ] || fail "status fields: $(cat "$T/fields")"
+done
+echo 'PASS logkit tick cost: perf, battery and charge rows unchanged byte for byte, at most six programs for the two screen-off rows'
+)
+
 t_mglru_ttl_update_migration_dev55() (
 # dev55: Hold and Aggressive came from the retired mglru_hold writer. An update carries that
 # intent into kernel_mglru_min_ttl (1000 / 2000 ms) once and sets the legacy key to stock;
