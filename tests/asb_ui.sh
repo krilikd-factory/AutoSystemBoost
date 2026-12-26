@@ -18371,6 +18371,22 @@ for k in 1 2 3 4 5 6 7 8 9 10; do row MODERATE 3000 10 "com.instagram.android:10
 out="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$T/a3" 2>&1)"
 printf '%s\n' "$out" | grep 'missed deadlines in' >/dev/null && f "the app in front called a steady redraw: $out"
 
+# --- 1c. the same floor one band higher: ten redraws a second on a screen nobody touches ------
+# The same frames under a moving finger are lag of that interval, not a floor.
+for tch in 0 9; do
+  mkdir -p "$T/a4$tch"; J="$T/a4$tch/jank_trace.tsv"; i=0
+  echo "# header" > "$J"
+  for k in 1 2 3 4 5 6 7 8; do row LIGHT_IDLE 480 48 "com.android.systemui:46:400,com.example.app:2:80"; done
+  sed "s/|0|0|0|480|/|0|0|$tch|480|/" "$J" > "$J.n" && mv "$J.n" "$J"
+  for k in 1 2 3 4 5 6 7 8; do row MODERATE 3000 48 "com.example.app:48:3000"; done
+done
+sum() { sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$1" 2>&1; }
+out="$(sum "$T/a40")"
+printf '%s\n' "$out" | grep '^steady floor: 1.00 janky frames a second while almost nothing was drawn (untouched, under 20 frames/s),$' >/dev/null || f "a floor between 5 and 20 frames a second is not named: $out"
+printf '%s\n' "$out" | grep '^the floor: com.android.systemui drew 95.8% of the janky frames in the quiet intervals.$' >/dev/null || f "the source of that floor: $out"
+out="$(sum "$T/a49")"
+printf '%s\n' "$out" | grep '^steady floor' >/dev/null && f "touched intervals read as a floor: $out"
+
 # --- 2. no floor: janky frames only where much is drawn ---------------------------------------
 mkdir -p "$T/b"; J="$T/b/jank_trace.tsv"; i=0
 echo "# header" > "$J"

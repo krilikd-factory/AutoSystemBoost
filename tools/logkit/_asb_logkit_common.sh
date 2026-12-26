@@ -1726,6 +1726,7 @@ lk_emit_jank_summary() {
       if ($5 + 0 > 0) {
         fps = $9 / $5; fb = (fps < 5) ? 1 : (fps < 20) ? 2 : (fps < 60) ? 3 : 4
         bn[fb]++; bs[fb] += $5; bff[fb] += $9; bj[fb] += $10
+        still = (fb <= 2 && $8 + 0 == 0); if (still) { un++; us += $5; uj += $10 }
         # Who drew the janky frames (column 17, fix143): "pkg:janky:frames,..." - the four
         # packages with the most janky frames in the interval, whatever app was in front.
         if (NF >= 17 && $17 != "" && $17 != "-") {
@@ -1736,6 +1737,7 @@ lk_emit_jank_summary() {
             gj[z[1]] += z[2]; gf[z[1]] += z[3]; gn[z[1]]++
             if (NF >= 16 && $16 == z[1]) gfg[z[1]]++
             if (fb == 1) { qj[z[1]] += z[2]; QJ += z[2] }
+            if (still) { vj[z[1]] += z[2]; VJ += z[2] }
           }
         }
       } }
@@ -1804,9 +1806,13 @@ lk_emit_jank_summary() {
         for (b = 1; b <= 4; b++) if (bn[b]) printf "  %-14s %9d %8s %8s\n", bl[b], bn[b], rate(bj[b], bs[b]), pct(bj[b], bff[b])
         qr = (bs[1] > 0) ? bj[1] / bs[1] : 0
         br = (bs[3] + bs[4] > 0) ? (bj[3] + bj[4]) / (bs[3] + bs[4]) : 0
-        if (bn[1] >= 5 && qr >= 0.5 && br > 0 && qr * 2 >= br) {
+        # A redraw ten times a second on a screen nobody touches is the same floor one band higher:
+        # asked only when the band under 5 does not show it, and only for untouched intervals.
+        fbn = bn[1]; fwh = "under 5 frames/s"
+        if (!(bn[1] >= 5 && qr >= 0.5 && qr * 2 >= br) && un >= 5 && us > 0) { fbn = un; qr = uj / us; fwh = "untouched, under 20 frames/s"; split("", qj); QJ = VJ; for (a in vj) qj[a] = vj[a] }
+        if (fbn >= 5 && qr >= 0.5 && br > 0 && qr * 2 >= br) {
           flr = 1
-          printf "steady floor: %.2f janky frames a second while almost nothing was drawn (under 5 frames/s),\n", qr
+          printf "steady floor: %.2f janky frames a second while almost nothing was drawn (%s),\n", qr, fwh
           printf "%.2f a second in the busy intervals (20 frames/s and more). Something misses a deadline about\n", br
           print "that often whatever is in front and whatever the ASB state. On such a floor an interval or a"
           print "state with few frames shows a high janky share by the count of frames alone:"
