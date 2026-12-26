@@ -9646,7 +9646,13 @@ for SH in $SHS; do
     ( ASB_NET_STATE_DIR="$D" $SH "$R" watch > /dev/null 2>&1; echo "$?" >> "$D/left" ) &
   done
 done
-sleep 4
+# The slowest start waits two seconds; a loaded machine gets more time before the count.
+i=0
+while [ "$i" -lt 40 ]; do
+  i=$((i + 1)); [ "$(cat "$T"/s*/left 2>/dev/null | wc -l)" -ge "$n" ] && [ "$(cat "$T"/s*/monitors 2>/dev/null | wc -l)" -ge "$n" ] && break
+  sleep 0.5
+done
+sleep 1
 i=0
 while [ "$i" -lt "$n" ]; do
   i=$((i + 1)); D="$T/s$i"
@@ -9660,7 +9666,8 @@ ASB_NET_STATE_DIR="$T/s1" sh "$R" watch >/dev/null 2>&1 || fail 'a later start i
 P="$(cat "$T/s1/net_routes_watch.lock/pid")"; kill -9 "$P"; sleep 0.2
 ASB_NET_STATE_DIR="$T/s1" sh "$R" alive && fail 'a dead watcher reported alive'
 ASB_NET_STATE_DIR="$T/s1" sh "$R" watch >/dev/null 2>&1 &
-sleep 3
+i=0
+while [ "$i" -lt 40 ] && ! ASB_NET_STATE_DIR="$T/s1" sh "$R" alive; do i=$((i + 1)); sleep 0.5; done
 ASB_NET_STATE_DIR="$T/s1" sh "$R" alive || fail 'a dead lock was not taken over'
 [ "$(cat "$T/s1/net_routes_watch.lock/pid")" != "$P" ] || fail 'the old number stays in the lock'
 kill "$OTHER" 2>/dev/null || true

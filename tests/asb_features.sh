@@ -6864,6 +6864,36 @@ for v in on stock; do
   _asb_net_any=0; MODDIR="$T/mod"; eval "$l"
   case "$v$_asb_net_any" in on1|stock0) : ;; *) f "MTU card on $v: pass after boot = $_asb_net_any" ;; esac
 done
+# The user puts the system-wide keys back on auto while a per-link one stays set: the applier the
+# WebUI runs returns the device's own values, as the boot writer no longer touches them.
+P="$T/ps/net"; mkdir -p "$P/ipv4" "$P/core" "$T/bin"
+sed "s#/proc/sys/#$T/ps/#g" "$ROOT/runtime/asb_net_apply.sh" > "$T/mod/apply.sh"
+printf 'STOCK_TCP_CC=cubic\nSTOCK_QDISC=pfifo_fast\n' > "$T/stock.env"; echo 'reno cubic bbr' > "$P/ipv4/tcp_available_congestion_control"
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+case "$*" in
+  *"route get"*) echo '1.1.1.1 dev wlan0 src 192.0.2.9' ;;
+  *"route show"*) echo "default via 192.0.2.1 dev wlan0 table wlan0${PERROUTE:+ congctl reno}" ;;
+  *) [ -n "${PERROUTE:-}" ] ;;
+esac
+X
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/settings"; cp "$T/bin/settings" "$T/bin/cmd"; chmod +x "$T"/bin/*
+app() { # $1 = per-route congctl or empty, $2 = mode, then config lines; prints ramp and queue in force
+  _pr="$1"; _md="$2"; shift 2; printf '%s\n' "$@" > "$T/mod/config/governor.conf"
+  echo bbr > "$P/ipv4/tcp_congestion_control"; echo fq > "$P/core/default_qdisc"
+  PERROUTE="$_pr" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_NET_STOCK="$T/stock.env" ASB_NET_RESULT="$T/res" ASB_AA_DIR="$T/aa" ASB_RO_DIR="$T/ro" ASB_NT_DIR="$T/nt" \
+    $SH "$T/mod/apply.sh" $_md >/dev/null 2>&1
+  echo "$(cat "$P/ipv4/tcp_congestion_control") $(cat "$P/core/default_qdisc")"; }
+for SH in sh $(command -v mksh || true); do
+  o="$(app 1 all net_congestion=auto net_qdisc=auto net_congestion_wifi=reno net_qdisc_wifi=fq)"
+  [ "$o" = 'cubic pfifo_fast' ] || f "$SH: back on auto, still in force: $o"
+  o="$(app '' all net_congestion=auto net_qdisc=auto net_congestion_wifi=reno)"
+  [ "$o" = 'reno pfifo_fast' ] || f "$SH: without per-route ramps the link in use lost its own: $o"
+  o="$(app 1 all net_congestion=bbr net_qdisc=fq net_congestion_wifi=reno)"
+  [ "$o" = 'bbr fq' ] || f "$SH: a system-wide choice of the user is overwritten: $o"
+  o="$(app 1 routes net_congestion=auto net_qdisc=auto net_congestion_wifi=reno)"
+  [ "$o" = 'bbr fq' ] || f "$SH: a reconnect pass writes a system-wide value: $o"
+done
 [ "$fail" = 0 ] && echo 'PASS net apply owner: a per-link choice leaves the system-wide ramp and queue alone, the MTU card is the only writer of tcp_mtu_probing'
 exit "$fail"
 )
@@ -23690,10 +23720,11 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/asb_cfgcopy.XXXXXX")"
 trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL recorder config copy: $*" >&2; exit 1; }
-M="$T/mod"; mkdir -p "$M/config" "$T/out/.cfg_snapshot"
+M="$T/mod"; mkdir -p "$M/config" "$T/out/.cfg_snapshot" "$T/out/epochs/epoch-001/.cfg_snapshot"
 printf 'some_list=com.example.app\npdns_wifi_host=none\nnet_qdisc=auto\n' > "$M/config/governor.conf"
 printf 'APP_FREEZER=0\n' > "$M/features.conf"; printf 'smart\n' > "$M/current_profile"
 cp "$M/config/governor.conf" "$T/out/.cfg_snapshot/governor"
+cp "$M/config/governor.conf" "$T/out/epochs/epoch-001/.cfg_snapshot/governor"; echo kept > "$T/out/epochs/epoch-001/env.txt"
 { echo "LK_OUT_DIR='$T/out'; LK_MODDIR='$M'; ASB_LK_STATE_DIR='$T/state'"
   awk '/^lk_config_watch_(init|row)\(\) \{/ { on = 1 } on { print } on && /^\}/ { on = 0 }' "$ROOT/tools/logkit/_asb_logkit_common.sh"
   cat <<X
@@ -23711,7 +23742,8 @@ X
 } > "$T/run.sh"
 sh "$T/run.sh"
 if grep -rqE 'abc123|com\.example\.app' "$T/out"; then fail "the capture folder holds: $(grep -rnE 'abc123|com\.example\.app' "$T/out")"; fi
-[ ! -e "$T/out/.cfg_snapshot" ] || fail 'a copy from an older recorder stays in the capture folder'
+[ ! -e "$T/out/.cfg_snapshot" ] && [ ! -e "$T/out/epochs/epoch-001/.cfg_snapshot" ] || fail 'a copy from an older recorder stays in the capture folder'
+[ -s "$T/out/epochs/epoch-001/env.txt" ] || fail 'a closed epoch lost its files'
 o="$(cut -d'|' -f3- "$T/out/config_changes.txt" | tail -n +2 | tr '\n' ' ')"
 [ "$o" = 'governor|pdns_wifi_host|none|hostname governor|net_qdisc|auto|fq governor|pdns_wifi_host|hostname|(removed) governor|net_qdisc|fq|auto ' ] || fail "changes: $o"
 echo 'PASS recorder config copy: kept out of the capture folder, a DNS server change logged without the name, a change over a resume still logged'
