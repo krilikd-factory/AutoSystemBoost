@@ -74,8 +74,10 @@ _knob() {
   case "$1" in
     night_lte) K_KEY=net_screen_off_lte; K_A="$(_cfg net_screen_off_lte)"
       case "$K_A" in 1) K_B=0 ;; *) K_A=0; K_B=1 ;; esac ;;
+    # "live" is a mode of its own, not one of the two compared here: read as "off", its user
+    # would lose power save on half the nights, and a win would write screen_off over it.
     night_wifi_ps) K_KEY=wifi_powersave; K_A="$(_cfg wifi_powersave)"
-      case "$K_A" in screen_off) K_B=off ;; always) return 1 ;; *) K_A=off; K_B=screen_off ;; esac ;;
+      case "$K_A" in screen_off) K_B=off ;; always|live) return 1 ;; *) K_A=off; K_B=screen_off ;; esac ;;
     *) return 1 ;;
   esac
   return 0

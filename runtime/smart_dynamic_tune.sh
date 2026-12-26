@@ -74,7 +74,7 @@ _evn_set() {
     _eo="$(_cfg "$_ek")"
     case "$_ek" in
       net_screen_off_lte) [ "$_eo" = 1 ] || _eo=0 ;;
-      wifi_powersave) case "$_eo" in screen_off|always) : ;; *) _eo=off ;; esac ;;
+      wifi_powersave) case "$_eo" in screen_off|always|live) : ;; *) _eo=off ;; esac ;;
     esac
     [ "$_eo" = "$_ec" ] || { _evn_why setting_changed; return 0; }
   fi

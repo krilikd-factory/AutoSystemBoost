@@ -205,7 +205,7 @@ and 06:00 local time (3 h or more, stretches of 60 s or more), the charge spent,
 the mobile traffic, the suspends, whether the night's setting was applied in every stretch and
 how long music played. `runtime/asb_evolution_night.sh start` turns night experiments on (Evolution
 page → Night experiments). Two knobs: `night_lte` (`net_screen_off_lte` 0/1) and `night_wifi_ps`
-(`wifi_powersave` off/screen_off; skipped with `always`). Nights alternate ABBA; a night counts
+(`wifi_powersave` off/screen_off; skipped with `always` and `live`). Nights alternate ABBA; a night counts
 only when clean (applied in every stretch, ≥ 3 h, music under 10 %, the same arm all night), and
 for `night_lte` only when mobile data moved, because the switch does nothing without it. The
 cost is corrected for traffic with a slope learnt on champion nights; the awake share is shown,

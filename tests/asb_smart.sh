@@ -11891,6 +11891,10 @@ out="$(run start)"; echo "$out" | grep -qx knob=night_lte || fail "the next knob
 echo 'echo "now=off first=- asb_on=0 effect=some"' > "$T/mod/runtime/asb_wifi_ps.sh"
 fresh; run start night_wifi_ps | grep -qx result=started || fail "a radio the switch would change was not tried"
 rm -f "$T/mod/runtime/asb_wifi_ps.sh"
+# Live is the user's own mode, neither of the two settings compared.
+fresh; printf 'net_screen_off_lte=0\nwifi_powersave=live\n' > "$T/conf"
+out="$(run start night_wifi_ps)" || true; [ "$out" = result=not_started ] && [ ! -f "$T/d/night_arm" ] || fail "Live was taken for off: $out"
+run status | grep -q '^nknob|night_wifi_ps|not_applicable|' || fail "status offers the night knob in Live: $(run status | grep nknob)"
 # 7. The tuner's head: the override with the screen off inside the window, never otherwise.
 sed -n '1,/^_evn_set$/p' "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/tune.sh"
 echo 'echo "lte=$(_cfg net_screen_off_lte) wifi=$(_cfg wifi_powersave)"' >> "$T/tune.sh"
@@ -11924,6 +11928,11 @@ printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_o
 printf 'night1|exp=n1|knob=night_lte|arm=A|key=net_screen_off_lte|value=0|from=%s|until=%s|champ=0\n' $((now - 60)) $((now + 3600)) > "$T/d/night_arm"
 printf 'net_screen_off_lte=1\nwifi_powersave=off\n' > "$T/conf"
 [ "$(tn 0)" = 'lte=1 wifi=off' ] && [ "$(why)" = setting_changed ] && [ ! -e "$T/run/applied" ] || fail "the night took back a setting the user changed: $(why)"
+cp "$T/d/night_arm" "$T/arm.lte"
+printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_off|from=%s|until=%s|champ=off\n' $((now - 60)) $((now + 3600)) > "$T/d/night_arm"
+printf 'net_screen_off_lte=0\nwifi_powersave=live\n' > "$T/conf"
+[ "$(tn 0)" = 'lte=0 wifi=live' ] && [ "$(why)" = setting_changed ] || fail "the night replaced Live: $(why)"
+mv "$T/arm.lte" "$T/d/night_arm"
 printf 'net_screen_off_lte=0\nwifi_powersave=off\n' > "$T/conf"
 [ "$(tn 0)" = 'lte=0 wifi=off' ] && [ "$(why)" = applied ] || fail "an unchanged setting was not applied: $(why)"
 rm -f "$T/d/night_on"; rm -f "$T/run/why"; tn 0 >/dev/null; [ ! -e "$T/run/why" ] || fail "the tuner wrote a note with night experiments off"
