@@ -8690,6 +8690,36 @@ int main(int argc, char **argv) {
         printf("lift champion=%d pct=%d wins=%u converged=%d jank_pairs=%u early=%lu last=%s\n", k->champion, g_lab_lift_pct, k->wins, k->converged, k->jank_pairs, g_lab_early_stops, g_lab_verdict_names[k->last_verdict]);
         return 0;
     }
+    if (!strcmp(mode, "lift_window")) {
+        /* The setting on trial is in force where a glance can still be measured - screen off
+         * and the first ASB_LAB_GLANCE_S of a spell - and nowhere else. */
+        asb_lab_in_t in = base(); in.screen_on = 0;
+        int armed = 0;
+        for (int g = 0; g < 20 && !armed; g++) {
+            step(&in, 600); in.screen_on = 0; asb_lab_tick(&in);
+            if (g_lab_lift.active && g_lab_lift.arm != g_lab.k[LAB_LIFT].champion) { armed = 1; break; }
+            step(&in, 30); in.screen_on = 1; asb_lab_tick(&in);
+            g_fr += 1500; g_jk += 15;
+            asb_lab_glance(30, 100.0f, 30.0f, &in);
+            step(&in, 2); in.screen_on = 0; asb_lab_tick(&in);
+        }
+        int off0 = g_lab_lift_pct;
+        step(&in, 1); in.screen_on = 1; asb_lab_tick(&in);
+        int wake = g_lab_lift_pct;
+        step(&in, 30); asb_lab_tick(&in);
+        int at30 = g_lab_lift_pct;
+        step(&in, ASB_LAB_GLANCE_S - 30); asb_lab_tick(&in);
+        int at_edge = g_lab_lift_pct;
+        step(&in, 30); asb_lab_tick(&in);
+        int at120 = g_lab_lift_pct;
+        step(&in, 1800); asb_lab_tick(&in);
+        int late = g_lab_lift_pct;
+        int still = g_lab_lift.active && g_lab_lift.arm != g_lab.k[LAB_LIFT].champion;
+        step(&in, 2); in.screen_on = 0; asb_lab_tick(&in);
+        printf("lift_window armed=%d off=%d wake=%d at30=%d edge=%d at120=%d late=%d block_kept=%d off_again=%d\n",
+               armed, off0, wake, at30, at_edge, at120, late, still, g_lab_lift_pct);
+        return 0;
+    }
     if (!strcmp(mode, "apps")) {
         asb_lab_app_cand_t c[3] = { { 11, "com.feed.one", 900.0f }, { 22, "com.feed.two", 700.0f }, { 33, "org.chat.three", 300.0f } };
         asb_lab_pick_apps(c, 3, g_wall);
@@ -8970,6 +9000,12 @@ rm -f "$T/lab.bin"
 out="$("$T/lab" lift 0)" || fail "lift run failed"
 echo "$out" | grep 'lift champion=1 pct=65 wins=1 converged=1' >/dev/null || fail "lift: 15 points less did not win: $out"
 echo "$out" | grep 'jank_pairs=[1-9]' >/dev/null || fail "lift: SystemUI frames were not compared: $out"
+rm -f "$T/lab.bin"
+# The setting on trial reaches the wakes and the first 90 s of a spell, which is all a lift
+# block measures. Past that the spell is no glance: its lifts are back at the best setting so
+# far, and the next screen-off puts the trial's setting in force again for the next wake.
+out="$("$T/lab" lift_window)" || fail "lift window run failed"
+[ "$out" = 'lift_window armed=1 off=65 wake=65 at30=65 edge=65 at120=80 late=80 block_kept=1 off_again=65' ] || fail "lift: the setting on trial is not confined to wakes and glances: $out"
 rm -f "$T/lab.bin"
 out="$("$T/lab" lift 2)" || fail "lift jank run failed"
 echo "$out" | grep 'lift champion=0 pct=80 wins=0' >/dev/null || fail "lift: a jankier wake won on energy alone: $out"

@@ -12,7 +12,9 @@
  *  - radio        5G only when needed (LTE on light traffic) against 5G allowed, on mobile
  *                 data with the screen on - the modem's draw is not readable, the battery's is;
  *  - wake_lift    the unlock lift at the configured share against 15 points less, over
- *                 glances (screen-on stretches of 90 s or less), with SystemUI's frames;
+ *                 glances (screen-on stretches of 90 s or less), with SystemUI's frames; the
+ *                 setting on trial applies to the wake and the first 90 s of a spell only,
+ *                 a longer spell lifts at the best setting so far;
  *  - membus_on    the CPU-side memory-bus votes uncapped, at 75 % or at 55 % of the bus
  *                 maximum, only while the screen is calm (no touch for 10 s, no lift, no burst,
  *                 nothing heavy, no camera);
@@ -2576,7 +2578,19 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     g_lab_prev_on = in->screen_on ? 1 : 0;
 
     g_lab_radio_arm = in->radio_ok ? asb_lab_arm_in_force(LAB_RADIO) : 0;
-    g_lab_lift_pct = asb_lab_value(LAB_LIFT, asb_lab_arm_in_force(LAB_LIFT), in);
+    /* The wake-lift trial is measured over glances only, so its setting is in force only where
+     * a glance can still happen: with the screen off (the next wake may be one) and until the
+     * spell has outlasted a glance. A lift block stays open from one screen-off until it has
+     * its glances, hours on a phone that is rarely glanced at, and every touch, app switch and
+     * lock press of the long spells in between ran at the challenger's lower share with
+     * nothing measuring it. The other screen-on trials start only past the same mark, so they
+     * all run under the champion's lift now. A glance is counted in whole seconds, hence the
+     * one second of margin: no measured second changes its setting. */
+    int lift_arm = asb_lab_arm_in_force(LAB_LIFT);
+    if (in->screen_on && (g_lab_on_since_ms <= 1 ||
+                          in->now_ms - g_lab_on_since_ms >= (long long)(ASB_LAB_GLANCE_S + 1) * 1000))
+        lift_arm = g_lab.k[LAB_LIFT].champion;
+    g_lab_lift_pct = asb_lab_value(LAB_LIFT, lift_arm, in);
     g_lab_mem_on_pct = in->mem_ok ? asb_lab_value(LAB_MEM_ON, asb_lab_arm_in_force(LAB_MEM_ON), in) : 0;
     g_lab_mem_off_pct = in->mem_ok ? asb_lab_value(LAB_MEM_OFF, asb_lab_arm_in_force(LAB_MEM_OFF), in) : 0;
     g_lab_mem_mus_pct = in->mem_ok ? asb_lab_value(LAB_MEM_MUS, asb_lab_arm_in_force(LAB_MEM_MUS), in) : 0;
