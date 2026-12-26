@@ -109,6 +109,12 @@ if [ -z "$_DIR" ] || [ ! -d "$_DIR" ]; then
   printf 'error\tno_capture\n'
   exit 0
 fi
+# A closed epoch whose raw traces were removed to bound the capture (lk_epoch_prune): there is
+# nothing left to count, so its digest is the one kept when it closed.
+if [ -s "$_DIR/raw_traces_removed.txt" ] && [ -s "$_DIR/epoch_digest.tsv" ]; then
+  cat "$_DIR/epoch_digest.tsv"
+  exit 0
+fi
 
 # ----- eternal log plan: the second pass (U3, C3, C8, R5, R8, R3, R2, C9, R6, C6, C5) --------
 # The sections below print what they find, one fact per line, as before. A second pass then

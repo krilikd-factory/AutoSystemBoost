@@ -23,12 +23,22 @@ LK_OUT_DIR="$(lk_resolve_outbase)/ASB/logs/asb_log_${LK_SCENARIO}_$$"
 LK_HOURS="${1:-0}"
 LK_MAX_SEC=$(( LK_HOURS * 3600 ))
 LK_RESUME=0
+# The folder is this capture's root when it holds a ledger, or battery rows if the ledger is
+# gone: continue it. Between a rotation and the new ledger header there is neither for a minute
+# or more (the probes and the "before" snapshot come first), and a restart in that window drops
+# ASB_LK_EPOCH_ROTATED. The epoch store or the start stamp still proves the root then: the epoch
+# has no rows yet, so it starts again in the same folder and the earlier epochs stay with it.
 case "${ASB_LK_RESUME_DIR:-}" in
   */asb_log_full_day_*)
-    if [ "$LK_MAX_SEC" -eq 0 ] && [ -d "$ASB_LK_RESUME_DIR" ] &&        { [ -f "$ASB_LK_RESUME_DIR/phase_ledger.tsv" ] || [ "${ASB_LK_EPOCH_ROTATED:-0}" = 1 ]; }; then
-      LK_OUT_DIR="$ASB_LK_RESUME_DIR"
-      LK_RESUME=1
-      [ "${ASB_LK_EPOCH_ROTATED:-0}" = 1 ] && LK_RESUME=0
+    if [ "$LK_MAX_SEC" -eq 0 ] && [ -d "$ASB_LK_RESUME_DIR" ]; then
+      if [ "${ASB_LK_EPOCH_ROTATED:-0}" = 1 ]; then
+        LK_OUT_DIR="$ASB_LK_RESUME_DIR"
+      elif [ -f "$ASB_LK_RESUME_DIR/phase_ledger.tsv" ] || grep -q '^[0-9]' "$ASB_LK_RESUME_DIR/battery_trace.txt" 2>/dev/null; then
+        LK_OUT_DIR="$ASB_LK_RESUME_DIR"
+        LK_RESUME=1
+      elif [ -s "$ASB_LK_RESUME_DIR/epoch_history.tsv" ] || [ -d "$ASB_LK_RESUME_DIR/epochs" ] || [ -f "$ASB_LK_RESUME_DIR/.capture_start_epoch" ]; then
+        LK_OUT_DIR="$ASB_LK_RESUME_DIR"
+      fi
     fi ;;
 esac
 LK_RESUME_FILE="${ASB_DEBUG_SUPPORT_RESUMEFILE:-}"
@@ -2272,6 +2282,9 @@ lk_emit_full_day_report() {
     if [ -s "$LK_OUT_DIR/epoch_history.tsv" ]; then
       _le_done="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { n++ } END { print n+0 }' "$LK_OUT_DIR/epoch_history.tsv")"
       echo " completed epochs: $_le_done; separate reports: epochs/epoch-*/_full_day_report.txt"
+      _le_cut=0
+      for _le_f in "$LK_OUT_DIR"/epochs/epoch-*/raw_traces_removed.txt; do [ -f "$_le_f" ] && _le_cut=$((_le_cut + 1)); done
+      [ "$_le_cut" -gt 0 ] && echo " raw traces removed from the oldest $_le_cut of them to bound the folder; their reports and digests are kept"
     fi
     if [ -s "$LK_OUT_DIR/reboots.txt" ]; then
       awk -F'|' '!/^#/ && $1 ~ /^[0-9]+$/ {
@@ -2821,7 +2834,18 @@ lk_epoch_identity() {
   # A module.prop without its versionCode= line is not a build: half written by a hot install
   # or caught mid-rewrite (06.12 log 5927: two epochs with one identity). No identity then -
   # every caller keeps the current epoch.
-  grep -q '^versionCode=' "$_ei_mod/module.prop" 2>/dev/null || return 0
+  # Nor is a new module.prop over the old payload: the root manager copies that one file into the
+  # live folder when an update is flashed, and everything else follows at the restart. That
+  # state is stable for minutes, so reading it twice does not catch it; the version the
+  # installer and the build wrote into the manifests does. A manifest that names no version,
+  # or none at all, says nothing.
+  set -- "$_ei_mod/module.prop"
+  for _ei_rel in runtime/build_manifest.json build_manifest.json release-manifest.json; do
+    [ -f "$_ei_mod/$_ei_rel" ] && set -- "$@" "$_ei_mod/$_ei_rel"
+  done
+  awk 'NR == FNR { if (/^versionCode=/) c = 1; if (/^version=/ && v == "") { v = substr($0, 9); sub(/[ \t\r]+$/, "", v) } next }
+    match($0, /"(asb_)?version"[ \t]*:[ \t]*"[^"]+"/) { m = substr($0, RSTART, RLENGTH - 1); sub(/.*"/, "", m); if (m != v) bad = 1 }
+    END { exit !(c && !bad) }' "$@" 2>/dev/null || return 0
   {
     printf 'kernel_release=%s\n' "${ASB_LK_KERNEL_RELEASE:-$(uname -r 2>/dev/null)}"
     [ -r "$_ei_kfile" ] && { printf 'kernel_version='; tr '\n' ' ' < "$_ei_kfile"; printf '\n'; }
@@ -2852,29 +2876,28 @@ lk_epoch_close_report() {
   lk_emit_full_day_report 2>/dev/null || true
 }
 
-lk_epoch_archive() {
-  _ea_reason="${1:-identity_change}"
-  [ -d "$LK_OUT_DIR" ] || return 1
-  _ea_now="$(date +%s)"
-  _ea_start="$(cat "$LK_OUT_DIR/.capture_start_epoch" 2>/dev/null | tr -dc '0-9')"
-  case "$_ea_start" in ''|*[!0-9]*) _ea_start="$_ea_now" ;; esac
-  _ea_identity="$(cat "$LK_OUT_DIR/.capture_identity" 2>/dev/null | tr -dc '0-9a-fA-F')"
-  _ea_oldid="$(cat "$LK_OUT_DIR/.epoch_id" 2>/dev/null | tr -dc '0-9')"
-  case "$_ea_oldid" in ''|*[!0-9]*) _ea_oldid=1 ;; esac
-  mkdir -p "$LK_OUT_DIR/epochs" || return 1
+# Include dotfiles (.capture_start_epoch, jank/cap baselines), but preserve the epoch store
+# and its index at the capture root. Nothing from the old counters survives into the new root.
+# A name the epoch already has stays in the root: only a finished-later archive can meet one.
+lk_epoch_move_root() {
+  for _em_f in "$LK_OUT_DIR"/* "$LK_OUT_DIR"/.[!.]* "$LK_OUT_DIR"/..?*; do
+    [ -e "$_em_f" ] || continue
+    _em_b="${_em_f##*/}"
+    case "$_em_b" in epochs|epoch_history.tsv) continue ;; esac
+    [ -e "$1/$_em_b" ] && continue
+    mv -f "$_em_f" "$1/" 2>/dev/null || return 1
+  done
+  return 0
+}
+
+# Digest and history row of an epoch whose files are all in its folder: <id> <end> <reason>.
+lk_epoch_seal() {
+  _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$1")"
+  _ea_start="$(cat "$_ea_dir/.capture_start_epoch" 2>/dev/null | tr -dc '0-9')"
+  case "$_ea_start" in ''|*[!0-9]*) _ea_start="$2" ;; esac
+  _ea_identity="$(cat "$_ea_dir/.capture_identity" 2>/dev/null | tr -dc '0-9a-fA-F')"
   [ -s "$LK_OUT_DIR/epoch_history.tsv" ] || \
     printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n' > "$LK_OUT_DIR/epoch_history.tsv"
-  _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ea_oldid")"
-  while [ -e "$_ea_dir" ]; do _ea_oldid=$((_ea_oldid + 1)); _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ea_oldid")"; done
-  mkdir "$_ea_dir" || return 1
-  # Include dotfiles (.capture_start_epoch, jank/cap baselines), but preserve the epoch store
-  # and its index at the capture root. Nothing from the old counters survives into the new root.
-  for _ea_f in "$LK_OUT_DIR"/* "$LK_OUT_DIR"/.[!.]* "$LK_OUT_DIR"/..?*; do
-    [ -e "$_ea_f" ] || continue
-    _ea_b="${_ea_f##*/}"
-    case "$_ea_b" in epochs|epoch_history.tsv) continue ;; esac
-    mv -f "$_ea_f" "$_ea_dir/" 2>/dev/null || return 1
-  done
   # Eternal log plan C7: the closed epoch is digested once, here, and the digest is kept next
   # to its report (it never changes again; the WebUI epoch picker and the fleet summary read
   # it instead of re-parsing). Columns 7-9 of the history row: the build before and after the
@@ -2888,10 +2911,85 @@ lk_epoch_archive() {
     $1 == "meta" { m = g("elapsed_min") } $1 == "cover" { on = g("on_min"); off = g("off_min") } $1 == "scr" { op = g("on_pctph"); fp = g("off_pctph") }
     $1 == "night" { n = g("pctph") } $1 == "jank" { j = g("pct") }
     END { printf "min=%s,on_min=%s,off_min=%s,on_pctph=%s,off_pctph=%s,night_pctph=%s,jank_pct=%s", m, on, off, op, fp, n, j }' "$_ea_dir/epoch_digest.tsv" 2>/dev/null)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_ea_oldid" "$_ea_start" "$_ea_now" "$_ea_reason" "${_ea_identity:-unknown}" \
-    "epochs/epoch-$(printf '%03d' "$_ea_oldid")/_full_day_report.txt" "${_ea_from:--}" "${_ea_to:--}" "${_ea_sum:--}" >> "$LK_OUT_DIR/epoch_history.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$_ea_start" "$2" "$3" "${_ea_identity:-unknown}" \
+    "epochs/epoch-$(printf '%03d' "$1")/_full_day_report.txt" "${_ea_from:--}" "${_ea_to:--}" "${_ea_sum:--}" >> "$LK_OUT_DIR/epoch_history.tsv"
   LK_RESUME=0
+  lk_epoch_prune
   return 0
+}
+
+# A capture without an end grows by a few MB a day, and nothing ever left the folder. Once it is
+# over max_mb, the raw traces of the oldest closed epochs go, oldest first, until it fits; the
+# newest keep_epochs closed epochs and the running one are never touched. Only file names listed
+# here are removed, from an epoch that is in the history and has both its report and its digest:
+# those, its ledger, settings and environment stay, and so does any file this list does not know.
+# Limits: keep_epochs= and max_mb= in the retention file of the logkit folder (max_mb=0: keep all).
+lk_epoch_prune() {
+  _er_f="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/retention"
+  _er_keep="${ASB_LK_KEEP_EPOCHS:-$(sed -n 's/^keep_epochs=\([0-9]\{1,\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
+  _er_max="${ASB_LK_MAX_MB:-$(sed -n 's/^max_mb=\([0-9]\{1,\}\)[[:space:]]*$/\1/p' "$_er_f" 2>/dev/null | tail -n 1)}"
+  case "$_er_keep" in ''|*[!0-9]*) _er_keep=6 ;; esac
+  case "$_er_max" in ''|*[!0-9]*) _er_max=64 ;; esac
+  # Both limits are compared in awk only: the shell would read 064 as octal, stop at 08 and wrap on
+  # a value typed as "no limit", and each of those ends in traces removed that should have stayed.
+  case "$_er_max" in *[1-9]*) ;; *) return 0 ;; esac
+  case "$LK_OUT_DIR" in */asb_log_full_day_*) ;; *) return 0 ;; esac
+  [ ! -L "$LK_OUT_DIR" ] && [ ! -L "$LK_OUT_DIR/epochs" ] || return 0
+  for _er_id in $(awk -F'\t' -v k="$_er_keep" '$1 ~ /^[0-9]+$/ { I[++n] = $1 } END { if (k < 1) k = 1; for (i = 1; i <= n - k; i++) print I[i] }' "$LK_OUT_DIR/epoch_history.tsv" 2>/dev/null); do
+    du -sk "$LK_OUT_DIR" 2>/dev/null | awk -v m="$_er_max" 'NR == 1 && $1 ~ /^[0-9]+$/ && $1 > m * 1024 { over = 1 } END { exit !over }' || return 0
+    _er_d="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_er_id")"
+    [ -d "$_er_d" ] && [ ! -L "$_er_d" ] || continue
+    # A digest that failed is a file too, with an error line: only one that measured the epoch
+    # can stand in for its traces.
+    [ -s "$_er_d/_full_day_report.txt" ] && grep -q '^meta' "$_er_d/epoch_digest.tsv" 2>/dev/null || continue
+    # The note comes first: the digest reader takes it as "use the kept digest", and an epoch
+    # with half its traces must never be counted again.
+    [ -s "$_er_d/raw_traces_removed.txt" ] || printf 'Raw traces of this epoch were removed to keep the capture under %s MB. The report and the digest are the ones written when it closed.\n' "$_er_max" > "$_er_d/raw_traces_removed.txt" 2>/dev/null
+    [ -s "$_er_d/raw_traces_removed.txt" ] || continue
+    for _er_x in "$_er_d"/*_trace.txt "$_er_d"/*_trace.tsv "$_er_d"/snapshot_[0-9]*.txt "$_er_d"/reboot_[0-9]*.txt \
+        "$_er_d"/netstats_uid_*.txt "$_er_d"/wake_live.txt "$_er_d"/wake_sources.txt "$_er_d"/kernel_params.txt \
+        "$_er_d"/bt_lifecycle_snapshots.txt "$_er_d"/asb_features.txt "$_er_d"/jank_detail.tsv "$_er_d"/audio_wakelock_attribution.tsv; do
+      [ -f "$_er_x" ] && [ ! -L "$_er_x" ] && rm -f "$_er_x" 2>/dev/null
+    done
+  done
+  return 0
+}
+
+lk_epoch_archive() {
+  [ -d "$LK_OUT_DIR" ] || return 1
+  _ea_now="$(date +%s)"
+  _ea_oldid="$(cat "$LK_OUT_DIR/.epoch_id" 2>/dev/null | tr -dc '0-9')"
+  case "$_ea_oldid" in ''|*[!0-9]*) _ea_oldid=1 ;; esac
+  mkdir -p "$LK_OUT_DIR/epochs" || return 1
+  _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ea_oldid")"
+  while [ -e "$_ea_dir" ]; do _ea_oldid=$((_ea_oldid + 1)); _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ea_oldid")"; done
+  mkdir "$_ea_dir" || return 1
+  lk_epoch_move_root "$_ea_dir" || return 1
+  lk_epoch_seal "$_ea_oldid" "$_ea_now" "${1:-identity_change}"
+}
+
+# A restart can also land inside the archive: some files of the closed epoch are in its folder,
+# the rest still in the root, and the history row that lists the epoch is written last. Starting
+# over the rest would truncate it, so the newest epoch folder without a row is finished first.
+# The root's own .epoch_id tells that apart from a row lost while a later epoch was running.
+lk_epoch_finish_archive() {
+  _ef_id=0
+  for _ef_d in "$LK_OUT_DIR"/epochs/epoch-[0-9]*; do
+    [ -d "$_ef_d" ] || continue
+    _ef_n="${_ef_d##*/epoch-}"
+    while :; do case "$_ef_n" in 0?*) _ef_n="${_ef_n#0}" ;; *) break ;; esac; done
+    case "$_ef_n" in *[!0-9]*) continue ;; esac
+    [ "$_ef_n" -gt "$_ef_id" ] && _ef_id="$_ef_n"
+  done
+  [ "$_ef_id" -gt 0 ] || return 0
+  awk -F'\t' -v n="$_ef_id" '$1 == n { f = 1 } END { exit !f }' "$LK_OUT_DIR/epoch_history.tsv" 2>/dev/null && return 0
+  _ef_root="$(cat "$LK_OUT_DIR/.epoch_id" 2>/dev/null | tr -dc '0-9')"
+  [ -n "$_ef_root" ] && [ "$_ef_root" -gt "$_ef_id" ] && return 0
+  _ef_d="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ef_id")"
+  lk_epoch_move_root "$_ef_d" || return 1
+  _ef_end="$(awk -F'|' '$1 ~ /^[0-9]+$/ { e = $1 } END { print e }' "$_ef_d/battery_trace.txt" 2>/dev/null)"
+  [ -n "$_ef_end" ] || _ef_end="$(date +%s)"
+  lk_epoch_seal "$_ef_id" "$_ef_end" identity_change
 }
 
 lk_epoch_begin() {
@@ -2910,6 +3008,7 @@ lk_epoch_begin() {
 }
 
 lk_epoch_prepare_resume() {
+  lk_epoch_finish_archive || { echo '[debug-webui] epoch archive could not be finished'; exit 2; }
   [ "$LK_RESUME" = 1 ] || return 0
   _ep_new="$(lk_epoch_identity)"
   _ep_old="$(cat "$LK_OUT_DIR/.capture_identity" 2>/dev/null | tr -dc '0-9a-fA-F')"

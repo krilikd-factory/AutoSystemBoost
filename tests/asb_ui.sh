@@ -19396,7 +19396,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 FD="$ROOT/tools/logkit/asb_log_full_day.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL logkit epochs: $*" >&2; exit 1; }
-for fn in lk_epoch_identity lk_epoch_archive lk_epoch_begin; do
+for fn in lk_epoch_identity lk_epoch_move_root lk_epoch_seal lk_epoch_prune lk_epoch_archive lk_epoch_begin; do
  sed -n "/^$fn() {\$/,/^}\$/p" "$FD" >> "$T/epoch.sh"
  grep -q "^$fn() {\$" "$T/epoch.sh" || fail "$fn not found"
 done
@@ -19422,6 +19422,33 @@ printf 'id=asb\nversion=V66-test1\n' > "$T/mod/module.prop"
 [ -z "$(run_identity)" ] || fail "an empty module.prop gave an identity"
 printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
 [ "$(run_identity)" = "$a" ] || fail "identity changed after module.prop came back"
+# An update that is flashed but not restarted into: the root manager has put the new module.prop
+# over the old payload. The manifests of the payload still name the old version, in the shapes the
+# installer and the release build write them.
+mkdir -p "$T/mod/runtime"
+bm() { printf '{\n  "asb_version": "%s",\n  "version_code": "1",\n  "schema_version": 20\n}\n' "$1" > "$T/mod/runtime/build_manifest.json"; }
+rm_() { printf '{\n  "schema": 2,\n  "distribution": "flashable-module",\n  "version": "%s",\n  "versionCode": 1\n}\n' "$1" > "$T/mod/release-manifest.json"; }
+bm V66-test1; rm_ V66-test1; whole="$(run_identity)"
+[ "${#whole}" = 64 ] || fail "a complete module has no identity: '$whole'"
+printf 'version=V66-test2\nversionCode=1\n' > "$T/mod/module.prop"
+[ -z "$(run_identity)" ] || fail "a new module.prop over the old payload gave an identity"
+bm V66-test2
+[ -z "$(run_identity)" ] || fail "an old release manifest beside a new build manifest gave an identity"
+rm_ V66-test2; next="$(run_identity)"
+[ "${#next}" = 64 ] && [ "$next" != "$whole" ] || fail "the finished update has no identity of its own: '$next'"
+rm -f "$T/mod/runtime/build_manifest.json"; rm_ V66-test1
+[ -z "$(run_identity)" ] || fail "the release manifest alone is not compared"
+printf '{"payload_sha256":"ab"}\n' > "$T/mod/release-manifest.json"
+[ -n "$(run_identity)" ] || fail "a manifest without a version blocked the identity"
+rm -f "$T/mod/release-manifest.json"
+# The comparison holds only while the writers take the version from module.prop word for word.
+grep -Fq "_asb_ver=\"\$(grep '^version=' \"\$MODPATH/module.prop\" 2>/dev/null | cut -d= -f2)\"" "$ROOT/common/install.sh" || fail "the installer's manifest version is not module.prop's"
+grep -Fq '"asb_version": "$_asb_ver",' "$ROOT/common/install.sh" || fail "the installer's manifest names no asb_version"
+for wf in build-release build-test; do
+ grep -Fq '"version": "${ASB_VER}",' "$ROOT/.github/workflows/$wf.yml" || fail "$wf: the release manifest version is not module.prop's"
+done
+printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
+[ "$(run_identity)" = "$a" ] || fail "identity changed after the update cases"
 printf 'Linux version test-b\n' > "$T/kernel_version"
 c="$(run_identity)"; [ "$c" != "$a" ] || fail "kernel replacement kept the old identity"
 printf 'binary-b\n' > "$T/mod/bin/asb"
@@ -19472,6 +19499,7 @@ sed -n '/^lk_epoch_prepare_resume() {$/,/^}$/p' "$FD" > "$T/resume.sh"
 sed -n '/^lk_epoch_begin() {$/,/^}$/p' "$FD" >> "$T/resume.sh"
 grep -q '^lk_epoch_prepare_resume() {$' "$T/resume.sh" || fail "lk_epoch_prepare_resume not found"
 cat >> "$T/resume.sh" <<'EOS'
+lk_epoch_finish_archive() { :; }
 lk_epoch_close_report() { :; }; lk_epoch_archive() { echo ROTATE; LK_RESUME=0; }
 lk_epoch_identity() { _n="$(cat "$SEQ.n" 2>/dev/null || echo 0)"; _n=$((_n + 1)); echo "$_n" > "$SEQ.n"; sed -n "${_n}p" "$SEQ"; }
 EOS
@@ -19504,6 +19532,159 @@ assert 'lk_resume_merge' in s and 'lk_wakelock_batterystats_reset' in s
 assert 'this report contains only this ASB/kernel identity' in s
 PY
 echo "PASS logkit epochs: module/kernel changes rotate reports and all counters; stable identity, charging/reboot/stop boundaries remain owned by existing recorder"
+)
+
+t_logkit_epoch_retention_runtime() (
+# A capture without an end: over its size limit, the oldest closed epochs lose their raw traces
+# and nothing else. The REAL archive runs on synthetic epochs; everything it may not touch
+# (reports, digests, ledger, unknown files, link targets, the newest epochs, an epoch without a
+# digest, a folder under the limit) is checked byte for byte.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+FD="$ROOT/tools/logkit/asb_log_full_day.sh"; DG="$ROOT/tools/logkit/asb_fullday_digest.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; trap 'exit 1' HUP INT TERM
+fail() { echo "FAIL logkit epoch retention: $*" >&2; exit 1; }
+for fn in lk_epoch_move_root lk_epoch_seal lk_epoch_prune lk_epoch_archive; do
+ grep -q "^$fn() {\$" "$FD" || fail "$fn not found"
+ sed -n "/^$fn() {\$/,/^}\$/p" "$FD" >> "$T/f.sh"
+done
+C="$T/asb_log_full_day_9"; mkdir -p "$T/mod" "$T/st" "$T/outside"; printf 'version=V9\n' > "$T/mod/module.prop"
+big() { dd if=/dev/zero bs=1024 count="$1" 2>/dev/null | tr '\0' 'x'; }
+RAW="battery_trace.txt kstate_trace.tsv snapshot_1000.txt snapshot_2000.txt reboot_1500.txt wake_live.txt wake_sources.txt kernel_params.txt bt_lifecycle_snapshots.txt asb_features.txt jank_detail.tsv audio_wakelock_attribution.tsv netstats_uid_start.txt"
+KEEP="_full_day_report.txt _wakelock_report.txt epoch_digest.tsv env.txt build_manifest.json phase_ledger.tsv phase_timeline.txt settings_snapshot.tsv .epoch_id notes_from_the_user.txt"
+mk() { # closed epochs 1..7 of about 400 KB, and a running epoch 8 to be archived
+ rm -rf "$C"; mkdir -p "$C/epochs"; printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n' > "$C/epoch_history.tsv"
+ for n in 1 2 3 4 5 6 7; do
+  d="$C/epochs/epoch-00$n"; mkdir "$d"; for f in $RAW; do big 30 > "$d/$f"; done; for f in $KEEP; do echo "$f $n" > "$d/$f"; done
+  printf 'meta\telapsed_min=%s00\trunning=0\n' "$n" > "$d/epoch_digest.tsv"
+  printf '%s\t%s000\t%s900\tidentity_change\tab\tepochs/epoch-00%s/_full_day_report.txt\tV%s\tV9\tmin=%s00\n' "$n" "$n" "$n" "$n" "$n" "$n" >> "$C/epoch_history.tsv"
+ done
+ echo 8 > "$C/.epoch_id"; echo 8000 > "$C/.capture_start_epoch"; echo r > "$C/_full_day_report.txt"; for f in $RAW; do big 30 > "$C/$f"; done; }
+arch() { env LK_OUT_DIR="$C" LK_MODDIR="$T/mod" ASB_LK_STATE_DIR="$T/st" ASB_LK_DIGEST_SCRIPT="$DG" "$@" sh -c 'set -u; . "$1"; lk_epoch_archive identity_change' sh "$T/f.sh" || fail "the archive failed"; }
+sums() { (cd "$C" && find . -type f | sort | xargs cksum); }
+cut_n() { ls "$C"/epochs/*/raw_traces_removed.txt 2>/dev/null | wc -l | tr -d ' '; }
+raw_left() { _rl=0; for f in $RAW; do [ -e "$C/epochs/epoch-00$1/$f" ] && _rl=$((_rl + 1)); done; echo "$_rl"; }
+all="$(set -- $RAW; echo $#)"
+
+mk; arch A=1; [ "$(cut_n)" = 0 ] && [ "$(raw_left 1)" = "$all" ] || fail "a folder under the default limit was pruned"
+mk; arch ASB_LK_MAX_MB=0 ASB_LK_KEEP_EPOCHS=1; [ "$(cut_n)" = 0 ] || fail "max_mb=0 does not switch it off"
+mk; arch ASB_LK_MAX_MB=1; [ "$(raw_left 1)$(raw_left 2)" = 00 ] && [ "$(raw_left 3)" = "$all" ] || fail "the newest six are not the default: $(raw_left 1) $(raw_left 2) $(raw_left 3)"
+# Limits as people type them: zero padding is no octal number, and a huge one means "keep it all".
+printf 'keep_epochs=1\nmax_mb=9999999999999999999999\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "a huge max_mb fell back to a smaller limit"
+printf 'keep_epochs=9999999999999999999999\nmax_mb=1\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "a huge keep_epochs fell back to a smaller one"
+printf 'keep_epochs=08\nmax_mb=01\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "keep_epochs=08 is not eight"
+printf 'keep_epochs=06\nmax_mb=08\n' > "$T/st/retention"; mk; arch A=1; [ "$(cut_n)" = 0 ] || fail "max_mb=08 is not eight"
+printf 'keep_epochs=0\nmax_mb=01\n' > "$T/st/retention"; mk; arch A=1; [ "$(raw_left 7)" = 0 ] && [ "$(raw_left 8)" = "$all" ] || fail "keep_epochs=0 is not the newest one"
+rm -f "$T/st/retention"
+
+# keep two, 1 MB: epochs 1-6 lose the raw traces, 7 and the just closed 8 do not.
+mk; echo secret > "$T/outside/kept.txt"; rm -f "$C/epochs/epoch-002/wake_live.txt"; ln -s "$T/outside/kept.txt" "$C/epochs/epoch-002/wake_live.txt"
+mkdir "$T/outside/ep"; echo mine > "$T/outside/ep/battery_trace.txt"; echo r > "$T/outside/ep/_full_day_report.txt"; printf 'meta\telapsed_min=1\n' > "$T/outside/ep/epoch_digest.tsv"
+rm -rf "$C/epochs/epoch-003"; ln -s "$T/outside/ep" "$C/epochs/epoch-003"
+printf 'error\tno_capture\n' > "$C/epochs/epoch-004/epoch_digest.tsv"
+hist="$(cat "$C/epoch_history.tsv")"
+printf 'keep_epochs=2\nmax_mb=1\n' > "$T/st/retention"; arch A=1
+for n in 1 5 6; do
+ [ "$(raw_left $n)" = 0 ] || fail "epoch $n kept raw traces: $(ls "$C/epochs/epoch-00$n")"
+ for f in $KEEP; do [ -s "$C/epochs/epoch-00$n/$f" ] || fail "epoch $n lost $f"; done
+ [ -s "$C/epochs/epoch-00$n/raw_traces_removed.txt" ] || fail "epoch $n does not say what was removed"
+done
+[ "$(cat "$T/outside/kept.txt")" = secret ] && [ "$(cat "$T/outside/ep/battery_trace.txt")" = mine ] && [ ! -e "$T/outside/ep/raw_traces_removed.txt" ] || fail "a link was followed out of the capture"
+[ "$(raw_left 4)" = "$all" ] || fail "an epoch whose digest failed lost its only evidence"
+[ "$(raw_left 7)" = "$all" ] && [ "$(raw_left 8)" = "$all" ] || fail "a kept epoch lost traces"
+[ "$(sed '$d' "$C/epoch_history.tsv")" = "$hist" ] || fail "the earlier history rows changed"
+# The WebUI recounts an opened epoch: a pruned one answers with the digest kept at its close.
+[ "$(ASB_LK_DIGEST_NO_HISTORY=1 sh "$DG" "$C/epochs/epoch-001")" = "$(cat "$C/epochs/epoch-001/epoch_digest.tsv")" ] || fail "a pruned epoch was recounted from nothing"
+one="$(sums)"; env LK_OUT_DIR="$C" ASB_LK_STATE_DIR="$T/st" sh -c 'set -u; . "$1"; lk_epoch_prune' sh "$T/f.sh"
+[ "$(sums)" = "$one" ] || fail "a second pass removed more"
+# It stops as soon as the folder fits, and never works outside a capture folder.
+mk; arch ASB_LK_MAX_MB=3 ASB_LK_KEEP_EPOCHS=1; n="$(cut_n)"; [ "$n" -ge 1 ] && [ "$n" -lt 4 ] && [ "$(raw_left 1)" = 0 ] && [ "$(raw_left 6)" = "$all" ] || fail "did not stop at the limit ($n pruned)"
+mv "$C" "$T/plain"; one="$(cd "$T/plain" && find . -type f | sort | xargs cksum)"
+LK_OUT_DIR="$T/plain" ASB_LK_MAX_MB=1 ASB_LK_KEEP_EPOCHS=1 sh -c '. "$1"; lk_epoch_prune' sh "$T/f.sh"
+[ "$(cd "$T/plain" && find . -type f | sort | xargs cksum)" = "$one" ] || fail "a folder that is no capture was pruned"
+grep -Fq 'raw traces removed from the oldest' "$FD" || fail "the report does not say that traces were removed"
+echo "PASS logkit epoch retention: over the limit only listed raw traces of old, digested epochs go, oldest first; reports, digests, unknown files, links and the newest epochs stay"
+)
+
+t_logkit_epoch_interrupted_start_runtime() (
+# A reboot right after an epoch rotation: the ledger is in epochs/ already and the next one is
+# written only after the probes and the "before" snapshot. The resumed recorder took a folder
+# without a ledger for a stranger, opened a new one and pointed the resume marker at it, so
+# every earlier epoch left the log. The REAL recorder runs here, on a synthetic capture root.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+FD="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; RP=""
+stop_rec() { [ -n "$RP" ] || return 0; pkill -KILL -P "$RP" 2>/dev/null || true; kill -KILL "$RP" 2>/dev/null || true; wait "$RP" 2>/dev/null || true; RP=""; }
+trap 'stop_rec; rm -rf "$T"' EXIT; trap 'exit 1' HUP INT TERM
+fail() { echo "FAIL logkit interrupted epoch start: $*" >&2; exit 1; }
+# The header decides which folder is written and whether it is continued or started over.
+sed -n '/^LK_OUT_DIR=/,/^esac$/p' "$FD" > "$T/head.sh"
+grep -q ASB_LK_RESUME_DIR "$T/head.sh" || fail "resume header not found"
+hdr() { env ASB_LK_RESUME_DIR="$1" ${2:+"$2"} sh -c 'set -u; lk_resolve_outbase() { echo /new; }; LK_SCENARIO=full_day; set -- 0; . "'"$T"'/head.sh"; echo "$LK_RESUME $LK_OUT_DIR"'; }
+R="$T/asb_log_full_day_7"; mkdir -p "$R"
+case "$(hdr "$R")" in "0 /new/"*) : ;; *) fail "an empty folder was taken over: $(hdr "$R")" ;; esac
+echo 1000 > "$R/.capture_start_epoch"; [ "$(hdr "$R")" = "0 $R" ] || fail "an interrupted first start left its folder: $(hdr "$R")"
+rm -f "$R/.capture_start_epoch"; mkdir -p "$R/epochs/epoch-001"; [ "$(hdr "$R")" = "0 $R" ] || fail "epoch store alone: $(hdr "$R")"
+rm -rf "$R/epochs"; printf '# epoch\n1\t1\t2\n' > "$R/epoch_history.tsv"; [ "$(hdr "$R")" = "0 $R" ] || fail "epoch history alone: $(hdr "$R")"
+echo '# epoch | iso' > "$R/battery_trace.txt"; [ "$(hdr "$R")" = "0 $R" ] || fail "a header-only trace was continued: $(hdr "$R")"
+echo '1200|x|50' >> "$R/battery_trace.txt"; [ "$(hdr "$R")" = "1 $R" ] || fail "rows without a ledger would be overwritten: $(hdr "$R")"
+rm -f "$R/battery_trace.txt"; echo '# phase' > "$R/phase_ledger.tsv"; [ "$(hdr "$R")" = "1 $R" ] || fail "a normal resume: $(hdr "$R")"
+[ "$(hdr "$R" ASB_LK_EPOCH_ROTATED=1)" = "0 $R" ] || fail "a rotation in place: $(hdr "$R" ASB_LK_EPOCH_ROTATED=1)"
+mkdir -p "$T/other"; cp "$R/phase_ledger.tsv" "$T/other/"; case "$(hdr "$T/other")" in "0 /new/"*) : ;; *) fail "a folder that is no capture was taken" ;; esac
+rm -rf "$R"
+
+mkdir -p "$T/mod/config" "$T/mod/runtime"; : > "$T/mod/config/governor.conf"
+printf 'id=AutoSystemBoost\nversion=V2\nversionCode=2\n' > "$T/mod/module.prop"
+run_rec() { # until the first phase row of this start
+  rm -f "$T/marker"; printf 'dir=%s\nstart=1000\nboot=old\n' "$R" > "$T/marker"
+  _want=1; [ "$1" = capture_start ] || _want=$(( $(grep -c "|$1\$" "$R/phase_timeline.txt" || true) + 1 ))
+  MODDIR="$T/mod" ASB_LK_RESUME_DIR="$R" ASB_LK_DIGEST_SCRIPT="$ROOT/tools/logkit/asb_fullday_digest.sh" ASB_LK_EPOCH_REREAD_S=0 \
+    ASB_DEBUG_SUPPORT_RESUMEFILE="$T/marker" ASB_DEBUG_SUPPORT_BOOT_ID=new ASB_LK_WAKE_LOCK="$T/none" ASB_LK_WAKE_UNLOCK="$T/none" \
+    sh "$FD" 0 > "$T/run.log" 2>&1 < /dev/null & RP=$!
+  _w=0
+  while [ "$_w" -lt 600 ] && { ! grep -qx boot=new "$T/marker" || [ "$(grep -c "|$1\$" "$R/phase_timeline.txt" 2>/dev/null || true)" != "$_want" ]; }; do kill -0 "$RP" 2>/dev/null || break; sleep 0.1; _w=$((_w + 1)); done
+  stop_rec
+  grep -qx "dir=$R" "$T/marker" || fail "the marker left the capture: $(cat "$T/marker")"
+  [ "$(grep -c "|$1\$" "$R/phase_timeline.txt" 2>/dev/null || true)" = "$_want" ] || fail "no '$1' row: $(tail -n 5 "$T/run.log")"
+}
+mk_root() { rm -rf "$R"; mkdir -p "$R/epochs/epoch-001"
+  echo 'old report' > "$R/epochs/epoch-001/_full_day_report.txt"
+  printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t1000\t2000\tidentity_change\tab\tepochs/epoch-001/_full_day_report.txt\tV1\tV2\tmin=16\n' > "$R/epoch_history.tsv"; }
+
+# 1. Rotation done, the new epoch cut off in its probes.
+mk_root; echo 2000 > "$R/.capture_start_epoch"; echo 'cut' > "$R/before.txt"
+run_rec capture_start
+[ "$(cat "$R/.epoch_id")" = 2 ] || fail "the epoch count did not continue: $(cat "$R/.epoch_id")"
+[ "$(cat "$R/epochs/epoch-001/_full_day_report.txt")" = 'old report' ] || fail "the closed epoch changed"
+[ "$(grep -c '^[0-9]' "$R/epoch_history.tsv")" = 1 ] || fail "history: $(cat "$R/epoch_history.tsv")"
+grep -q '^module_version: *V2$' "$R/env.txt" || fail "the epoch that started again has no environment"
+
+# 2. A normal resume of that epoch keeps its rows and adds to them.
+rows="$(grep -c '^[0-9]' "$R/battery_trace.txt")"; st="$(cat "$R/.capture_start_epoch")"
+run_rec reboot
+[ "$(grep -c '^[0-9]' "$R/battery_trace.txt")" -gt "$rows" ] || fail "a normal resume lost rows"
+[ "$(cat "$R/.capture_start_epoch")" = "$st" ] && [ "$(cat "$R/.epoch_id")" = 2 ] || fail "a normal resume restarted the epoch"
+grep -q '|capture_start$' "$R/phase_timeline.txt" || fail "a normal resume rewrote the timeline"
+
+# 3. The reboot fell inside the archive: half of epoch 2 is in its folder, half in the root.
+mk_root; D="$R/epochs/epoch-002"; mkdir -p "$D"
+printf '# h\n2100|x|50\n2900|x|45\n' > "$D/battery_trace.txt"; printf 'module_version:  V2\n' > "$D/env.txt"
+printf '# phase\nactive\t2100\t2900\t50\t45\n' > "$R/phase_ledger.tsv"; printf '2100|x|active|capture_start\n' > "$R/phase_timeline.txt"
+echo 2000 > "$R/.capture_start_epoch"; echo 2 > "$R/.epoch_id"; echo abcd > "$R/.capture_identity"
+run_rec capture_start
+grep -q '^active' "$D/phase_ledger.tsv" && grep -q '^2100|' "$D/phase_timeline.txt" || fail "the rest of the epoch did not follow it: $(ls -A "$D")"
+grep -q "$(printf '^2\t2000\t2900\tidentity_change\tabcd\tepochs/epoch-002/_full_day_report.txt\tV2\t')" "$R/epoch_history.tsv" || fail "the finished epoch is not listed: $(cat "$R/epoch_history.tsv")"
+[ -s "$D/epoch_digest.tsv" ] || fail "the finished epoch has no digest"
+[ "$(cat "$R/.epoch_id")" = 3 ] || fail "epoch after the finished one: $(cat "$R/.epoch_id")"
+grep -q '^active' "$R/phase_ledger.tsv" && fail "old rows leaked into the new epoch"
+
+# 4. A lost history row of an older epoch is not an interrupted archive: the running one stays.
+run_rec reboot
+sed -i '/^2\t/d' "$R/epoch_history.tsv"; rows="$(grep -c '^[0-9]' "$R/battery_trace.txt")"
+run_rec reboot
+[ "$(grep -c '^[0-9]' "$R/battery_trace.txt")" -gt "$rows" ] && [ "$(cat "$R/.epoch_id")" = 3 ] || fail "the running epoch was folded into an older one"
+echo "PASS logkit interrupted epoch start: a reboot during start-up or during the archive keeps the capture folder, its epochs and their rows; a normal resume continues"
 )
 
 t_logkit_stale_temp_runtime() (
