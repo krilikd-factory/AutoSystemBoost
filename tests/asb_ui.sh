@@ -821,7 +821,7 @@ exports.open = async function (webroot, root, dir, o) {
       if(/^grep -E '\\^[^']*' \\S*governor\\.conf$/.test(cmd)){window.__cmds.push(cmd);window.__conf().then(function(t){var re=new RegExp(/'([^']*)'/.exec(cmd)[1]);ans([0,t.split('\\n').filter(function(l){return re.test(l);}).join('\\n'),'']);});return;}
       if(/asb_config_safe\\.sh/.test(cmd)){window.__cmds.push(cmd);if(window.__refuse){setTimeout(ans,2,[1,'','asb_config_safe: '+window.__refuse]);return;}window.__writer(cmd).then(ans);return;}
       return ex.call(this,cmd,opt,cb);};
-    document.addEventListener('DOMContentLoaded',function(){var t=window.toast;window.toast=function(m,c){window.__toasts.push(String(m));return t(m,c);};});})();`,
+    document.addEventListener('DOMContentLoaded',function(){var t=window.toast;window.toast=function(m){window.__toasts.push(String(m));return t.apply(this,arguments);};});})();`,
     expose: { __conf: () => fs.readFileSync(conf, 'utf8'), __writer: cmd => {
       const r = spawnSync('sh', ['-c', cmd.split('/data/adb/modules/AutoSystemBoost').join(mod).split('/data/adb/asb').join(st)], { encoding: 'utf8', env: Object.assign({}, process.env, { MODDIR: mod, ASB_CONFIG_STATE: st }) });
       return [r.status, r.stdout, r.stderr]; } } }));
@@ -22903,6 +22903,48 @@ const K = ['mode', 'enter', 'ceiling', 'user_override'];
 JS
 node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
 echo 'PASS webui throttle owner: slider, mode card and stored keys agree after every change, Smart and Stock hand the point back, Manual returns the chosen number'
+)
+
+t_webui_bulk_reset_pending_runtime() (
+# "Reset all category settings" hands the throttling point back with everything else (no manual
+# override left for Smart to run on), says that a reboot is due, and recounts the pending bar
+# from the stored values: a setting the reset moved off its booted value is counted, one it put
+# back is not. "Restore my settings" recounts it too. The REAL page with the REAL config writer.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui bulk reset: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bulk reset: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_realwriter_js > "$T/rw.js"
+cat > "$T/t.js" <<'JS'
+const rw = require('./rw.js'); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  /* Booted with the DAC on; the blur setting is at its default. */
+  const s = await rw.open(process.argv[2], process.argv[3], __dirname, { conf: { audio_dac_hifi: '2', disable_blur: '0' } });
+  const bar = () => s.p.evaluate(() => { const b = document.getElementById('cfgPendingBar'); return (b.style.display === 'none' ? 'hidden' : 'shown') + ' ' + Object.keys(_pendingReboot).sort().join(); });
+  await s.set('sustained_temp_enter', '60'); await s.set('disable_blur', '1');
+  chk(await bar() === 'shown disable_blur', 'before the reset: ' + await bar());
+  const ok = await s.p.evaluate(async () => { __toasts.length = 0; return cfgResetSettings(); });
+  chk(ok === true, 'the reset failed: ' + await s.p.evaluate(() => __toasts.join(' | ')));
+  const own = ['mode', 'enter', 'ceiling', 'user_override'].map(k => s.val('sustained_temp_' + k)).join(' ');
+  chk(own === 'smart 65 68 0', 'the reset left the throttling point at ' + own);
+  chk(await bar() === 'shown audio_dac_hifi', 'after the reset: ' + await bar());
+  const t = await s.p.evaluate(() => __toasts.join(' | '));
+  chk(/reset to ASB defaults/.test(t) && /Reboot the phone/.test(t), 'the reset does not mention the reboot: ' + t);
+  await s.p.waitForTimeout(3000);
+  chk(await s.p.evaluate(() => document.getElementById('toast').classList.contains('show')), 'the two sentences are gone after 3 s');
+  /* The guard restores through the same file: here it puts the booted value back. */
+  await s.p.evaluate(() => { const ex = ksu.exec; ksu.exec = function (c, o, cb) { if (/asb_config_guard\.sh' restore/.test(c)) return __writer("sh '/data/adb/modules/AutoSystemBoost/runtime/asb_config_safe.sh' set audio_dac_hifi 2").then(() => window[cb](0, 'restored=1 source=x', '')); return ex.call(this, c, o, cb); }; });
+  await s.p.evaluate(async () => { __toasts.length = 0; await cfgRestoreSettings(); });
+  chk(await bar() === 'hidden ', 'after the restore: ' + await bar());
+  chk(/Settings restored: 1.*Reboot the phone/.test(await s.p.evaluate(() => __toasts.join(' | '))), 'the restore does not mention the reboot');
+  chk(s.errs.length === 0, 'page errors ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/t.js" "$WEB" "$ROOT" || fail 'see above'
+echo 'PASS webui bulk reset: no manual override survives, the pending bar follows the stored values, the reboot is mentioned after a reset and a restore'
 )
 
 t_webui_hidden_attribute_contract() (

@@ -10569,7 +10569,7 @@ function stockRestoreToastClose() {
   t.classList.remove('stock-restoring');
   t.classList.remove('show');
 }
-function toast(msg, type) {
+function toast(msg, type, ms) {
   if (typeof _x1Q !== 'undefined' && _x1Q.on) { if (type === 'err') _x1Q.err++; return; }
   const t = document.getElementById('toast');
   clearTimeout(_stockRestoreToastTimer);
@@ -10577,7 +10577,7 @@ function toast(msg, type) {
   t.textContent = msg;
   requestAnimationFrame(() => {
     t.classList.add('show');
-    _stockRestoreToastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    _stockRestoreToastTimer = setTimeout(() => t.classList.remove('show'), ms || 2200);
   });
 }
 
@@ -22726,6 +22726,13 @@ function cfgMarkPending(key, val) {
   cfgUpdatePendingBar();
 }
 
+/* A reset, a restore or a configuration file moves many settings at once and past cfgSet():
+ * the bar is recounted from the stored values, so it neither misses one nor keeps one that is
+ * back at its booted value. Keys with a live route keep their own bookkeeping. */
+function cfgPendingRebuild() {
+  Object.keys(_rebootBaseline).forEach(function (k) { cfgMarkPending(k, cfgCurVal(k)); });
+}
+
 function cfgUpdatePendingBar() {
   var bar = _el('cfgPendingBar');
   if (!bar) return;
@@ -25075,6 +25082,11 @@ async function cfgSmartReset() {
     toast(T('t_smart_reset_done', 'Learning reset \u00b7 Smart starts fresh'), 'good'); return true;
   } catch (e) { toast(T('t_smart_reset_fail', 'Could not reset learning'), 'bad'); return false; }
 }
+/* These writes go past the per-setting apply scripts, so part of them waits for the next boot. */
+function cfgBulkDoneToast(text) {
+  /* Two sentences: the usual 2.2 s are too short to read them. */
+  toast(text + ' \u00b7 ' + T('cfg_res_reboot_note', 'Reboot the phone so every restored setting takes effect.'), 'good', 5000);
+}
 async function cfgResetSettings() {
   /* Importing the shipped config through the sole writer preserves locks, validation,
    * atomic replacement and transaction diagnostics. SNAP_KEYS is the complete WebUI schema. */
@@ -25085,8 +25097,8 @@ async function cfgResetSettings() {
   if (!r || r.errno !== 0) { toast(cfgResultText(r) || T('cfg_reset_all_fail', 'Could not reset category settings'), 'bad'); return false; }
   /* A deliberate reset: the config guard must never undo it at the next boot. */
   try { await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' mark-reset'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-  await cfgLoad(true); cfgRender();
-  toast(T('cfg_reset_all_done', 'Category settings reset to ASB defaults'), 'good'); return true;
+  await cfgLoad(true); cfgPendingRebuild(); cfgRender();
+  cfgBulkDoneToast(T('cfg_reset_all_done', 'Category settings reset to ASB defaults')); return true;
 }
 /* Config guard (test39): the newest pre-update backup or the durable snapshot, through the
  * same validated writer. The guard restores a reset nobody asked for at boot by itself; this
@@ -25099,8 +25111,8 @@ async function cfgRestoreSettings() {
     if (!r || r.errno !== 0 || !m || m[1] === '0') {
       toast(T('cfg_restore_none', 'No saved settings to restore'), 'bad'); return false;
     }
-    await cfgLoad(true); cfgRender();
-    toast(T('cfg_restore_done', 'Settings restored: %s').replace('%s', m[1]), 'good'); return true;
+    await cfgLoad(true); cfgPendingRebuild(); cfgRender();
+    cfgBulkDoneToast(T('cfg_restore_done', 'Settings restored: %s').replace('%s', m[1])); return true;
   } catch (e) { toast(T('cfg_restore_none', 'No saved settings to restore'), 'bad'); return false; }
 }
 async function cfgResetDialogRun(kind) {
@@ -26999,7 +27011,7 @@ async function cfgProfileApply() {
              T('cfg_res_apply_failed_body', 'Nothing was changed: the current settings are kept.')] });
     return;
   }
-  _cfgProfile.busy = false; await cfgLoad(true); cfgRender();
+  _cfgProfile.busy = false; await cfgLoad(true); cfgPendingRebuild(); cfgRender();
   const keys = cfgProfileKV(detail, 'keys'); const changed = cfgProfileKV(detail, 'changed');
   const smartState = cfgProfileKV(detail, 'smart_learning');
   const warn = r.errno !== 0 || /^(skipped_invalid|restore_failed)/.test(smartState);
