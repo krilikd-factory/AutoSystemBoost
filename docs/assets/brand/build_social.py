@@ -3,14 +3,14 @@
 
 usage: python3 build_social.py [OUT_DIR]          (default docs/assets/brand/social)
 
-Three projects x three places, PNG:
+Five projects x three places, PNG:
   <project>-4pda.png, <project>-xda.png   1600x640, for the head of a forum post: the emblem on the
                                           left, the name and the features on the right
   <project>-telegram.png                  1600x900, for a group post: the name on top, the emblem in
                                           the middle, the features on both sides
 Same scene, palette and lettering as the project covers. Text says only what the READMEs say; no
-version numbers. These stills exist for the three projects that are posted on the forums and in the
-group; the Social preview of a GitHub repository (1280x640) is built by build_github_social.py. Forum pictures carry no links (forum rules differ); the Telegram one names the group.
+version numbers. The Telegram picture of KRINTEGRITY and KriSUSFS is copied to docs/assets/banner-telegram.png of
+the module: its release workflow puts it over the post in the group. The Social preview of a GitHub repository (1280x640) is built by build_github_social.py. Forum pictures carry no links (forum rules differ); the Telegram one names the group.
 Needs Pillow, node with playwright (Chromium), the Inter Display and Noto Color Emoji fonts.
 """
 import base64
@@ -67,6 +67,28 @@ TEXT = {
             ("😴", "Calmer", "sleep"), ("🔋", "Re-Kernel", "· SDP 900 mA"), ("🧱", "Baseband", "Guard"),
             ("🧪", "Boot check", "in every build"), ("🚪", "Exec gate", "for KriZygisk"))),
     },
+    "krintegrity": {
+        "name": "KRINTEGRITY", "fs": 116,
+        "ru": ("Play Integrity и аттестация", "KernelSU · APatch · Magisk", (
+            ("🏅", "Play Integrity", "· 3 уровня"), ("🔐", "Программный TEE", ""), ("🗝️", "Keybox", "и его проверка"),
+            ("📱", "Профиль Pixel", "на выбор"), ("🧩", "Один модуль", "вместо 4"), ("🩹", "Дата патча", "из WebUI"),
+            ("🎬", "Widevine L1", "· Qualcomm"), ("🧷", "Конфликты", "учтены"))),
+        "en": ("Play Integrity and attestation", "KernelSU · APatch · Magisk", (
+            ("🏅", "Play Integrity", "· 3 levels"), ("🔐", "Software TEE", "built in"), ("🗝️", "Keybox", "and its checks"),
+            ("📱", "Pixel profile", "· your pick"), ("🧩", "One module", "instead of 4"), ("🩹", "Security patch", "in WebUI"),
+            ("🎬", "Widevine L1", "· Qualcomm"), ("🧷", "Conflicts", "handled"))),
+    },
+    "krisusfs": {
+        "name": "KriSUSFS", "fs": 116,
+        "ru": ("Скрытие root через SUSFS", "KernelSU + ядро с SUSFS", (
+            ("🗂️", "Монтирования", "модулей"), ("📁", "/data/adb", "и другие пути"), ("🗺️", "Maps", "библиотек Zygisk"),
+            ("🧬", "uname", "под стать KMI"), ("🛡️", "SELinux", "и журнал AVC"), ("🧼", "/sdcard", "без следов"),
+            ("🪶", "Без опросов", "в фоне"), ("🤝", "В паре", "с KRINTEGRITY"))),
+        "en": ("SUSFS root hiding", "KernelSU + a kernel with SUSFS", (
+            ("🗂️", "Mounts", "of modules"), ("📁", "/data/adb", "& other paths"), ("🗺️", "Maps", "of Zygisk libraries"),
+            ("🧬", "uname", "matches the KMI"), ("🛡️", "SELinux", "& AVC log"), ("🧼", "/sdcard", "kept clean"),
+            ("🪶", "No polling", "when idle"), ("🤝", "Pairs", "with KRINTEGRITY"))),
+    },
 }
 PLACES = {"4pda": ("ru", 1600, 640), "xda": ("en", 1600, 640), "telegram": ("ru", 1600, 900)}
 
@@ -110,6 +132,30 @@ def emblem(kind, cx, cy, s, w, h):
                  f'<circle cx="{cx}" cy="{cy}" r="{g * .92}" fill="url(#hole)"/><circle cx="{cx}" cy="{cy}" r="{g * .8}" fill="none" stroke="#3EE6B0" stroke-opacity=".3" stroke-width="2"/>')
         top = mark(kind, cx, cy, 262 * s)
         return under, top
+    if kind in ("krintegrity", "krisusfs"):
+        # the drawing of the card cover (build_module_covers.py card_art), going out from the mark to both sides
+        g, step, out = 218 * s, (112 if kind == "krintegrity" else 150) * s, []
+        for d in (-1, 1):
+            for i in range(int(w / step) + 1):
+                x = cx + d * (g * .8 + step * (.62 + i))
+                if not -step < x < w + step:
+                    continue
+                if kind == "krintegrity":           # a chain of certificates, every third link sealed
+                    gold, a = i % 3 == 0, step * .57
+                    pts = " ".join(f"{x + math.cos(math.radians(q)) * a:.1f},{cy + math.sin(math.radians(q)) * a * .86:.1f}" for q in range(0, 360, 60))
+                    out.append(f'<polygon points="{pts}" fill="#0c5a41" fill-opacity=".25" stroke="url(#{"gold" if gold else "mint"})" stroke-width="{(7 if gold else 5.6) * s}" stroke-linejoin="round"/>')
+                    if gold:
+                        out.append(f'<path d="M{x - 17 * s:.1f} {cy + s:.1f} l{12 * s:.1f} {13 * s:.1f} l{23 * s:.1f} {-26 * s:.1f}" fill="none" stroke="url(#gold)" stroke-width="{7 * s}" stroke-linecap="round" stroke-linejoin="round"/>')
+                else:                               # eyes, each one more hidden than the one before
+                    k, r = min(1, i / 3.4), step / 2
+                    dash = "" if i == 0 else f' stroke-dasharray="{(19 - 3 * min(i, 4)) * s:.0f} {(4 + 2.5 * min(i, 4)) * s:.0f}"'
+                    lid = f"M{x - r:.1f} {cy} C{x - r * .43:.1f} {cy - r * .93:.1f} {x + r * .43:.1f} {cy - r * .93:.1f} {x + r:.1f} {cy} C{x + r * .43:.1f} {cy + r * .93:.1f} {x - r * .43:.1f} {cy + r * .93:.1f} {x - r:.1f} {cy} Z"
+                    out.append(f'<path d="{lid}" fill="#0c5a41" fill-opacity="{.35 * (1 - k):.2f}" stroke="url(#mint)" stroke-opacity="{1 - .6 * k:.2f}" stroke-width="{6 * s}" stroke-linecap="round"{dash}/>'
+                               f'<circle cx="{x:.1f}" cy="{cy}" r="{24 * s}" fill="none" stroke="url(#gold)" stroke-opacity="{1 - .65 * k:.2f}" stroke-width="{6.5 * s}"{dash}/>'
+                               f'<circle cx="{x:.1f}" cy="{cy}" r="{8 * s}" fill="#ffe9ad" fill-opacity="{1 - k:.2f}"/>')
+        under = (f'<g filter="url(#glow)">{"".join(out)}</g><circle cx="{cx}" cy="{cy}" r="{g * .92}" fill="url(#hole)"/>'
+                 f'<circle cx="{cx}" cy="{cy}" r="{g * .8}" fill="none" stroke="#3EE6B0" stroke-opacity=".3" stroke-width="2"/>')
+        return under, mark(kind, cx, cy, 262 * s)
     # the kernel: circuit traces that leave the edges of the hexagon
     hh = 146 * s                            # half its height (a little inside the rim); its sides are upright
     hw = hh * 76.5 / 86.5
@@ -165,7 +211,7 @@ body>*{{position:absolute}}
 .grid{{left:600px;width:960px;top:304px;display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}}
 .col{{top:{300 if tall else 0}px;display:flex;flex-direction:column;gap:26px}}
 .chip{{display:flex;align-items:center;gap:14px;box-sizing:border-box;height:{76 if tall else 60}px;padding:0 {24 if tall else 20}px 0 {18 if tall else 16}px;border-radius:{26 if tall else 22}px;color:#eafff8;white-space:nowrap;
-  font-size:{31 if tall else 30}px;font-weight:600;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05)),rgba(3,30,21,.72);
+  font-size:{31 if tall else 30}px;font-weight:600;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05)),rgba(3,30,21,{.94 if kind in ("krintegrity", "krisusfs") else .72});
   box-shadow:inset 0 2px 0 rgba(255,255,255,.42),inset 0 0 0 1.5px rgba(255,255,255,.2),0 12px 30px rgba(0,0,0,.4)}}
 .chip i{{font-style:normal;font-size:{34 if tall else 31}px}} .chip b{{color:#2ff5c0;font-weight:800}}
 .foot{{bottom:34px;font-weight:700;font-size:28px;color:#9ff5dc;white-space:nowrap}} .foot b{{color:#eafff8}}
@@ -174,6 +220,8 @@ body>*{{position:absolute}}
 <radialGradient id="bg" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{w * .72}"><stop offset="0" stop-color="#0f5a40"/><stop offset=".32" stop-color="#072c20"/><stop offset=".72" stop-color="#03160f"/><stop offset="1" stop-color="#010805"/></radialGradient>
 <radialGradient id="hole"><stop offset="0" stop-color="#0c5a41" stop-opacity=".9"/><stop offset=".6" stop-color="#06261b" stop-opacity=".8"/><stop offset="1" stop-color="#06261b" stop-opacity="0"/></radialGradient>
 <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#65efc9" stop-opacity=".55"/><stop offset="1" stop-color="#00f0b4" stop-opacity=".06"/></linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffefb8"/><stop offset="1" stop-color="#c8963f"/></linearGradient>
+<linearGradient id="mint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0c2"/><stop offset="1" stop-color="#17a57a"/></linearGradient>
 <linearGradient id="fg" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="{1 if tall else .9 * (cx + 330 * s) / w - .1:.3f}" stop-color="#fff"/><stop offset="{1 if tall else (cx + 320 * s) / w:.3f}" stop-color="{"#fff" if tall else "#000"}"/></linearGradient>
 <mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect width="{w}" height="{h}" fill="url(#fg)"/></mask>
 <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.3" fill="#00f0b4" fill-opacity=".13"/></pattern>
