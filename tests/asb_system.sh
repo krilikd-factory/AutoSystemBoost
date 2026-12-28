@@ -7498,9 +7498,9 @@ absent "$WEB" "toggleAttribute('data-asb-glass'"
 # fix192: the pair is one segmented capsule in the bottom bar's material; the selected icon
 # sits on the bar's tonal pill (which follows html[data-asb-theme]) - never a full green fill.
 need "$WEB" '.theme-choice { position:relative; z-index:1; display:grid; place-items:center; width:38px; height:24px;'
-need "$WEB" '<div class="badge badge-a" id="verBadge">V68</div>'
-need "$WEB" '<div class="badge badge-a" id="liveVerBadge">V68</div>'
-need "$WEB" '<div class="badge badge-a" id="cfgVerBadge">V68</div>'
+need "$WEB" '<div class="badge badge-a" id="verBadge">V67</div>'
+need "$WEB" '<div class="badge badge-a" id="liveVerBadge">V67</div>'
+need "$WEB" '<div class="badge badge-a" id="cfgVerBadge">V67</div>'
 need "$WEB" '.theme-choice.active { color:var(--accent); }'
 need "$WEB" 'html[data-asb-theme="light"] .theme-toggle::before { transform: translateX(38px); }'
 need "$WEB" 'html[data-asb-glass="1"] .theme-toggle::before { transform: translateX(76px); }'
@@ -8060,11 +8060,11 @@ for _manual_ref in '' main develop maintenance/V64; do
   release_identity_valid "$_manual_ref" workflow_dispatch branch || { echo "FAIL: manual branch build rejected: $_manual_ref" >&2; exit 1; }
 done
 # GitHub Release and tag-ref runs may publish an asset, so only spellings of the module.prop version are valid.
-for _valid_tag in V68 v68 68; do
+for _valid_tag in V67 v67 67; do
   release_identity_valid "$_valid_tag" release tag || { echo "FAIL: accepted release tag rejected: $_valid_tag" >&2; exit 1; }
   release_identity_valid "$_valid_tag" push tag || { echo "FAIL: accepted tag ref rejected: $_valid_tag" >&2; exit 1; }
 done
-for _invalid_tag in '' main V67 v67 67 V69 v69 69 debug10 'V68 '; do
+for _invalid_tag in '' main V66 v66 66 V68 v68 68 debug10 'V67 '; do
   if release_identity_valid "$_invalid_tag" release tag >"$TMP_RELEASE_GATE/invalid-tag.out" 2>&1; then
     echo "FAIL: mismatched release tag accepted: $_invalid_tag" >&2
     exit 1
