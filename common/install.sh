@@ -2838,18 +2838,37 @@ asb_generate_odm_camera_binds() {
     # namespace really reads and binds only on a difference, so an unchanged file costs a
     # read-back, never a mount.
 
-    _obc_dst="/data/adb/asb/odm_patched$_obc_live"
-    mkdir -p "$(dirname "$_obc_dst")" 2>/dev/null
-    cp -f "$_obc_src" "$_obc_dst" 2>/dev/null || continue
-    chmod 0644 "$_obc_dst" 2>/dev/null
-    _obc_ctx="$(ls -Zd "$_obc_live" 2>/dev/null | awk '{print $1}')"
-    case "$_obc_ctx" in
-      ?*:?*:?*:?*) chcon "$_obc_ctx" "$_obc_dst" 2>/dev/null || true ;;
-    esac
-    touch "$_obc_man" 2>/dev/null
-    grep -q "^${_obc_live}|" "$_obc_man" 2>/dev/null \
-      || echo "${_obc_live}|${_obc_dst}" >> "$_obc_man"
-    _obc_any=$((_obc_any + 1))
+    # The same staged payload serves two live surfaces on devices where /vendor/odm is a real
+    # directory inside /vendor (e.g. OnePlus 15): /odm/etc/camera/... and /vendor/odm/etc/camera/...
+    # /odm has always been queued here. /vendor/odm/etc/camera was previously left to the root
+    # manager's magic-mount of system/vendor/odm, which lands the file on the /data f2fs device -
+    # so stat() reported a /data st_dev against its erofs neighbours and a detector saw the
+    # mismatch (ASB recorded no kstat for it, because only manifest targets get add_sus_kstat).
+    # Queue /vendor/odm as its own bind too, so ASB - not the magic-mount - owns the surface and
+    # the boot-time rebind snapshots the genuine /vendor inode. Only when /vendor/odm resolves to
+    # a distinct realpath from /odm: where it is a symlink or bind to /odm the one bind already
+    # covers both, and a second would merely stack.
+    _obc_surfaces="$_obc_live"
+    _obc_vlive="/vendor/odm/etc/camera/$_obc_rel"
+    if [ -e "$_obc_vlive" ]; then
+      _obc_rl_v="$(readlink -f "$_obc_vlive" 2>/dev/null || echo "$_obc_vlive")"
+      _obc_rl_o="$(readlink -f "$_obc_live" 2>/dev/null || echo "$_obc_live")"
+      [ "$_obc_rl_v" != "$_obc_rl_o" ] && _obc_surfaces="$_obc_surfaces $_obc_vlive"
+    fi
+    for _obc_tgt in $_obc_surfaces; do
+      _obc_dst="/data/adb/asb/odm_patched$_obc_tgt"
+      mkdir -p "$(dirname "$_obc_dst")" 2>/dev/null
+      cp -f "$_obc_src" "$_obc_dst" 2>/dev/null || continue
+      chmod 0644 "$_obc_dst" 2>/dev/null
+      _obc_ctx="$(ls -Zd "$_obc_tgt" 2>/dev/null | awk '{print $1}')"
+      case "$_obc_ctx" in
+        ?*:?*:?*:?*) chcon "$_obc_ctx" "$_obc_dst" 2>/dev/null || true ;;
+      esac
+      touch "$_obc_man" 2>/dev/null
+      grep -q "^${_obc_tgt}|" "$_obc_man" 2>/dev/null \
+        || echo "${_obc_tgt}|${_obc_dst}" >> "$_obc_man"
+      _obc_any=$((_obc_any + 1))
+    done
   done
   [ "$_obc_any" -gt 0 ] && \
     ui_print "      + $(printf "${ASB_L_CAM_QUEUED:-Camera: %s config(s) will be linked in at boot}" "$_obc_any")"
@@ -5246,6 +5265,23 @@ if [ -d "$_mo_dst" ]; then
     mkdir -p "$_mo_src/$(dirname "$_mf")" 2>/dev/null
     cp -f "$_mo_dst/$_mf" "$_mo_src/$_mf" 2>/dev/null
   done
+fi
+
+# Single-owner camera surfaces. Once the runtime bind owns /odm/etc/camera and
+# /vendor/odm/etc/camera (asb_generate_odm_camera_binds queued a manifest line above), drop the
+# magic-mount copies under system/odm and system/vendor/odm. Otherwise the root manager would
+# magic-mount them onto the /data f2fs device first, the bind's pre-snapshot would read that
+# overlaid inode instead of the genuine /vendor one, and add_sus_kstat would pin the wrong st_dev
+# - the very /vendor/odm/etc/camera leak this closes. The module-ROOT odm/etc/camera payload
+# stays: it is the bind's grading source and is never magic-mounted (/odm is its own partition,
+# not /system/odm). Gated on a queued bind, so a fused device (vendor_overlay_blocked left no
+# manifest line) keeps its magic-mount copy and is never left with neither. Runs on every family:
+# on the non-OP15 path the block just below removes all of system/odm anyway, so this is a no-op
+# there; on the OP15 reference, where that block is skipped, this is the only thing that strips it.
+if [ -f /data/adb/asb/odm_bind_manifest.txt ] && \
+   grep -q "/odm/etc/camera/" /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; then
+  rm -rf "$MODPATH/system/vendor/odm/etc/camera" \
+         "$MODPATH/system/odm/etc/camera" 2>/dev/null || true
 fi
 
 if [ "$_asb_audio_ref" != "1" ] || [ "${_asb_sibling:-0}" = "1" ]; then

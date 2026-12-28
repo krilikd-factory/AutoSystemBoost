@@ -2358,6 +2358,21 @@ grep -q 'dsp_effects_blocked' "$ROOT/uninstall.sh" || f "uninstall leaves the fu
 grep -q 'first $_dn in lookup order' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not name the config the HAL reads"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
 
+# --- /vendor/odm/etc/camera must be owned by the ASB bind (vfs_probe #71) --------------------
+# On devices where /vendor/odm is a real directory inside /vendor (e.g. OnePlus 15) the camera
+# tone files were left to the root manager's magic-mount of system/vendor/odm, which lands them
+# on the /data f2fs device: stat() then reports a /data st_dev against the erofs neighbours and a
+# detector sees the mismatch, because only manifest-bound targets get add_sus_kstat. The installer
+# must (1) queue /vendor/odm as its own bind when it is a distinct realpath from /odm, and
+# (2) drop the magic-mount copies once the bind owns the surface, AFTER the odm clone.
+grep -q '_obc_vlive="/vendor/odm/etc/camera/$_obc_rel"' "$I" || f "camera bind does not queue the /vendor/odm surface"
+grep -q 'readlink -f "$_obc_vlive"' "$I" || f "/vendor/odm camera surface queued without the realpath-distinctness guard"
+grep -q 'grep -q "/odm/etc/camera/" /data/adb/asb/odm_bind_manifest.txt' "$I" || f "installer does not strip the magic-mount camera copies once the bind owns them"
+grep -q '\*/odm/etc/camera/\*' "$ROOT/runtime/asb_odm_rebind.sh" || f "rebind no longer matches the /vendor/odm camera surface by glob"
+_clone_ln="$(grep -n '_mo_src="$MODPATH/system/odm"; _mo_dst="$MODPATH/system/vendor/odm"' "$I" | head -1 | cut -d: -f1)"
+_strip_ln="$(grep -n 'grep -q "/odm/etc/camera/" /data/adb/asb/odm_bind_manifest.txt' "$I" | head -1 | cut -d: -f1)"
+[ -n "$_clone_ln" ] && [ -n "$_strip_ln" ] && [ "$_strip_ln" -gt "$_clone_ln" ] || f "camera magic-mount strip is not sequenced after the system/odm clone"
+
 # A tripped fuse must clean cloned overlays before any registration.
 sed -n '/^asb_register_dsp_effect() {/,/^}/p' "$I" > "$T/register.sh"
 cat > "$T/effects.xml" <<'DSP_XML'
