@@ -18632,6 +18632,31 @@ const INF_SCREENS = {
   display: 'android.settings.DISPLAY_SETTINGS', wallpaper: 'android.intent.action.SET_WALLPAPER',
   overlay: 'android.settings.action.MANAGE_OVERLAY_PERMISSION'
 };
+/* A VPN app (the always-on VPN owner, or any app that declares a VpnService) carries other
+ * apps' traffic through its tunnel, so the mobile-data and background work attributed to it are
+ * not its own. Blocking its background data or background work breaks the tunnel for every app,
+ * so a VPN owner is treated like a guarded app: its row opens the app's own settings instead of
+ * offering the restrict-data/background fix. The set is read on-device only when the
+ * recommendations card loads or refreshes - one bounded read, no wakelock, no polling.
+ * Fail-closed: an owner that cannot be read leaves the set empty, so the current recommendation
+ * is kept. Only INF_PKG_RE-valid, shell-quoted package names reach the shell. */
+let _infVpnPkgs = {};
+function infPkgIsVpn(pkg) { return !!(pkg && _infVpnPkgs[pkg]); }
+async function infVpnScan(d) {
+  _infVpnPkgs = {};
+  if (!d || !d.ok) return;
+  const seen = {}, cand = [];
+  (d.rapps || []).forEach(function (a) { const p = String((a && a.pkg) || ''); if (INF_PKG_RE.test(p) && !seen[p]) { seen[p] = 1; cand.push(p); } });
+  logReportManualTips(d).forEach(function (t) { const p = infFixPkg(t); if (p && !seen[p]) { seen[p] = 1; cand.push(p); } });
+  if (!cand.length) return;
+  const list = cand.slice(0, 16).map(shQuote).join(' ');
+  const cmd = 'aov=$(settings get global always_on_vpn_app 2>/dev/null); case "$aov" in null|"") aov= ;; esac; ' +
+    'svc=$(cmd package query-services --brief -a android.net.VpnService 2>/dev/null); ' +
+    'for p in ' + list + '; do if [ "$p" = "$aov" ] || printf "%s\\n" "$svc" | grep -q "$p/"; then echo "vpn=$p"; fi; done';
+  let out = '';
+  try { out = runText(await runAsync(cmd, { kind: 'fast', tag: 'vpn-scan', deadline: 8000 })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); return; }
+  String(out || '').split('\n').forEach(function (line) { const m = /^vpn=(.+)$/.exec(line.trim()); if (m && INF_PKG_RE.test(m[1])) _infVpnPkgs[m[1]] = 1; });
+}
 let _infAdviceOpen = {}, _infFixState = {}, _infFixArm = { id: '', at: 0 }, _infFixBusy = '';
 function infFixPkg(tip) {
   const v = (tip && tip.vars) || {};
@@ -18652,7 +18677,7 @@ function infFixFor(tip) {
     lr_tip_ltpo_video: ['ltpo_video', '1'], lr_tip_hz_force: ['ltpo_force', '1'], lr_tip_hz_fast: ['ltpo_idle_speed', 'fast']
   }[key];
   if (opFix) return [{ kind: 'cfg', key: opFix[0], value: opFix[1] }];
-  const guarded = pkg && (logReportSystemPkg(pkg) || INF_MSG_RE.test(pkg));
+  const guarded = pkg && (logReportSystemPkg(pkg) || INF_MSG_RE.test(pkg) || infPkgIsVpn(pkg));
   switch (key) {
     case 'lr_tip_crash': case 'lr_tip_cost_hi': return [{ kind: 'send' }];
     case 'lr_tip_jank_bad_game': return [{ kind: 'profile', p: 'performance' }, { kind: 'report' }];
@@ -18963,14 +18988,14 @@ async function infAdviceLoad(manual) {
   const cache = !manual && typeof logReportCacheGet === 'function' ? logReportCacheGet() : null;
   if (cache && cache.t > 0 && now >= cache.t && now - cache.t <= INF_ADVICE_MAX_AGE_MS) {
     const cached = parseLogReport(cache.raw);
-    if (cached.ok) { _infAdviceData = cached; _infAdviceAt = cache.t; _infAdviceError = ''; infAdvicePaint(); return; }
+    if (cached.ok) { _infAdviceData = cached; _infAdviceAt = cache.t; _infAdviceError = ''; if (typeof infVpnScan === 'function') await infVpnScan(cached); infAdvicePaint(); return; }
   }
   _infAdviceLoading = true; _infAdviceError = ''; infAdvicePaint();
   let out = '';
   try { out = runText(await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest' })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const d = parseLogReport(out);
   _infAdviceLoading = false;
-  if (d.ok) { _infAdviceData = d; _infAdviceAt = Date.now(); _infAdviceResults = []; logReportCacheSet(out); }
+  if (d.ok) { _infAdviceData = d; _infAdviceAt = Date.now(); _infAdviceResults = []; logReportCacheSet(out); if (typeof infVpnScan === 'function') await infVpnScan(d); }
   else { _infAdviceData = null; _infAdviceAt = 0; _infAdviceError = T('inf_advice_read_failed', 'The log digest is unavailable or has no capture; no setting was changed.'); }
   _infAdviceArmed = 0; infAdvicePaint();
 }

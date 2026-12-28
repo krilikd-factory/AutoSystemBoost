@@ -10,6 +10,8 @@
 | Thermal | The control temperature zone is pinned per build and kept across boots behind a validity guard; asbdiag reports a notch lower confidence while a boot's autoselect disagrees with the pinned zone, instead of a false 2/2 on instant peer agreement. |
 | Wi-Fi | Screen-off Wi-Fi power-save is now Smart-owned: engaged automatically only on nights the screen-off classifier reports a wakelock storm, with games, calls and VoIP still exempt and the shipped `wifi_powersave` default left off. |
 | Wi-Fi | An all-night Wi-Fi multicast lock held by Google Play services is now reached by the existing limiter (grace, discovery window, restore-on-use) instead of being spared as a system holder. |
+| Recommendations | A VPN app that carries other apps' traffic is no longer offered "restrict background data" / "restrict background" (that would break the tunnel); its row opens the app's own settings instead. The VPN owner is read on-device (always-on VPN + any VpnService), fail-closed. |
+| Notifications | Messengers (MAX included) are kept on Android's Doze exemption list even under aggressive / night Doze trimming, so their pushes and calls are not delayed; ASB still never restricts their background. |
 
 > Battery life still depends on screen time, signal, apps, Bluetooth and temperature. V68 shows what it measured and proves each change on the phone before it keeps it.
 

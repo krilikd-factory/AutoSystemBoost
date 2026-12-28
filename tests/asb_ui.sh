@@ -4141,7 +4141,7 @@ const apps = d.apps.map(function (a) {
 });
 apps.sort(function (x, y) { const a = dozeKeepRank(x), b = dozeKeepRank(y); return a !== b ? a - b : (x.name || x.pkg).toLowerCase().localeCompare((y.name || y.pkg).toLowerCase()); });
 const order = apps.map(a => a.pkg).join(' ');
-chk(order === 'com.example.zeta com.example.game com.example.vpn org.telegram.messenger com.whatsapp com.example.alpha com.azure.authenticator', 'order: ' + order);
+chk(order === 'com.example.zeta com.example.game com.example.vpn com.example.alpha com.azure.authenticator org.telegram.messenger com.whatsapp', 'order: ' + order);
 _dozeKeep.apps = apps; _dozeKeep.keep = { 'com.example.zeta': 1 };
 function hits(q, f) { _dozeKeep.q = q.toLowerCase(); _dozeKeep.filter = f || 'all'; return apps.filter(dozeKeepMatch).map(a => a.pkg).join(' '); }
 chk(hits('tele') === 'org.telegram.messenger', 'search by name: ' + hits('tele'));
