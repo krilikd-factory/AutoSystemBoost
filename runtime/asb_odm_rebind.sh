@@ -129,13 +129,33 @@ _sus_kstat_post() {   # $1 = target, after a successful bind
   return 0
 }
 
+# Make a freshly-made bind read-only, so faccessat(W_OK) on the path returns EROFS like the real
+# read-only /odm (/vendor) partition its siblings sit on. A bind points the path at a payload on
+# /data (f2fs, rw), so without this an unprivileged W_OK check SUCCEEDS where every genuine
+# neighbour returns EROFS - a VFS detector flags exactly that (seen on device: /odm/etc/
+# audio_effects_config.xml read back writable while its mountinfo was hidden). The HAL and the
+# camera provider only READ these files; ASB never writes through the bind (payloads are replaced
+# on /data and re-bound, never written in place), so RO changes nothing functional. Two-step
+# bind-ro remount (bind first, then remount,bind,ro) is the kernel idiom. No-op/logged where the
+# remount is refused; idempotent; never changes the bind's result. ASB_ODM_BINDRO=0 turns it off.
+_sus_ro() {   # $1 = mountpoint just bound
+  [ -n "$1" ] || return 0
+  [ "${ASB_ODM_BINDRO:-1}" = 0 ] && return 0
+  if _ns mount -o remount,bind,ro "$1" 2>/dev/null; then
+    _log "action=odm_bind_ro target=$1 result=ro"
+  else
+    _log "action=odm_bind_ro target=$1 result=skip"
+  fi
+  return 0
+}
+
 _bind() {   # $1 payload $2 target
   # Snapshot the genuine /odm kstat only while the path is still the original inode: if init's
   # namespace has no bind on it yet, the live file is that original. A re-bind (path already
   # mounted) reuses the snapshot taken on the first bind of this boot and only re-applies it.
   _mounted "$2" || _sus_kstat_pre "$2"
-  if _ns mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; _sus_kstat_post "$2"; return 0; fi
-  if mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; _sus_kstat_post "$2"; return 0; fi
+  if _ns mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; _sus_kstat_post "$2"; _sus_ro "$2"; return 0; fi
+  if mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; _sus_kstat_post "$2"; _sus_ro "$2"; return 0; fi
   return 1
 }
 
