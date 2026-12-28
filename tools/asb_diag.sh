@@ -5505,12 +5505,21 @@ _tcn="$(grep -m1 '^thermal_consensus=' /dev/.asb/state 2>/dev/null | cut -d= -f2
 _trt="$(grep -m1 '^thermal_rejected_type=' /dev/.asb/state 2>/dev/null | cut -d= -f2 | tr -d '\"')"
 _tsh="$(grep -m1 '^thermal_spike_holds=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
 NOTE "control source: ${_tct:-unknown}"
-case "${_tsc:-0}" in
+# P7: the governor pins the control zone per build and publishes thermal_cpu_pin_changes when
+# this boot's autoselect differed from the pinned zone. Peer agreement alone would report 2/2
+# every boot and hide that instability, so the shown confidence is knocked down one notch while
+# it persists. Fail-closed: a missing/non-numeric field reads as 0 and nothing changes.
+_tpc="$(grep -m1 '^thermal_cpu_pin_changes=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+case "${_tpc:-0}" in ''|*[!0-9]*) _tpc=0 ;; esac
+_tsc_shown="${_tsc:-0}"
+[ "$_tpc" -gt 0 ] 2>/dev/null && [ "${_tsc:-0}" -ge 2 ] 2>/dev/null && _tsc_shown=1
+case "${_tsc_shown:-0}" in
   3) NOTE "confidence: HIGH - cross-checked and agrees with independent sensors" ;;
   2) NOTE "confidence: good - validated against peer CPU zones" ;;
   1) NOTE "confidence: LOW - derived or disputed; see the note below" ;;
   *) NOTE "confidence: not established yet" ;;
 esac
+[ "$_tpc" -gt 0 ] 2>/dev/null && NOTE "-> control zone changed identity ${_tpc}x across boots this session: held at LOW instead of reading good on instant peer agreement"
 [ -n "$_tpn" ] && [ "${_tpn:-0}" -gt 0 ] 2>/dev/null && \
   NOTE "checked against ${_tpn} non-CPU peer sensor(s), range ${_tpl:-?}..${_tph:-?}C"
 [ -n "$_tcn" ] && NOTE "consensus: ${_tcn}"

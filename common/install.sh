@@ -3094,6 +3094,33 @@ asb_register_dsp_all_configs() {
     ui_print "      + ASB DSP: cloned ${_ecl} into the overlay to register into"
   done
 
+  # P2: a device that tripped the effects crash fuse under the old, now-fixed registration
+  # regression stayed DSP-off forever - the fuse is honoured here and at boot but was never
+  # removed. On a module versionCode UPGRADE, drop a stale fuse EXACTLY ONCE and record the
+  # versionCode that did it, so re-registration happens on this upgrade flash (this runs just
+  # before the fuse is read below) while a later reinstall of the same build never wipes a
+  # fuse the fixed build re-tripped on its own. The arming threshold (_deaths in
+  # asb_odm_rebind.sh) is left untouched, so a genuine crash-loop re-trips it. Fail-closed:
+  # if the upgrade cannot be proven (missing/garbled versionCode, no prior install, same or
+  # lower version), the fuse is kept.
+  if [ -f /data/adb/asb/dsp_effects_blocked ]; then
+    _asb_fuse_newvc="$(grep -E '^versionCode=' "$MODPATH/module.prop" 2>/dev/null | head -1 | sed 's/[^0-9]//g')"
+    _asb_fuse_oldp="$NVBASE/modules/$MODID/module.prop"
+    [ -f "$_asb_fuse_oldp" ] || _asb_fuse_oldp="$NVBASE/modules_update/$MODID/module.prop"
+    _asb_fuse_oldvc="$(grep -E '^versionCode=' "$_asb_fuse_oldp" 2>/dev/null | head -1 | sed 's/[^0-9]//g')"
+    _asb_fuse_donevc="$(sed 's/[^0-9]//g' /data/adb/asb/dsp_fuse_cleared_vc 2>/dev/null)"
+    case "$_asb_fuse_newvc" in ''|*[!0-9]*) _asb_fuse_newvc="" ;; esac
+    case "$_asb_fuse_oldvc" in ''|*[!0-9]*) _asb_fuse_oldvc="" ;; esac
+    if [ -n "$_asb_fuse_newvc" ] && [ -n "$_asb_fuse_oldvc" ] \
+       && [ "$_asb_fuse_oldvc" -lt "$_asb_fuse_newvc" ] \
+       && [ "$_asb_fuse_donevc" != "$_asb_fuse_newvc" ]; then
+      mkdir -p /data/adb/asb 2>/dev/null
+      if rm -f /data/adb/asb/dsp_effects_blocked 2>/dev/null; then
+        echo "$_asb_fuse_newvc" > /data/adb/asb/dsp_fuse_cleared_vc 2>/dev/null || true
+        ui_print "      + ASB DSP: cleared a stale effects safety fuse from an older build (upgrade ${_asb_fuse_oldvc} -> ${_asb_fuse_newvc}) - re-registering"
+      fi
+    fi
+  fi
   _dsp_reg=0
   _dsp_seen=0
   _dsp_registration_mode=""
@@ -3162,7 +3189,9 @@ asb_register_dsp_all_configs() {
                /odm/etc/audio_effects.xml \
                /vendor/odm/etc/audio_effects.xml \
                ${_dsp_sku:+/odm/etc/audio/sku_$_dsp_sku/audio_effects.xml} \
-               ${_dsp_sku:+/odm/etc/audio/sku_$_dsp_sku/audio_effects_config.xml}; do
+               ${_dsp_sku:+/odm/etc/audio/sku_$_dsp_sku/audio_effects_config.xml} \
+               ${_dsp_sku:+/vendor/etc/audio/sku_$_dsp_sku/audio_effects.xml} \
+               ${_dsp_sku:+/vendor/etc/audio/sku_$_dsp_sku/audio_effects_config.xml}; do
     [ -f "$_oecl" ] || continue
     asb_bind_register_odm_effects "$_oecl" && _dsp_bind_reg=$((_dsp_bind_reg + 1))
   done

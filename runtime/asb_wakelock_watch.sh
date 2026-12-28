@@ -180,6 +180,26 @@ asb_wl_relax_multicast() {
   _mc_now="$(date +%s 2>/dev/null)"
   case "$_mc_now" in ''|*[!0-9]*) _mc_now=0 ;; esac
 
+  # com.google.android.gms is privileged/system, so it is absent from the third-party holder
+  # map (pm list packages -3 -U) and a GMS multicast lock otherwise resolves to no package and
+  # is bucketed "system" below - never limited, even when held all night with the screen off.
+  # Make GMS, and only GMS, resolvable here so a cached GMS multicast holder runs through the
+  # same limiter as a user app: the casting/printing/mDNS grace list, the 10-minute discovery
+  # window, restore-on-use and the 20-minute TTL all still apply to it unchanged. No other
+  # system component is made actionable. Fail-closed: with no pm, GMS not installed, or GMS
+  # already in the map, nothing is added and stock behaviour stands.
+  if _has pm; then
+    case " $_map " in
+      *" com.google.android.gms"*) : ;;
+      *)
+        _mc_gms="$(pm list packages -U com.google.android.gms 2>/dev/null \
+          | sed -n 's/^package:com\.google\.android\.gms uid:\([0-9][0-9]*\).*/\1 com.google.android.gms/p' | head -1)"
+        case "$_mc_gms" in
+          [0-9]*" com.google.android.gms") _map="$(printf '%s\n' "$_map" "$_mc_gms")" ;;
+        esac ;;
+    esac
+  fi
+
   # Read the current holders once. An aged entry with a holder still present is refreshed
   # below, not restored and immediately restricted again; TTL expires only after the
   # qualifying observation itself has been absent for twenty minutes.

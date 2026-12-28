@@ -48,7 +48,10 @@ case "${1:-want}" in
     case "$(_now)" in on|off) echo 'ok|power_save_readable' ;; *) echo 'absent|no_power_save'; exit 1 ;; esac ;;
   want) _want ;;
   tick)
-    [ "$(_cfg wifi_powersave)" = live ] || { echo 'wps|idle|not_live'; exit 0; }
+    # P1 (owner): also act when Smart owns the want (the authority's radio grant file), without
+    # touching the shipped wifi_powersave=off knob; _want below keeps the game/call/voip
+    # exemptions and the probe (_now, below) still guards the write.
+    [ "$(_cfg wifi_powersave)" = live ] || [ -f "${ASB_RADIO_GRANT:-/data/adb/asb/smart_auth/radio_wifi}" ] || { echo 'wps|idle|not_live'; exit 0; }
     command -v iw >/dev/null 2>&1 || { echo 'wps|idle|no_iw'; exit 0; }
     _n="$(_now)"
     case "$_n" in on|off) : ;; *) echo 'wps|idle|no_wifi'; exit 0 ;; esac

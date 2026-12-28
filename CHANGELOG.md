@@ -1,3 +1,20 @@
+# AutoSystemBoost — V68 (test build; on-device validation pending)
+
+> V68 acts on the bot-collected fleet logs: six perf-per-watt fixes aimed at autonomy, heat and responsiveness. Every change is functional or power-related — none alters detector behaviour — and each is a measured hypothesis, pending A/B confirmation on real devices before it is promoted to a release.
+
+| Area | Fix |
+| --- | --- |
+| DSP | A unit left silent by the old effects-registration regression now recovers its DSP on the upgrade flash: the safety fuse is cleared once per versionCode upgrade (recorded so a same-version reinstall never wipes a fuse the fixed build re-tripped), while the crash guard still re-arms on a real audioserver crash-loop. |
+| DSP | The `/vendor/etc/audio/sku_<sku>` effects file AOSP resolves first on pineapple is now covered by the reliable runtime bind, not only the `/odm` twin. |
+| Autonomy | Smart no longer trusts the fuel gauge as high-confidence where `current_now` under-reads ~3× (SM8850 / SM8750): confidence is capped to medium so autonomy tuning does not chase a ~3×-amplified drain signal. It only lowers confidence; it inverts no decision. |
+| Thermal | The control temperature zone is pinned per build and kept across boots behind a validity guard; asbdiag reports a notch lower confidence while a boot's autoselect disagrees with the pinned zone, instead of a false 2/2 on instant peer agreement. |
+| Wi-Fi | Screen-off Wi-Fi power-save is now Smart-owned: engaged automatically only on nights the screen-off classifier reports a wakelock storm, with games, calls and VoIP still exempt and the shipped `wifi_powersave` default left off. |
+| Wi-Fi | An all-night Wi-Fi multicast lock held by Google Play services is now reached by the existing limiter (grace, discovery window, restore-on-use) instead of being spared as a system holder. |
+
+> Battery life still depends on screen time, signal, apps, Bluetooth and temperature. V68 shows what it measured and proves each change on the phone before it keeps it.
+
+---
+
 # AutoSystemBoost — V66 Release Notes
 
 <p align="center">

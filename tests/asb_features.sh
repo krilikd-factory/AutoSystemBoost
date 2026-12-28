@@ -14126,7 +14126,7 @@ run() {
   ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_PROFILE="$T/mod/current_profile" ASB_S7_SYNC=1 \
   ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" ASB_AU_SUM="$T/sum" \
   ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
-  ASB_AU_NET="$T/net" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
+  ASB_AU_NET="$T/net" ASB_AU_SCREENOFF="$T/soclass" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
   ASB_AU_DOZE="$T/doze" ASB_AU_NC="$T/nc" ASB_AU_SAFE="$T/safe" ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" \
   ASB_AU_KEEP="$T/keep" ASB_AU_NOTIF="$T/nf" ASB_AU_S7EVID="$T/s7/evidence" ASB_AU_NOW="$NOW" ASB_AU_MIN="$MIN" \
   $SH "$DK" "$@"
@@ -14319,6 +14319,7 @@ setst no_experiment call; NOW=$((NOW + 600)); run tick
 printf '%s\n' "$(st)" | grep -q '^r8|days=[0-9]*|screen_off_wifi_passes=[1-9][0-9]*|.*blocked_call=[1-9]' || fail "$SH: the R8 report: $(printf '%s\n' "$(st)" | grep '^r8')"
 [ ! -f "$T/desk/radio_wifi" ] || fail "$SH: Wi-Fi power save granted during a call"
 # 16.12: radio may act - screen off on Wi-Fi with the user's power save off grants it (autopilot)
+printf 'class=noisy\n' > "$T/soclass"  # P1: Smart engages the radio lever only on a storm night (screen off + noisy)
 setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2)); run tick
 grep -q '^radio|screen_off|wifi_ps|smart|' "$T/desk/granted" || fail "$SH: radio did not act: $(cat "$T/desk/granted")"
 [ -f "$T/desk/radio_wifi" ] || fail "$SH: no radio grant file"
