@@ -2367,11 +2367,34 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies
 # (2) drop the magic-mount copies once the bind owns the surface, AFTER the odm clone.
 grep -q '_obc_vlive="/vendor/odm/etc/camera/$_obc_rel"' "$I" || f "camera bind does not queue the /vendor/odm surface"
 grep -q 'readlink -f "$_obc_vlive"' "$I" || f "/vendor/odm camera surface queued without the realpath-distinctness guard"
-grep -q 'grep -q "/odm/etc/camera/" /data/adb/asb/odm_bind_manifest.txt' "$I" || f "installer does not strip the magic-mount camera copies once the bind owns them"
 grep -q '\*/odm/etc/camera/\*' "$ROOT/runtime/asb_odm_rebind.sh" || f "rebind no longer matches the /vendor/odm camera surface by glob"
+# The magic-mount-twin strip is generalised over the WHOLE manifest (not camera-only): every queued
+# bind target - audio/media configs and both camera surfaces - gets its system-tree twin dropped,
+# so a newly queued bind can never regress to the #71 st_dev leak.
+grep -qF "while IFS='|' read -r _obs_tgt _obs_rest" "$I" || f "installer does not iterate the odm manifest to strip magic-mount twins"
+grep -qF 'rm -rf "$MODPATH/system$_obs_tgt"' "$I" || f "generic strip does not drop the system-tree twin of a bind target"
+grep -qF 'rm -rf "$MODPATH/system$_obs_tgt" "$MODPATH/system/vendor$_obs_tgt"' "$I" || f "generic strip does not also drop the /vendor/odm variant for a /odm/* target"
+grep -qF '/vendor/odm/*)' "$I" || f "generic strip lost the case guard confining rm to /odm and /vendor/odm targets"
 _clone_ln="$(grep -n '_mo_src="$MODPATH/system/odm"; _mo_dst="$MODPATH/system/vendor/odm"' "$I" | head -1 | cut -d: -f1)"
-_strip_ln="$(grep -n 'grep -q "/odm/etc/camera/" /data/adb/asb/odm_bind_manifest.txt' "$I" | head -1 | cut -d: -f1)"
-[ -n "$_clone_ln" ] && [ -n "$_strip_ln" ] && [ "$_strip_ln" -gt "$_clone_ln" ] || f "camera magic-mount strip is not sequenced after the system/odm clone"
+_strip_ln="$(grep -nF "while IFS='|' read -r _obs_tgt _obs_rest" "$I" | head -1 | cut -d: -f1)"
+[ -n "$_clone_ln" ] && [ -n "$_strip_ln" ] && [ "$_strip_ln" -gt "$_clone_ln" ] || f "magic-mount twin strip is not sequenced after the system/odm clone"
+
+# --- gnss_xtra and cn_gms binds must align st_dev like the odm/mmfeed/ltpo owners (vfs_probe B) ---
+# Both bind a /data payload over a live OEM file; without add_sus_kstat a non-root stat() reports
+# the /data device against erofs neighbours - the exact Tier-4/5 st_dev mismatch. Snapshot BEFORE
+# the bind (genuine inode) and re-apply AFTER, same as the three sibling bind owners.
+for _sb in asb_gnss_xtra asb_cn_gms; do
+  _sf="$ROOT/runtime/$_sb.sh"
+  grep -qF 'add_sus_kstat' "$_sf" || f "$_sb binds an OEM file without add_sus_kstat (st_dev leak)"
+  grep -qF 'update_sus_kstat' "$_sf" || f "$_sb missing update_sus_kstat"
+  grep -qF '_sus_kstat_pre "$_t"' "$_sf" || f "$_sb does not snapshot the genuine inode before its bind"
+  grep -qF '_sus_kstat_post "$_t"' "$_sf" || f "$_sb does not re-apply the kstat after its bind"
+  _pre="$(grep -nF '_sus_kstat_pre "$_t"' "$_sf" | head -1 | cut -d: -f1)"
+  _bnd="$(grep -nF -- '--bind "$PAY" "$_t"' "$_sf" | head -1 | cut -d: -f1)"
+  _pst="$(grep -nF '_sus_kstat_post "$_t"' "$_sf" | head -1 | cut -d: -f1)"
+  [ -n "$_pre" ] && [ -n "$_bnd" ] && [ "$_pre" -lt "$_bnd" ] || f "$_sb snapshots after (not before) its bind"
+  [ -n "$_pst" ] && [ -n "$_bnd" ] && [ "$_pst" -gt "$_bnd" ] || f "$_sb re-applies before (not after) its bind"
+done
 
 # A tripped fuse must clean cloned overlays before any registration.
 sed -n '/^asb_register_dsp_effect() {/,/^}/p' "$I" > "$T/register.sh"

@@ -5267,21 +5267,30 @@ if [ -d "$_mo_dst" ]; then
   done
 fi
 
-# Single-owner camera surfaces. Once the runtime bind owns /odm/etc/camera and
-# /vendor/odm/etc/camera (asb_generate_odm_camera_binds queued a manifest line above), drop the
-# magic-mount copies under system/odm and system/vendor/odm. Otherwise the root manager would
-# magic-mount them onto the /data f2fs device first, the bind's pre-snapshot would read that
-# overlaid inode instead of the genuine /vendor one, and add_sus_kstat would pin the wrong st_dev
-# - the very /vendor/odm/etc/camera leak this closes. The module-ROOT odm/etc/camera payload
-# stays: it is the bind's grading source and is never magic-mounted (/odm is its own partition,
-# not /system/odm). Gated on a queued bind, so a fused device (vendor_overlay_blocked left no
-# manifest line) keeps its magic-mount copy and is never left with neither. Runs on every family:
-# on the non-OP15 path the block just below removes all of system/odm anyway, so this is a no-op
-# there; on the OP15 reference, where that block is skipped, this is the only thing that strips it.
-if [ -f /data/adb/asb/odm_bind_manifest.txt ] && \
-   grep -q "/odm/etc/camera/" /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; then
-  rm -rf "$MODPATH/system/vendor/odm/etc/camera" \
-         "$MODPATH/system/odm/etc/camera" 2>/dev/null || true
+# Single-owner odm surfaces. For EVERY target the runtime bind owns (each line queued into
+# odm_bind_manifest.txt above - the audio/media configs and both camera surfaces), drop its
+# magic-mount twin in the module tree. Otherwise the root manager would magic-mount that twin
+# onto the /data f2fs device first, the bind's pre-snapshot would read the overlaid inode instead
+# of the genuine /odm|/vendor one, and add_sus_kstat would pin the wrong st_dev - the exact
+# /vendor/odm/etc/camera leak #71 closed, now generalised so a newly queued bind can never regress.
+# The twin of a live path T is $MODPATH/system$T (magic-mount maps system/odm->/odm,
+# system/vendor->/vendor, system/vendor/odm->/vendor/odm); for a /odm/* target also strip the
+# system/vendor/odm variant, in case this device routes /odm through /vendor/odm. The staged bind
+# source lives under /data/adb/asb/odm_patched (not the module tree), so it is untouched here.
+# Gated on a queued manifest line, so a fused device (vendor_overlay_blocked left none) keeps its
+# magic-mount copy and is never left with neither. The targets are only /odm/* and /vendor/odm/*;
+# the case guard keeps rm confined to those even if an unexpected line ever appears. Runs on every
+# family: on the non-OP15 path the block just below removes all of system/odm anyway (no-op here);
+# on the OP15 reference, where that block is skipped, this is the only thing that strips them.
+if [ -f /data/adb/asb/odm_bind_manifest.txt ]; then
+  while IFS='|' read -r _obs_tgt _obs_rest; do
+    case "$_obs_tgt" in
+      /odm/*)
+        rm -rf "$MODPATH/system$_obs_tgt" "$MODPATH/system/vendor$_obs_tgt" 2>/dev/null || true ;;
+      /vendor/odm/*)
+        rm -rf "$MODPATH/system$_obs_tgt" 2>/dev/null || true ;;
+    esac
+  done < /data/adb/asb/odm_bind_manifest.txt
 fi
 
 if [ "$_asb_audio_ref" != "1" ] || [ "${_asb_sibling:-0}" = "1" ]; then

@@ -65,6 +65,56 @@ _build() {
   return 0
 }
 
+# SUSFS st_dev/mnt_id alignment for the bound permissions file, mirroring asb_odm_rebind.sh's bind
+# owners. A bind points the path at a payload on /data (f2fs, dm-NN), so a non-root stat() reports
+# a device that differs from the file's /product|/vendor|/system neighbours - a st_dev "mount
+# detector" flags exactly that. add_sus_kstat snapshots the genuine inode BEFORE the bind,
+# update_sus_kstat re-applies it AFTER, so a non-su stat() on the bound path keeps the partition
+# dev+ino. The CLI (ksu_susfs) is present only on a SUSFS setup; a call on any other kernel just
+# no-ops. ASB_CG_SUSFS=0 turns the hider off, ASB_CG_KSTAT=0 only the kstat snapshot.
+_SUS=""
+_sus_cli() {
+  [ -n "$_SUS" ] && { [ "$_SUS" = off ] && return 1; return 0; }
+  for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
+    [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
+  done
+  _SUS=off; return 1
+}
+_SUS_SUBS=""
+_sus_can() {
+  _sus_cli || return 1
+  [ -n "$_SUS_SUBS" ] || _SUS_SUBS=" $("$_SUS" 2>&1 | sed -n 's/^    \([a-z_]*\).*/\1/p' | tr '\n' ' ') "
+  case "$_SUS_SUBS" in *" $1 "*) return 0 ;; esac
+  return 1
+}
+_sus_hide() {   # $1 = mountpoint just bound (mnt_id hiding; SUSFS 2.x has no add_sus_mount -> no-op)
+  [ -n "$1" ] || return 0
+  [ "${ASB_CG_SUSFS:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  _sus_can add_sus_mount || { _log "action=cngms_sus_hide target=$1 result=no_add_sus_mount"; return 0; }
+  if "$_SUS" add_sus_mount "$1" >/dev/null 2>&1; then _log "action=cngms_sus_hide target=$1 result=hidden"
+  else _log "action=cngms_sus_hide target=$1 result=failed"; fi
+  return 0
+}
+_sus_kstat_pre() {   # $1 = target, while the path is still the original inode (not yet bound)
+  [ -n "$1" ] || return 0
+  [ "${ASB_CG_SUSFS:-1}" = 0 ] && return 0
+  [ "${ASB_CG_KSTAT:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  if "$_SUS" add_sus_kstat "$1" >/dev/null 2>&1; then _log "action=cngms_sus_kstat target=$1 result=snapshot"
+  else _log "action=cngms_sus_kstat target=$1 result=snapshot_failed"; fi
+  return 0
+}
+_sus_kstat_post() {   # $1 = target, after a successful bind
+  [ -n "$1" ] || return 0
+  [ "${ASB_CG_SUSFS:-1}" = 0 ] && return 0
+  [ "${ASB_CG_KSTAT:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  if "$_SUS" update_sus_kstat "$1" >/dev/null 2>&1; then _log "action=cngms_sus_kstat target=$1 result=applied"
+  else _log "action=cngms_sus_kstat target=$1 result=apply_failed"; fi
+  return 0
+}
+
 _status() {
   if _cn; then echo "rom_cn=yes"; else echo "rom_cn=no"; fi
   if _feature; then echo "feature=yes"; else echo "feature=no"; fi
@@ -130,7 +180,12 @@ _boot() {
   _ctx="$(ls -Z "$_t" 2>/dev/null | awk '{print $1}')"
   case "$_ctx" in u:object_r:*) chcon "$_ctx" "$PAY" 2>/dev/null ;; esac
   true > "$PEND"
+  # Snapshot the genuine OEM inode while $_t still is it (the checks above proved it still carries
+  # the China-mode lines, so it is not yet bound), then re-apply after the bind so a non-su stat()
+  # sees the partition dev+ino, not the /data payload's - closes the st_dev neighbour mismatch.
+  _sus_kstat_pre "$_t"
   if ${ASB_CG_MOUNT:-mount} --bind "$PAY" "$_t" 2>/dev/null && [ "$(_any_n "$_t")" = 0 ]; then
+    _sus_hide "$_t"; _sus_kstat_post "$_t"
     _log "boot: $_t bound without the China-mode feature lines"
   else
     rm -f "$PEND"; _log "boot: bind over $_t did not show"
