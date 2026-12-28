@@ -1342,7 +1342,10 @@ I="$ROOT/common/install.sh"
 fail=0; f() { echo "FAIL camera bind requeue: $*" >&2; fail=1; }
 body="$(sed -n '/^asb_generate_odm_camera_binds()/,/^}/p' "$I")"
 printf '%s\n' "$body" | grep 'cmp -s' >/dev/null && f 'a live-file comparison can skip the camera bind again'
-printf '%s\n' "$body" | grep -F 'echo "${_obc_live}|${_obc_dst}" >> "$_obc_man"' >/dev/null || f 'camera payload no longer queued'
+# fix: the queue line iterates surfaces (/odm and a distinct /vendor/odm) under _obc_tgt, so
+# each staged payload is appended as "${_obc_tgt}|${_obc_dst}" - still one append per surface,
+# still no install-time live comparison.
+printf '%s\n' "$body" | grep -F 'echo "${_obc_tgt}|${_obc_dst}" >> "$_obc_man"' >/dev/null || f 'camera payload no longer queued'
 grep -Fq 'camera bind: ' "$ROOT/tools/asb_diag.sh" || f 'asbdiag does not show camera bind evidence'
 grep -Fq 'nsenter -t 1 -m -- umount "$_ct_live"' "$I" || f 'installer does not take down its own camera bind before declaring the live tone table dirty'
 # fix112: the skipped install ships no tone file and the install wipes odm_patched and the
