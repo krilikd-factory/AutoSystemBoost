@@ -78,6 +78,23 @@ _doze_rule_protected() {
     com.sec.android.easyMover*|*backuprestore*|*phoneclone*|*clonephone*|com.miui.huanji|\
     com.hicloud.android.clone|*swiftbackup*|com.machiav3lli.backup*|*smartswitch*)
       return 0 ;;
+    # Messengers, IM, group calls and mail. The authenticator note above applies in full: a
+    # push that arrives late is the failure the user feels, and stripping a messenger's Doze
+    # exemption is how its messages and calls start to lag overnight. ASB already refuses to
+    # restrict these in the wakelock watcher and, in its report, only names them and points at
+    # their own settings - it never trims them. The exemption list was the one aggressive path
+    # that still reached them. Matched by class, not one id, mirroring the watcher's protected
+    # set, so MAX (ru.oneme.app), VK/OK, ICQ, Wire, SimpleX and the official call/mail apps stay
+    # exempt (an earlier build's wrong trim is handed back by the restore pass above).
+    *.mms*|*messaging*|*whatsapp*|*telegram*|*signal*|*viber*|\
+    *discord*|*slack*|*matrix*|*threema*|*wechat*|*kakao*|*messenger*|*wickr*|\
+    org.thoughtcrime.securesms|im.molly.*|org.thunderdog.challegram|\
+    com.tencent.mm|com.tencent.mobileqq|com.facebook.orca|com.facebook.mlite|\
+    com.skype.*|com.microsoft.teams*|us.zoom.*|im.vector.*|eu.siacs.conversations|\
+    chat.simplex.*|network.loki.messenger|com.wire|com.wire.*|com.vk.im|com.vkontakte.android|\
+    ru.oneme.app|ru.ok.tamtam|com.icq.*|com.google.android.apps.tachyon|\
+    jp.naver.line.android|com.google.android.gm|*.voip|*.voip.*)
+      return 0 ;;
   esac
   return 1
 }

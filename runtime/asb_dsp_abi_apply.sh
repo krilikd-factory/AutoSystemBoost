@@ -67,8 +67,8 @@ for _pair in "$_s64|$MODDIR/system/vendor/lib64/soundfx|/vendor/lib64/soundfx" \
   _dir="${_rest%%\|*}"; _live="${_rest##*\|}"
   [ -f "$_src" ] || continue
   mkdir -p "$_dir" 2>/dev/null || continue
-  cp -f "$_src" "$_dir/libasbdsp.so" 2>/dev/null || continue
-  chmod 0644 "$_dir/libasbdsp.so" 2>/dev/null
+  cp -f "$_src" "$_dir/libz_asbdsp.so" 2>/dev/null || continue
+  chmod 0644 "$_dir/libz_asbdsp.so" 2>/dev/null
   # Borrow the label from a real library in the matching live soundfx dir - without a
   # vendor context audioserver is not allowed to dlopen it and the effect never loads.
   _ref=""
@@ -76,7 +76,7 @@ for _pair in "$_s64|$MODDIR/system/vendor/lib64/soundfx|/vendor/lib64/soundfx" \
   if [ -n "$_ref" ]; then
     _ctx="$(ls -Zd "$_ref" 2>/dev/null | awk '{print $1}')"
     case "$_ctx" in
-      ?*:?*:?*:?*) chcon "$_ctx" "$_dir/libasbdsp.so" 2>/dev/null || true ;;
+      ?*:?*:?*:?*) chcon "$_ctx" "$_dir/libz_asbdsp.so" 2>/dev/null || true ;;
     esac
   fi
   _n=$((_n + 1))

@@ -43,20 +43,53 @@ fi
 # such node while the CLI and its ioctls work. A call on a non-SUSFS kernel just fails and is
 # logged as failed, so resolving the CLI is a safe gate.
 [ -r "$MI" ] || { _log "action=susfs_hide result=no_mountinfo"; exit 0; }
+# One probe of the CLI's usage text, shared by the path- and mount-hiders below.
+_subs=" $("$SUSFS" 2>&1 | sed -n 's/^    \([a-z_]*\).*/\1/p' | tr '\n' ' ') "
+
+# ASB's own injected shared libs (libz_asbdsp.so) reach /vendor via KernelSU magic-mount, not an
+# ASB bind, so the mount pass below never sees them. A new name appended to an EROFS soundfx
+# directory comes back LAST from getdents instead of the partition's native lexical order, and the
+# library is visible to any app listing the dir - a readdir/order detector flags both. These are
+# ASB's OWN files (never an OEM file), so SUSFS may hide them from untrusted apps (uid>=10000) with
+# no OEM file touched: the appended entry drops out of an app's getdents (native order restored)
+# and the lib reads ENOENT, while audioserver (uid 1041) still loads the DSP. add_sus_path_loop
+# re-applies per zygote spawn where the CLI offers it; add_sus_path is the fallback. No-op without
+# the verb; idempotent; gated by ASB_SUSFS_PATH=0.
+if [ "${ASB_SUSFS_PATH:-1}" != 0 ]; then
+  _pv=""
+  case "$_subs" in
+    *" add_sus_path_loop "*) _pv=add_sus_path_loop ;;
+    *" add_sus_path "*)      _pv=add_sus_path ;;
+  esac
+  if [ -n "$_pv" ]; then
+    for _lp in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do
+      if "$SUSFS" "$_pv" "$_lp" >/dev/null 2>&1; then
+        _log "action=susfs_hide_path target=$_lp verb=$_pv result=hidden"
+      else
+        _log "action=susfs_hide_path target=$_lp verb=$_pv result=failed"
+      fi
+    done
+  else
+    _log "action=susfs_hide_path result=no_add_sus_path"
+  fi
+fi
+
 # SUSFS 2.x CLIs (v2.4.0) have no per-mount add_sus_mount, only the global
 # hide_sus_mnts_for_non_su_procs, which belongs to the user's SUSFS manager, not to ASB.
-"$SUSFS" 2>&1 | grep -q '^    add_sus_mount' || { _log "action=susfs_hide result=no_add_sus_mount"; exit 0; }
-
-# Field 4 is the mount's root inside its filesystem; ASB's payloads live under /data/adb/asb,
-# shown as /adb/asb on the data fs. Field 5 is the live mountpoint to hide.
-awk '!/^[[:space:]]*#/ && $4 ~ /\/adb\/asb\// {print $5}' "$MI" 2>/dev/null | sort -u | while IFS= read -r _t; do
-  [ -n "$_t" ] || continue
-  if "$SUSFS" add_sus_mount "$_t" >/dev/null 2>&1; then
-    _log "action=susfs_hide target=$_t result=hidden"
-  else
-    _log "action=susfs_hide target=$_t result=failed"
-  fi
-done
+case "$_subs" in
+  *" add_sus_mount "*)
+    # Field 4 is the mount's root inside its filesystem; ASB's payloads live under /data/adb/asb,
+    # shown as /adb/asb on the data fs. Field 5 is the live mountpoint to hide.
+    awk '!/^[[:space:]]*#/ && $4 ~ /\/adb\/asb\// {print $5}' "$MI" 2>/dev/null | sort -u | while IFS= read -r _t; do
+      [ -n "$_t" ] || continue
+      if "$SUSFS" add_sus_mount "$_t" >/dev/null 2>&1; then
+        _log "action=susfs_hide target=$_t result=hidden"
+      else
+        _log "action=susfs_hide target=$_t result=failed"
+      fi
+    done ;;
+  *) _log "action=susfs_hide result=no_add_sus_mount" ;;
+esac
 
 _log "action=susfs_hide result=done"
 exit 0

@@ -317,7 +317,7 @@ grep -q '_dsp_held' "$T/b.sh" && grep -q 'dsp_effects_blocked' "$T/b.sh" || fail
 grep -q 'HELD=' "$T/v.sh" || fail "verdict block not found"
 mkdir -p "$T/data/adb/asb" "$T/data/adb/modules/AutoSystemBoost" "$T/vendor/lib64/soundfx"
 printf 'legacy\n' > "$T/data/adb/modules/AutoSystemBoost/dsp_abi_installed"
-: > "$T/vendor/lib64/soundfx/libasbdsp.so"
+: > "$T/vendor/lib64/soundfx/libz_asbdsp.so"
 run() {  # $1 = effect line audioflinger prints ('' = not registered); NOPID=1: no HAL; XFAIL=1: an unrelated FAIL
   { echo 'OUT1=""; OUT2=""'
     echo 'getprop() { case "$1" in persist.asb.dsp.enable) echo 1 ;; persist.asb.dsp.outputs) echo all ;; *) : ;; esac; }'
@@ -354,7 +354,7 @@ printf '%s\n' "$out" | grep -F 'held by: effects safety guard (ts=1[31mbad)' >/d
 printf 'ts=1795456411 restarts=3\n' > "$T/data/adb/asb/dsp_effects_blocked"
 out="$(NOPID=1 run '')"
 [ "$(printf '%s\n' "$out" | grep -c '\[HELD\]')" = 1 ] && ! printf '%s\n' "$out" | grep -F 'library mapped' >/dev/null || fail "no audio HAL: only the registration is held: $out"
-mkdir -p "$T/proc/4799"; printf '7f00 r-xp /vendor/lib64/soundfx/libasbdsp.so\n' > "$T/proc/4799/maps"
+mkdir -p "$T/proc/4799"; printf '7f00 r-xp /vendor/lib64/soundfx/libz_asbdsp.so\n' > "$T/proc/4799/maps"
 out="$(run '')"
 printf '%s\n' "$out" | grep -E '\[PASS\] +library mapped into the audio HAL' >/dev/null && printf '%s\n' "$out" | grep -E '\[HELD\] +effect registered' >/dev/null || fail "mapped but not registered under the guard: $out"
 rm -rf "$T/proc/4799"
@@ -4457,7 +4457,7 @@ const apps = d.apps.map(function (a) {
 });
 apps.sort(function (x, y) { const a = dozeKeepRank(x), b = dozeKeepRank(y); return a !== b ? a - b : (x.name || x.pkg).toLowerCase().localeCompare((y.name || y.pkg).toLowerCase()); });
 const order = apps.map(a => a.pkg).join(' ');
-chk(order === 'com.example.zeta com.example.game com.example.vpn org.telegram.messenger com.whatsapp com.example.alpha com.azure.authenticator', 'order: ' + order);
+chk(order === 'com.example.zeta com.example.game com.example.vpn com.example.alpha com.azure.authenticator org.telegram.messenger com.whatsapp', 'order: ' + order);
 _dozeKeep.apps = apps; _dozeKeep.keep = { 'com.example.zeta': 1 };
 function hits(q, f) { _dozeKeep.q = q.toLowerCase(); _dozeKeep.filter = f || 'all'; return apps.filter(dozeKeepMatch).map(a => a.pkg).join(' '); }
 chk(hits('tele') === 'org.telegram.messenger', 'search by name: ' + hits('tele'));
@@ -7172,10 +7172,10 @@ policy6 (BIG) actual_max=90 -> shell_overridden_down (profile=100 actual=90)
 policy0 (MAIN) actual_max=110 -> DESYNC_mismatch (profile=100 actual=110)
 EOF_CAP
 printf 'Cmdline: com.crashy.app\nsignal 11\n' > "$T/tomb/tombstone_01"; touch -d "@$((NOW-4000))" "$T/tomb/tombstone_01"
-printf 'Cmdline: /vendor/bin/hw/foo\nbacktrace:\n  #00 pc 00000088  /vendor/lib64/soundfx/libasbdsp.so\n\n' > "$T/tomb/tombstone_02"; touch -d "@$((NOW-3000))" "$T/tomb/tombstone_02"
+printf 'Cmdline: /vendor/bin/hw/foo\nbacktrace:\n  #00 pc 00000088  /vendor/lib64/soundfx/libz_asbdsp.so\n\n' > "$T/tomb/tombstone_02"; touch -d "@$((NOW-3000))" "$T/tomb/tombstone_02"
 printf 'Cmdline: old.crash\n' > "$T/tomb/tombstone_03"; touch -d "@$((NOW-200000))" "$T/tomb/tombstone_03"
 # A library in maps is not proof that its code is in the crashing thread.
-printf 'Cmdline: com.maps.only\nmemory map:\n7a00000000-7a00010000 r-xp /vendor/lib64/soundfx/libasbdsp.so\n' > "$T/tomb/tombstone_04"; touch -d "@$((NOW-5000))" "$T/tomb/tombstone_04"
+printf 'Cmdline: com.maps.only\nmemory map:\n7a00000000-7a00010000 r-xp /vendor/lib64/soundfx/libz_asbdsp.so\n' > "$T/tomb/tombstone_04"; touch -d "@$((NOW-5000))" "$T/tomb/tombstone_04"
 
 # Activity context is projected only for closed, sufficiently long/high-drain screen-on
 # phases. Malformed components become unknown and never enter markup as raw text.
@@ -16684,7 +16684,7 @@ import json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
 b = h[h.index('function kernelUnavailableWhy('):h.index('function kernelDecorateControlRow(')]
 fb = dict(re.findall(r"\n    (kernel_[a-z_]+): '([^']*)'", b))
-assert set(fb) == {'kernel_sched_nr_migrate', 'kernel_sched_autogroup', 'kernel_lpm_prediction', 'kernel_rt_boost', 'kernel_bore'}, fb
+assert set(fb) == {'kernel_sched_nr_migrate', 'kernel_sched_autogroup', 'kernel_lpm_prediction', 'kernel_rt_boost', 'kernel_bore', 'kernel_fair'}, fb
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
 for k, v in fb.items(): assert en['kc_why_' + k] == v, k
 for p in sorted((root / 'webroot/i18n').glob('*.json')):
@@ -17029,11 +17029,11 @@ for l in LOC:
 for k in K:
     assert jsdesc(k) == en['cfg'][k]['desc'], (k, 'JS fallback differs from en.json')
 assert "name:'%s'" % en['cfg']['kernel_rt_boost']['name'] in h
-for token in ("  'kernel_rt_boost',\n  'kernel_bore',\n  'cool_gaming',", "kernel_rt_boost:'system',", "kernel_rt_boost:'kernel',",
-              "'kernel_usb_autosuspend','kernel_rt_boost','kernel_bore'], card:'wakeup' }", "kernel_rt_boost:'rt_boost',",
+for token in ("  'kernel_rt_boost',\n  'kernel_bore',\n  'kernel_fair',\n  'cool_gaming',", "kernel_rt_boost:'system',", "kernel_rt_boost:'kernel',",
+              "'kernel_usb_autosuspend','kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }", "kernel_rt_boost:'rt_boost',",
               "kernel_rt_boost: APPLY_LIVE,", "  rt_boost: '<path"):
     assert token in h, token
-assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_rt_boost','kernel_bore'\]", h)
+assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_rt_boost','kernel_bore','kernel_fair'\]", h)
 assert "kernel_rt_boost: '%s'" % en['kc_why_kernel_rt_boost'] in h
 assert "deferred: '%s'" % en['kc_verdict_deferred'].replace("'", "\\'") in h and "auto_kernel: '%s'" % en['kc_verdict_auto_kernel'].replace("'", "\\'") in h
 assert "asbKernelControlVerdict(kp[1], kp[3], kp[2])" in h and "kp[1] === 'deferred'" in h
@@ -17661,9 +17661,9 @@ i=h.index("{ key:'kernel_bore', type:'seg'"); j=h.index("desc:'",i)+6; e=j
 while h[e]!="'": e+=2 if h[e]=='\\' else 1
 js=h[j:e].encode().decode('unicode_escape').encode('latin-1').decode('utf-8')
 assert js==en['cfg']['kernel_bore']['desc'], (len(js),len(en['cfg']['kernel_bore']['desc']),repr(js[-120:]),repr(en['cfg']['kernel_bore']['desc'][-120:]))
-for token in ["  'kernel_rt_boost',\n  'kernel_bore',\n  'cool_gaming',", "kernel_bore:'system'", "kernel_bore:'kernel'", "'kernel_rt_boost','kernel_bore'], card:'wakeup' }", "kernel_bore:'bore_scheduler'", "kernel_bore: APPLY_LIVE", "kernel_bore: { off:'0', on:'1' }", "['kernel_bore', 'dev_sec_kernel_bore'"]:
+for token in ["  'kernel_rt_boost',\n  'kernel_bore',\n  'kernel_fair',\n  'cool_gaming',", "kernel_bore:'system'", "kernel_bore:'kernel'", "'kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }", "kernel_bore:'bore_scheduler'", "kernel_bore: APPLY_LIVE", "kernel_bore: { off:'0', on:'1' }", "['kernel_bore', 'dev_sec_kernel_bore'"]:
  assert token in h,token
-assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_bore'\]",h)
+assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_bore','kernel_fair'\]",h)
 assert "kernel_bore: '%s'"%en['kc_why_kernel_bore'] in h
 assert "kernel_bore: ['dev_guide_kernel_bore', '%s']"%en['dev_guide_kernel_bore'] in h
 assert 'textContent' in h[h.index('/* Device diagnostics'):h.index('function parseDeviceInfo')]

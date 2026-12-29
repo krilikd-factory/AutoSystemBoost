@@ -1816,7 +1816,7 @@ fi
 # idempotent and the previous install's overlay may already be shadowing /vendor/etc.
 
 # --- ASB DSP effect ----------------------------------------------------------- Installs
-# libasbdsp.so into the /vendor overlay and registers it in the device's
+# libz_asbdsp.so into the /vendor overlay and registers it in the device's
 # audio_effects_config.xml.
 ASB_DSP_UUID="a5b10001-7e55-4c60-9f21-415342445350"
 ASB_DSP_TYPE="fe3199be-aed0-413f-87bb-11260eb63cf1"
@@ -1875,7 +1875,7 @@ asb_prune_abi32() {
   _a32_files=""
   _a32_bytes=0
   for _a32 in "$MODPATH/zygisk/armeabi-v7a.so" "$MODPATH"/bin/libasbdsp*_32.so \
-              "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so"; do
+              "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so"; do
     [ -f "$_a32" ] || continue
     _a32_bytes=$((_a32_bytes + $(wc -c < "$_a32" 2>/dev/null || echo 0)))
     _a32_files="${_a32_files:+$_a32_files }${_a32#"$MODPATH"/}"
@@ -2070,8 +2070,8 @@ asb_install_dsp_lib() {
     _dsp_live="${_dsp_rest##*\|}"
     [ -f "$_dsp_src" ] || continue
     mkdir -p "$_dsp_dir" 2>/dev/null || continue
-    cp -f "$_dsp_src" "$_dsp_dir/libasbdsp.so" 2>/dev/null || continue
-    chmod 0644 "$_dsp_dir/libasbdsp.so" 2>/dev/null
+    cp -f "$_dsp_src" "$_dsp_dir/libz_asbdsp.so" 2>/dev/null || continue
+    chmod 0644 "$_dsp_dir/libz_asbdsp.so" 2>/dev/null
     # Borrow the SELinux label from a real library in the matching live soundfx dir.
     # Without a vendor_file-ish context audioserver is not allowed to dlopen it and the
     # effect silently never loads.
@@ -2080,7 +2080,7 @@ asb_install_dsp_lib() {
     if [ -n "$_dsp_ref" ]; then
       _dsp_ctx="$(ls -Zd "$_dsp_ref" 2>/dev/null | awk '{print $1}')"
       case "$_dsp_ctx" in
-        ?*:?*:?*:?*) chcon "$_dsp_ctx" "$_dsp_dir/libasbdsp.so" 2>/dev/null || true ;;
+        ?*:?*:?*:?*) chcon "$_dsp_ctx" "$_dsp_dir/libz_asbdsp.so" 2>/dev/null || true ;;
       esac
     fi
     _dsp_any=1
@@ -2134,17 +2134,17 @@ asb_register_dsp_effect() {
   # Either ABI is enough to justify registering the effect: audio_effects_config.xml
   # names the library by filename, and each process picks the soundfx dir matching its
   # own bitness.
-  [ -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] \
-    || [ -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ] || return 0
+  [ -f "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" ] \
+    || [ -f "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" ] || return 0
   grep -q '<libraries>' "$1" 2>/dev/null || return 0
   grep -q '<effects>' "$1" 2>/dev/null || return 0
-  sedi "s#<libraries>#<libraries>\n        <library name=\"asbdsp\" path=\"libasbdsp.so\"/>#" "$1"
+  sedi "s#<libraries>#<libraries>\n        <library name=\"asbdsp\" path=\"libz_asbdsp.so\"/>#" "$1"
   sedi "s#<effects>#<effects>\n        <effect name=\"asb_loudness\" library=\"asbdsp\" uuid=\"${ASB_DSP_UUID}\" type=\"${ASB_DSP_TYPE}\"/>#" "$1"
   # The ringtone registration only for a library that answers it (its descriptor name is in the
   # binary); an older library would answer the music descriptor under a second uuid. Placed after
   # asb_loudness, so a lookup of the Loudness Enhancer type by an app still finds the INSERT one.
-  if grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null \
-     || grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" 2>/dev/null; then
+  if grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null \
+     || grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" 2>/dev/null; then
     sedi "s#\(<effect name=\"asb_loudness\" [^>]*/>\)#\1\n        <effect name=\"asb_loudness_ring\" library=\"asbdsp\" uuid=\"${ASB_DSP_RING_UUID}\" type=\"${ASB_DSP_TYPE}\"/>#" "$1"
   fi
   # Attach to the music stream.
@@ -2230,15 +2230,15 @@ asb_patch_audio_inplace() {
         ui_print "      + ASB ${ASB_D_DSP_ENGINE:-DSP engine}: +${_dspg} dB ${ASB_D_DSP_GAIN:-gain}"
         ui_print "        ${ASB_D_DSP_CHAIN:-soft-knee compressor -> makeup gain -> peak limiter (no clip)}"
         _dsp_abis=""
-        [ -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] && _dsp_abis="64-bit"
-        [ -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ] && _dsp_abis="${_dsp_abis:+$_dsp_abis + }32-bit"
+        [ -f "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" ] && _dsp_abis="64-bit"
+        [ -f "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" ] && _dsp_abis="${_dsp_abis:+$_dsp_abis + }32-bit"
         asb_abi32_absent && _dsp_abis="${_dsp_abis:-none} (${ASB_L_ABI32_NONE:-32-bit not installed: this phone has no 32-bit ABI})"
         ui_print "        ${ASB_D_DSP_STAGED:-library staged for}: ${_dsp_abis:-none}"
     else
         ui_print "      + ASB DSP: ${ASB_D_DSP_OFF:-library staged, effect off} (dsp_loudness=off)"
     fi
   else
-    ui_print "    ! ASB DSP: libasbdsp.so missing from build - skipped"
+    ui_print "    ! ASB DSP: libz_asbdsp.so missing from build - skipped"
   fi
 
   # Media loudness: reshape the MUSIC volume curves from a pristine stock copy.
@@ -2839,18 +2839,37 @@ asb_generate_odm_camera_binds() {
     # namespace really reads and binds only on a difference, so an unchanged file costs a
     # read-back, never a mount.
 
-    _obc_dst="/data/adb/asb/odm_patched$_obc_live"
-    mkdir -p "$(dirname "$_obc_dst")" 2>/dev/null
-    cp -f "$_obc_src" "$_obc_dst" 2>/dev/null || continue
-    chmod 0644 "$_obc_dst" 2>/dev/null
-    _obc_ctx="$(ls -Zd "$_obc_live" 2>/dev/null | awk '{print $1}')"
-    case "$_obc_ctx" in
-      ?*:?*:?*:?*) chcon "$_obc_ctx" "$_obc_dst" 2>/dev/null || true ;;
-    esac
-    touch "$_obc_man" 2>/dev/null
-    grep -q "^${_obc_live}|" "$_obc_man" 2>/dev/null \
-      || echo "${_obc_live}|${_obc_dst}" >> "$_obc_man"
-    _obc_any=$((_obc_any + 1))
+    # The same staged payload serves two live surfaces on devices where /vendor/odm is a real
+    # directory inside /vendor (e.g. OnePlus 15): /odm/etc/camera/... and /vendor/odm/etc/camera/...
+    # /odm has always been queued here. /vendor/odm/etc/camera was previously left to the root
+    # manager's magic-mount of system/vendor/odm, which lands the file on the /data f2fs device -
+    # so stat() reported a /data st_dev against its erofs neighbours and a detector saw the
+    # mismatch (ASB recorded no kstat for it, because only manifest targets get add_sus_kstat).
+    # Queue /vendor/odm as its own bind too, so ASB - not the magic-mount - owns the surface and
+    # the boot-time rebind snapshots the genuine /vendor inode. Only when /vendor/odm resolves to
+    # a distinct realpath from /odm: where it is a symlink or bind to /odm the one bind already
+    # covers both, and a second would merely stack.
+    _obc_surfaces="$_obc_live"
+    _obc_vlive="/vendor/odm/etc/camera/$_obc_rel"
+    if [ -e "$_obc_vlive" ]; then
+      _obc_rl_v="$(readlink -f "$_obc_vlive" 2>/dev/null || echo "$_obc_vlive")"
+      _obc_rl_o="$(readlink -f "$_obc_live" 2>/dev/null || echo "$_obc_live")"
+      [ "$_obc_rl_v" != "$_obc_rl_o" ] && _obc_surfaces="$_obc_surfaces $_obc_vlive"
+    fi
+    for _obc_tgt in $_obc_surfaces; do
+      _obc_dst="/data/adb/asb/odm_patched$_obc_tgt"
+      mkdir -p "$(dirname "$_obc_dst")" 2>/dev/null
+      cp -f "$_obc_src" "$_obc_dst" 2>/dev/null || continue
+      chmod 0644 "$_obc_dst" 2>/dev/null
+      _obc_ctx="$(ls -Zd "$_obc_tgt" 2>/dev/null | awk '{print $1}')"
+      case "$_obc_ctx" in
+        ?*:?*:?*:?*) chcon "$_obc_ctx" "$_obc_dst" 2>/dev/null || true ;;
+      esac
+      touch "$_obc_man" 2>/dev/null
+      grep -q "^${_obc_tgt}|" "$_obc_man" 2>/dev/null \
+        || echo "${_obc_tgt}|${_obc_dst}" >> "$_obc_man"
+      _obc_any=$((_obc_any + 1))
+    done
   done
   [ "$_obc_any" -gt 0 ] && \
     ui_print "      + $(printf "${ASB_L_CAM_QUEUED:-Camera: %s config(s) will be linked in at boot}" "$_obc_any")"
@@ -3001,8 +3020,8 @@ asb_register_dsp_all_configs() {
           "$_d"/system/odm/etc/audio_effects_config.xml.asbbak 2>/dev/null
   done
 
-  if [ ! -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] \
-     && [ ! -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ]; then
+  if [ ! -f "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" ] \
+     && [ ! -f "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" ]; then
     ui_print "    ! ASB DSP: library not staged - nothing to register"
     return 0
   fi
@@ -3043,6 +3062,33 @@ asb_register_dsp_all_configs() {
     ui_print "      + ASB DSP: cloned ${_ecl} into the overlay to register into"
   done
 
+  # P2: a device that tripped the effects crash fuse under the old, now-fixed registration
+  # regression stayed DSP-off forever - the fuse is honoured here and at boot but was never
+  # removed. On a module versionCode UPGRADE, drop a stale fuse EXACTLY ONCE and record the
+  # versionCode that did it, so re-registration happens on this upgrade flash (this runs just
+  # before the fuse is read below) while a later reinstall of the same build never wipes a
+  # fuse the fixed build re-tripped on its own. The arming threshold (_deaths in
+  # asb_odm_rebind.sh) is left untouched, so a genuine crash-loop re-trips it. Fail-closed:
+  # if the upgrade cannot be proven (missing/garbled versionCode, no prior install, same or
+  # lower version), the fuse is kept.
+  if [ -f /data/adb/asb/dsp_effects_blocked ]; then
+    _asb_fuse_newvc="$(grep -E '^versionCode=' "$MODPATH/module.prop" 2>/dev/null | head -1 | sed 's/[^0-9]//g')"
+    _asb_fuse_oldp="$NVBASE/modules/$MODID/module.prop"
+    [ -f "$_asb_fuse_oldp" ] || _asb_fuse_oldp="$NVBASE/modules_update/$MODID/module.prop"
+    _asb_fuse_oldvc="$(grep -E '^versionCode=' "$_asb_fuse_oldp" 2>/dev/null | head -1 | sed 's/[^0-9]//g')"
+    _asb_fuse_donevc="$(sed 's/[^0-9]//g' /data/adb/asb/dsp_fuse_cleared_vc 2>/dev/null)"
+    case "$_asb_fuse_newvc" in ''|*[!0-9]*) _asb_fuse_newvc="" ;; esac
+    case "$_asb_fuse_oldvc" in ''|*[!0-9]*) _asb_fuse_oldvc="" ;; esac
+    if [ -n "$_asb_fuse_newvc" ] && [ -n "$_asb_fuse_oldvc" ] \
+       && [ "$_asb_fuse_oldvc" -lt "$_asb_fuse_newvc" ] \
+       && [ "$_asb_fuse_donevc" != "$_asb_fuse_newvc" ]; then
+      mkdir -p /data/adb/asb 2>/dev/null
+      if rm -f /data/adb/asb/dsp_effects_blocked 2>/dev/null; then
+        echo "$_asb_fuse_newvc" > /data/adb/asb/dsp_fuse_cleared_vc 2>/dev/null || true
+        ui_print "      + ASB DSP: cleared a stale effects safety fuse from an older build (upgrade ${_asb_fuse_oldvc} -> ${_asb_fuse_newvc}) - re-registering"
+      fi
+    fi
+  fi
   _dsp_reg=0
   _dsp_seen=0
   _dsp_registration_mode=""
@@ -3111,7 +3157,9 @@ asb_register_dsp_all_configs() {
                /odm/etc/audio_effects.xml \
                /vendor/odm/etc/audio_effects.xml \
                ${_dsp_sku:+/odm/etc/audio/sku_$_dsp_sku/audio_effects.xml} \
-               ${_dsp_sku:+/odm/etc/audio/sku_$_dsp_sku/audio_effects_config.xml}; do
+               ${_dsp_sku:+/odm/etc/audio/sku_$_dsp_sku/audio_effects_config.xml} \
+               ${_dsp_sku:+/vendor/etc/audio/sku_$_dsp_sku/audio_effects.xml} \
+               ${_dsp_sku:+/vendor/etc/audio/sku_$_dsp_sku/audio_effects_config.xml}; do
     [ -f "$_oecl" ] || continue
     asb_bind_register_odm_effects "$_oecl" && _dsp_bind_reg=$((_dsp_bind_reg + 1))
   done
@@ -3451,7 +3499,7 @@ asb_preserve_user_config() {
   # list, so nothing caught it. There is a check for that below now.
   _user_keys="audio_profile audio_dac_hifi CAMERA_LEVEL CAMERA_GRAIN CAMERA_CONTRAST CAMERA_PORTRAIT CAMERA_LOWLIGHT CAMERA_PREVIEW_TNR CAMERA_AGGRESSIVE CAMERA_AGGRESSIVE_INJECT \
 smart_goal smart_battery_bias \
-bt_absvol_mode bt_ldac_quality bt_ldac_rate cpu_vendor_unlock mglru_hold mglru_mode io_scheduler kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_sched_stats BG_TRIM_LEVEL cool_gaming \
+bt_absvol_mode bt_ldac_quality bt_ldac_rate cpu_vendor_unlock mglru_hold mglru_mode io_scheduler kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_fair kernel_sched_stats BG_TRIM_LEVEL cool_gaming \
 auto_battery_enable charge_aware_enable night_charge_enable night_charge_start night_charge_end \
 anim_window anim_transition anim_animator haptic_ring_strength haptic_notif_strength haptic_alarm_strength feel_dc_auto_below charge_limit_mode charge_limit_pct auto_battery_saver auto_battery_low_pct auto_battery_high_pct night_quiet_hour_start night_quiet_hour_end net_wifi_leave_dbm pdns_wifi pdns_wifi_host pdns_mobile pdns_mobile_host night_maint_enable action_button net_per_network charge_pause night_quiet_charge feel_night_dim ui_back_left ui_back_right ui_statusbar_icons \
 night_quiet_enable night_quiet_auto \
@@ -3604,7 +3652,7 @@ asb_snapshot_user_config() {
   [ -f "$_new_conf" ] || return 0
   mkdir -p "$(dirname "$_snap_conf")" 2>/dev/null || true
   _keys="audio_profile audio_dac_hifi CAMERA_LEVEL CAMERA_GRAIN CAMERA_CONTRAST CAMERA_PORTRAIT CAMERA_LOWLIGHT CAMERA_PREVIEW_TNR CAMERA_AGGRESSIVE CAMERA_AGGRESSIVE_INJECT \
-smart_goal bt_absvol_mode bt_ldac_quality bt_ldac_rate cpu_vendor_unlock mglru_hold mglru_mode io_scheduler kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore BG_TRIM_LEVEL cool_gaming \
+smart_goal bt_absvol_mode bt_ldac_quality bt_ldac_rate cpu_vendor_unlock mglru_hold mglru_mode io_scheduler kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_fair BG_TRIM_LEVEL cool_gaming \
 auto_battery_enable charge_aware_enable night_charge_enable night_charge_start night_charge_end night_quiet_enable night_quiet_auto \
 anim_window anim_transition anim_animator haptic_ring_strength haptic_notif_strength haptic_alarm_strength feel_dc_auto_below charge_limit_mode charge_limit_pct auto_battery_saver auto_battery_low_pct auto_battery_high_pct night_quiet_hour_start night_quiet_hour_end net_wifi_leave_dbm pdns_wifi pdns_wifi_host pdns_mobile pdns_mobile_host night_maint_enable action_button net_per_network charge_pause night_quiet_charge feel_night_dim ui_back_left ui_back_right ui_statusbar_icons \
 UX_ANIM_FORCE_RESTART UX_MANAGE_TIMEOUTS UX_MANAGE_OEM_TOGGLES \
@@ -5222,6 +5270,32 @@ if [ -d "$_mo_dst" ]; then
     mkdir -p "$_mo_src/$(dirname "$_mf")" 2>/dev/null
     cp -f "$_mo_dst/$_mf" "$_mo_src/$_mf" 2>/dev/null
   done
+fi
+
+# Single-owner odm surfaces. For EVERY target the runtime bind owns (each line queued into
+# odm_bind_manifest.txt above - the audio/media configs and both camera surfaces), drop its
+# magic-mount twin in the module tree. Otherwise the root manager would magic-mount that twin
+# onto the /data f2fs device first, the bind's pre-snapshot would read the overlaid inode instead
+# of the genuine /odm|/vendor one, and add_sus_kstat would pin the wrong st_dev - the exact
+# /vendor/odm/etc/camera leak #71 closed, now generalised so a newly queued bind can never regress.
+# The twin of a live path T is $MODPATH/system$T (magic-mount maps system/odm->/odm,
+# system/vendor->/vendor, system/vendor/odm->/vendor/odm); for a /odm/* target also strip the
+# system/vendor/odm variant, in case this device routes /odm through /vendor/odm. The staged bind
+# source lives under /data/adb/asb/odm_patched (not the module tree), so it is untouched here.
+# Gated on a queued manifest line, so a fused device (vendor_overlay_blocked left none) keeps its
+# magic-mount copy and is never left with neither. The targets are only /odm/* and /vendor/odm/*;
+# the case guard keeps rm confined to those even if an unexpected line ever appears. Runs on every
+# family: on the non-OP15 path the block just below removes all of system/odm anyway (no-op here);
+# on the OP15 reference, where that block is skipped, this is the only thing that strips them.
+if [ -f /data/adb/asb/odm_bind_manifest.txt ]; then
+  while IFS='|' read -r _obs_tgt _obs_rest; do
+    case "$_obs_tgt" in
+      /odm/*)
+        rm -rf "$MODPATH/system$_obs_tgt" "$MODPATH/system/vendor$_obs_tgt" 2>/dev/null || true ;;
+      /vendor/odm/*)
+        rm -rf "$MODPATH/system$_obs_tgt" 2>/dev/null || true ;;
+    esac
+  done < /data/adb/asb/odm_bind_manifest.txt
 fi
 
 if [ "$_asb_audio_ref" != "1" ] || [ "${_asb_sibling:-0}" = "1" ]; then

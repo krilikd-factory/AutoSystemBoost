@@ -877,10 +877,10 @@ _asb_tombstones() {
       _tb_ab="$(grep -m1 '^Abort message:' "$_tb" 2>/dev/null | cut -c1-140)"
       _tb_asb=""
       # The crashed process and the crashing thread's backtrace only: the memory map further
-      # down lists every library the process had loaded, libasbdsp included in any audio HAL,
+      # down lists every library the process had loaded, libz_asbdsp included in any audio HAL,
       # whatever crashed it.
       _tb_bt="$(awk '/^backtrace:/ { b = 1; next } b && /^[[:space:]]*$/ { exit } b' "$_tb" 2>/dev/null)"
-      if printf '%s\n%s\n' "$_tb_cmd" "$_tb_bt" | grep -qE 'libasbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
+      if printf '%s\n%s\n' "$_tb_cmd" "$_tb_bt" | grep -qE 'asbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
         _tb_asb="  << ASB code in this crash"; _tb_asb_n=$((_tb_asb_n + 1))
       fi
       # fix142: the first frame outside libc names the code that asked for the abort. Eight
@@ -2507,10 +2507,10 @@ if [ -n "$MIX" ]; then
   _vclip=$(printf '%s\n' "$_vvals" | awk '$1 + 0 > 88 { c++ } END { print c + 0 }')
   _iir=$(grep -c 'IIR0 Enable Band[1-5]" value="1"' "$MIX" 2>/dev/null)
   _rdac=$(grep -c 'HPH[LR]_RDAC Switch" value="1"' "$MIX" 2>/dev/null)
-  NOTE "RX/WSA Digital Volume peak: ${_vpeak:-n/a}  (84=0dB unity; SM8650/pineapple caps at 84, sun/canoe accept 88)"
+  NOTE "RX/WSA Digital Volume peak: ${_vpeak:-n/a}  (84=0dB unity; SM8650/pineapple caps at 84, sun/SM8750 at 88; SM8845/SM8850 ship a wider stock scale, peak 100)"
   _vol_vov="$(grep -E '^[[:space:]]*VENDOR_OVERLAY=' "$MODDIR/features.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r' | cut -d'#' -f1)"
   if [ "${_vclip:-0}" -gt 0 ] 2>/dev/null && { [ "$(cfg audio_profile)" = "stock" ] || [ "${_vol_vov:-0}" != "1" ]; }; then
-    NOTE "Digital Volume above 88 in $_vclip line(s) - the vendor mixer (ASB does not write it with audio_profile=stock or VENDOR_OVERLAY=0)"
+    NOTE "Digital Volume reads above the 88 reference in $_vclip line(s) - the vendor's own stock scale (SM8845/SM8850 ship peak 100); ASB does not write it with audio_profile=stock or VENDOR_OVERLAY=0"
   else
     V "No out-of-range Digital Volume (>88 would break the speaker path)" "0" "$_vclip" eq
   fi
@@ -2938,9 +2938,9 @@ SEC "1b. DSP ENGINE  (what the effect is actually doing)"
 # Marker probes are content checks: under a mountless metamodule this shell may not see the
 # /vendor copy the audio HAL maps, so the module copy (same bytes) stands in, and says so.
 _dsp_lib=""; _dsp_lib_src=live
-for _dlc in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; break; }; done
+for _dlc in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; break; }; done
 if [ -z "$_dsp_lib" ]; then
-  for _dlc in "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so"; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; _dsp_lib_src=module; break; }; done
+  for _dlc in "$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so" "$MODDIR/system/vendor/lib/soundfx/libz_asbdsp.so"; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; _dsp_lib_src=module; break; }; done
 fi
 _dsp_g="$(cfg dsp_loudness)"
 [ "$(cfg audio_profile)" = "eq_compat" ] && _dsp_g=eq_compat
@@ -2984,17 +2984,22 @@ case "$_dsp_g" in ''|0|off) NOTE "dsp_loudness = off - the effect is released fr
       NOTE "  heat back-off: step ${_dsp_th_step} (battery ${_dsp_th_c} C, ${_dsp_th_why}) - loudspeaker only; 42/45 C down, 43/40 C back"
     [ "$_dsp_requested_mb" -ne "$_dsp_expected_mb" ] && \
       NOTE "  requested ${_dsp_requested_mb}mB is safely capped to ${_dsp_expected_mb}mB (+30 dB source limit; old prebuilts remain capped at +25 dB)"
-    V "  DSP enabled" "1" "$(gp persist.asb.dsp.enable)" eq
-    # T48 (Ace 6 since test33): "want 1, live 0" with no library in /vendor/lib64/soundfx.
-    # The module refuses enable=1 without a visible library, so the FAIL is the symptom. Say
-    # which half is missing: the copy in the module tree, or its appearance under /vendor.
-    if [ "$(gp persist.asb.dsp.enable)" != "1" ] && [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] \
-       && [ ! -f /vendor/lib/soundfx/libasbdsp.so ]; then
-      if [ -f "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" ] || [ -f "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so" ]; then
+    # enable=1 is only reachable when the native effect has a library to load. Gate the verdict
+    # on a staged library (T48, Ace 6 / 15R since test33): with none under /vendor and none in the
+    # module tree the installer deliberately staged nothing for this device's audio-effect
+    # interface version, so enable=0 is correct, not a failure - a red line would only train
+    # people to skim past it. _dsp_lib is the live /vendor copy, else the module copy, else empty.
+    if [ -n "$_dsp_lib" ]; then
+      V "  DSP enabled" "1" "$(gp persist.asb.dsp.enable)" eq
+      # "want 1, live 0" when the library is staged in the module tree but not yet visible under
+      # /vendor - a reboot or reinstall through the root manager mounts it.
+      if [ "$(gp persist.asb.dsp.enable)" != "1" ] && [ ! -f /vendor/lib64/soundfx/libz_asbdsp.so ] \
+         && [ ! -f /vendor/lib/soundfx/libz_asbdsp.so ] \
+         && { [ -f "$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so" ] || [ -f "$MODDIR/system/vendor/lib/soundfx/libz_asbdsp.so" ]; }; then
         NOTE "  why: the module holds the DSP library (system/vendor/lib64/soundfx) but /vendor does not show it - the root manager or metamodule ($(sed -n 's/^id=//p' /data/adb/metamodule/module.prop 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9_.-' | grep . || echo none)) did not mount it; a reboot or reinstall through the root manager is the fix"
-      else
-        NOTE "  why: the DSP library was never staged into the module (no system/vendor/lib64/soundfx/libasbdsp.so) - reinstall ASB; the install log says why under 'ASB DSP'"
       fi
+    else
+      NOTE "  DSP enabled: n/a - no DSP library is staged for this device's audio-effect interface (dsp_soundfx=0); enable stays 0 by design, not a failure (see 'installed library' above and the install log under 'ASB DSP')"
     fi
     if [ "$_dsp_requested_mb" -gt 2500 ] 2>/dev/null; then
       _dsp_cap_lib=""
@@ -3255,9 +3260,9 @@ if [ "$(gp persist.asb.dsp.enable)" = "1" ]; then
     '') NOTE "outputs property unset - library may predate per-output routing (rebuild libasbdsp)" ;;
   esac
 fi
-_sfx64="$(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}')"; _sfx_src=""
+_sfx64="$(ls -l /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null | awk '{print $5}')"; _sfx_src=""
 if [ -z "$_sfx64" ] && [ "$_dsp_lib_src" = module ]; then
-  _sfx64="$(ls -l "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null | awk '{print $5}')"
+  _sfx64="$(ls -l "$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null | awk '{print $5}')"
   [ -n "$_sfx64" ] && _sfx_src=" (module copy - not visible from this shell)"
 fi
 NOTE "installed library: ${_sfx64:-<absent>} bytes 64-bit${_sfx_src}  ·  ABI $(cat /data/adb/modules/AutoSystemBoost/dsp_abi_installed 2>/dev/null)"
@@ -3527,7 +3532,7 @@ elif [ "$_dsp_on" = "1" ]; then
       fi
     fi
     grep -s 'action=effects_guard' /data/adb/asb/vendor_mounts.log | tail -n 3 | while IFS= read -r _dl; do P "    $_dl"; done
-    for _dlib in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+    for _dlib in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do
       [ -f "$_dlib" ] && NOTE "  $(ls -Z "$_dlib" 2>/dev/null | awk '{print $1}')  $_dlib"
     done
     logcat -d -t 4000 2>/dev/null | grep -iE 'asbdsp|asb_loudness|EffectsFactory.*(fail|error|cannot|could not)|loadLibrary|dlopen.*soundfx' \
@@ -5761,12 +5766,21 @@ _tcn="$(grep -m1 '^thermal_consensus=' /dev/.asb/state 2>/dev/null | cut -d= -f2
 _trt="$(grep -m1 '^thermal_rejected_type=' /dev/.asb/state 2>/dev/null | cut -d= -f2 | tr -d '\"')"
 _tsh="$(grep -m1 '^thermal_spike_holds=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
 NOTE "control source: ${_tct:-unknown}"
-case "${_tsc:-0}" in
+# P7: the governor pins the control zone per build and publishes thermal_cpu_pin_changes when
+# this boot's autoselect differed from the pinned zone. Peer agreement alone would report 2/2
+# every boot and hide that instability, so the shown confidence is knocked down one notch while
+# it persists. Fail-closed: a missing/non-numeric field reads as 0 and nothing changes.
+_tpc="$(grep -m1 '^thermal_cpu_pin_changes=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+case "${_tpc:-0}" in ''|*[!0-9]*) _tpc=0 ;; esac
+_tsc_shown="${_tsc:-0}"
+[ "$_tpc" -gt 0 ] 2>/dev/null && [ "${_tsc:-0}" -ge 2 ] 2>/dev/null && _tsc_shown=1
+case "${_tsc_shown:-0}" in
   3) NOTE "confidence: HIGH - cross-checked and agrees with independent sensors" ;;
   2) NOTE "confidence: good - validated against peer CPU zones" ;;
   1) NOTE "confidence: LOW - derived or disputed; see the note below" ;;
   *) NOTE "confidence: not established yet" ;;
 esac
+[ "$_tpc" -gt 0 ] 2>/dev/null && NOTE "-> control zone changed identity ${_tpc}x across boots this session: held at LOW instead of reading good on instant peer agreement"
 [ -n "$_tpn" ] && [ "${_tpn:-0}" -gt 0 ] 2>/dev/null && \
   NOTE "checked against ${_tpn} non-CPU peer sensor(s), range ${_tpl:-?}..${_tph:-?}C"
 [ -n "$_tcn" ] && NOTE "consensus: ${_tcn}"
@@ -7543,6 +7557,17 @@ for _tz in /sys/class/thermal/thermal_zone*; do
   [ -d "$_tz" ] || continue
   _ty=$(cat "$_tz/type" 2>/dev/null)
   _tp=$(cat "$_tz/temp" 2>/dev/null)
+  # This list claims to be live temperatures, so keep it that way. Hardware trip/setpoint
+  # registers (e.g. cpu-hw-trip-* is a constant 95000 = 95C shutdown threshold, not a
+  # reading) and the non-temperature pseudo-zone socd are not measurements; printing them
+  # here made the governor look like it was reading 95C. Drop those, plus empty/non-numeric
+  # and offline sensors (an unplugged PA reports -273000). The plausibility band is applied
+  # to a milli-normalised copy so it holds whether the kernel reports milli-C or C.
+  case "$_ty" in *trip*|*limit*|*setpoint*|*shutdown*|*crit*|*alarm*|socd) continue ;; esac
+  case "$_tp" in ''|*[!0-9-]*) continue ;; esac
+  _tc="$_tp"; [ "$_tc" -ge 1000 ] 2>/dev/null && _tc=$(( _tc / 1000 ))
+  [ "$_tc" -lt -40 ] 2>/dev/null && continue
+  [ "$_tc" -gt 150 ] 2>/dev/null && continue
   case "$_ty" in
     *cpu*|*gpu*|*skin*|*shell*|*soc*|*battery*|*modem*|*ddr*)
       P "    $(basename $_tz) [$_ty] = $_tp" ;;

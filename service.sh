@@ -743,7 +743,7 @@ asb_migrate_perf_thermal
         sleep 45
         _dlc=/data/adb/asb/dsp_load_check.txt
         rm -f "$_dlc" 2>/dev/null
-        [ -f /vendor/lib64/soundfx/libasbdsp.so ] || exit 0
+        [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || exit 0
         _dlp=""
         for _dlh in audiohalservice.qti android.hardware.audio.service android.hardware.audio.service_64 \
                     vendor.audio-hal vendor.audio-hal-aidl android.hardware.audio.service.qti; do
@@ -751,8 +751,8 @@ asb_migrate_perf_thermal
           [ -n "$_dlp" ] && break
         done
         [ -n "$_dlp" ] || exit 0
-        grep -q 'libasbdsp' "/proc/$_dlp/maps" 2>/dev/null && exit 0
-        { echo "$(date '+%Y-%m-%d %H:%M:%S') $_dlh (pid $_dlp) has not loaded libasbdsp.so - ABI $(cat "$MODDIR/dsp_abi_installed" 2>/dev/null), $(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}') bytes"
+        grep -q 'asbdsp' "/proc/$_dlp/maps" 2>/dev/null && exit 0
+        { echo "$(date '+%Y-%m-%d %H:%M:%S') $_dlh (pid $_dlp) has not loaded libz_asbdsp.so - ABI $(cat "$MODDIR/dsp_abi_installed" 2>/dev/null), $(ls -l /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null | awk '{print $5}') bytes"
           logcat -d -b main,system,crash 2>/dev/null | grep -iE 'asbdsp|ASB Loudness' | tail -n 12 | cut -c1-240
         } > "$_dlc.tmp" 2>/dev/null && mv -f "$_dlc.tmp" "$_dlc" 2>/dev/null
       ) &
@@ -783,7 +783,7 @@ asb_migrate_perf_thermal
       esac
 
       if [ -f "$MODDIR/runtime/asb_audio_apply.sh" ]; then
-        if { [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ]; } \
+        if { [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || [ -f /vendor/lib/soundfx/libz_asbdsp.so ]; } \
            && [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" != "1" ]; then
           sh "$MODDIR/runtime/asb_audio_apply.sh" dsp >/dev/null 2>&1
         else
@@ -2047,14 +2047,26 @@ com.microsoft.teams
 _BG_TRIM_RECENT_WORKSET="
 com.adobe.lrmobile
 com.adobe.photoshopmix
-com.android.gallery3d
-com.coloros.gallery3d
-com.oneplus.gallery
 com.google.android.apps.photos
 com.spotify.music
 com.aspiro.tidal
 com.deezer.android.app
 com.google.android.youtube.music
+"
+
+# The stock device gallery (AOSP/ColorOS/OnePlus) is deliberately NOT pinned to working_set
+# like the cloud photo/music apps above. Fleet eternal logs showed its media-scan running as
+# a JobScheduler job that holds a long partial wakelock for minutes at a time while the screen
+# is off/idle - a top live screen-off wakelock holder on many OnePlus/ColorOS devices and a
+# direct drag on deep-sleep. Pinning it to working_set is exactly what keeps that scan eligible
+# to run. Instead it gets the same usage-aware demotion the heavy list uses: demote_idle only
+# lowers an app Android itself already judges idle (bucket >= frequent), so a gallery the user
+# actually opens (active/working_set) is left untouched, while an unused one falls to rare and
+# its scan jobs are deferred. Fully reversible through bg_buckets_orig.
+_BG_TRIM_GALLERY="
+com.android.gallery3d
+com.coloros.gallery3d
+com.oneplus.gallery
 "
 
 _BG_TRIM_HEAVY="
@@ -2159,6 +2171,11 @@ asb_bg_trim_apply_buckets() {
     asb_bg_bucket_set "$_p" working_set
   done
   for _p in $_BG_TRIM_HEAVY; do
+    asb_bg_bucket_demote_idle "$_p" rare
+  done
+  # Stock device gallery: demote only when Android already calls it idle, so its screen-off
+  # media-scan wakelock stops firing without ever touching a gallery the user is using.
+  for _p in $_BG_TRIM_GALLERY; do
     asb_bg_bucket_demote_idle "$_p" rare
   done
 }
@@ -2276,7 +2293,7 @@ asb_bg_trim_reclaim_once() {
     asb_bg_trim_pkg "$_p" 40
   done
   if asb_bg_trim_screen_off; then
-    for _p in $_BG_TRIM_RECENT_WORKSET; do
+    for _p in $_BG_TRIM_RECENT_WORKSET $_BG_TRIM_GALLERY; do
       asb_bg_trim_pkg "$_p" 20
     done
   fi
@@ -2648,6 +2665,7 @@ apply_kernel() {
     sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_lpm_prediction "" "$ASB_PROFILE" >/dev/null 2>&1 || true
     sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_usb_autosuspend >/dev/null 2>&1 || true
     sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_bore >/dev/null 2>&1 || true
+    sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_fair >/dev/null 2>&1 || true
     sh "$MODDIR/runtime/asb_kernel_controls.sh" apply io_scheduler >/dev/null 2>&1 || true
     [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_rt_boost "" "$ASB_PROFILE" >/dev/null 2>&1 || true
   fi
@@ -4967,6 +4985,7 @@ fi
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_lpm_prediction "" "$ASB_PROFILE" >/dev/null 2>&1 || true
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_usb_autosuspend >/dev/null 2>&1 || true
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_bore >/dev/null 2>&1 || true
+      sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_fair >/dev/null 2>&1 || true
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply io_scheduler >/dev/null 2>&1 || true
       [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_rt_boost "" "$ASB_PROFILE" >/dev/null 2>&1 || true
     fi
@@ -5000,6 +5019,7 @@ fi
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_lpm_prediction "" "$ASB_PROFILE" >/dev/null 2>&1 || true
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_usb_autosuspend >/dev/null 2>&1 || true
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_bore >/dev/null 2>&1 || true
+      sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_fair >/dev/null 2>&1 || true
       sh "$MODDIR/runtime/asb_kernel_controls.sh" apply io_scheduler >/dev/null 2>&1 || true
       [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_rt_boost "" "$ASB_PROFILE" >/dev/null 2>&1 || true
     fi

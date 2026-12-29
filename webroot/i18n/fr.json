@@ -377,6 +377,16 @@
       },
       "name": "Ordonnanceur BORE"
     },
+    "kernel_fair": {
+      "desc": "FAIR (placement Sultan sched/fair + demi-vie 16 ms PELT) est toujours actif sur ce noyau ; ASB ne gère que son unique réglage à l’exécution, le coût de migration des tâches (/sys/kernel/debug/sched/migration_cost_ns). Activé fixe 0 ns, donc l’ordonnanceur peut déplacer une tâche vers un autre CPU plus tôt — plus réactif sous charge. Désactivé fixe 500000 ns pour une migration plus calme avec moins de réveils. Auto conservateur suit le profil actif : Performance sélectionne 0, Batterie sélectionne 1000000, Équilibré sélectionne 500000, chacun confirmé par relecture. Origine restaure la valeur exacte qu’avait ce noyau avant la première modification ASB (0 sur un noyau FAIR). debugfs n’est pas monté sur les builds utilisateur, donc ASB le monte en privé uniquement le temps de chaque lecture ou écriture ; cette carte ne devient accessible en écriture que lorsque le nœud expose un entier et autorise les écritures root, et chaque changement est vérifié par relecture. La demi-vie 16 ms PELT est fixée à la compilation et n’a aucune interface à l’exécution, donc ASB n’écrit rien pour elle. Aucun gain de réactivité, fluidité ou autonomie n’est promis. Dans Smart, Auto suit plutôt le scénario actif : light et heavy sélectionnent 0 ; idle sélectionne 500000 ; conserve, screen-off et hot sélectionnent 1000000, avec relecture et la même baseline exacte.\\n\\n🔋 Autonomie : Désactivé, ou Auto en profil « Batterie »\\n⚡ Réactivité : Activé, ou Auto en profil « Performance »\\n✋ En cas de doute : Origine",
+      "descOpt": {
+        "auto": "Suit le profil actif : Performance écrit 0 ns, Batterie écrit 1000000 ns, Équilibré écrit 500000 ns, chacun vérifié par relecture. Dans Smart, Auto suit plutôt le scénario actif : light et heavy écrivent 0 ns ; idle écrit 500000 ns ; conserve, screen-off et hot écrivent 1000000 ns, avec la même relecture et baseline exacte.",
+        "off": "Écrit 500000 ns pour une migration des tâches plus calme, puis vérifie la valeur relue du noyau.",
+        "on": "Écrit 0 ns pour que l’ordonnanceur puisse migrer une tâche plus tôt, puis vérifie la valeur relue du noyau. C’est un essai, pas un gain garanti.",
+        "stock": "Restaure la valeur exacte de coût de migration capturée avant la première modification ASB de ce noyau (0 ns sur un noyau FAIR) ; sans valeur de référence ASB, rien n’est écrit."
+      },
+      "name": "Ordonnanceur FAIR (coût de migration)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Uniquement pour les noyaux qui ont un interrupteur séparé pour les minuteurs haute précision. Les noyaux standard, y compris 6.12 GKI, n’en ont pas : cette carte affiche alors seulement la valeur de « Migration des minuteurs » et n’écrit rien.\n\n🔋 Autonomie / ⚡ Performances : réglez plutôt « Migration des minuteurs »\n✋ Dans le doute : Auto",
       "descOpt": {
@@ -2332,6 +2342,7 @@
   "kc_verdict_write_failed": "le noyau a refusé l’écriture",
   "kc_why_io_scheduler": "Aucune file lisible d’un périphérique bloc non rotatif ne fournit de liste d’ordonnanceurs, ou la file est en lecture seule. ASB ne crée pas de writer sysfs générique et ne prétend pas prendre en charge ce réglage.",
   "kc_why_kernel_bore": "Ce noyau n’expose pas le contrôle /proc/sys/kernel/sched_bore. CONFIG_SCHED_BORE ou une ligne du journal d’installation ne prouve pas à lui seul une interface d’exécution. ASB n’écrit rien.",
+  "kc_why_kernel_fair": "Ce noyau n’expose pas /sys/kernel/debug/sched/migration_cost_ns. Il nécessite le débogage de l’ordonnanceur (CONFIG_SCHED_DEBUG) et debugfs ; ASB monte debugfs en privé uniquement le temps de lire ou d’écrire la valeur : si les deux sont intégrés, rien d’autre n’est nécessaire. Le correctif Sultan sched/fair ou une ligne du journal d’installation ne prouve pas à lui seul que ce nœud d’exécution existe. ASB n’écrit rien.",
   "kc_why_kernel_lpm_prediction": "Ce noyau n’expose ni lpm_prediction de l’ancien pilote lpm_levels ni prediction_disabled du gouverneur qcom-cpu-lpm. ASB n’écrit rien ; l’export de diagnostic liste les paramètres du pilote de veille de ce noyau.",
   "kc_why_kernel_rt_boost": "Ce noyau n’a pas de sched_util_clamp_min_rt_default : il est compilé sans CONFIG_UCLAMP_TASK. ASB n’écrit rien.",
   "kc_why_kernel_sched_autogroup": "Ce noyau n’a pas de réglage autogroup. Les noyaux GKI sont normalement compilés sans CONFIG_SCHED_AUTOGROUP, car il modifie signal_struct, sur laquelle les modules du constructeur sont compilés ; ASB ne contourne pas cela. Même intégré, il ne regrouperait que les tâches restées dans le cgroup CPU racine, et Android place les tâches des applications dans ses propres groupes CPU.",
@@ -3668,6 +3679,12 @@
       "stock": "Stock"
     },
     "kernel_bore": {
+      "auto": "Auto",
+      "off": "Désactivé",
+      "on": "Activé",
+      "stock": "Origine"
+    },
+    "kernel_fair": {
       "auto": "Auto",
       "off": "Désactivé",
       "on": "Activé",
@@ -6519,6 +6536,7 @@
   "y2_adios": "Ordonnanceur d’E/S ADIOS",
   "y2_awl": "Règles de réveil par nom exact",
   "y2_energy": "Compteur d’énergie du noyau pour Smart et Évolution",
+  "y2_fair": "Ordonnanceur FAIR (coût de migration)",
   "y2_link": "Versions du noyau KRILIKD",
   "grp_goals": "Objectifs",
   "x1_menu": "Objectifs",

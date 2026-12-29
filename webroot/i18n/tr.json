@@ -377,6 +377,16 @@
       },
       "name": "BORE Zamanlayıcı"
     },
+    "kernel_fair": {
+      "desc": "FAIR (Sultan sched/fair yerleştirme + 16 ms PELT yarı ömrü) bu çekirdekte her zaman etkindir; ASB yalnızca onun tek çalışma zamanı ayarını, görev taşıma maliyetini (/sys/kernel/debug/sched/migration_cost_ns) yönetir. Açık, 0 ns’ye sabitler; böylece zamanlayıcı bir görevi başka bir CPU’ya daha erken taşıyabilir — yük altında daha duyarlı. Kapalı, daha az uyandırmayla daha sakin taşıma için 500000 ns’ye sabitler. Tutucu Auto etkin profili izler: Performans 0, Pil 1000000, Dengeli 500000 seçer; her biri geri okunarak doğrulanır. Varsayılan, ASB’nin ilk değişikliğinden önce bu çekirdeğin sahip olduğu tam değeri geri yükler (FAIR çekirdeğinde 0). debugfs, kullanıcı derlemelerinde bağlı değildir; bu yüzden ASB onu yalnızca her okuma veya yazma anı için özel olarak bağlar; bu kart yalnızca düğüm bir tamsayı sunup root yazımına izin verdiğinde yazılabilir görünür ve her değişiklik geri okunarak doğrulanır. 16 ms PELT yarı ömrü derleme zamanıdır ve çalışma zamanı arayüzü yoktur; bu yüzden ASB bunun için hiçbir şey yazmaz. Yanıt, akıcılık veya pil kazancı vaat edilmez. Smart profilinde Auto bunun yerine etkin senaryoyu izler: light ve heavy 0; idle 500000; conserve, screen-off ve hot 1000000 seçer; read-back ve aynı exact baseline korunur.\n\n🔋 Pil ömrü: Kapalı ya da Pil profilinde Auto\n⚡ Yanıt: Açık ya da Performans profilinde Auto\n✋ Emin değilseniz: Varsayılan",
+      "descOpt": {
+        "auto": "Etkin profili izler: Performans 0 ns, Pil 1000000 ns, Dengeli 500000 ns yazar; her biri geri okunarak doğrulanır. Smart profilinde Auto bunun yerine etkin senaryoyu izler: light ve heavy 0 ns; idle 500000 ns; conserve, screen-off ve hot 1000000 ns yazar; aynı read-back ve exact baseline korunur.",
+        "off": "Daha sakin görev taşıma için 500000 ns yazar, ardından çekirdekten geri okunan değeri doğrular.",
+        "on": "Zamanlayıcının bir görevi daha erken taşıyabilmesi için 0 ns yazar, ardından çekirdekten geri okunan değeri doğrular. Bu bir denemedir, garantili iyileştirme değildir.",
+        "stock": "ASB bu çekirdeği ilk kez değiştirmeden önce yakalanan tam taşıma maliyeti değerini geri yükler (FAIR çekirdeğinde 0 ns); ASB taban değeri yoksa hiçbir şey yazmaz."
+      },
+      "name": "FAIR Zamanlayıcı (taşıma maliyeti)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Yalnızca yüksek hassasiyetli zamanlayıcılar için ayrı bir anahtarı olan çekirdekler içindir. 6.12 GKI dahil standart çekirdeklerde bu yoktur: o zaman bu kart yalnızca «Zamanlayıcı Taşıma» değerini gösterir ve hiçbir şey yazmaz.\n\n🔋 Pil ömrü / ⚡ Performans: bunun yerine «Zamanlayıcı Taşıma»yı ayarlayın\n✋ Emin değilseniz: Otomatik",
       "descOpt": {
@@ -2332,6 +2342,7 @@
   "kc_verdict_write_failed": "çekirdek yazmayı reddetti",
   "kc_why_io_scheduler": "Okunabilir hiçbir döner olmayan blok aygıtı kuyruğu zamanlayıcı listesi sunmuyor veya kuyruk salt okunur. ASB genel bir sysfs yazıcısı oluşturmaz ve var olmayan desteği iddia etmez.",
   "kc_why_kernel_bore": "Bu çekirdek /proc/sys/kernel/sched_bore denetimini sunmuyor. CONFIG_SCHED_BORE veya kurulum günlüğündeki bir satır tek başına çalışma zamanı arayüzünü kanıtlamaz. ASB hiçbir şey yazmaz.",
+  "kc_why_kernel_fair": "Bu çekirdek /sys/kernel/debug/sched/migration_cost_ns sunmuyor. Zamanlayıcı hata ayıklaması (CONFIG_SCHED_DEBUG) ve debugfs gerekir; ASB, debugfs'i yalnızca değeri okuduğu ya da yazdığı an için özel olarak bağlar, ikisi de derlemede varsa başka bir şey gerekmez. Sultan sched/fair yaması veya kurulum günlüğündeki bir satır tek başına bu çalışma zamanı düğümünün var olduğunu kanıtlamaz. ASB hiçbir şey yazmaz.",
   "kc_why_kernel_lpm_prediction": "Bu çekirdek ne eski lpm_levels sürücüsünün lpm_prediction anahtarını ne de qcom-cpu-lpm yöneticisinin prediction_disabled değerini sunuyor. ASB hiçbir şey yazmaz; tanılama dışa aktarımı bu çekirdeğin boşta kalma sürücüsü parametrelerini listeler.",
   "kc_why_kernel_rt_boost": "Bu çekirdekte sched_util_clamp_min_rt_default yok: CONFIG_UCLAMP_TASK olmadan derlenmiş. ASB hiçbir şey yazmaz.",
   "kc_why_kernel_sched_autogroup": "Bu çekirdekte autogroup anahtarı yok. GKI çekirdekleri normalde CONFIG_SCHED_AUTOGROUP olmadan derlenir, çünkü üretici modüllerinin derlendiği signal_struct yapısını değiştirir; ASB bunu atlatmaz. Derlenmiş olsa bile yalnızca kök CPU cgroup'unda kalan görevleri yeniden gruplar; Android ise uygulama görevlerini kendi CPU gruplarına yerleştirir.",
@@ -3668,6 +3679,12 @@
       "stock": "Stock"
     },
     "kernel_bore": {
+      "auto": "Otomatik",
+      "off": "Kapalı",
+      "on": "Açık",
+      "stock": "Varsayılan"
+    },
+    "kernel_fair": {
       "auto": "Otomatik",
       "off": "Kapalı",
       "on": "Açık",
@@ -6519,6 +6536,7 @@
   "y2_adios": "ADIOS G/Ç zamanlayıcısı",
   "y2_awl": "Tam ada göre uyanma kuralları",
   "y2_energy": "Smart ve Evrim için çekirdek enerji sayacı",
+  "y2_fair": "FAIR zamanlayıcısı (geçiş maliyeti)",
   "y2_link": "KRILIKD çekirdek sürümleri",
   "grp_goals": "Hedef ön ayarları",
   "x1_menu": "Hedef ön ayarları",

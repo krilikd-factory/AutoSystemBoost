@@ -60,7 +60,10 @@ case "${1:-want}" in
     case "$_n$_m" in on0) _e=none ;; -*) _e=unknown ;; *) _e=some ;; esac
     echo "now=$_n first=$_b asb_on=$_m effect=$_e" ;;
   tick)
-    [ "$(_cfg wifi_powersave)" = live ] || { echo 'wps|idle|not_live'; exit 0; }
+    # P1 (owner): also act when Smart owns the want (the authority's radio grant file), without
+    # touching the shipped wifi_powersave=off knob; _want below keeps the game/call/voip
+    # exemptions and the probe (_now, below) still guards the write.
+    [ "$(_cfg wifi_powersave)" = live ] || [ -f "${ASB_RADIO_GRANT:-/data/adb/asb/smart_auth/radio_wifi}" ] || { echo 'wps|idle|not_live'; exit 0; }
     command -v iw >/dev/null 2>&1 || { echo 'wps|idle|no_iw'; exit 0; }
     # The driver answers for a radio without a link too, and the wanted state costs two system
     # dumps: with Wi-Fi off there is nothing to decide. The first tick after it connects does.

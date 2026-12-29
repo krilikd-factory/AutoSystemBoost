@@ -3683,7 +3683,7 @@ lk_emit_native_crashes() {
     _nc_ab="$(grep -m1 '^Abort message:' "$_nc" 2>/dev/null | cut -c1-140)"
     _nc_bt="$(awk '/^backtrace:/ { b = 1; next } b && /^[[:space:]]*$/ { exit } b' "$_nc" 2>/dev/null)"
     _nc_flag=""
-    if printf '%s\n%s\n' "$_nc_cmd" "$_nc_bt" | grep -qE 'libasbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
+    if printf '%s\n%s\n' "$_nc_cmd" "$_nc_bt" | grep -qE 'asbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
       _nc_flag="  << ASB code in this crash"; _nc_asb=$((_nc_asb + 1))
     fi
     _nc_fr="$(printf '%s\n' "$_nc_bt" | awk '/#[0-9]+ pc / {
@@ -4571,8 +4571,8 @@ lk_asb_feature_row() {
   # The library is searched once per recorder: it is hundreds of KB, and it can only change with
   # a restart.
   if [ -n "${LK_DSP_ABI:-}" ]; then _fabi="$LK_DSP_ABI"
-  elif [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
-    if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then _fabi="aidl"
+  elif [ -f /vendor/lib64/soundfx/libz_asbdsp.so ]; then
+    if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null; then _fabi="aidl"
     else _fabi="legacy"; fi
     LK_DSP_ABI="$_fabi"
   else _fabi="?"; fi

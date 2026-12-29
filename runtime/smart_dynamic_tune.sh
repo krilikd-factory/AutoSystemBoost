@@ -306,7 +306,14 @@ if [ "$_cam_guard" = "0" ]; then
     #                stays on except during a game, a phone call or a voice/video call
     #                (runtime/asb_wifi_ps.sh decides, below in the screen-on branch)
     case "$_wpm" in screen_off|always|live) : ;; *) _wpm=off ;; esac
-    if [ "$_wpm" != "off" ] && command -v iw >/dev/null 2>&1; then
+    # P1 (owner): when Smart's radio grant (not the user's knob) asks for screen-off Wi-Fi PS,
+    # let asb_wifi_ps.sh own the set so game/call/voip stay exempt even with the screen off. The
+    # crude set below still serves the user's own screen_off/always/live knob, and is the fallback
+    # when asb_wifi_ps.sh is absent, so the lever never half-applies.
+    _wps="${MODDIR:-/data/adb/modules/AutoSystemBoost}/runtime/asb_wifi_ps.sh"
+    if [ "$_wpm" != "off" ] && [ "$(_cfg wifi_powersave)" = off ] && [ -f "${ASB_RADIO_GRANT:-/data/adb/asb/smart_auth/radio_wifi}" ] && [ -f "$_wps" ]; then
+      ASB_WPS_HINT="$HINT" sh "$_wps" tick >/dev/null 2>&1 || true
+    elif [ "$_wpm" != "off" ] && command -v iw >/dev/null 2>&1; then
       _pm_now="$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -1)"
       # What the ROM shipped, written once and never overwritten - the reference for the
       # marker-less restore above. Only an answer counts: with Wi-Fi off the radio gave none,

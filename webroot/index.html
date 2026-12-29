@@ -8890,6 +8890,7 @@ const TECH_ICON_PATHS = {
   usb_autosuspend: '<path d="M12 3v12M12 5l-3 3M12 8l3-3"/><circle cx="12" cy="18" r="3"/><path d="M7 10v4a3 3 0 0 0 3 3M17 10v4a3 3 0 0 1-3 3"/><circle cx="7" cy="9" r="1.5"/><rect x="15.5" y="6.5" width="3" height="3" rx=".5"/>',
   rt_boost: '<path d="M3 13h3l2-4 3 8 2.5-6 1.5 2H18"/><path d="M19 4l-2.5 4.5H20L17.5 13"/>',
   sched_migration: '<rect x="3" y="5" width="5" height="5" rx="1"/><rect x="16" y="14" width="5" height="5" rx="1"/><path d="M8 7.5h5a3 3 0 0 1 3 3V14M13 11l3 3 3-3M5.5 10v4a3 3 0 0 0 3 3H16"/>',
+  sched_fair: '<path d="M12 4.3v13.4"/><path d="M8.5 18.4h7"/><path d="M4.5 8.2 12 6 19.5 8.2"/><path d="M4.5 8.2 2.4 12.5a2.4 2.4 0 0 0 4.2 0z"/><path d="M19.5 8.2 17.4 12.5a2.4 2.4 0 0 0 4.2 0z"/>',
   bore_scheduler: '<path d="M3.5 16.5h3l2-8 3 11 2.5-7 2 4h4.5"/><path d="M5 5h4M15 5h4M7 2.5v5M17 2.5v5"/>',
   sched_stats: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h4M7 16v-3M11 16V9M15 16v-5M19 16v-2"/>',
   sched_autogroup: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/><path d="M12 8v4M5.5 16v-2a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2M12 12v4"/>',
@@ -13886,6 +13887,7 @@ const SNAP_KEYS = [
   'kernel_usb_autosuspend',
   'kernel_rt_boost',
   'kernel_bore',
+  'kernel_fair',
   'cool_gaming',
   'auto_battery_enable',
   'charge_aware_enable',
@@ -14011,7 +14013,8 @@ const TWEAK_PROBE = {
   telephony: { g:'net', k:['radio_policy_enable', 'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g', 'net_congestion_mobile', 'net_qdisc_mobile'] },
   coloros_feel: { g:'feel', k:['feel_gesture_mistouch','feel_game_memc','feel_dc_dimming'] },
   coloros_athena: { g:'ui', k:['athena_service'] },
-  coloros_push: { g:'infirmary', k:['heytap_mcs'] }
+  coloros_push: { g:'infirmary', k:['heytap_mcs'] },
+  kernel_fair: { g:'kernel', k:['kernel_fair'] }
 };
 const TWEAK_TITLE = { ui_scale:'uis_title', refresh_rate:'rr_title', line_check:'lc_title', conn_passport:'cp_title', battery_passport:'bp_title', own_tweaks:'ot_title', app_card:'ac_title', mem_profile:'mp_title' };
 const ANIM_SPLIT_KEYS = ['anim_window', 'anim_transition', 'anim_animator'];
@@ -15306,11 +15309,11 @@ function y1Block(card, wb) {
 }
 /* Y2: what the KRILIKD kernel would add here. The tokens are the ones its caps file announces
  * (tests/fixtures/krilikd/caps/current.txt); a feature this kernel already has is not listed. */
-const KRILIKD_FEATS = ['BORE', 'ADIOS', 'AWL', 'ENERGY'];
+const KRILIKD_FEATS = ['BORE', 'ADIOS', 'AWL', 'ENERGY', 'FAIR'];
 function y2Missing() {
-  const k = _kernelPanel, tok = String(k.kcaps || '').split(/\s+/), c = k.controls && k.controls.kernel_bore;
+  const k = _kernelPanel, tok = String(k.kcaps || '').split(/\s+/), c = k.controls && k.controls.kernel_bore, kf = k.controls && k.controls.kernel_fair;
   return KRILIKD_FEATS.filter(function (t) {
-    return tok.indexOf(t) < 0 && (t === 'BORE' ? !c || c.state === 'not_exposed' : t === 'ADIOS' ? (ASB_IO_SCHEDULERS || []).indexOf('adios') < 0 : t === 'AWL' ? !k.wakeup || k.wakeup.node === 'not_exposed' : true);
+    return tok.indexOf(t) < 0 && (t === 'BORE' ? !c || c.state === 'not_exposed' : t === 'ADIOS' ? (ASB_IO_SCHEDULERS || []).indexOf('adios') < 0 : t === 'AWL' ? !k.wakeup || k.wakeup.node === 'not_exposed' : t === 'FAIR' ? !kf || kf.state === 'not_exposed' : true);
   });
 }
 function y2Block(card) {
@@ -15600,6 +15603,9 @@ const CFG_ITEMS = [
   { key:'kernel_bore', type:'seg', def:'stock', stock:'stock',
     opts:['stock','auto','off','on'], name:'BORE Scheduler', cat:'system',
     desc:'BORE (Burst-Oriented Response Enhancer) changes how the kernel scheduler scores interactive and CPU-intensive tasks. On requests the BORE policy; Off disables it. Conservative Auto enables it only in Performance with fresh native thermal evidence and a normal active state, and otherwise restores the exact baseline. Stock restores the exact value this kernel had before ASB first changed it. This card appears as writable only when /proc/sys/kernel/sched_bore exposes 0 or 1 and permits root writes; every change requires read-back. No responsiveness, smoothness or battery gain is promised. In Smart, Auto instead follows the active scenario: light/heavy select 1; idle/conserve select 0, with read-back and the same exact baseline.\n\n🔋 Battery life: Stock until measured on this kernel\n⚡ Responsiveness: Auto or On can be tried; return to Stock if worse\n✋ Not sure: Stock' },
+  { key:'kernel_fair', type:'seg', def:'stock', stock:'stock',
+    opts:['stock','auto','off','on'], name:'FAIR Scheduler (migration cost)', cat:'system',
+    desc:'FAIR (Sultan sched/fair placement + 16 ms PELT half-life) is always active in this kernel; ASB manages only its one runtime knob, task-migration cost (/sys/kernel/debug/sched/migration_cost_ns). On pins 0 ns (the scheduler may move a task sooner — more responsive under load); Off pins 500000 ns (calmer migration, fewer wakeups). Conservative Auto follows the active profile: Performance selects 0, Battery selects 1000000, Balanced selects 500000, with read-back. Stock restores the exact value this kernel had before ASB first changed it (0 on a FAIR kernel). debugfs is not mounted on user builds, so ASB mounts it privately only for the instant of each read or write; this card appears writable only when the node exposes an integer and permits root writes, and every change requires read-back. The 16 ms PELT half-life is compile-time and has no runtime interface, so ASB writes nothing for it. No responsiveness, smoothness or battery gain is promised. In Smart, Auto instead follows the active scenario: light/heavy select 0; idle selects 500000; conserve/screen-off/hot select 1000000, with read-back and the same exact baseline.\n\n🔋 Battery life: Off, or Battery-profile Auto\n⚡ Responsiveness: On, or Performance-profile Auto\n✋ Not sure: Stock' },
   { key:'gms_trim', type:'seg', def:'stock', stock:'stock', opts:['stock','lite','strict'], name:'Google Services Trim',
     desc:'Reduces Google Play services background work without turning components off.\n\n🔋 Battery life: Strict\n🔔 Notifications on time: Stock or Light\n✋ Not sure: Light' },
   { key:'gms_freeze', type:'seg', def:'off', stock:'off', opts:['off','safe','more','max'], name:'Freeze Google Components',
@@ -15769,7 +15775,7 @@ const CFG_CAT = {
   net_wifi_leave:'net',
   mglru_mode:'battery', kernel_mglru_min_ttl:'system',
   kernel_timer_migration:'system', kernel_sched_nr_migrate:'system',
-  kernel_hrtimer_migration:'system', kernel_lpm_prediction:'system', kernel_usb_autosuspend:'system', kernel_rt_boost:'system', kernel_bore:'system',
+  kernel_hrtimer_migration:'system', kernel_lpm_prediction:'system', kernel_usb_autosuspend:'system', kernel_rt_boost:'system', kernel_bore:'system', kernel_fair:'system',
   perf_ceiling_pct:'battery', cpu_vendor_unlock:'battery', wakelock_action:'battery', gnss_trim:'battery',
   night_modem_idle:'net', net_screen_off_lte:'net', net_lte_light:'net', net_calls_2g:'net', smart_media_guard:'battery',
   smart_lab:'battery', smart_lab_mem:'battery', profile_class_auto:'battery', smart_records_balanced:'battery', ltpo_peak_force:'system',
@@ -15863,7 +15869,7 @@ const CFG_GROUP_OF = {
   net_wifi_leave:'net',
   /* Each advanced owner has one hub destination; diagnostics remains a separate read-only page. */
   io_scheduler:'kernel', mglru_mode:'kernel', kernel_mglru_min_ttl:'kernel', kernel_timer_migration:'kernel', kernel_hrtimer_migration:'kernel', kernel_lpm_prediction:'kernel',
-  kernel_sched_nr_migrate:'kernel', kernel_sched_stats:'kernel', kernel_sched_autogroup:'kernel', kernel_sched_child_runs_first:'kernel', kernel_usb_autosuspend:'kernel', kernel_rt_boost:'kernel', kernel_bore:'kernel',
+  kernel_sched_nr_migrate:'kernel', kernel_sched_stats:'kernel', kernel_sched_autogroup:'kernel', kernel_sched_child_runs_first:'kernel', kernel_usb_autosuspend:'kernel', kernel_rt_boost:'kernel', kernel_bore:'kernel', kernel_fair:'kernel',
   night_modem_idle:'net', net_screen_off_lte:'net', net_lte_light:'net', net_calls_2g:'net', smart_media_guard:'battery',
   smart_lab:'battery', smart_lab_mem:'battery', profile_class_auto:'battery', smart_records_balanced:'battery', ltpo_peak_force:'feel',
   net_rps:'net', net_txqueue:'net',
@@ -15947,7 +15953,7 @@ const CFG_GROUP_SECTIONS = {
   kernel: [
     { id:'controls', icon:'kernel', titleKey:'cfg_kernel_section_controls',
       title:'Kernel management',
-      keys:['io_scheduler','mglru_mode','kernel_mglru_min_ttl','kernel_timer_migration','kernel_hrtimer_migration','kernel_lpm_prediction','kernel_sched_nr_migrate','kernel_sched_stats','kernel_sched_autogroup','kernel_sched_child_runs_first','kernel_usb_autosuspend','kernel_rt_boost','kernel_bore'], card:'wakeup' }
+      keys:['io_scheduler','mglru_mode','kernel_mglru_min_ttl','kernel_timer_migration','kernel_hrtimer_migration','kernel_lpm_prediction','kernel_sched_nr_migrate','kernel_sched_stats','kernel_sched_autogroup','kernel_sched_child_runs_first','kernel_usb_autosuspend','kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }
   ],
   zygisk: [
     { id:'zygisk', icon:'zygisk_observer', titleKey:'cfg_ui_section_zygisk',
@@ -18611,6 +18617,31 @@ const INF_SCREENS = {
   display: 'android.settings.DISPLAY_SETTINGS', wallpaper: 'android.intent.action.SET_WALLPAPER',
   overlay: 'android.settings.action.MANAGE_OVERLAY_PERMISSION'
 };
+/* A VPN app (the always-on VPN owner, or any app that declares a VpnService) carries other
+ * apps' traffic through its tunnel, so the mobile-data and background work attributed to it are
+ * not its own. Blocking its background data or background work breaks the tunnel for every app,
+ * so a VPN owner is treated like a guarded app: its row opens the app's own settings instead of
+ * offering the restrict-data/background fix. The set is read on-device only when the
+ * recommendations card loads or refreshes - one bounded read, no wakelock, no polling.
+ * Fail-closed: an owner that cannot be read leaves the set empty, so the current recommendation
+ * is kept. Only INF_PKG_RE-valid, shell-quoted package names reach the shell. */
+let _infVpnPkgs = {};
+function infPkgIsVpn(pkg) { return !!(pkg && _infVpnPkgs[pkg]); }
+async function infVpnScan(d) {
+  _infVpnPkgs = {};
+  if (!d || !d.ok) return;
+  const seen = {}, cand = [];
+  (d.rapps || []).forEach(function (a) { const p = String((a && a.pkg) || ''); if (INF_PKG_RE.test(p) && !seen[p]) { seen[p] = 1; cand.push(p); } });
+  logReportManualTips(d).forEach(function (t) { const p = infFixPkg(t); if (p && !seen[p]) { seen[p] = 1; cand.push(p); } });
+  if (!cand.length) return;
+  const list = cand.slice(0, 16).map(shQuote).join(' ');
+  const cmd = 'aov=$(settings get global always_on_vpn_app 2>/dev/null); case "$aov" in null|"") aov= ;; esac; ' +
+    'svc=$(cmd package query-services --brief -a android.net.VpnService 2>/dev/null); ' +
+    'for p in ' + list + '; do if [ "$p" = "$aov" ] || printf "%s\\n" "$svc" | grep -q "$p/"; then echo "vpn=$p"; fi; done';
+  let out = '';
+  try { out = runText(await runAsync(cmd, { kind: 'fast', tag: 'vpn-scan', deadline: 8000 })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); return; }
+  String(out || '').split('\n').forEach(function (line) { const m = /^vpn=(.+)$/.exec(line.trim()); if (m && INF_PKG_RE.test(m[1])) _infVpnPkgs[m[1]] = 1; });
+}
 let _infAdviceOpen = {}, _infFixState = {}, _infFixArm = { id: '', at: 0 }, _infFixBusy = '';
 function infFixPkg(tip) {
   const v = (tip && tip.vars) || {};
@@ -18631,7 +18662,7 @@ function infFixFor(tip) {
     lr_tip_ltpo_video: ['ltpo_video', '1'], lr_tip_hz_force: ['ltpo_force', '1'], lr_tip_hz_fast: ['ltpo_idle_speed', 'fast']
   }[key];
   if (opFix) return [{ kind: 'cfg', key: opFix[0], value: opFix[1] }];
-  const guarded = pkg && (logReportSystemPkg(pkg) || INF_MSG_RE.test(pkg));
+  const guarded = pkg && (logReportSystemPkg(pkg) || INF_MSG_RE.test(pkg) || infPkgIsVpn(pkg));
   switch (key) {
     case 'lr_tip_crash': case 'lr_tip_cost_hi': return [{ kind: 'send' }];
     case 'lr_tip_jank_bad_game': return [{ kind: 'profile', p: 'performance' }, { kind: 'report' }];
@@ -18943,14 +18974,14 @@ async function infAdviceLoad(manual) {
   const cache = !manual && typeof logReportCacheGet === 'function' ? logReportCacheGet() : null;
   if (cache && cache.t > 0 && now >= cache.t && now - cache.t <= INF_ADVICE_MAX_AGE_MS) {
     const cached = parseLogReport(cache.raw);
-    if (cached.ok) { _infAdviceData = cached; _infAdviceAt = cache.t; _infAdviceError = ''; infAdvicePaint(); return; }
+    if (cached.ok) { _infAdviceData = cached; _infAdviceAt = cache.t; _infAdviceError = ''; if (typeof infVpnScan === 'function') await infVpnScan(cached); infAdvicePaint(); return; }
   }
   _infAdviceLoading = true; _infAdviceError = ''; infAdvicePaint();
   let out = '';
   try { out = runText(await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest' })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const d = parseLogReport(out);
   _infAdviceLoading = false;
-  if (d.ok) { _infAdviceData = d; _infAdviceAt = Date.now(); _infAdviceResults = []; logReportCacheSet(out); }
+  if (d.ok) { _infAdviceData = d; _infAdviceAt = Date.now(); _infAdviceResults = []; logReportCacheSet(out); if (typeof infVpnScan === 'function') await infVpnScan(d); }
   else { _infAdviceData = null; _infAdviceAt = 0; _infAdviceError = T('inf_advice_read_failed', 'The log digest is unavailable or has no capture; no setting was changed.'); }
   _infAdviceArmed = 0; infAdvicePaint();
 }
@@ -19534,7 +19565,7 @@ const FEEL_CONSOLE_GROUPS = [
  * so these consoles carry no second title. Rows keep their status line when it says
  * something (unavailable, after reboot, a verification warning, Smart ownership). */
 const KERNEL_CONSOLE_GROUPS = [
-  ['con_grp_k_sched', 'CPU scheduler', ['kernel_bore', 'kernel_rt_boost', 'kernel_sched_nr_migrate', 'kernel_sched_autogroup', 'kernel_sched_child_runs_first', 'kernel_sched_stats']],
+  ['con_grp_k_sched', 'CPU scheduler', ['kernel_bore', 'kernel_fair', 'kernel_rt_boost', 'kernel_sched_nr_migrate', 'kernel_sched_autogroup', 'kernel_sched_child_runs_first', 'kernel_sched_stats']],
   ['con_grp_k_mem', 'Memory & storage', ['mglru_mode', 'kernel_mglru_min_ttl', 'io_scheduler']],
   ['con_grp_k_power', 'Timers & power', ['kernel_timer_migration', 'kernel_hrtimer_migration', 'kernel_lpm_prediction', 'kernel_usb_autosuspend']]
 ];
@@ -20875,7 +20906,7 @@ function asbKernelControlVerdict(status, live, mode) {
 /* Settings → System → Kernel management. One on-demand batch reads only the registered
  * control owner and wakeup owner. Read-only kernel evidence belongs to Device Diagnostics.
  * No timer, polling worker, duplicate diagnostics probe or direct browser sysfs write. */
-const ASB_KERNEL_STATUS_KEYS = ['io_scheduler','mglru_mode','kernel_mglru_min_ttl','kernel_timer_migration','kernel_hrtimer_migration','kernel_lpm_prediction','kernel_sched_nr_migrate','kernel_sched_stats','kernel_sched_autogroup','kernel_sched_child_runs_first','kernel_usb_autosuspend','kernel_rt_boost','kernel_bore'];
+const ASB_KERNEL_STATUS_KEYS = ['io_scheduler','mglru_mode','kernel_mglru_min_ttl','kernel_timer_migration','kernel_hrtimer_migration','kernel_lpm_prediction','kernel_sched_nr_migrate','kernel_sched_stats','kernel_sched_autogroup','kernel_sched_child_runs_first','kernel_usb_autosuspend','kernel_rt_boost','kernel_bore','kernel_fair'];
 let _kernelPanel = { loaded:false, loading:false, queued:false, seq:0, controls:Object.create(null), wakeup:null };
 let _wbDraft = null, _wbBusy = false;
 function kernelWakeupDrafts() {
@@ -21021,7 +21052,8 @@ function kernelUnavailableWhy(key) {
     kernel_sched_autogroup: 'This kernel has no autogroup switch. GKI kernels are normally built without CONFIG_SCHED_AUTOGROUP because it changes signal_struct, which vendor modules are compiled against; ASB does not work around that. Even when built in, it would regroup only tasks left in the root CPU cgroup, and Android places app tasks in its own CPU groups.',
     kernel_lpm_prediction: 'This kernel exposes neither lpm_prediction of the older lpm_levels driver nor prediction_disabled of the qcom-cpu-lpm governor. ASB writes nothing; the diagnostic export lists the idle-driver parameters this kernel has.',
     kernel_rt_boost: 'This kernel has no sched_util_clamp_min_rt_default: it is built without CONFIG_UCLAMP_TASK. ASB writes nothing.',
-    kernel_bore: 'This kernel exposes no /proc/sys/kernel/sched_bore control. CONFIG_SCHED_BORE or an install-log line alone does not prove a runtime interface. ASB writes nothing.'
+    kernel_bore: 'This kernel exposes no /proc/sys/kernel/sched_bore control. CONFIG_SCHED_BORE or an install-log line alone does not prove a runtime interface. ASB writes nothing.',
+    kernel_fair: 'This kernel exposes no /sys/kernel/debug/sched/migration_cost_ns. It needs scheduler debugging (CONFIG_SCHED_DEBUG) and debugfs; ASB mounts debugfs privately only for the moment it reads or writes the value, so nothing more is needed when both are built in. The Sultan sched/fair patch or an install-log line alone does not prove this runtime node exists. ASB writes nothing.'
   };
   return Object.prototype.hasOwnProperty.call(fb, key) ? T('kc_why_' + key, fb[key]) : '';
 }
@@ -21054,6 +21086,7 @@ const KERNEL_OPTION_VALUES = {
   kernel_usb_autosuspend: { off:'-1', on:'2' },
   kernel_rt_boost: { '0':'0', '128':'128', '256':'256', '512':'512' },
   kernel_bore: { off:'0', on:'1' },
+  kernel_fair: { off:'500000', on:'0' },
   kernel_mglru_min_ttl: { '1000':'1000', '2000':'2000' }
 };
 function kernelShipped(c) {
@@ -21711,7 +21744,7 @@ const CFG_ICONS = {
   net_wifi_leave:'wifileave',
   io_scheduler:'kernel', mglru_mode:'mglru_mode', kernel_mglru_min_ttl:'mglru_ttl', kernel_timer_migration:'timer_migration', kernel_sched_nr_migrate:'sched_migration', kernel_sched_stats:'sched_stats',
   kernel_sched_autogroup:'sched_autogroup', kernel_sched_child_runs_first:'sched_child_first',
-  kernel_hrtimer_migration:'hrtimer_migration', kernel_lpm_prediction:'lpm_prediction', kernel_usb_autosuspend:'usb_autosuspend', kernel_rt_boost:'rt_boost', kernel_bore:'bore_scheduler',
+  kernel_hrtimer_migration:'hrtimer_migration', kernel_lpm_prediction:'lpm_prediction', kernel_usb_autosuspend:'usb_autosuspend', kernel_rt_boost:'rt_boost', kernel_bore:'bore_scheduler', kernel_fair:'sched_fair',
   audio_profile:'audio_profile', audio_dac_hifi:'dac', media_loudness:'media_volume', bt_absvol_mode:'volume_sync', bt_a2dp_offload:'bluetooth_offload', bt_ldac_quality:'ldac_quality', bt_ldac_rate:'ldac_rate',
   dsp_loudness:'loudness', dsp_bass:'bass', dsp_voice:'voice', dsp_width:'stereo_width', dsp_clarity:'clarity', dsp_rumble:'rumble_filter', dsp_compressor:'compressor', dsp_headroom:'headroom', dsp_ring:'ring_tone', dsp_ring_vendor:'ring_maker', dsp_outputs:'audio_route', dsp_true_peak:'true_peak', dsp_lookahead:'lookahead_delay', dsp_dc_protect:'dc_protect', audio_remove_volume_limit:'ear_safe', audio_resampler:'resampler', media_vol_steps:'vol_steps',
   CAMERA_LEVEL:'camera_level', CAMERA_CONTRAST:'contrast', CAMERA_GRAIN:'grain', CAMERA_PORTRAIT:'portrait', CAMERA_LOWLIGHT:'lowlight', CAMERA_PREVIEW_TNR:'camera_preview', camera_hold_enable:'camera_hold', CAMERA_AGGRESSIVE:'camera_aggressive', CAMERA_AGGRESSIVE_INJECT:'camera_inject',
@@ -22119,7 +22152,7 @@ function cfgSmartOwner(it, cur) {
   if ((it.key === 'prime_escape_burst_s' || it.key === 'prime_escape_rest_s') &&
       String(_cfgVals.heavy_prime_escape || '0') === '1') return 'limit';
   const dynamicAuto = ['io_scheduler','kernel_timer_migration','kernel_hrtimer_migration','kernel_lpm_prediction',
-    'kernel_sched_nr_migrate','kernel_sched_stats','kernel_rt_boost','kernel_bore'];
+    'kernel_sched_nr_migrate','kernel_sched_stats','kernel_rt_boost','kernel_bore','kernel_fair'];
   if (v === 'auto' && dynamicAuto.indexOf(it.key) >= 0) return 'dynamic';
   const profileAuto = ['kernel_timer_migration','kernel_hrtimer_migration',
     'kernel_lpm_prediction','kernel_sched_nr_migrate','kernel_sched_stats','kernel_mglru_min_ttl',
@@ -22531,7 +22564,7 @@ const APPLY_MODE = {
      straight back from /sys/kernel/mm/lru_gen/min_ttl_ms - no reboot, verifiable. */
   mglru_hold: APPLY_LIVE, io_scheduler: APPLY_LIVE, mglru_mode: APPLY_LIVE, kernel_mglru_min_ttl: APPLY_LIVE, kernel_timer_migration: APPLY_LIVE, kernel_sched_nr_migrate: APPLY_LIVE, kernel_sched_stats: APPLY_LIVE,
   kernel_sched_autogroup: APPLY_LIVE, kernel_sched_child_runs_first: APPLY_LIVE,
-  kernel_hrtimer_migration: APPLY_LIVE, kernel_lpm_prediction: APPLY_LIVE, kernel_usb_autosuspend: APPLY_LIVE, kernel_rt_boost: APPLY_LIVE, kernel_bore: APPLY_LIVE,
+  kernel_hrtimer_migration: APPLY_LIVE, kernel_lpm_prediction: APPLY_LIVE, kernel_usb_autosuspend: APPLY_LIVE, kernel_rt_boost: APPLY_LIVE, kernel_bore: APPLY_LIVE, kernel_fair: APPLY_LIVE,
   // Live: these have a runtime script that runs on save and is verified afterwards.
   audio_profile:APPLY_LIVE, dsp_loudness:APPLY_LIVE, dsp_bass:APPLY_LIVE, dsp_voice:APPLY_LIVE, dsp_width:APPLY_LIVE, dsp_clarity:APPLY_LIVE, dsp_rumble:APPLY_LIVE,
   dsp_compressor:APPLY_LIVE, dsp_headroom:APPLY_LIVE, dsp_ring:APPLY_LIVE, dsp_ring_vendor:APPLY_LIVE, dsp_true_peak:APPLY_LIVE, dsp_lookahead:APPLY_LIVE, dsp_dc_protect:APPLY_LIVE, dsp_eq_target:APPLY_LIVE, bt_absvol_mode:APPLY_LIVE, bt_link_stability:APPLY_LIVE, bt_ldac_quality:APPLY_LIVE, bt_ldac_rate:APPLY_LIVE, bt_a2dp_offload:APPLY_REBOOT,
@@ -23902,7 +23935,7 @@ const CFG_REQUIRES = [
   /* asb_doze_apply.sh: trims the whitelist only for aggressive|night|extreme. */
   { key:'doze_trim_whitelist', on:function(v){ return String(v) === '1'; },
     needs:'doze_level', ok:function(v){ return v === 'aggressive' || v === 'night' || v === 'extreme'; } },
-  /* libasbdsp: the bass shelf and compressor sit inside the gain stage. */
+  /* libz_asbdsp: the bass shelf and compressor sit inside the gain stage. */
   { key:'dsp_bass', on:function(v){ return Number(v) > 0; },
     needs:'dsp_loudness', ok:function(v){ return Number(v) > 0; } },
   { key:'dsp_voice', on:function(v){ return Number(v) > 0; },

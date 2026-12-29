@@ -952,7 +952,12 @@ _radio_sync() {
   _rq=0
   if _is_granted radio screen_off && { _Vcfg wifi_powersave off; [ "$_V" = off ]; }; then
     _Vst no_experiment
-    case "$_V" in call|tethering) ;; *) _rq=1 ;; esac
+    case "$_V" in call|tethering) ;; *)
+      # P1 (owner, "Smart decides"): engage only on nights Smart sees the screen-off wakelock
+      # storm - the screen-off classifier's "noisy" verdict (screen off, awake, nothing benign).
+      # Screen-off only; game/call/voip stay exempt downstream in asb_wifi_ps.sh.
+      if ! _screen_on && [ "$(sed -n 's/^class=//p' "${ASB_AU_SCREENOFF:-/dev/.asb/screenoff_class}" 2>/dev/null | head -n 1)" = noisy ]; then _rq=1; fi ;;
+    esac
   fi
   if [ "$_rq" = 1 ]; then [ -f "$D/radio_wifi" ] || echo "since=$(_now)" > "$D/radio_wifi"; elif [ -f "$D/radio_wifi" ]; then rm -f "$D/radio_wifi"; fi
   return 0

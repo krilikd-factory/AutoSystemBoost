@@ -3,7 +3,7 @@
 #
 # Which tweaks can land live, and why: audio_profile - plain properties + an audioserver
 # restart re-reads them.
-# dsp_loudness - libasbdsp.so reads its gain from persist.asb.dsp.* at INIT/ENABLE (never
+# dsp_loudness - libz_asbdsp.so reads its gain from persist.asb.dsp.* at INIT/ENABLE (never
 # inside process()), so a restart re-creates the effect with the new gain.
 #
 # Deliberately NOT here (a reboot is unavoidable, not laziness): media_loudness - the volume
@@ -225,7 +225,7 @@ _gain_fast() {
   [ "$1" -ge 1 ] 2>/dev/null && [ "$1" -le 30 ] 2>/dev/null || return 1
   [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
   [ "$(getprop persist.vendor.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
-  [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ] || return 1
+  [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || [ -f /vendor/lib/soundfx/libz_asbdsp.so ] || return 1
   # One awk instead of two five-process _cfg pipelines (V67: this runs while the slider moves).
   _gf_off="$(awk '{ k = $0; sub(/^[[:space:]]*/, "", k); sub(/=.*/, "", k) }
     (k == "audio_profile" || k == "dsp_outputs") && !(k in s) { v = $0; sub(/.*=/, "", v); gsub(/[ \r]/, "", v); s[k] = tolower(v) }
@@ -295,7 +295,7 @@ fi
 case "$_mode" in
   probe-ring-eq)
     _pr_lib=""
-    for _pr_c in ${ASB_DSP_LIB:-/vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so}; do
+    for _pr_c in ${ASB_DSP_LIB:-/vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so}; do
       [ -f "$_pr_c" ] && { _pr_lib="$_pr_c"; break; }
     done
     [ -n "$_pr_lib" ] || { echo 'absent|no_dsp_library'; exit 1; }
@@ -560,7 +560,7 @@ if [ "$(_cfg dsp_outputs)" = "off" ] && [ "$_dsp_ok" = "1" ]; then
   _dsp_out_off=1
 fi
 if [ "$_dsp_ok" = "1" ]; then
-    if [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ]; then
+    if [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || [ -f /vendor/lib/soundfx/libz_asbdsp.so ]; then
       _dsp_requested_mb="$((_dsp * 100))"
       _dsp_applied_mb="$_dsp_requested_mb"
       [ "$_dsp_applied_mb" -gt 3000 ] && _dsp_applied_mb=3000
@@ -802,7 +802,7 @@ printf '  %-42s = %s\n' "persist.asb.dsp.enable"          "$(getprop persist.asb
 printf '  %-42s = %s\n' "persist.asb.dsp.gain_mb"         "$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"
 printf '  %-42s = %s\n' "persist.asb.dsp.comp"            "$(getprop persist.asb.dsp.comp 2>/dev/null)"
 printf '  %-42s = %s\n' "persist.asb.dsp.comp_ratio_x10"  "$(getprop persist.asb.dsp.comp_ratio_x10 2>/dev/null)"
-printf '  %-42s = %s\n' "libasbdsp.so present"            "$({ [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ]; } && echo yes || echo no)"
+printf '  %-42s = %s\n' "libz_asbdsp.so present"            "$({ [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || [ -f /vendor/lib/soundfx/libz_asbdsp.so ]; } && echo yes || echo no)"
 printf '  %-42s = %s\n' "audioserver"                     "$(getprop init.svc.audioserver 2>/dev/null)"
 echo ""
 echo "note: af.resampler.quality must read 0 (DEFAULT). ASB deliberately does not raise"

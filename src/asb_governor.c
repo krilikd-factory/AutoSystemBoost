@@ -5529,6 +5529,9 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
         fprintf(f, "cpu_max_c=%d\n", m ? m->therm.cpu_max_c : 0);
         /* Promotions of the control sensor to full confidence after boot (fix129). */
         fprintf(f, "thermal_conf_promotions=%lu\n", g_thermal_conf_promotions);
+        /* P7: how many times this session's control-zone autoselect differed from the zone an
+         * earlier boot pinned. asbdiag 5a9 reads this to penalise the reported confidence. */
+        fprintf(f, "thermal_cpu_pin_changes=%lu\n", g_thermal_cpu_pin_changes);
         fprintf(f, "smart_boot_settle=%d\nstartup_quarantined=%lu\n"
                    "thermal_control_source=\"%s\"\nthermal_control_zone=%d\n"
                    "thermal_source_confidence=%d\nthermal_rejected_type=\"%s\"\n"

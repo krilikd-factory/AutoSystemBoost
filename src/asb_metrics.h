@@ -922,6 +922,14 @@ static int g_surface_from_skin = 0;        /* 1 = no surface/board zone, shell s
 #ifndef ASB_SURFACE_PIN_FILE
 #define ASB_SURFACE_PIN_FILE "/data/adb/asb/surface_pinned"
 #endif
+/* P7: the control (CPU) zone the autoselect settled on, remembered per build so the same
+ * enter point is enforced against the same zone across boots. Keyed exactly like the surface
+ * pin (asb_build_hash() = kernel release + ROM fingerprint, plus the zone count). */
+#ifndef ASB_CPU_PIN_FILE
+#define ASB_CPU_PIN_FILE "/data/adb/asb/cpu_zone_pinned"
+#endif
+static int g_cpu_pin_checked = 0;                   /* the pin is read once per daemon start */
+static unsigned long g_thermal_cpu_pin_changes = 0; /* autoselect differed from the pin this session */
 static char g_thermal_surface_type[32] = "";
 static int g_thermal_zones_seen = 0;       /* zones with a readable type at the last discovery */
 static int g_thermal_surface_named = 0;    /* of those, zones carrying a surface-channel name (read or not) */
@@ -1468,6 +1476,61 @@ int cpu_prio = -1;
             if (cur_c > 10 && cur_c < 120 && gap <= 6 &&
                 (strncmp(g_thermal_cpu_type, "cpu", 3) == 0))
                 g_thermal_source_confidence = 2;
+        }
+    }
+
+    /* P7: pin the control zone per build and prefer the zone an earlier boot settled on, so
+     * the same enter point is enforced against the same zone across boots. Equal-priority CPU
+     * zones were chosen by whichever read hotter at that instant, which drifts run to run on
+     * one model; peer agreement then reported 2/2 regardless. Fail-closed: any read/parse
+     * problem leaves this boot's own autoselect untouched, and the pin just (re)seeds. */
+    if (!g_cpu_pin_checked && g_thermal_cpu_zone >= 0 && g_thermal_cpu_type[0]) {
+        g_cpu_pin_checked = 1;
+        char pty[64] = ""; int pz = -1, pseen = -1; unsigned long pk = 0;
+        int have_pin = 0;
+        FILE *pf = fopen(ASB_CPU_PIN_FILE, "re");
+        if (pf) {
+            if (fscanf(pf, "%63s %d %d %lx", pty, &pz, &pseen, &pk) == 4 &&
+                pk == asb_build_hash() && pseen == g_thermal_zones_seen && pz >= 0 && pty[0])
+                have_pin = 1;
+            fclose(pf);
+        }
+        int rewrite = 1;
+        if (have_pin && (pz != g_thermal_cpu_zone || strcmp(pty, g_thermal_cpu_type) != 0)) {
+            /* This boot's autoselect disagrees with the remembered zone: flag the instability. */
+            g_thermal_cpu_pin_changes++;
+            /* Guardrail: keep the pinned zone only if it still exists with its remembered type
+             * and reads in range; otherwise let this boot's autoselect stand and re-pin. */
+            int ok = 0; char tp[128], tt[64];
+            snprintf(tp, sizeof(tp), THERMAL_BASE "/thermal_zone%d/type", pz);
+            if (sysfs_read_str(tp, tt, sizeof(tt)) >= 0) {
+                int tl = (int)strlen(tt);
+                while (tl > 0 && (tt[tl-1] == '\n' || tt[tl-1] == '\r' || tt[tl-1] == ' ')) tt[--tl] = '\0';
+                if (strcmp(tt, pty) == 0) {
+                    char vp[128]; snprintf(vp, sizeof(vp), THERMAL_BASE "/thermal_zone%d/temp", pz);
+                    int c = thermal_raw_to_c(sysfs_read_int(vp, 0));
+                    if (c > 10 && c < 120) ok = 1;
+                }
+            }
+            if (ok) {
+                g_thermal_cpu_zone = pz;
+                snprintf(g_thermal_cpu_type, sizeof(g_thermal_cpu_type), "%s", pty);
+                snprintf(g_thermal_cpu_reason, sizeof(g_thermal_cpu_reason),
+                         "control zone kept at pinned %s zone%d (autoselect differed this boot)", pty, pz);
+                rewrite = 0;
+            }
+        } else if (have_pin) {
+            rewrite = 0; /* identical to the pin: nothing to do */
+        }
+        if (rewrite) {
+            FILE *wf = fopen(ASB_CPU_PIN_FILE ".tmp", "we");
+            if (wf) {
+                int wok = fprintf(wf, "%s %d %d %lx\n", g_thermal_cpu_type, g_thermal_cpu_zone,
+                                  g_thermal_zones_seen, asb_build_hash()) > 0;
+                if (fclose(wf) != 0) wok = 0;
+                if (wok) rename(ASB_CPU_PIN_FILE ".tmp", ASB_CPU_PIN_FILE);
+                else unlink(ASB_CPU_PIN_FILE ".tmp");
+            }
         }
     }
 

@@ -294,6 +294,16 @@
       },
       "name": "BORE Scheduler"
     },
+    "kernel_fair": {
+      "desc": "FAIR (Sultan sched/fair placement + 16 ms PELT half-life) is always active in this kernel; ASB manages only its one runtime knob, task-migration cost (/sys/kernel/debug/sched/migration_cost_ns). On pins 0 ns, so the scheduler may move a task to another CPU sooner — more responsive under load. Off pins 500000 ns for calmer migration with fewer wakeups. Conservative Auto follows the active profile: Performance selects 0, Battery selects 1000000, Balanced selects 500000, each confirmed by read-back. Stock restores the exact value this kernel had before ASB first changed it (0 on a FAIR kernel). debugfs is not mounted on user builds, so ASB mounts it privately only for the instant of each read or write; this card appears writable only when the node exposes an integer and permits root writes, and every change is verified by read-back. The 16 ms PELT half-life is compile-time and has no runtime interface, so ASB writes nothing for it. No responsiveness, smoothness or battery gain is promised. In Smart, Auto instead follows the active scenario: light and heavy select 0; idle selects 500000; conserve, screen-off and hot select 1000000, with read-back and the same exact baseline.\n\n🔋 Battery life: Off, or Battery-profile Auto\n⚡ Responsiveness: On, or Performance-profile Auto\n✋ Not sure: Stock",
+      "descOpt": {
+        "auto": "Follows the active profile: Performance writes 0 ns, Battery writes 1000000 ns, Balanced writes 500000 ns, each verified by read-back. In Smart, Auto instead follows the active scenario: light and heavy write 0 ns; idle writes 500000 ns; conserve, screen-off and hot write 1000000 ns, with the same read-back and exact baseline.",
+        "off": "Writes 500000 ns for calmer task migration, then verifies the value read back from the kernel.",
+        "on": "Writes 0 ns so the scheduler may migrate a task sooner, then verifies the value read back from the kernel. This is an experiment, not a guaranteed improvement.",
+        "stock": "Restores the exact migration-cost value captured before ASB first changed this kernel (0 ns on a FAIR kernel); without an ASB baseline, writes nothing."
+      },
+      "name": "FAIR Scheduler (migration cost)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Only for kernels with a separate switch for high-precision timers. Standard kernels, including 6.12 GKI, do not have one: then this card only shows the Timer migration value and writes nothing.\n\n🔋 Battery life / ⚡ Performance: set Timer migration instead\n✋ Not sure: Auto",
       "descOpt": {
@@ -2144,6 +2154,7 @@
   "kc_verdict_write_failed": "kernel refused the write",
   "kc_why_io_scheduler": "No readable non-rotational block-device queue exposes a scheduler list, or the queue is read-only. ASB does not create a generic sysfs writer or claim support.",
   "kc_why_kernel_bore": "This kernel exposes no /proc/sys/kernel/sched_bore control. CONFIG_SCHED_BORE or an install-log line alone does not prove a runtime interface. ASB writes nothing.",
+  "kc_why_kernel_fair": "This kernel exposes no /sys/kernel/debug/sched/migration_cost_ns. It needs scheduler debugging (CONFIG_SCHED_DEBUG) and debugfs; ASB mounts debugfs privately only for the moment it reads or writes the value, so nothing more is needed when both are built in. The Sultan sched/fair patch or an install-log line alone does not prove this runtime node exists. ASB writes nothing.",
   "kc_why_kernel_lpm_prediction": "This kernel exposes neither lpm_prediction of the older lpm_levels driver nor prediction_disabled of the qcom-cpu-lpm governor. ASB writes nothing; the diagnostic export lists the idle-driver parameters this kernel has.",
   "kc_why_kernel_rt_boost": "This kernel has no sched_util_clamp_min_rt_default: it is built without CONFIG_UCLAMP_TASK. ASB writes nothing.",
   "kc_why_kernel_sched_autogroup": "This kernel has no autogroup switch. GKI kernels are normally built without CONFIG_SCHED_AUTOGROUP because it changes signal_struct, which vendor modules are compiled against; ASB does not work around that. Even when built in, it would regroup only tasks left in the root CPU cgroup, and Android places app tasks in its own CPU groups.",
@@ -3480,6 +3491,12 @@
       "stock": "Stock"
     },
     "kernel_bore": {
+      "auto": "Auto",
+      "off": "Off",
+      "on": "On",
+      "stock": "Stock"
+    },
+    "kernel_fair": {
       "auto": "Auto",
       "off": "Off",
       "on": "On",
@@ -6330,6 +6347,7 @@
   "y2_adios": "ADIOS I/O scheduler",
   "y2_awl": "Wakeup rules by exact name",
   "y2_energy": "Kernel energy counter for Smart and Evolution",
+  "y2_fair": "FAIR scheduler migration cost",
   "y2_link": "KRILIKD kernel releases",
   "grp_goals": "Goal presets",
   "x1_menu": "Goal presets",

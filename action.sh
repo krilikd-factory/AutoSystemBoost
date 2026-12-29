@@ -939,7 +939,7 @@ T_A_BT="Bluetooth: %s"
 T_A_BT_OFF_ON="audio offload forced on"
 T_A_BT_OFF_OFF="audio offload off"
 T_A_BT_STABLE="link stability mode"
-T_A_LIB="libasbdsp: 64-bit %s  ·  32-bit %s  ·  ABI %s"
+T_A_LIB="libz_asbdsp: 64-bit %s  ·  32-bit %s  ·  ABI %s"
 T_A_REG="effect registered in: %s"
 T_A_STATUS="DSP status: requested +%sdB · live +%sdB · enabled=%s · attacher %s · registered %s"
 T_A_ALL="all"
@@ -1166,7 +1166,7 @@ T_ALL_REFUSED="Applied except %s Android setting(s): %s - not in effect; this is
 T_B_GOV="governor is not running"
 T_B_UHQA="hi-fi profile — persist.audio.uhqa is not 1 (restart audioserver?)"
 T_B_LOUD="loudness %s — volume table not reshaped (reboot needed?)"
-T_B_DSP_LIB="DSP +%s dB — libasbdsp.so not installed (reinstall)"
+T_B_DSP_LIB="DSP +%s dB — libz_asbdsp.so not installed (reinstall)"
 T_B_DSP_BIND="DSP +%s dB — effect registered but the odm bind is not mounted"
 T_B_DSP_FUSE="  (overlay is blocked by the bootloop fuse — see uninstall/reinstall)"
 T_B_DSP_REG="DSP +%s dB — effect not registered by install (reinstall)"
@@ -1734,7 +1734,7 @@ _c_lvl="$(_cfg CAMERA_LEVEL)";    [ -n "$_c_lvl" ]  || _c_lvl="0"
 _blur="$(_cfg disable_blur)"
 _cool="$(_cfg cool_gaming)"
 _dsp_so=0
-{ [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ]; } && _dsp_so=1
+{ [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || [ -f /vendor/lib/soundfx/libz_asbdsp.so ]; } && _dsp_so=1
 # Assigned inside the WIFI / CAMERA gates further down; seed them here so the
 # verification block at the end cannot read them unset.
 _cc_drv=""
@@ -2250,16 +2250,16 @@ if [ "$_a_dsp" != "off" ]; then
 fi
 if [ "$_a_dsp" != "off" ]; then
   _l64="✗"; _l32="✗"
-  [ -f /vendor/lib64/soundfx/libasbdsp.so ] && _l64="✓"
-  [ -f /vendor/lib/soundfx/libasbdsp.so ] && _l32="✓"
+  [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] && _l64="✓"
+  [ -f /vendor/lib/soundfx/libz_asbdsp.so ] && _l32="✓"
   # A phone with no 32-bit ABI has no 32-bit audio client to load it: "—", not a failure
   # mark. SM8850 builds ship 64-bit only, and the ✗ read as a broken install.
   [ "$_l32" = "✗" ] && [ -z "$(getprop ro.product.cpu.abilist32 2>/dev/null)" ] && _l32="—"
   _dsp_abi="?"
-  if [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
-    if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then
+  if [ -f /vendor/lib64/soundfx/libz_asbdsp.so ]; then
+    if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null; then
       _dsp_abi="AIDL"
-    elif grep -aq 'AELI\|ASB_DSP' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then
+    elif grep -aq 'AELI\|ASB_DSP' /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null; then
       _dsp_abi="legacy"
     fi
   fi
@@ -3064,7 +3064,7 @@ case "$_mnt" in ''|*[!0-9]*) _mnt=0 ;; esac
 _ovl_live=0
 # Probe one file PER overlaid domain, not a single DSP library.
 #
-# The old probe checked only libasbdsp.so. On a device where the DSP overlay lands but
+# The old probe checked only libz_asbdsp.so. On a device where the DSP overlay lands but
 # the camera one does not, this reported "overlay: live" while the camera kept reading
 # the stock tone table - which is exactly the state the user hit: WebUI showed the
 # retouch list enabled, the grader had run, and the camera saw none of it.
@@ -3072,7 +3072,7 @@ _ovl_live=0
 # Counting domains separately turns "the overlay works" into "which parts of it work",
 # which is the question a partial mount actually raises.
 _ovl_dom=0; _ovl_miss=""
-for _op in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+for _op in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do
   [ -f "$_op" ] && { _ovl_live=1; _ovl_dom=$(( _ovl_dom + 1 )); break; }
 done
 if _camg -q "org.telegram.messenger" /odm/etc/camera/config/video_beauty_default_config 2>/dev/null; then

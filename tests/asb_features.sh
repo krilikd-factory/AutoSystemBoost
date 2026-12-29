@@ -2555,13 +2555,51 @@ grep -q 'dsp_effects_blocked' "$ROOT/uninstall.sh" || f "uninstall leaves the fu
 grep -q 'first $_dn in lookup order' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not name the config the HAL reads"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
 
+# --- /vendor/odm/etc/camera must be owned by the ASB bind (vfs_probe #71) --------------------
+# On devices where /vendor/odm is a real directory inside /vendor (e.g. OnePlus 15) the camera
+# tone files were left to the root manager's magic-mount of system/vendor/odm, which lands them
+# on the /data f2fs device: stat() then reports a /data st_dev against the erofs neighbours and a
+# detector sees the mismatch, because only manifest-bound targets get add_sus_kstat. The installer
+# must (1) queue /vendor/odm as its own bind when it is a distinct realpath from /odm, and
+# (2) drop the magic-mount copies once the bind owns the surface, AFTER the odm clone.
+grep -q '_obc_vlive="/vendor/odm/etc/camera/$_obc_rel"' "$I" || f "camera bind does not queue the /vendor/odm surface"
+grep -q 'readlink -f "$_obc_vlive"' "$I" || f "/vendor/odm camera surface queued without the realpath-distinctness guard"
+grep -q '\*/odm/etc/camera/\*' "$ROOT/runtime/asb_odm_rebind.sh" || f "rebind no longer matches the /vendor/odm camera surface by glob"
+# The magic-mount-twin strip is generalised over the WHOLE manifest (not camera-only): every queued
+# bind target - audio/media configs and both camera surfaces - gets its system-tree twin dropped,
+# so a newly queued bind can never regress to the #71 st_dev leak.
+grep -qF "while IFS='|' read -r _obs_tgt _obs_rest" "$I" || f "installer does not iterate the odm manifest to strip magic-mount twins"
+grep -qF 'rm -rf "$MODPATH/system$_obs_tgt"' "$I" || f "generic strip does not drop the system-tree twin of a bind target"
+grep -qF 'rm -rf "$MODPATH/system$_obs_tgt" "$MODPATH/system/vendor$_obs_tgt"' "$I" || f "generic strip does not also drop the /vendor/odm variant for a /odm/* target"
+grep -qF '/vendor/odm/*)' "$I" || f "generic strip lost the case guard confining rm to /odm and /vendor/odm targets"
+_clone_ln="$(grep -n '_mo_src="$MODPATH/system/odm"; _mo_dst="$MODPATH/system/vendor/odm"' "$I" | head -1 | cut -d: -f1)"
+_strip_ln="$(grep -nF "while IFS='|' read -r _obs_tgt _obs_rest" "$I" | head -1 | cut -d: -f1)"
+[ -n "$_clone_ln" ] && [ -n "$_strip_ln" ] && [ "$_strip_ln" -gt "$_clone_ln" ] || f "magic-mount twin strip is not sequenced after the system/odm clone"
+
+# --- gnss_xtra and cn_gms binds must align st_dev like the odm/mmfeed/ltpo owners (vfs_probe B) ---
+# Both bind a /data payload over a live OEM file; without add_sus_kstat a non-root stat() reports
+# the /data device against erofs neighbours - the exact Tier-4/5 st_dev mismatch. Snapshot BEFORE
+# the bind (genuine inode) and re-apply AFTER, same as the three sibling bind owners.
+for _sb in asb_gnss_xtra asb_cn_gms; do
+  _sf="$ROOT/runtime/$_sb.sh"
+  grep -qF 'add_sus_kstat' "$_sf" || f "$_sb binds an OEM file without add_sus_kstat (st_dev leak)"
+  grep -qF 'update_sus_kstat' "$_sf" || f "$_sb missing update_sus_kstat"
+  grep -qF '_sus_kstat_pre "$_t"' "$_sf" || f "$_sb does not snapshot the genuine inode before its bind"
+  grep -qF '_sus_kstat_post "$_t"' "$_sf" || f "$_sb does not re-apply the kstat after its bind"
+  _pre="$(grep -nF '_sus_kstat_pre "$_t"' "$_sf" | head -1 | cut -d: -f1)"
+  _bnd="$(grep -nF -- '--bind "$PAY" "$_t"' "$_sf" | head -1 | cut -d: -f1)"
+  _pst="$(grep -nF '_sus_kstat_post "$_t"' "$_sf" | head -1 | cut -d: -f1)"
+  [ -n "$_pre" ] && [ -n "$_bnd" ] && [ "$_pre" -lt "$_bnd" ] || f "$_sb snapshots after (not before) its bind"
+  [ -n "$_pst" ] && [ -n "$_bnd" ] && [ "$_pst" -gt "$_bnd" ] || f "$_sb re-applies before (not after) its bind"
+done
+
 # A tripped fuse must clean cloned overlays before any registration.
 sed -n '/^asb_register_dsp_effect() {/,/^}/p' "$I" > "$T/register.sh"
 cat > "$T/effects.xml" <<'DSP_XML'
 <audio_effects_conf>
 <libraries>
 <library name="vendor" path="libvendor.so"/>
-<library name="asbdsp" path="libasbdsp.so"/>
+<library name="asbdsp" path="libz_asbdsp.so"/>
 </libraries>
 <effects>
 <effect name="vendor_effect" library="vendor"/>
@@ -2572,7 +2610,7 @@ DSP_XML
 sh -c '. "$1"; asb_register_dsp_effect "$2" blocked' sh "$T/register.sh" "$T/effects.xml" || f "blocked cleanup failed"
 grep -q 'asbdsp\|asb_loudness' "$T/effects.xml" && f "blocked config retains ASB registration"
 grep -q 'vendor_effect' "$T/effects.xml" || f "blocked cleanup removed unrelated effects"
-printf '%s\n' '<root><libraries><library name="vendor"/><library name="asbdsp" path="libasbdsp.so"/></libraries><effects><effect name="vendor_effect"/><effect name="asb_loudness" library="asbdsp"/></effects></root>' > "$T/inline.xml"
+printf '%s\n' '<root><libraries><library name="vendor"/><library name="asbdsp" path="libz_asbdsp.so"/></libraries><effects><effect name="vendor_effect"/><effect name="asb_loudness" library="asbdsp"/></effects></root>' > "$T/inline.xml"
 sh -c '. "$1"; asb_register_dsp_effect "$2" blocked' sh "$T/register.sh" "$T/inline.xml" || f "inline cleanup failed"
 grep -q 'asbdsp\|asb_loudness' "$T/inline.xml" && f "inline blocked config retains ASB registration"
 grep -q '<root><libraries><library name="vendor"/></libraries><effects><effect name="vendor_effect"/></effects></root>' "$T/inline.xml" || f "inline cleanup damaged other elements"
@@ -2582,8 +2620,8 @@ grep -q 'asb_register_dsp_effect "$_ec" "$_dsp_registration_mode"' "$I" || f "fu
 # Exercise the installer's full blocked path: clean stale ASB nodes but do not
 # report the deliberately omitted registration as an additional failure.
 mkdir -p "$T/mod/system/vendor/lib64/soundfx" "$T/mod/system/vendor/etc/audio/sku_test" "$T/state"
-: > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
-printf '%s\n' '<root><libraries><library name="asbdsp" path="libasbdsp.so"/><library name="vendor"/></libraries><effects><effect name="asb_loudness" library="asbdsp"/><effect name="vendor_effect"/></effects></root>' > "$T/mod/system/vendor/etc/audio/sku_test/audio_effects.xml"
+: > "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so"
+printf '%s\n' '<root><libraries><library name="asbdsp" path="libz_asbdsp.so"/><library name="vendor"/></libraries><effects><effect name="asb_loudness" library="asbdsp"/><effect name="vendor_effect"/></effects></root>' > "$T/mod/system/vendor/etc/audio/sku_test/audio_effects.xml"
 : > "$T/state/dsp_effects_blocked"
 sed -n '/^asb_register_dsp_all_configs() {/,/^}/p' "$I" | sed "s|/data/adb/asb|$T/state|g" > "$T/register-all.sh"
 output="$(MODPATH="$T/mod" ASB_AUDIO=true sh -c 'ui_print() { printf "%s\n" "$*"; }; . "$1"; . "$2"; asb_register_dsp_all_configs' sh "$T/register.sh" "$T/register-all.sh")"
@@ -3123,8 +3161,8 @@ for c in pkill killall dumpsys settings; do printf '#!/bin/sh\necho "%s $*" >> "
 chmod 0755 "$BIN"/*
 # The library check looks at /vendor; the test runs where it may not exist, so the check is
 # pointed at a stand-in only when the real path is absent.
-if [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] && [ ! -f /vendor/lib/soundfx/libasbdsp.so ]; then
-  sed -i "s|/vendor/lib64/soundfx/libasbdsp.so|$T/libasbdsp.so|g" "$MOD/runtime/asb_audio_apply.sh"
+if [ ! -f /vendor/lib64/soundfx/libz_asbdsp.so ] && [ ! -f /vendor/lib/soundfx/libz_asbdsp.so ]; then
+  sed -i "s|/vendor/lib64/soundfx/libz_asbdsp.so|$T/libasbdsp.so|g" "$MOD/runtime/asb_audio_apply.sh"
   : > "$T/libasbdsp.so"
 fi
 export PATH="$BIN:$PATH" PROPS CALLS ASB_DSP_TH_STATE="$T/th" ASB_DSP_TH_BAT="$T/bat"
@@ -3242,6 +3280,50 @@ grep -q '^\[ "$(cfg dsp_outputs)" = "off" \] && _dsp_g=outputs_off$' "$ROOT/tool
 echo "PASS dsp outputs off: one switch turns the DSP off, sliders kept, mirror keeps it off"
 )
 
+t_dsp_enabled_gated_on_library() (
+# Field (Ace 6 ktm / 15R macan, test33+): "[FAIL] DSP enabled want 1 live 0" on a device whose
+# audio-effect interface version has no matching library in the build. asb_install_dsp_lib stages
+# nothing there on purpose ("a missing version means the DSP genuinely cannot run"), so enable=0 is
+# correct and must read as a NOTE, not a red FAIL. A device that DOES hold a library (including a
+# module-only copy awaiting a reboot) must still get the real verdict so a genuine miss is caught.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL dsp enabled gate: $*" >&2; exit 1; }
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+grep -q 'if \[ -n "\$_dsp_lib" \]; then' "$D" || fail "the DSP-enabled verdict is not gated on _dsp_lib"
+grep -q 'DSP enabled: n/a - no DSP library is staged' "$D" || fail "no honest NOTE when the device has no DSP library"
+grep -q "never staged into the module" "$D" && fail "the misleading 'reinstall ASB' branch is still present"
+# Slice the gate block (from the _dsp_lib guard to its matching 4-space fi) and run it in isolation.
+awk '/^    if \[ -n "\$_dsp_lib" \]; then$/{f=1} f{print} f&&/^    fi$/{exit}' "$D" > "$T/block.sh"
+[ -s "$T/block.sh" ] || fail "could not slice the DSP-enabled block"
+run() {
+  { echo 'V() { echo "V|$1|$2|$3"; }'
+    echo 'NOTE() { echo "NOTE|$1"; }'
+    echo 'gp() { echo "$FAKE_ENABLE"; }'
+    echo "_dsp_lib=\"$1\""
+    echo "MODDIR=\"$2\""
+    cat "$T/block.sh"
+  } > "$T/run.sh"
+  FAKE_ENABLE="$3" sh "$T/run.sh"
+}
+# A: no library anywhere, enable=0 -> honest NOTE, and no FAIL-able verdict line
+oA="$(run "" "$T/none" 0)"
+printf '%s\n' "$oA" | grep -q '^NOTE|  DSP enabled: n/a - no DSP library is staged' || fail "A: no n/a NOTE: $oA"
+printf '%s\n' "$oA" | grep -q '^V|  DSP enabled|' && fail "A: a FAIL-able verdict fired with no library: $oA"
+# B: a live library present, enable=0 -> the real verdict still fires (a genuine miss is kept)
+mkdir -p "$T/mod"; : > "$T/libpresent"
+oB="$(run "$T/libpresent" "$T/mod" 0)"
+printf '%s\n' "$oB" | grep -q '^V|  DSP enabled|1|0$' || fail "B: real verdict suppressed with a library present: $oB"
+# C: module-only copy (pending reboot), /vendor absent -> verdict plus the reboot NOTE
+mkdir -p "$T/mod/system/vendor/lib64/soundfx"; : > "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so"
+oC="$(run "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so" "$T/mod" 0)"
+printf '%s\n' "$oC" | grep -q '^V|  DSP enabled|1|0$' || fail "C: verdict missing for a module-only library: $oC"
+printf '%s\n' "$oC" | grep -q '^NOTE|  why: the module holds the DSP library' || fail "C: no reboot NOTE for a module-only library: $oC"
+echo "PASS dsp enabled gate: no library -> honest NOTE; library present -> real verdict; module-only -> verdict + reboot hint"
+)
+
 t_dsp_reference_contract() (
 # Regression: the known-good DSP path must not depend on a device-pack
 # marker. It stages the exact shipped AIDL library selected by the ABI helper.
@@ -3339,8 +3421,8 @@ if [ "$_pb_missing" = 1 ]; then
   exit 0
 fi
 MODDIR="$MOD" sh "$MOD/runtime/asb_dsp_abi_apply.sh" aidl_v3 >/dev/null
-cmp -s "$MOD/bin/libasbdsp_v3.so" "$MOD/system/vendor/lib64/soundfx/libasbdsp.so"
-cmp -s "$MOD/bin/libasbdsp_v3_32.so" "$MOD/system/vendor/lib/soundfx/libasbdsp.so"
+cmp -s "$MOD/bin/libasbdsp_v3.so" "$MOD/system/vendor/lib64/soundfx/libz_asbdsp.so"
+cmp -s "$MOD/bin/libasbdsp_v3_32.so" "$MOD/system/vendor/lib/soundfx/libz_asbdsp.so"
 
 printf '%s\n' 'PASS DSP reference contract'
 )
@@ -15014,7 +15096,7 @@ run() {
   ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_PROFILE="$T/mod/current_profile" ASB_S7_SYNC=1 \
   ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" ASB_AU_SUM="$T/sum" \
   ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
-  ASB_AU_NET="$T/net" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
+  ASB_AU_NET="$T/net" ASB_AU_SCREENOFF="$T/soclass" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
   ASB_AU_DOZE="$T/doze" ASB_AU_NC="$T/nc" ASB_AU_SAFE="$T/safe" ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" \
   ASB_AU_KEEP="$T/keep" ASB_AU_NOTIF="$T/nf" ASB_AU_S7EVID="$T/s7/evidence" ASB_AU_NOW="$NOW" ASB_AU_MIN="$MIN" \
   $SH "$DK" "$@"
@@ -15217,6 +15299,7 @@ setst no_experiment call; NOW=$((NOW + 600)); run tick
 printf '%s\n' "$(st)" | grep -q '^r8|days=[0-9]*|screen_off_wifi_passes=[1-9][0-9]*|.*blocked_call=[1-9]' || fail "$SH: the R8 report: $(printf '%s\n' "$(st)" | grep '^r8')"
 [ ! -f "$T/desk/radio_wifi" ] || fail "$SH: Wi-Fi power save granted during a call"
 # 16.12: radio may act - screen off on Wi-Fi with the user's power save off grants it (autopilot)
+printf 'class=noisy\n' > "$T/soclass"  # P1: Smart engages the radio lever only on a storm night (screen off + noisy)
 # - unless the radio saves power without ASB: then there is nothing to count or to act on
 setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2))
 mkdir -p "$T/mod/runtime"; echo 'echo "now=on first=- asb_on=0 effect=none"' > "$T/mod/runtime/asb_wifi_ps.sh"; run tick
@@ -18291,9 +18374,9 @@ printf '"packageName": "org.telegram.messenger"\n' >> "$T/ns$T/vb"
 o="$(vb)"; printf '%s\n' "$o" | grep -q "private-namespace mount: the init namespace reads the graded file" || fail "graded init view lost the note: $o"
 # DSP library and volume curves through the module copy
 awk '/^_dsp_lib=""; _dsp_lib_src=live$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$D" > "$T/dsp.sh"
-mkdir -p "$T/mod/system/vendor/lib64/soundfx"; printf 'gain_cap_mb=3000\n' > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
-if [ ! -e /vendor/lib64/soundfx/libasbdsp.so ] && [ ! -e /vendor/lib/soundfx/libasbdsp.so ]; then
-  [ "$(MODDIR="$T/mod" sh -c ". '$T/dsp.sh'; printf '%s %s' \"\$_dsp_lib_src\" \"\$_dsp_lib\"")" = "module $T/mod/system/vendor/lib64/soundfx/libasbdsp.so" ] \
+mkdir -p "$T/mod/system/vendor/lib64/soundfx"; printf 'gain_cap_mb=3000\n' > "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so"
+if [ ! -e /vendor/lib64/soundfx/libz_asbdsp.so ] && [ ! -e /vendor/lib/soundfx/libz_asbdsp.so ]; then
+  [ "$(MODDIR="$T/mod" sh -c ". '$T/dsp.sh'; printf '%s %s' \"\$_dsp_lib_src\" \"\$_dsp_lib\"")" = "module $T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so" ] \
     || fail 'DSP marker probes do not fall back to the module copy'
 fi
 grep -Fq 'for _dsp_cap_c in $_dsp_lib; do' "$D" && grep -Fq 'for _tf_c in $_dsp_lib; do' "$D" || fail 'marker probes still read only /vendor'
@@ -18835,6 +18918,60 @@ grep -Fq 'CAMERA_PREVIEW_TNR' "$ROOT/common/install.sh" || fail 'settings carry-
 echo 'PASS camera preview TNR buildfix11: closed Stock/Off/On schema, two existing preview properties, exact baselines including unset, live readback, failure retention, Stock/uninstall restore, no competing writer'
 )
 
+t_camera_grade_portable_dev67() (
+# dev67, from the owner's OnePlus 13R (giulia) bug bundle (t.me/KRILIKD/5611): Camera Grade did
+# nothing yet the WebUI said "already in use". asb_camera_grade.sh accepted the graded file only
+# when it still carried an "EnhanceNetParamsSet" block; that phone's stock tuning table has none
+# (TMC/Noise/Fusion/Rgb2Yuv blocks instead), so every grade was discarded, the stock table kept,
+# and apply reported "unchanged". The gate now checks structural integrity portably - line count
+# and brace balance against the source - with no hard-coded block name.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/runtime/asb_camera_grade.sh"
+fail() { echo "FAIL camera grade portable: $*" >&2; exit 1; }
+grep -q "grep -q 'EnhanceNetParamsSet'" "$G" && fail 'acceptance still hard-codes an EnhanceNetParamsSet block'
+grep -q 'tr -cd .{. <' "$G" || fail 'the brace-balance integrity check is missing'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/mod/config"
+grade() {
+  MODDIR="$T/mod" ASB_GRADE_DIR="$T/marks" \
+    ASB_CAMERA_LEVEL_IN="$1" ASB_CAM_GRAIN_IN="$2" ASB_CAM_CONTRAST_IN="$3" \
+    ASB_CAM_PORTRAIT_IN="$4" ASB_CAM_LOWLIGHT_IN="$5" sh "$G" "$6" "$7"
+}
+braces() { tr -cd "$2" < "$1" 2>/dev/null | wc -c | tr -cd '0-9'; }
+cat > "$T/giulia.json" <<'EOF'
+{
+    "modelID": "giulia",
+    "TMCParamsSet": { "NormalParams": { "faceBackContrastScale": 1, "SatuColorScale": 0.0, "sunsetSatScale": 1.7 } },
+    "NoiseParamsSet": { "Main1x": { "addNoiseWeightMain1X": 0.7 } },
+    "Rgb2YuvParamsSet": { "Main1x_Rgb2YuvParams": [ 1.0, 0.0, 0.0, 0.5, 1.0, 0.1, 0.2, 0.3, 1.0 ] },
+    "BlackLevelParamsSet": { "level": 64 }
+}
+EOF
+grep -q EnhanceNetParamsSet "$T/giulia.json" && fail 'fixture wrongly carries EnhanceNetParamsSet'
+rm -rf "$T/marks"
+grade 5 2 6 0 0 "$T/giulia.json" "$T/giulia.out" | grep -q '^camera grade: level 5' || fail 'a table with no EnhanceNetParamsSet did not grade'
+cmp -s "$T/giulia.json" "$T/giulia.out" && fail 'the graded table was left identical to stock (the reported bug)'
+[ "$(braces "$T/giulia.out" '{')" = "$(braces "$T/giulia.json" '{')" ] && [ "$(braces "$T/giulia.out" '{')" = "$(braces "$T/giulia.out" '}')" ] || fail 'the grade broke the brace balance'
+grep -q '"faceBackContrastScale": 1.3' "$T/giulia.out" || fail 'contrast was not scaled'
+grep -q '"addNoiseWeightMain1X": 0.49' "$T/giulia.out" || fail 'grain was not scaled'
+ls "$T/marks"/*.mark >/dev/null 2>&1 || fail 'no grade mark was recorded'
+cat > "$T/op15.json" <<'EOF'
+{
+    "EnhanceNetParamsSet": { "NormalParams": { "SkyBlendWeight": [ 0.3, 0.4, 0.5 ] } },
+    "Rgb2YuvParamsSet": { "Main1x_Rgb2YuvParams": [ 1.0, 0.0, 0.0, 0.5, 1.0, 0.1, 0.2, 0.3, 1.0 ] },
+    "NoiseParamsSet": { "Main1x": { "addNoiseWeightMain1X": 0.5 } }
+}
+EOF
+rm -rf "$T/marks"
+grade 5 2 3 0 0 "$T/op15.json" "$T/op15.out" | grep -q '^camera grade: level 5' || fail 'a table that has EnhanceNetParamsSet regressed'
+cmp -s "$T/op15.json" "$T/op15.out" && fail 'the EnhanceNet table was left identical to stock'
+rm -rf "$T/marks"
+grade 0 3 3 0 0 "$T/giulia.json" "$T/stockout.json" >/dev/null || fail 'a pure-stock request failed'
+cmp -s "$T/giulia.json" "$T/stockout.json" || fail 'a pure-stock request changed the table'
+echo 'PASS camera grade portable dev67: grades a table with no EnhanceNetParamsSet, still grades one that has it, brace/line integrity, exact stock no-op'
+)
+
 t_camera_live_styles_stage2() (
 # ASB tweak plan stage 2, camera K1/K2/K3/K5/K6 (runtime/asb_camera_tools.sh).
 # K2: `grade apply` rebuilds the module tone table with the boot engine
@@ -19155,7 +19292,7 @@ for f in governor.conf governor.conf.shipped; do
 done
 grep -qx 'kernel_rt_boost|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || fail 'ownership row'
 [ "$(grep -c 'kernel_usb_autosuspend kernel_rt_boost' "$ROOT/common/install.sh")" = 2 ] || fail 'install carry-over/snapshot lists'
-grep -Fq 'kernel_usb_autosuspend kernel_rt_boost kernel_bore" ;;' "$ROOT/runtime/asb_system_tweaks.sh" || fail 'post-boot owner list'
+grep -Fq 'kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_fair" ;;' "$ROOT/runtime/asb_system_tweaks.sh" || fail 'post-boot owner list'
 [ "$(grep -c 'apply kernel_rt_boost "" "$ASB_PROFILE"' "$ROOT/service.sh")" = 3 ] || fail 'service.sh reinforce passes'
 [ "$(grep -c 'sys.boot_completed 2>/dev/null)" = "1" ] && sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_rt_boost' "$ROOT/service.sh")" = 3 ] || fail 'RT apply is not gated on boot completion'
 python3 - "$ROOT/apply_profile.sh" <<'PY' || fail 'profile worker does not re-apply the kernel controls'
@@ -19397,8 +19534,145 @@ for f in governor.conf governor.conf.shipped; do grep -qx 'kernel_bore=stock' "$
 grep -qx 'kernel_bore|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || fail 'ownership row'
 [ "$(grep -c 'kernel_rt_boost kernel_bore' "$ROOT/common/install.sh")" = 2 ] || fail 'install carry-over/snapshot lists'
 [ "$(grep -c 'apply kernel_bore' "$ROOT/service.sh")" = 3 ] || fail 'boot/reinforce passes'
-grep -Fq 'kernel_usb_autosuspend kernel_bore"' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'profile follow list'
+grep -Fq 'kernel_usb_autosuspend kernel_bore kernel_fair"' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'profile follow list'
 echo 'PASS BORE controls dev63: fixed node, Stock/Auto/off/on, exact baseline, kernel-change guard, access failures, readback, safe writer and boot/profile ownership'
+)
+
+t_fair_smart_scenarios() (
+# FAIR migration-cost: Smart Auto follows the selected scenario through the registered kernel
+# owner, exactly like BORE. The debugfs node must really exist and read back; no build-config
+# evidence authorizes a write. Migration-cost values: light/heavy=0 (sooner migration, responsive),
+# idle=500000, conserve=1000000 (calmer, fewer wakeups).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+K="$ROOT/runtime/asb_kernel_controls.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL Smart FAIR scenarios: $*" >&2; exit 1; }
+mkdir -p "$T/mod/config" "$T/state"
+printf '250000\n' > "$T/fair"
+cat > "$T/mod/config/governor.conf" <<'EOF'
+kernel_timer_migration=stock
+kernel_sched_nr_migrate=stock
+kernel_sched_stats=stock
+kernel_hrtimer_migration=stock
+kernel_lpm_prediction=stock
+kernel_rt_boost=stock
+kernel_bore=stock
+kernel_fair=auto
+mglru_mode=stock
+EOF
+run() {
+  MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_KC_KERNEL_ID=k66 \
+    ASB_SAFE_MODE_FILE="$T/safe_mode" ASB_RECOVERY_DISABLED_FILE="$T/recovery_disabled" \
+    ASB_FAIR_MIGRATION_COST_NODE="$T/fair" sh "$K" "$@"
+}
+want() {
+  [ "$(cat "$T/fair")" = "$1" ] || fail "$2: node=$(cat "$T/fair")"
+  [ "$(head -n 1 "$T/state/kernel_fair.prev")" = 250000 ] || fail "$2: original baseline changed"
+}
+out="$(run smart 0 0 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=idle|state=applied' || fail "idle: $out"; want 500000 idle
+out="$(run smart 2 0 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=light|state=applied' || fail "light: $out"; want 0 light
+out="$(run smart 4 0 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=heavy|state=applied' || fail "heavy: $out"; want 0 heavy
+out="$(run smart 4 2 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=conserve|state=applied' || fail "hot: $out"; want 1000000 conserve
+out="$(run smart 4 0 0)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=conserve|state=applied' || fail "screen off: $out"; want 1000000 screen-off
+rm -f "$T/fair"
+set +e; out="$(run smart 2 0 1 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qx 'kernel_fair|not_exposed|auto|unknown|250000' && printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=light|state=degraded' || fail "missing interface overclaimed: rc=$rc $out"
+printf '1\n' > "$T/fair"
+set +e; out="$(run restore 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -eq 0 ] && [ "$(cat "$T/fair")" = 250000 ] && [ ! -e "$T/state/kernel_fair.prev" ] && [ ! -e "$T/state/smart.plan" ] || fail "exact restore: rc=$rc $out"
+echo 'PASS Smart FAIR scenarios: light/heavy=0, idle=500000, conserve=1000000, fixed debugfs node, stable baseline, degraded not_exposed and exact restore'
+)
+
+t_fair_controls() (
+# FAIR migration-cost is an opt-in, fixed-node control on the sched debugfs. Build evidence alone
+# never authorizes a write. Mirrors t_bore_controls_dev63 with migration-cost values (off=500000,
+# on=0, Auto by profile, Stock=captured baseline). The read-only sub-test needs a non-root runner
+# (CI), where 0444 blocks the write; as root it is skipped.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_kernel_controls.sh"
+fail() { echo "FAIL FAIR controls: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/mod/config" "$T/state" "$T/bin" "$T/cmod/config" "$T/cmod/runtime"
+printf '1\n' > "$T/fair"
+printf 'kernel_fair=off\n' > "$T/mod/config/governor.conf"
+run() {
+  MODDIR="$T/mod" ASB_CONF="$T/mod/config/governor.conf" ASB_KERNEL_STATE_DIR="$T/state" \
+  ASB_FAIR_MIGRATION_COST_NODE="$T/fair" ASB_KC_KERNEL_ID="${KID:-k1}" sh "$S" "$@"
+}
+mode() { printf 'kernel_fair=%s\n' "$1" > "$T/mod/config/governor.conf"; }
+out="$(run status kernel_fair)"
+[ "$out" = 'kernel_fair|writable|off|1|none' ] || fail "initial status: $out"
+out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|applied|off|500000|1' ] && [ "$(cat "$T/fair")" = 500000 ] || fail "off/readback: $out"
+[ "$(head -n 1 "$T/state/kernel_fair.prev")" = 1 ] || fail 'initial baseline was not captured'
+mode on; out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|applied|on|0|1' ] && [ "$(head -n 1 "$T/state/kernel_fair.prev")" = 1 ] || fail "repeat apply replaced baseline: $out"
+mode stock; out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|restored|stock|1|none' ] && [ "$(cat "$T/fair")" = 1 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail "exact Stock restore: $out"
+# Auto follows the active profile: Performance=0, Battery=1000000, Balanced=500000, each read back.
+mode auto
+out="$(run apply kernel_fair '' performance)"
+[ "$out" = 'kernel_fair|applied|auto|0|1' ] && [ "$(cat "$T/fair")" = 0 ] || fail "auto performance: $out"
+out="$(run apply kernel_fair '' battery)"
+[ "$out" = 'kernel_fair|applied|auto|1000000|1' ] && [ "$(cat "$T/fair")" = 1000000 ] || fail "auto battery: $out"
+out="$(run apply kernel_fair '' balanced)"
+[ "$out" = 'kernel_fair|applied|auto|500000|1' ] && [ "$(cat "$T/fair")" = 500000 ] || fail "auto balanced: $out"
+mode stock; run apply kernel_fair >/dev/null
+[ "$(cat "$T/fair")" = 1 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail 'Stock after Auto did not restore baseline'
+# A baseline belongs to one kernel identity. A new kernel must not receive the old one's value.
+mode off; run apply kernel_fair >/dev/null
+KID=k2; export KID
+out="$(run restore kernel_fair)"
+[ "$out" = 'kernel_fair|stock_unowned|stock|unknown|none' ] && [ "$(cat "$T/fair")" = 500000 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail "stale kernel baseline used: $out"
+unset KID
+mode on; out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|applied|on|0|500000' ] || fail "new-kernel baseline: $out"
+mode stock; run apply kernel_fair >/dev/null
+[ "$(cat "$T/fair")" = 500000 ] || fail 'new-kernel Stock did not restore its own value'
+# Missing, read-only and malformed nodes are honest failures, never applied success.
+rm -f "$T/fair"; mode on
+set +e; out="$(run apply kernel_fair 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|not_exposed|on|unknown|none' ] || fail "missing node: rc=$rc out=$out"
+printf '1\n' > "$T/fair"; chmod 0444 "$T/fair"
+if [ "$(id -u)" != 0 ]; then
+  set +e; out="$(run apply kernel_fair 2>/dev/null)"; rc=$?; set -e
+  [ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|not_writable|on|unknown|none' ] || fail "read-only node: rc=$rc out=$out"
+fi
+chmod 0644 "$T/fair"; printf 'nan\n' > "$T/fair"
+set +e; out="$(run apply kernel_fair 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|baseline_failed|on|unknown|none' ] && [ "$(cat "$T/fair")" = nan ] || fail "invalid live value: $out"
+# A clamped readback retains the baseline and cannot be reported as applied.
+printf '0\n' > "$T/fair"; mode off; REAL_CAT="$(command -v cat)"
+cat > "$T/bin/cat" <<'SH'
+#!/bin/sh
+if [ "$1" = "$FAIR_NODE" ] && [ -f "$CLAMP_FLAG" ]; then printf '0\n'; else exec "$REAL_CAT" "$@"; fi
+SH
+chmod 0755 "$T/bin/cat"; : > "$T/clamp"
+set +e
+out="$(PATH="$T/bin:$PATH" REAL_CAT="$REAL_CAT" FAIR_NODE="$T/fair" CLAMP_FLAG="$T/clamp" run apply kernel_fair 2>/dev/null)"; rc=$?
+set -e
+[ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|readback_mismatch|off|0|0' ] || fail "readback mismatch: rc=$rc out=$out"
+[ -f "$T/state/kernel_fair.prev" ] || fail 'mismatch consumed baseline'
+rm -f "$T/clamp"; mode stock; run apply kernel_fair >/dev/null
+[ "$(cat "$T/fair")" = 0 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail 'restore after mismatch failed'
+# Strict safe-writer validation (modes only, no raw numbers) and the shipped Auto default.
+cp "$ROOT/runtime/asb_config_safe.sh" "$T/cmod/runtime/"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/cmod/config/"
+for v in stock auto off on stock; do
+  MODDIR="$T/cmod" ASB_CONFIG_STATE="$T/cfgstate" sh "$T/cmod/runtime/asb_config_safe.sh" set kernel_fair "$v" >/dev/null || fail "safe writer refused $v"
+done
+for v in 500000 yes 1; do
+  set +e; MODDIR="$T/cmod" ASB_CONFIG_STATE="$T/cfgstate" sh "$T/cmod/runtime/asb_config_safe.sh" set kernel_fair "$v" >/dev/null 2>&1; rc=$?; set -e
+  [ "$rc" -ne 0 ] || fail "safe writer accepted $v"
+done
+for f in governor.conf governor.conf.shipped; do grep -qx 'kernel_fair=auto' "$ROOT/config/$f" || fail "$f default"; done
+grep -qx 'kernel_fair|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || fail 'ownership row'
+[ "$(grep -c 'kernel_bore kernel_fair' "$ROOT/common/install.sh")" = 2 ] || fail 'install carry-over/snapshot lists'
+[ "$(grep -c 'apply kernel_fair' "$ROOT/service.sh")" = 3 ] || fail 'boot/reinforce passes'
+grep -Fq 'kernel_usb_autosuspend kernel_bore kernel_fair"' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'profile follow list'
+echo 'PASS FAIR controls: fixed debugfs node, Stock/Auto/off/on, profile-driven Auto, exact baseline, kernel-change guard, access failures, readback, safe writer and boot/profile ownership'
 )
 
 t_large_dump_argv_runtime() (
@@ -21125,20 +21399,20 @@ mk() { # $1 dir, then files under bin/
 ab() { MODDIR="$1" ASB_DSP_ABI_ACTIVE="$1/active" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" "$2" 2>&1; }
 mk "$T/rel" libasbdsp_v2.so libasbdsp_v2_32.so libasbdsp_v3.so libasbdsp_v3_32.so libasbdsp_legacy.so libasbdsp_legacy_32.so
 out="$(ab "$T/rel" aidl)" || f "release package: aidl refused: $out"
-[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "64-bit pick is not the newest versioned build: $out"
-[ "$(cat "$T/rel/system/vendor/lib/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3_32.so ] || f "32-bit pick does not match the 64-bit one"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "64-bit pick is not the newest versioned build: $out"
+[ "$(cat "$T/rel/system/vendor/lib/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v3_32.so ] || f "32-bit pick does not match the 64-bit one"
 printf '%s\n' "$out" | grep -qx 'library: libasbdsp_v3.so' || f "the staged file is not named: $out"
 [ "$(cat "$T/rel/active" 2>/dev/null)" = aidl ] || f "the active choice was not recorded"
 mk "$T/gen" libasbdsp.so libasbdsp_32.so
 ab "$T/gen" aidl >/dev/null || f "generic-only build: aidl refused"
-[ "$(cat "$T/gen/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp.so ] || f "generic-only build: wrong pick"
+[ "$(cat "$T/gen/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp.so ] || f "generic-only build: wrong pick"
 mk "$T/both" libasbdsp.so libasbdsp_32.so libasbdsp_v3.so libasbdsp_v3_32.so
 ab "$T/both" aidl >/dev/null
-[ "$(cat "$T/both/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "a versioned build lost to the older generic copy"
+[ "$(cat "$T/both/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "a versioned build lost to the older generic copy"
 ab "$T/rel" aidl_v2 >/dev/null
-[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v2.so ] || f "aidl_v2 no longer stages v2"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v2.so ] || f "aidl_v2 no longer stages v2"
 ab "$T/rel" legacy >/dev/null
-[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_legacy.so ] || f "legacy no longer stages the legacy build"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_legacy.so ] || f "legacy no longer stages the legacy build"
 mk "$T/none" libasbdsp_legacy.so
 out="$(ab "$T/none" aidl)" && f "no AIDL build at all was accepted"
 printf '%s\n' "$out" | grep -q 'not in this build' || f "no AIDL build: $out"
@@ -21186,6 +21460,16 @@ w() { asb_dsp_live_where "$T/$1" "$2"; }
 case "$(w stranded bt)" in "where=stranded eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=192000") ;; *) f "stranded: $(w stranded bt)" ;; esac
 case "$(w direct bt)" in where=direct*play_type=DIRECT*) ;; *) f "direct: $(w direct bt)" ;; esac
 case "$(w bitp bt)" in where=direct*play_type=BIT_PERFECT*) ;; *) f "numeric bit-perfect type: $(w bitp bt)" ;; esac
+# A FAST (low-latency) music output cannot host the ASB effect, so it must read as direct (a
+# skip), not stranded - otherwise the follower burns its restart budget reattaching to an
+# output Android will never place the effect on (fleet V67: reattached_still_stranded restarts=2,3,4
+# with music on a PRIMARY|FAST thread while the effect sat on a DEEP_BUFFER thread).
+printf '%s\n' \
+  "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: yes" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)" \
+  "${TB}Effect ID 7:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       2     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350" \
+  "Output thread 0xb, name AudioOut_9D, tid 2, type 0 (MIXER):" "  AudioStreamOut: 0x1 flags 0x6 (AUDIO_OUTPUT_FLAG_PRIMARY|AUDIO_OUTPUT_FLAG_FAST)" "  Standby: no" "  Sample rate: 48000 Hz" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)" \
+  "Input thread 0xc, name AudioIn_3, tid 3, type 3 (RECORD):" "  Standby: no" > "$T/fast"
+case "$(w fast bt)" in where=direct*play=AudioOut_9D*) ;; *) f "a FAST music output must read as direct, not stranded: $(w fast bt)" ;; esac
 case "$(w onmusic bt)" in where=on_music*) ;; *) f "on music: $(w onmusic bt)" ;; esac
 case "$(w idle bt)" in where=idle*) ;; *) f "idle: $(w idle bt)" ;; esac
 case "$(w notif bt)" in where=idle*) ;; *) f "a speaker sound counted as the Bluetooth music: $(w notif bt)" ;; esac
@@ -24110,7 +24394,7 @@ for e in idx["caps"]:
     contract, tokens, stack = m.groups()
     if e["valid"]:
         shown = [] if tokens == "no components" else tokens.split()
-        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY")
+        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY", "FAIR")
         if contract != "1" or stack != e["stack_id"] or [t for t in shown if t in known] != e["tokens"]:
             print("  caps", e["file"], "want", e, "shown", out); bad = 1
     elif contract == "1" and re.fullmatch(r"k-[0-9a-f]{12}|unknown", stack):
@@ -25706,11 +25990,13 @@ ok(api.x2Verdict('ltpo_force')[0] === 'none', 'a short day and a mixed day must 
 I._cfgVals.net_congestion_wifi = 'bbr'; I._cfgVals.ltpo_force = '0'; I._cfgVals.wifi_powersave = '1'; I._cfgVals.anim_speed = '6';
 ok(api.x3Items().map(x => x.key).join() === 'net_congestion_wifi,wifi_powersave', 'X3 list: ' + api.x3Items().map(x => x.key).join());
 I._kernelPanel.controls = { kernel_bore: { state:'not_exposed' } }; I._kernelPanel.wakeup = { node:'not_exposed' }; I._kernelPanel.kcaps = '';
-ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY', 'stock kernel: ' + api.y2Missing().join());
-I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY';
+ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY,FAIR', 'stock kernel: ' + api.y2Missing().join());
+I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY FAIR';
 ok(api.y2Missing().length === 0, 'KRILIKD kernel lists nothing');
 I._kernelPanel.kcaps = ''; I._kernelPanel.controls = { kernel_bore: { state:'available' } }; I.ASB_IO_SCHEDULERS.push('adios');
-ok(api.y2Missing().join() === 'AWL,ENERGY', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
+ok(api.y2Missing().join() === 'AWL,ENERGY,FAIR', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
+I._kernelPanel.controls = { kernel_bore: { state:'available' }, kernel_fair: { state:'available' } };
+ok(api.y2Missing().join() === 'AWL,ENERGY', 'FAIR present via its runtime control: ' + api.y2Missing().join());
 process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'X2/X3/Y2 logic'
@@ -27760,12 +28046,12 @@ boot; boot; echo 0 > "$A/vendor_boot_counter"; boot; boot
 
 # The generated overlay on a model it is not validated for: two boots, never a single one.
 mk gen; echo generic > "$M/overlay_device_class"
-echo lib > "$M/system/vendor/lib64/soundfx/libasbdsp.so"
-printf '# header\nsystem/vendor/lib64/soundfx/libasbdsp.so\n' > "$M/generated_overlay_manifest.txt"
+echo lib > "$M/system/vendor/lib64/soundfx/libz_asbdsp.so"
+printf '# header\nsystem/vendor/lib64/soundfx/libz_asbdsp.so\n' > "$M/generated_overlay_manifest.txt"
 boot; boot
-[ -e "$M/system/vendor/lib64/soundfx/libasbdsp.so" ] || f "one unfinished boot tore the overlay out"
+[ -e "$M/system/vendor/lib64/soundfx/libz_asbdsp.so" ] || f "one unfinished boot tore the overlay out"
 boot
-[ -e "$M/system/vendor/lib64/soundfx/libasbdsp.so" ] && f "the overlay survived two unfinished boots"
+[ -e "$M/system/vendor/lib64/soundfx/libz_asbdsp.so" ] && f "the overlay survived two unfinished boots"
 
 # The power goes off in the middle of the removal: the next boot finishes it.
 mk cut; ltpo; echo 3 > "$A/vendor_boot_counter"; echo "boot_fuse counter=3" > "$A/vendor_overlay_blocked"
@@ -28290,7 +28576,7 @@ _first="$(awk '/^\($/ { open = NR; first = ""; next } open && first == "" && $0 
 [ "$_first" = '  asb_feature_enabled AUDIO || exit 0' ] || f "first command of the route loop: '$_first'"
 _body="$(awk '/^\($/ { buf = ""; open = 1 } open { buf = buf $0 "\n" } /^\)/ && open { if (buf ~ /_prev_route=""/) { printf "%s", buf; exit } open = 0 }' "$S")"
 [ -n "$_body" ] || f "route loop not found"
-printf '%s\n' "$_body" | grep -q 'dsp_enable.*exit 0\|libasbdsp.*exit 0' && f "the loop exits on a runtime DSP switch or a library check"
+printf '%s\n' "$_body" | grep -q 'dsp_enable.*exit 0\|asbdsp.*exit 0' && f "the loop exits on a runtime DSP switch or a library check"
 [ "$fail" = 0 ] && echo "PASS dsp route loop gate: no AUDIO feature, no route loop; the runtime DSP switch keeps it"
 exit "$fail"
 )

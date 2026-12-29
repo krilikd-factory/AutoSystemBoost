@@ -123,6 +123,7 @@ kernel_lpm_prediction|advanced|webui_sensitive|shell
 kernel_usb_autosuspend|advanced|webui_sensitive|shell
 kernel_rt_boost|advanced|webui_sensitive|shell
 kernel_bore|advanced|webui_sensitive|shell
+kernel_fair|advanced|webui_sensitive|shell
 gms_trim|advanced|webui_sensitive|shell
 gms_freeze|advanced|webui_sensitive|shell
 UX_ANIM_FORCE_RESTART|user|webui_standard|shell

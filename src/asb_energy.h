@@ -321,7 +321,7 @@ static void asb_en_summary_write(void) {
     if (!f) return;
     fprintf(f, "# Smart V7 energy: screen on, off the charger; battery current x voltage on the real scale; fades 3 %% a day\n");
     fprintf(f, "meter|gauge_x100=%d|windows=%d|confidence=%s|basis=%s\n", g_en_gauge_x100, g_en_gauge_windows,
-            g_en_gauge_x100 <= 0 ? "low" : (g_en_gauge_windows >= 30 ? "high" : (g_en_gauge_windows >= 5 ? "medium" : "low")),
+            g_en_gauge_x100 <= 0 ? "low" : (g_en_gauge_windows >= 30 && g_en_gauge_x100 >= 50 ? "high" : (g_en_gauge_windows >= 5 ? "medium" : "low")),
             g_en_gauge_x100 > 0 ? "gauge_corrected" : "current_raw");
     float total = 0.0f;
     for (int i = 0; i < ASB_EN_APPS; i++) total += g_en.app[i].j;
