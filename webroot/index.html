@@ -14485,9 +14485,10 @@ const X1_SETS = {
   balance: { icon:'balanced', v:null },
   stock: { icon:'switches', v:null }
 };
-/* S4 memory profiles over existing settings; null = ASB's default. more: full MGLRU, no extra
- * protection window, freezer on, app children unlimited. balance: defaults. fast: full MGLRU, 1 s
- * protection for just-used apps, Android's limit of 32 extra child processes. */
+/* S4 memory profiles over existing settings; null = ASB's default.
+ * more: full MGLRU, no extra protection window, freezer on, app children unlimited.
+ * balance: defaults.
+ * fast: full MGLRU, 1 s protection for just-used apps, Android's limit of 32 extra children. */
 const S4_SETS = {
   more: { v:[['mglru_mode','on'], ['kernel_mglru_min_ttl','stock'], ['app_freezer','on'], ['phantom_procs','relaxed']] },
   balance: { v:[['mglru_mode',null], ['kernel_mglru_min_ttl',null], ['app_freezer',null], ['phantom_procs',null]] },
