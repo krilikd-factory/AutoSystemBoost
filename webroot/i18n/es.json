@@ -377,6 +377,16 @@
       },
       "name": "Planificador BORE"
     },
+    "kernel_fair": {
+      "desc": "FAIR (colocación Sultan sched/fair + semivida de 16 ms PELT) siempre está activo en este kernel; ASB solo gestiona su único ajuste en tiempo de ejecución, el coste de migración de tareas (/sys/kernel/debug/sched/migration_cost_ns). Encendido fija 0 ns, por lo que el planificador puede mover una tarea a otra CPU antes: más reactivo con carga. Apagado fija 500000 ns para una migración más tranquila con menos despertares. Auto conservador sigue el perfil activo: Rendimiento selecciona 0, Batería selecciona 1000000, Equilibrado selecciona 500000, cada uno con lectura de verificación. Original restaura el valor exacto que este kernel tenía antes del primer cambio de ASB (0 en un kernel FAIR). debugfs no está montado en las compilaciones de usuario, por lo que ASB lo monta de forma privada solo durante el instante de cada lectura o escritura; esta tarjeta solo se muestra como escribible cuando el nodo expone un entero y admite escritura root, y cada cambio se verifica con el valor releído. La semivida de 16 ms PELT es de tiempo de compilación y no tiene interfaz en tiempo de ejecución, por lo que ASB no escribe nada para ella. No se prometen mejoras de respuesta, fluidez ni batería. En Smart, Auto sigue en cambio el escenario activo: light y heavy seleccionan 0; idle selecciona 500000; conserve, screen-off y hot seleccionan 1000000, con lectura de verificación y el mismo baseline exacto.\n\n🔋 Batería: Apagado, o Auto con perfil Batería\n⚡ Respuesta: Encendido, o Auto con perfil Rendimiento\n✋ No estás seguro: Original",
+      "descOpt": {
+        "auto": "Sigue el perfil activo: Rendimiento escribe 0 ns, Batería escribe 1000000 ns, Equilibrado escribe 500000 ns, cada uno con lectura de verificación. En Smart, Auto sigue en cambio el escenario activo: light y heavy escriben 0 ns; idle escribe 500000 ns; conserve, screen-off y hot escriben 1000000 ns, con la misma lectura de verificación y el mismo baseline exacto.",
+        "off": "Escribe 500000 ns para una migración de tareas más tranquila y verifica el valor releído del kernel.",
+        "on": "Escribe 0 ns para que el planificador pueda migrar una tarea antes y verifica el valor releído del kernel. Es un experimento, no una mejora garantizada.",
+        "stock": "Restaura el valor exacto de coste de migración capturado antes del primer cambio de ASB en este kernel (0 ns en un kernel FAIR); sin valor base de ASB, no escribe nada."
+      },
+      "name": "Planificador FAIR (coste de migración)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Solo para kernels con un interruptor propio para los temporizadores de alta precisión. Los kernels estándar, incluido 6.12 GKI, no lo tienen: entonces esta tarjeta solo muestra el valor de «Migración de temporizadores» y no escribe nada.\n\n🔋 Autonomía / ⚡ Rendimiento: ajusta «Migración de temporizadores»\n✋ Si dudas: Auto",
       "descOpt": {
@@ -3651,6 +3661,12 @@
       "on": "Encendido",
       "stock": "Original"
     },
+    "kernel_fair": {
+      "auto": "Auto",
+      "off": "Apagado",
+      "on": "Encendido",
+      "stock": "Original"
+    },
     "kernel_hrtimer_migration": {
       "auto": "Auto",
       "off": "Off",
@@ -6484,6 +6500,7 @@
   "y2_adios": "Planificador de E/S ADIOS",
   "y2_awl": "Reglas de activación por nombre exacto",
   "y2_energy": "Contador de energía del kernel para Smart y Evolución",
+  "y2_fair": "Planificador FAIR (coste de migración)",
   "y2_link": "Versiones del kernel KRILIKD",
   "grp_goals": "Objetivos",
   "x1_menu": "Objetivos",

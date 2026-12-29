@@ -6,6 +6,7 @@ ASB_KC_MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 ASB_KC_CONF="${ASB_CONF:-$ASB_KC_MODDIR/config/governor.conf}"
 ASB_KC_STATE="${ASB_KERNEL_STATE_DIR:-/data/adb/asb/kernel_controls}"
 ASB_KC_DBG_MP=""
+ASB_KC_DBG_VAR=""
 
 asb_kc_node() {
   case "$1" in
@@ -29,23 +30,43 @@ asb_kc_node() {
     kernel_usb_autosuspend) printf '%s\n' "${ASB_USB_AUTOSUSPEND_NODE:-/sys/module/usbcore/parameters/autosuspend}" ;;
     kernel_rt_boost) printf '%s\n' "${ASB_RT_BOOST_NODE:-/proc/sys/kernel/sched_util_clamp_min_rt_default}" ;;
     kernel_bore) printf '%s\n' "${ASB_BORE_NODE:-/proc/sys/kernel/sched_bore}" ;;
+    kernel_fair) printf '%s\n' "${ASB_FAIR_MIGRATION_COST_NODE:-/sys/kernel/debug/sched/migration_cost_ns}" ;;
     *) return 1 ;;
   esac
 }
 
 asb_kc_dbg_up() {
-  [ "$1" = kernel_sched_nr_migrate ] || return 0
-  [ -z "${ASB_SCHED_NR_MIGRATE_NODE:-}" ] || return 0
-  [ -e "${ASB_KC_DEBUGFS_DEFAULT:-/sys/kernel/debug/sched/nr_migrate}" ] && return 0
-  grep -qw debugfs "${ASB_KC_FILESYSTEMS:-/proc/filesystems}" 2>/dev/null || return 0
-  _akd_mp="${ASB_KC_DEBUGFS_MP:-/dev/.asb_kc_debugfs}"
-  mkdir -p "$_akd_mp" 2>/dev/null || return 0
-  if mount -t debugfs debugfs "$_akd_mp" 2>/dev/null; then
-    ASB_KC_DBG_MP="$_akd_mp"
-    ASB_SCHED_NR_MIGRATE_NODE="$_akd_mp/sched/nr_migrate"
-  else
-    rmdir "$_akd_mp" 2>/dev/null
-  fi
+  case "$1" in
+    kernel_sched_nr_migrate)
+      [ -z "${ASB_SCHED_NR_MIGRATE_NODE:-}" ] || return 0
+      [ -e "${ASB_KC_DEBUGFS_DEFAULT:-/sys/kernel/debug/sched/nr_migrate}" ] && return 0
+      grep -qw debugfs "${ASB_KC_FILESYSTEMS:-/proc/filesystems}" 2>/dev/null || return 0
+      _akd_mp="${ASB_KC_DEBUGFS_MP:-/dev/.asb_kc_debugfs}"
+      mkdir -p "$_akd_mp" 2>/dev/null || return 0
+      if mount -t debugfs debugfs "$_akd_mp" 2>/dev/null; then
+        ASB_KC_DBG_MP="$_akd_mp"
+        ASB_KC_DBG_VAR=ASB_SCHED_NR_MIGRATE_NODE
+        ASB_SCHED_NR_MIGRATE_NODE="$_akd_mp/sched/nr_migrate"
+      else
+        rmdir "$_akd_mp" 2>/dev/null
+      fi
+      ;;
+    kernel_fair)
+      [ -z "${ASB_FAIR_MIGRATION_COST_NODE:-}" ] || return 0
+      [ -e "${ASB_KC_DEBUGFS_FAIR_DEFAULT:-/sys/kernel/debug/sched/migration_cost_ns}" ] && return 0
+      grep -qw debugfs "${ASB_KC_FILESYSTEMS:-/proc/filesystems}" 2>/dev/null || return 0
+      _akd_mp="${ASB_KC_DEBUGFS_MP:-/dev/.asb_kc_debugfs}"
+      mkdir -p "$_akd_mp" 2>/dev/null || return 0
+      if mount -t debugfs debugfs "$_akd_mp" 2>/dev/null; then
+        ASB_KC_DBG_MP="$_akd_mp"
+        ASB_KC_DBG_VAR=ASB_FAIR_MIGRATION_COST_NODE
+        ASB_FAIR_MIGRATION_COST_NODE="$_akd_mp/sched/migration_cost_ns"
+      else
+        rmdir "$_akd_mp" 2>/dev/null
+      fi
+      ;;
+    *) return 0 ;;
+  esac
   return 0
 }
 
@@ -53,14 +74,27 @@ asb_kc_dbg_down() {
   [ -n "$ASB_KC_DBG_MP" ] || return 0
   umount "$ASB_KC_DBG_MP" 2>/dev/null || umount -l "$ASB_KC_DBG_MP" 2>/dev/null
   rmdir "$ASB_KC_DBG_MP" 2>/dev/null
+  case "$ASB_KC_DBG_VAR" in
+    ASB_SCHED_NR_MIGRATE_NODE) ASB_SCHED_NR_MIGRATE_NODE="" ;;
+    ASB_FAIR_MIGRATION_COST_NODE) ASB_FAIR_MIGRATION_COST_NODE="" ;;
+  esac
+  ASB_KC_DBG_VAR=""
   ASB_KC_DBG_MP=""
-  ASB_SCHED_NR_MIGRATE_NODE=""
   return 0
+}
+
+asb_kc_dbg_needed() {
+  case "$2" in kernel_sched_nr_migrate|kernel_fair) ;; *) return 1 ;; esac
+  case "$1" in
+    status) return 0 ;;
+    apply) [ "$(asb_kc_mode "$2" 2>/dev/null)" = stock ] || return 0 ;;
+  esac
+  [ -f "$(asb_kc_prev "$2")" ]
 }
 
 asb_kc_run() {
   _akrn_a="$1"; shift
-  [ "$_akrn_a" = verify ] || asb_kc_dbg_up "$1"
+  [ "$_akrn_a" = verify ] || ! asb_kc_dbg_needed "$_akrn_a" "$1" || asb_kc_dbg_up "$1"
   "asb_kc_$_akrn_a" "$@"
   _akrn_rc=$?
   asb_kc_dbg_down
@@ -97,6 +131,8 @@ asb_kc_mode() {
     kernel_rt_boost:*) _akm_v=stock ;;
     kernel_bore:stock|kernel_bore:auto|kernel_bore:off|kernel_bore:on) ;;
     kernel_bore:*) _akm_v=stock ;;
+    kernel_fair:stock|kernel_fair:auto|kernel_fair:off|kernel_fair:on) ;;
+    kernel_fair:*) _akm_v=stock ;;
     *) return 1 ;;
   esac
   printf '%s\n' "$_akm_v"
@@ -113,7 +149,7 @@ asb_kc_valid_value() {
         *) [ "${#_akv_v}" -le 9 ] ;;
       esac
       ;;
-    kernel_sched_nr_migrate|kernel_mglru_min_ttl)
+    kernel_sched_nr_migrate|kernel_mglru_min_ttl|kernel_fair)
       case "$_akv_v" in ''|*[!0-9]*) return 1 ;; esac
       [ "${#_akv_v}" -le 9 ]
       ;;
@@ -373,6 +409,9 @@ asb_kc_smart_value() {
     kernel_rt_boost:idle|kernel_rt_boost:conserve) printf '0\n' ;;
     kernel_bore:light|kernel_bore:heavy) printf '1\n' ;;
     kernel_bore:idle|kernel_bore:conserve) printf '0\n' ;;
+    kernel_fair:light|kernel_fair:heavy) printf '0\n' ;;
+    kernel_fair:idle) printf '500000\n' ;;
+    kernel_fair:conserve) printf '1000000\n' ;;
     kernel_sched_stats:idle|kernel_sched_stats:light|kernel_sched_stats:heavy|kernel_sched_stats:conserve) printf '0\n' ;;
     *) return 1 ;;
   esac
@@ -405,7 +444,7 @@ asb_kc_smart() {
   _aksm_tmp="$_aksm_plan.tmp.$$"
   (umask 077; printf '%s\n' "$_aksm_scenario" > "$_aksm_tmp" 2>/dev/null) && mv -f "$_aksm_tmp" "$_aksm_plan" 2>/dev/null || { rm -f "$_aksm_tmp" 2>/dev/null; printf 'smart_kernel|state=state_failed\n'; return 1; }
   _aksm_rc=0
-  for _aksm_key in kernel_timer_migration kernel_sched_nr_migrate kernel_sched_stats kernel_hrtimer_migration kernel_lpm_prediction kernel_rt_boost kernel_bore; do
+  for _aksm_key in kernel_timer_migration kernel_sched_nr_migrate kernel_sched_stats kernel_hrtimer_migration kernel_lpm_prediction kernel_rt_boost kernel_bore kernel_fair; do
     [ "$(asb_kc_mode "$_aksm_key")" = auto ] || continue
     asb_kc_run apply "$_aksm_key" "$_aksm_scenario" smart || _aksm_rc=1
   done
@@ -440,7 +479,7 @@ asb_kc_apply() {
   _aka_dynamic="$_aka_t5"
   if [ "$_aka_mode" = auto ] && [ "$_aka_profile" = smart ]; then
     case "$_aka_key" in
-      kernel_timer_migration|kernel_sched_nr_migrate|kernel_sched_stats|kernel_hrtimer_migration|kernel_lpm_prediction|kernel_rt_boost|kernel_bore)
+      kernel_timer_migration|kernel_sched_nr_migrate|kernel_sched_stats|kernel_hrtimer_migration|kernel_lpm_prediction|kernel_rt_boost|kernel_bore|kernel_fair)
         _aka_scenario="$_aka_smart"
         case "$_aka_scenario" in idle|light|heavy|conserve) ;; *) _aka_scenario="$(cat "$(asb_kc_smart_plan)" 2>/dev/null)" ;; esac
         _aka_dynamic="$(asb_kc_smart_value "$_aka_key" "$_aka_scenario" 2>/dev/null)" ;;
@@ -462,14 +501,14 @@ asb_kc_apply() {
       ;;
     *:auto:stock) asb_kc_restore "$_aka_key" auto; return $? ;;
     kernel_lpm_prediction:auto:battery|kernel_timer_migration:auto:performance|kernel_hrtimer_migration:auto:performance) ;;
-    kernel_rt_boost:auto:battery|kernel_rt_boost:auto:performance|kernel_sched_nr_migrate:auto:*) ;;
+    kernel_rt_boost:auto:battery|kernel_rt_boost:auto:performance|kernel_sched_nr_migrate:auto:*|kernel_fair:auto:*) ;;
     *:auto:*) asb_kc_restore "$_aka_key" auto; return $? ;;
   esac
   fi
   _aka_prev="$(asb_kc_prev "$_aka_key")"
   _aka_saved=none
   [ -f "$_aka_prev" ] && asb_kc_kid_ok "$_aka_prev" && _aka_saved="$(asb_kc_clean "$(head -n 1 "$_aka_prev" 2>/dev/null)")"
-  if [ -n "${ASB_KC_VERIFY:-}" ] && [ "$_aka_key" = kernel_sched_nr_migrate ] && [ ! -e "$_aka_node" ]; then
+  if [ -n "${ASB_KC_VERIFY:-}" ] && { [ "$_aka_key" = kernel_sched_nr_migrate ] || [ "$_aka_key" = kernel_fair ]; } && [ ! -e "$_aka_node" ]; then
     asb_kc_verify_emit "$_aka_key" unverified "$_aka_mode" "" none
     return 0
   fi
@@ -504,6 +543,11 @@ asb_kc_apply() {
     kernel_rt_boost:0|kernel_rt_boost:128|kernel_rt_boost:256|kernel_rt_boost:512) _aka_want="$_aka_mode" ;;
     kernel_bore:off) _aka_want=0 ;;
     kernel_bore:auto|kernel_bore:on) _aka_want=1 ;;
+    kernel_fair:off) _aka_want=500000 ;;
+    kernel_fair:on) _aka_want=0 ;;
+    kernel_fair:auto)
+      case "$_aka_profile" in battery) _aka_want=1000000 ;; performance) _aka_want=0 ;; *) _aka_want=500000 ;; esac
+      ;;
     *) asb_kc_emit "$_aka_key" invalid_request "$_aka_mode" "" "$_aka_saved"; return 1 ;;
   esac
   fi
@@ -571,7 +615,7 @@ asb_kc_status() {
 
 asb_kc_each() {
   _ake_action="$1" _ake_rc=0
-  for _ake_key in mglru_mode kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_sched_stats kernel_sched_autogroup kernel_sched_child_runs_first kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore; do
+  for _ake_key in mglru_mode kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_sched_stats kernel_sched_autogroup kernel_sched_child_runs_first kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_fair; do
     asb_kc_run "$_ake_action" "$_ake_key" || _ake_rc=1
   done
   return "$_ake_rc"
@@ -588,7 +632,7 @@ asb_kc_verify() {
 asb_kc_follow() {
   _akf_profile="$1" _akf_rc=0
   case "$_akf_profile" in ''|stock) return 0 ;; esac
-  _akf_keys="kernel_timer_migration kernel_sched_nr_migrate kernel_hrtimer_migration kernel_lpm_prediction kernel_rt_boost kernel_mglru_min_ttl kernel_sched_stats kernel_sched_autogroup kernel_sched_child_runs_first kernel_usb_autosuspend kernel_bore"
+  _akf_keys="kernel_timer_migration kernel_sched_nr_migrate kernel_hrtimer_migration kernel_lpm_prediction kernel_rt_boost kernel_mglru_min_ttl kernel_sched_stats kernel_sched_autogroup kernel_sched_child_runs_first kernel_usb_autosuspend kernel_bore kernel_fair"
   rm -f "$(asb_kc_smart_plan)" 2>/dev/null
   case "$(asb_kc_mode mglru_mode):$_akf_profile" in
     smart:smart) ;;
@@ -630,6 +674,13 @@ case "${0##*/}" in
       verify)
         if [ -z "$_akc_one" ]; then asb_kc_each verify
         else asb_kc_run verify "$_akc_one"; fi ;;
+      probe)
+        case "$(asb_kc_run status "${_akc_one:-kernel_fair}" 2>/dev/null | tail -n 1)" in
+          *'|writable|'*) printf 'ok|writable\n' ;;
+          *'|not_writable|'*|*'|not_readable|'*) printf 'rejected|read_only\n'; exit 1 ;;
+          *'|not_exposed|'*) printf 'absent|not_exposed\n'; exit 1 ;;
+          *) printf 'absent|no_status\n'; exit 1 ;;
+        esac ;;
       smart)
         [ "$#" -eq 4 ] || { printf 'usage: asb_kernel_controls.sh smart HINT THERM SCREEN\n' >&2; exit 2; }
         asb_kc_smart "$2" "$3" "$4" ;;
@@ -638,7 +689,7 @@ case "${0##*/}" in
         if [ -f "$_akc_io" ]; then
           MODDIR="$ASB_KC_MODDIR" ASB_CONF="$ASB_KC_CONF" ASB_PROFILE="$_akc_one" sh "$_akc_io" apply
         fi ;;
-      *) printf 'usage: asb_kernel_controls.sh apply|restore|status|verify [registered_key] | follow <profile> | smart HINT THERM SCREEN\n' >&2; exit 2 ;;
+      *) printf 'usage: asb_kernel_controls.sh apply|restore|status|verify|probe [registered_key] | follow <profile> | smart HINT THERM SCREEN\n' >&2; exit 2 ;;
     esac
     ;;
 esac

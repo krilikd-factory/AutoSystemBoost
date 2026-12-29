@@ -377,6 +377,16 @@
       },
       "name": "BORE-Scheduler"
     },
+    "kernel_fair": {
+      "desc": "FAIR (Sultan sched/fair-Platzierung + 16 ms PELT-Halbwertszeit) ist in diesem Kernel immer aktiv; ASB verwaltet nur seinen einzigen Laufzeitregler, die Task-Migrationskosten (/sys/kernel/debug/sched/migration_cost_ns). Ein fixiert 0 ns, sodass der Scheduler einen Task früher auf eine andere CPU verschieben darf — reaktionsschneller unter Last. Aus fixiert 500000 ns für ruhigere Migration mit weniger Aufwachvorgängen. Konservatives Auto folgt dem aktiven Profil: Leistung wählt 0, Akku wählt 1000000, Ausgewogen wählt 500000, jeweils durch Read-back bestätigt. Standard stellt den exakten Wert wieder her, den dieser Kernel vor der ersten ASB-Änderung hatte (0 auf einem FAIR-Kernel). debugfs ist auf User-Builds nicht eingehängt, daher hängt ASB es privat nur für den Moment ein, in dem es liest oder schreibt; diese Karte zeigt sich nur dann beschreibbar, wenn der Knoten eine ganze Zahl liefert und Root-Schreiben erlaubt, und jede Änderung wird zurückgelesen. Die 16 ms PELT-Halbwertszeit ist zur Kompilierzeit festgelegt und hat keine Laufzeitschnittstelle, daher schreibt ASB dafür nichts. Keine Zusage für Reaktion, Flüssigkeit oder Akkulaufzeit. In Smart folgt Auto stattdessen dem aktiven Szenario: light und heavy wählen 0; idle wählt 500000; conserve, screen-off und hot wählen 1000000, mit Read-back und demselben exakten Baseline.\n\n🔋 Akkulaufzeit: Aus oder Auto im Akku-Profil\n⚡ Reaktion: Ein oder Auto im Leistungsprofil\n✋ Unsicher: Standard",
+      "descOpt": {
+        "auto": "Folgt dem aktiven Profil: Leistung schreibt 0 ns, Akku schreibt 1000000 ns, Ausgewogen schreibt 500000 ns, jeweils durch Read-back geprüft. In Smart folgt Auto stattdessen dem aktiven Szenario: light und heavy schreiben 0 ns; idle schreibt 500000 ns; conserve, screen-off und hot schreiben 1000000 ns, mit demselben Read-back und exakten Baseline.",
+        "off": "Schreibt 500000 ns für ruhigere Task-Migration und prüft dann den zurückgelesenen Kernel-Wert.",
+        "on": "Schreibt 0 ns, damit der Scheduler einen Task früher migrieren darf, und prüft dann den zurückgelesenen Kernel-Wert. Ein Experiment, kein garantierter Gewinn.",
+        "stock": "Stellt den exakten Migrationskosten-Wert wieder her, der vor der ersten ASB-Änderung an diesem Kernel erfasst wurde (0 ns auf einem FAIR-Kernel); ohne ASB-Basiswert wird nichts geschrieben."
+      },
+      "name": "FAIR-Scheduler (Migrationskosten)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Nur für Kernel mit einem eigenen Schalter für hochauflösende Timer. Standard-Kernel, auch 6.12 GKI, haben keinen: Dann zeigt diese Karte nur den Wert von „Timer-Migration“ und schreibt nichts.\n\n🔋 Akkulaufzeit / ⚡ Leistung: stattdessen „Timer-Migration“ einstellen\n✋ Unsicher: Auto",
       "descOpt": {
@@ -3651,6 +3661,12 @@
       "on": "Ein",
       "stock": "Standard"
     },
+    "kernel_fair": {
+      "auto": "Auto",
+      "off": "Aus",
+      "on": "Ein",
+      "stock": "Standard"
+    },
     "kernel_hrtimer_migration": {
       "auto": "Auto",
       "off": "Aus",
@@ -6484,6 +6500,7 @@
   "y2_adios": "ADIOS-I/O-Scheduler",
   "y2_awl": "Wakeup-Regeln nach exaktem Namen",
   "y2_energy": "Kernel-Energiezähler für Smart und Evolution",
+  "y2_fair": "FAIR-Scheduler (Migrationskosten)",
   "y2_link": "KRILIKD-Kernel-Releases",
   "grp_goals": "Ziel-Presets",
   "x1_menu": "Ziel-Presets",

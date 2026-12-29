@@ -377,6 +377,16 @@
       },
       "name": "Scheduler BORE"
     },
+    "kernel_fair": {
+      "desc": "FAIR (posizionamento Sultan sched/fair + emivita PELT di 16 ms) è sempre attivo in questo kernel; ASB gestisce solo il suo unico parametro di runtime, il costo di migrazione delle attività (/sys/kernel/debug/sched/migration_cost_ns). Attivato fissa 0 ns, così lo scheduler può spostare un’attività su un’altra CPU più presto — più reattivo sotto carico. Disattivato fissa 500000 ns per una migrazione più tranquilla con meno risvegli. In modo conservativo, Auto segue il profilo attivo: «Prestazioni» seleziona 0, «Batteria» seleziona 1000000, «Bilanciato» seleziona 500000, ciascuno confermato dalla rilettura. Predefinito ripristina il valore esatto che questo kernel aveva prima della prima modifica di ASB (0 su un kernel FAIR). debugfs non è montato sulle build utente, quindi ASB lo monta in privato solo per il momento di ogni lettura o scrittura; questa scheda risulta scrivibile solo quando il nodo espone un intero e consente la scrittura root, e ogni modifica viene verificata dalla rilettura. L’emivita PELT di 16 ms è definita in fase di compilazione e non ha un’interfaccia runtime, quindi ASB non scrive nulla per essa. Non si promettono miglioramenti di risposta, fluidità o batteria. In Smart, Auto segue invece lo scenario attivo: light/heavy selezionano 0; idle seleziona 500000; conserve, screen-off e hot selezionano 1000000, con rilettura e la stessa baseline esatta.\n\n🔋 Autonomia: Disattivato, o Auto nel profilo «Batteria»\n⚡ Risposta: Attivato, o Auto nel profilo «Prestazioni»\n✋ Nel dubbio: Predefinito",
+      "descOpt": {
+        "auto": "Segue il profilo attivo: «Prestazioni» scrive 0 ns, «Batteria» scrive 1000000 ns, «Bilanciato» scrive 500000 ns, ciascuno verificato dalla rilettura. In Smart, Auto segue invece lo scenario attivo: light/heavy scrivono 0 ns; idle scrive 500000 ns; conserve, screen-off e hot scrivono 1000000 ns, con la stessa rilettura e baseline esatta.",
+        "off": "Scrive 500000 ns per una migrazione delle attività più tranquilla, poi verifica il valore riletto dal kernel.",
+        "on": "Scrive 0 ns così lo scheduler può spostare un’attività più presto, poi verifica il valore riletto dal kernel. È un esperimento, non un miglioramento garantito.",
+        "stock": "Ripristina il valore esatto del costo di migrazione acquisito prima della prima modifica di ASB a questo kernel (0 ns su un kernel FAIR); senza una baseline ASB non scrive nulla."
+      },
+      "name": "Scheduler FAIR (costo di migrazione)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Solo per i kernel con un interruttore separato per i timer ad alta precisione. I kernel standard, compreso 6.12 GKI, non ne hanno: allora questa scheda mostra solo il valore di «Migrazione dei timer» e non scrive nulla.\n\n🔋 Autonomia / ⚡ Prestazioni: regola invece «Migrazione dei timer»\n✋ Nel dubbio: Auto",
       "descOpt": {
@@ -3651,6 +3661,12 @@
       "on": "Attivato",
       "stock": "Predefinito"
     },
+    "kernel_fair": {
+      "auto": "Auto",
+      "off": "Disattivato",
+      "on": "Attivato",
+      "stock": "Predefinito"
+    },
     "kernel_hrtimer_migration": {
       "auto": "Auto",
       "off": "Off",
@@ -6484,6 +6500,7 @@
   "y2_adios": "Scheduler I/O ADIOS",
   "y2_awl": "Regole di risveglio per nome esatto",
   "y2_energy": "Contatore di energia del kernel per Smart ed Evoluzione",
+  "y2_fair": "Scheduler FAIR (costo di migrazione)",
   "y2_link": "Versioni del kernel KRILIKD",
   "grp_goals": "Obiettivi",
   "x1_menu": "Obiettivi",

@@ -18102,7 +18102,7 @@ for f in governor.conf governor.conf.shipped; do
 done
 grep -qx 'kernel_rt_boost|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || fail 'ownership row'
 [ "$(grep -c 'kernel_usb_autosuspend kernel_rt_boost' "$ROOT/common/install.sh")" = 2 ] || fail 'install carry-over/snapshot lists'
-grep -Fq 'kernel_usb_autosuspend kernel_rt_boost kernel_bore" ;;' "$ROOT/runtime/asb_system_tweaks.sh" || fail 'post-boot owner list'
+grep -Fq 'kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_fair" ;;' "$ROOT/runtime/asb_system_tweaks.sh" || fail 'post-boot owner list'
 [ "$(grep -c 'apply kernel_rt_boost "" "$ASB_PROFILE"' "$ROOT/service.sh")" = 3 ] || fail 'service.sh reinforce passes'
 [ "$(grep -c 'sys.boot_completed 2>/dev/null)" = "1" ] && sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_rt_boost' "$ROOT/service.sh")" = 3 ] || fail 'RT apply is not gated on boot completion'
 python3 - "$ROOT/apply_profile.sh" <<'PY' || fail 'profile worker does not re-apply the kernel controls'
@@ -18344,8 +18344,145 @@ for f in governor.conf governor.conf.shipped; do grep -qx 'kernel_bore=stock' "$
 grep -qx 'kernel_bore|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || fail 'ownership row'
 [ "$(grep -c 'kernel_rt_boost kernel_bore' "$ROOT/common/install.sh")" = 2 ] || fail 'install carry-over/snapshot lists'
 [ "$(grep -c 'apply kernel_bore' "$ROOT/service.sh")" = 3 ] || fail 'boot/reinforce passes'
-grep -Fq 'kernel_usb_autosuspend kernel_bore"' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'profile follow list'
+grep -Fq 'kernel_usb_autosuspend kernel_bore kernel_fair"' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'profile follow list'
 echo 'PASS BORE controls dev63: fixed node, Stock/Auto/off/on, exact baseline, kernel-change guard, access failures, readback, safe writer and boot/profile ownership'
+)
+
+t_fair_smart_scenarios() (
+# FAIR migration-cost: Smart Auto follows the selected scenario through the registered kernel
+# owner, exactly like BORE. The debugfs node must really exist and read back; no build-config
+# evidence authorizes a write. Migration-cost values: light/heavy=0 (sooner migration, responsive),
+# idle=500000, conserve=1000000 (calmer, fewer wakeups).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+K="$ROOT/runtime/asb_kernel_controls.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL Smart FAIR scenarios: $*" >&2; exit 1; }
+mkdir -p "$T/mod/config" "$T/state"
+printf '250000\n' > "$T/fair"
+cat > "$T/mod/config/governor.conf" <<'EOF'
+kernel_timer_migration=stock
+kernel_sched_nr_migrate=stock
+kernel_sched_stats=stock
+kernel_hrtimer_migration=stock
+kernel_lpm_prediction=stock
+kernel_rt_boost=stock
+kernel_bore=stock
+kernel_fair=auto
+mglru_mode=stock
+EOF
+run() {
+  MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_KC_KERNEL_ID=k66 \
+    ASB_SAFE_MODE_FILE="$T/safe_mode" ASB_RECOVERY_DISABLED_FILE="$T/recovery_disabled" \
+    ASB_FAIR_MIGRATION_COST_NODE="$T/fair" sh "$K" "$@"
+}
+want() {
+  [ "$(cat "$T/fair")" = "$1" ] || fail "$2: node=$(cat "$T/fair")"
+  [ "$(head -n 1 "$T/state/kernel_fair.prev")" = 250000 ] || fail "$2: original baseline changed"
+}
+out="$(run smart 0 0 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=idle|state=applied' || fail "idle: $out"; want 500000 idle
+out="$(run smart 2 0 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=light|state=applied' || fail "light: $out"; want 0 light
+out="$(run smart 4 0 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=heavy|state=applied' || fail "heavy: $out"; want 0 heavy
+out="$(run smart 4 2 1)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=conserve|state=applied' || fail "hot: $out"; want 1000000 conserve
+out="$(run smart 4 0 0)"; printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=conserve|state=applied' || fail "screen off: $out"; want 1000000 screen-off
+rm -f "$T/fair"
+set +e; out="$(run smart 2 0 1 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qx 'kernel_fair|not_exposed|auto|unknown|250000' && printf '%s\n' "$out" | grep -qx 'smart_kernel|scenario=light|state=degraded' || fail "missing interface overclaimed: rc=$rc $out"
+printf '1\n' > "$T/fair"
+set +e; out="$(run restore 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -eq 0 ] && [ "$(cat "$T/fair")" = 250000 ] && [ ! -e "$T/state/kernel_fair.prev" ] && [ ! -e "$T/state/smart.plan" ] || fail "exact restore: rc=$rc $out"
+echo 'PASS Smart FAIR scenarios: light/heavy=0, idle=500000, conserve=1000000, fixed debugfs node, stable baseline, degraded not_exposed and exact restore'
+)
+
+t_fair_controls() (
+# FAIR migration-cost is an opt-in, fixed-node control on the sched debugfs. Build evidence alone
+# never authorizes a write. Mirrors t_bore_controls_dev63 with migration-cost values (off=500000,
+# on=0, Auto by profile, Stock=captured baseline). The read-only sub-test needs a non-root runner
+# (CI), where 0444 blocks the write; as root it is skipped.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_kernel_controls.sh"
+fail() { echo "FAIL FAIR controls: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/mod/config" "$T/state" "$T/bin" "$T/cmod/config" "$T/cmod/runtime"
+printf '1\n' > "$T/fair"
+printf 'kernel_fair=off\n' > "$T/mod/config/governor.conf"
+run() {
+  MODDIR="$T/mod" ASB_CONF="$T/mod/config/governor.conf" ASB_KERNEL_STATE_DIR="$T/state" \
+  ASB_FAIR_MIGRATION_COST_NODE="$T/fair" ASB_KC_KERNEL_ID="${KID:-k1}" sh "$S" "$@"
+}
+mode() { printf 'kernel_fair=%s\n' "$1" > "$T/mod/config/governor.conf"; }
+out="$(run status kernel_fair)"
+[ "$out" = 'kernel_fair|writable|off|1|none' ] || fail "initial status: $out"
+out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|applied|off|500000|1' ] && [ "$(cat "$T/fair")" = 500000 ] || fail "off/readback: $out"
+[ "$(head -n 1 "$T/state/kernel_fair.prev")" = 1 ] || fail 'initial baseline was not captured'
+mode on; out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|applied|on|0|1' ] && [ "$(head -n 1 "$T/state/kernel_fair.prev")" = 1 ] || fail "repeat apply replaced baseline: $out"
+mode stock; out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|restored|stock|1|none' ] && [ "$(cat "$T/fair")" = 1 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail "exact Stock restore: $out"
+# Auto follows the active profile: Performance=0, Battery=1000000, Balanced=500000, each read back.
+mode auto
+out="$(run apply kernel_fair '' performance)"
+[ "$out" = 'kernel_fair|applied|auto|0|1' ] && [ "$(cat "$T/fair")" = 0 ] || fail "auto performance: $out"
+out="$(run apply kernel_fair '' battery)"
+[ "$out" = 'kernel_fair|applied|auto|1000000|1' ] && [ "$(cat "$T/fair")" = 1000000 ] || fail "auto battery: $out"
+out="$(run apply kernel_fair '' balanced)"
+[ "$out" = 'kernel_fair|applied|auto|500000|1' ] && [ "$(cat "$T/fair")" = 500000 ] || fail "auto balanced: $out"
+mode stock; run apply kernel_fair >/dev/null
+[ "$(cat "$T/fair")" = 1 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail 'Stock after Auto did not restore baseline'
+# A baseline belongs to one kernel identity. A new kernel must not receive the old one's value.
+mode off; run apply kernel_fair >/dev/null
+KID=k2; export KID
+out="$(run restore kernel_fair)"
+[ "$out" = 'kernel_fair|stock_unowned|stock|unknown|none' ] && [ "$(cat "$T/fair")" = 500000 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail "stale kernel baseline used: $out"
+unset KID
+mode on; out="$(run apply kernel_fair)"
+[ "$out" = 'kernel_fair|applied|on|0|500000' ] || fail "new-kernel baseline: $out"
+mode stock; run apply kernel_fair >/dev/null
+[ "$(cat "$T/fair")" = 500000 ] || fail 'new-kernel Stock did not restore its own value'
+# Missing, read-only and malformed nodes are honest failures, never applied success.
+rm -f "$T/fair"; mode on
+set +e; out="$(run apply kernel_fair 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|not_exposed|on|unknown|none' ] || fail "missing node: rc=$rc out=$out"
+printf '1\n' > "$T/fair"; chmod 0444 "$T/fair"
+if [ "$(id -u)" != 0 ]; then
+  set +e; out="$(run apply kernel_fair 2>/dev/null)"; rc=$?; set -e
+  [ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|not_writable|on|unknown|none' ] || fail "read-only node: rc=$rc out=$out"
+fi
+chmod 0644 "$T/fair"; printf 'nan\n' > "$T/fair"
+set +e; out="$(run apply kernel_fair 2>/dev/null)"; rc=$?; set -e
+[ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|baseline_failed|on|unknown|none' ] && [ "$(cat "$T/fair")" = nan ] || fail "invalid live value: $out"
+# A clamped readback retains the baseline and cannot be reported as applied.
+printf '0\n' > "$T/fair"; mode off; REAL_CAT="$(command -v cat)"
+cat > "$T/bin/cat" <<'SH'
+#!/bin/sh
+if [ "$1" = "$FAIR_NODE" ] && [ -f "$CLAMP_FLAG" ]; then printf '0\n'; else exec "$REAL_CAT" "$@"; fi
+SH
+chmod 0755 "$T/bin/cat"; : > "$T/clamp"
+set +e
+out="$(PATH="$T/bin:$PATH" REAL_CAT="$REAL_CAT" FAIR_NODE="$T/fair" CLAMP_FLAG="$T/clamp" run apply kernel_fair 2>/dev/null)"; rc=$?
+set -e
+[ "$rc" -ne 0 ] && [ "$out" = 'kernel_fair|readback_mismatch|off|0|0' ] || fail "readback mismatch: rc=$rc out=$out"
+[ -f "$T/state/kernel_fair.prev" ] || fail 'mismatch consumed baseline'
+rm -f "$T/clamp"; mode stock; run apply kernel_fair >/dev/null
+[ "$(cat "$T/fair")" = 0 ] && [ ! -e "$T/state/kernel_fair.prev" ] || fail 'restore after mismatch failed'
+# Strict safe-writer validation (modes only, no raw numbers) and the shipped Auto default.
+cp "$ROOT/runtime/asb_config_safe.sh" "$T/cmod/runtime/"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/cmod/config/"
+for v in stock auto off on stock; do
+  MODDIR="$T/cmod" ASB_CONFIG_STATE="$T/cfgstate" sh "$T/cmod/runtime/asb_config_safe.sh" set kernel_fair "$v" >/dev/null || fail "safe writer refused $v"
+done
+for v in 500000 yes 1; do
+  set +e; MODDIR="$T/cmod" ASB_CONFIG_STATE="$T/cfgstate" sh "$T/cmod/runtime/asb_config_safe.sh" set kernel_fair "$v" >/dev/null 2>&1; rc=$?; set -e
+  [ "$rc" -ne 0 ] || fail "safe writer accepted $v"
+done
+for f in governor.conf governor.conf.shipped; do grep -qx 'kernel_fair=auto' "$ROOT/config/$f" || fail "$f default"; done
+grep -qx 'kernel_fair|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || fail 'ownership row'
+[ "$(grep -c 'kernel_bore kernel_fair' "$ROOT/common/install.sh")" = 2 ] || fail 'install carry-over/snapshot lists'
+[ "$(grep -c 'apply kernel_fair' "$ROOT/service.sh")" = 3 ] || fail 'boot/reinforce passes'
+grep -Fq 'kernel_usb_autosuspend kernel_bore kernel_fair"' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'profile follow list'
+echo 'PASS FAIR controls: fixed debugfs node, Stock/Auto/off/on, profile-driven Auto, exact baseline, kernel-change guard, access failures, readback, safe writer and boot/profile ownership'
 )
 
 t_large_dump_argv_runtime() (
@@ -22876,7 +23013,7 @@ for e in idx["caps"]:
     contract, tokens, stack = m.groups()
     if e["valid"]:
         shown = [] if tokens == "no components" else tokens.split()
-        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY")
+        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY", "FAIR")
         if contract != "1" or stack != e["stack_id"] or [t for t in shown if t in known] != e["tokens"]:
             print("  caps", e["file"], "want", e, "shown", out); bad = 1
     elif contract == "1" and re.fullmatch(r"k-[0-9a-f]{12}|unknown", stack):
@@ -24282,11 +24419,13 @@ ok(api.x2Verdict('ltpo_force')[0] === 'none', 'a short day and a mixed day must 
 I._cfgVals.net_congestion_wifi = 'bbr'; I._cfgVals.ltpo_force = '0'; I._cfgVals.wifi_powersave = '1'; I._cfgVals.anim_speed = '6';
 ok(api.x3Items().map(x => x.key).join() === 'net_congestion_wifi,wifi_powersave', 'X3 list: ' + api.x3Items().map(x => x.key).join());
 I._kernelPanel.controls = { kernel_bore: { state:'not_exposed' } }; I._kernelPanel.wakeup = { node:'not_exposed' }; I._kernelPanel.kcaps = '';
-ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY', 'stock kernel: ' + api.y2Missing().join());
-I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY';
+ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY,FAIR', 'stock kernel: ' + api.y2Missing().join());
+I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY FAIR';
 ok(api.y2Missing().length === 0, 'KRILIKD kernel lists nothing');
 I._kernelPanel.kcaps = ''; I._kernelPanel.controls = { kernel_bore: { state:'available' } }; I.ASB_IO_SCHEDULERS.push('adios');
-ok(api.y2Missing().join() === 'AWL,ENERGY', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
+ok(api.y2Missing().join() === 'AWL,ENERGY,FAIR', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
+I._kernelPanel.controls = { kernel_bore: { state:'available' }, kernel_fair: { state:'available' } };
+ok(api.y2Missing().join() === 'AWL,ENERGY', 'FAIR present via its runtime control: ' + api.y2Missing().join());
 process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'X2/X3/Y2 logic'

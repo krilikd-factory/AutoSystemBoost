@@ -377,6 +377,16 @@
       },
       "name": "Penjadwal BORE"
     },
+    "kernel_fair": {
+      "desc": "FAIR (penempatan Sultan sched/fair + half-life 16 ms PELT) selalu aktif di kernel ini; ASB hanya mengelola satu kontrol runtime-nya, yaitu biaya migrasi tugas (/sys/kernel/debug/sched/migration_cost_ns). Nyala mematok 0 ns, sehingga penjadwal dapat memindahkan tugas ke CPU lain lebih cepat — lebih responsif saat ada beban. Mati mematok 500000 ns untuk migrasi yang lebih tenang dengan lebih sedikit wakeup. Auto yang konservatif mengikuti profil aktif: Performance memilih 0, Battery memilih 1000000, Balanced memilih 500000, masing-masing dikonfirmasi dengan read-back. Bawaan memulihkan nilai persis yang dimiliki kernel ini sebelum ASB pertama kali mengubahnya (0 pada kernel FAIR). debugfs tidak dipasang pada build pengguna, jadi ASB memasangnya secara privat hanya untuk sesaat pada setiap pembacaan atau penulisan; kartu ini tampak dapat ditulisi hanya bila node mengekspos bilangan bulat dan mengizinkan tulis root, dan setiap perubahan diverifikasi dengan read-back. Half-life 16 ms PELT bersifat compile-time dan tidak memiliki antarmuka runtime, jadi ASB tidak menulis apa pun untuknya. Tidak ada janji peningkatan respons, kelancaran, atau baterai. Di Smart, Auto justru mengikuti skenario aktif: light dan heavy memilih 0; idle memilih 500000; conserve, screen-off, dan hot memilih 1000000, dengan read-back dan baseline persis yang sama.\n\n🔋 Baterai: Mati, atau Auto profil Battery\n⚡ Respons: Nyala, atau Auto profil Performance\n✋ Tidak yakin: Bawaan",
+      "descOpt": {
+        "auto": "Mengikuti profil aktif: Performance menulis 0 ns, Battery menulis 1000000 ns, Balanced menulis 500000 ns, masing-masing diverifikasi dengan read-back. Di Smart, Auto justru mengikuti skenario aktif: light dan heavy menulis 0 ns; idle menulis 500000 ns; conserve, screen-off, dan hot menulis 1000000 ns, dengan read-back dan baseline persis yang sama.",
+        "off": "Menulis 500000 ns untuk migrasi tugas yang lebih tenang, lalu memverifikasi nilai yang dibaca kembali dari kernel.",
+        "on": "Menulis 0 ns agar penjadwal dapat memindahkan tugas lebih cepat, lalu memverifikasi nilai yang dibaca kembali dari kernel. Ini percobaan, bukan peningkatan yang dijamin.",
+        "stock": "Memulihkan nilai biaya migrasi persis yang direkam sebelum ASB pertama kali mengubah kernel ini (0 ns pada kernel FAIR); tanpa baseline ASB, tidak ada yang ditulis."
+      },
+      "name": "Penjadwal FAIR (biaya migrasi)"
+    },
     "kernel_hrtimer_migration": {
       "desc": "Hanya untuk kernel yang punya sakelar terpisah untuk timer presisi tinggi. Kernel standar, termasuk 6.12 GKI, tidak memilikinya: kartu ini lalu hanya menampilkan nilai «Migrasi Timer» dan tidak menulis apa pun.\n\n🔋 Daya tahan baterai / ⚡ Performa: atur «Migrasi Timer» saja\n✋ Jika ragu: Otomatis",
       "descOpt": {
@@ -3651,6 +3661,12 @@
       "on": "Nyala",
       "stock": "Bawaan"
     },
+    "kernel_fair": {
+      "auto": "Otomatis",
+      "off": "Mati",
+      "on": "Nyala",
+      "stock": "Bawaan"
+    },
     "kernel_hrtimer_migration": {
       "auto": "Otomatis",
       "off": "Off",
@@ -6484,6 +6500,7 @@
   "y2_adios": "Penjadwal I/O ADIOS",
   "y2_awl": "Aturan wakeup berdasarkan nama persis",
   "y2_energy": "Penghitung energi kernel untuk Smart dan Evolusi",
+  "y2_fair": "Penjadwal FAIR (biaya migrasi)",
   "y2_link": "Rilis kernel KRILIKD",
   "grp_goals": "Preset tujuan",
   "x1_menu": "Preset tujuan",
