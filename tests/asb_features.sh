@@ -17782,6 +17782,60 @@ grep -Fq 'CAMERA_PREVIEW_TNR' "$ROOT/common/install.sh" || fail 'settings carry-
 echo 'PASS camera preview TNR buildfix11: closed Stock/Off/On schema, two existing preview properties, exact baselines including unset, live readback, failure retention, Stock/uninstall restore, no competing writer'
 )
 
+t_camera_grade_portable_dev67() (
+# dev67, from the owner's OnePlus 13R (giulia) bug bundle (t.me/KRILIKD/5611): Camera Grade did
+# nothing yet the WebUI said "already in use". asb_camera_grade.sh accepted the graded file only
+# when it still carried an "EnhanceNetParamsSet" block; that phone's stock tuning table has none
+# (TMC/Noise/Fusion/Rgb2Yuv blocks instead), so every grade was discarded, the stock table kept,
+# and apply reported "unchanged". The gate now checks structural integrity portably - line count
+# and brace balance against the source - with no hard-coded block name.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/runtime/asb_camera_grade.sh"
+fail() { echo "FAIL camera grade portable: $*" >&2; exit 1; }
+grep -q "grep -q 'EnhanceNetParamsSet'" "$G" && fail 'acceptance still hard-codes an EnhanceNetParamsSet block'
+grep -q 'tr -cd .{. <' "$G" || fail 'the brace-balance integrity check is missing'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/mod/config"
+grade() {
+  MODDIR="$T/mod" ASB_GRADE_DIR="$T/marks" \
+    ASB_CAMERA_LEVEL_IN="$1" ASB_CAM_GRAIN_IN="$2" ASB_CAM_CONTRAST_IN="$3" \
+    ASB_CAM_PORTRAIT_IN="$4" ASB_CAM_LOWLIGHT_IN="$5" sh "$G" "$6" "$7"
+}
+braces() { tr -cd "$2" < "$1" 2>/dev/null | wc -c | tr -cd '0-9'; }
+cat > "$T/giulia.json" <<'EOF'
+{
+    "modelID": "giulia",
+    "TMCParamsSet": { "NormalParams": { "faceBackContrastScale": 1, "SatuColorScale": 0.0, "sunsetSatScale": 1.7 } },
+    "NoiseParamsSet": { "Main1x": { "addNoiseWeightMain1X": 0.7 } },
+    "Rgb2YuvParamsSet": { "Main1x_Rgb2YuvParams": [ 1.0, 0.0, 0.0, 0.5, 1.0, 0.1, 0.2, 0.3, 1.0 ] },
+    "BlackLevelParamsSet": { "level": 64 }
+}
+EOF
+grep -q EnhanceNetParamsSet "$T/giulia.json" && fail 'fixture wrongly carries EnhanceNetParamsSet'
+rm -rf "$T/marks"
+grade 5 2 6 0 0 "$T/giulia.json" "$T/giulia.out" | grep -q '^camera grade: level 5' || fail 'a table with no EnhanceNetParamsSet did not grade'
+cmp -s "$T/giulia.json" "$T/giulia.out" && fail 'the graded table was left identical to stock (the reported bug)'
+[ "$(braces "$T/giulia.out" '{')" = "$(braces "$T/giulia.json" '{')" ] && [ "$(braces "$T/giulia.out" '{')" = "$(braces "$T/giulia.out" '}')" ] || fail 'the grade broke the brace balance'
+grep -q '"faceBackContrastScale": 1.3' "$T/giulia.out" || fail 'contrast was not scaled'
+grep -q '"addNoiseWeightMain1X": 0.49' "$T/giulia.out" || fail 'grain was not scaled'
+ls "$T/marks"/*.mark >/dev/null 2>&1 || fail 'no grade mark was recorded'
+cat > "$T/op15.json" <<'EOF'
+{
+    "EnhanceNetParamsSet": { "NormalParams": { "SkyBlendWeight": [ 0.3, 0.4, 0.5 ] } },
+    "Rgb2YuvParamsSet": { "Main1x_Rgb2YuvParams": [ 1.0, 0.0, 0.0, 0.5, 1.0, 0.1, 0.2, 0.3, 1.0 ] },
+    "NoiseParamsSet": { "Main1x": { "addNoiseWeightMain1X": 0.5 } }
+}
+EOF
+rm -rf "$T/marks"
+grade 5 2 3 0 0 "$T/op15.json" "$T/op15.out" | grep -q '^camera grade: level 5' || fail 'a table that has EnhanceNetParamsSet regressed'
+cmp -s "$T/op15.json" "$T/op15.out" && fail 'the EnhanceNet table was left identical to stock'
+rm -rf "$T/marks"
+grade 0 3 3 0 0 "$T/giulia.json" "$T/stockout.json" >/dev/null || fail 'a pure-stock request failed'
+cmp -s "$T/giulia.json" "$T/stockout.json" || fail 'a pure-stock request changed the table'
+echo 'PASS camera grade portable dev67: grades a table with no EnhanceNetParamsSet, still grades one that has it, brace/line integrity, exact stock no-op'
+)
+
 t_camera_live_styles_stage2() (
 # ASB tweak plan stage 2, camera K1/K2/K3/K5/K6 (runtime/asb_camera_tools.sh).
 # K2: `grade apply` rebuilds the module tone table with the boot engine

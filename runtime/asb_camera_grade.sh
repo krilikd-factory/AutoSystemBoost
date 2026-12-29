@@ -351,7 +351,19 @@ asb_camera_grade_file() {
   if [ -s "$_dst.tmp" ]; then
     _n_src=$(wc -l < "$_src" 2>/dev/null)
     _n_dst=$(wc -l < "$_dst.tmp" 2>/dev/null)
-    if [ "$_n_src" = "$_n_dst" ] && grep -q 'EnhanceNetParamsSet' "$_dst.tmp" 2>/dev/null; then
+    # Structural integrity, checked portably against the SOURCE itself, not a hard-coded block
+    # name. The transform only rescales numbers in place, so the line count and the number of
+    # braces are invariant; a truncated or corrupted awk run breaks one of them. The old check
+    # also demanded an "EnhanceNetParamsSet" block, which some stock tables (seen on OnePlus 13R
+    # / giulia, whose tuning file carries TMC/Noise/Fusion/Rgb2Yuv blocks and no EnhanceNet one)
+    # simply do not have - a valid graded file was then discarded, the stock table was kept, and
+    # grade apply reported "unchanged" while the UI claimed the style was in use.
+    _ob_src=$(tr -cd '{' < "$_src" 2>/dev/null | wc -c | tr -cd '0-9')
+    _cb_src=$(tr -cd '}' < "$_src" 2>/dev/null | wc -c | tr -cd '0-9')
+    _ob_dst=$(tr -cd '{' < "$_dst.tmp" 2>/dev/null | wc -c | tr -cd '0-9')
+    _cb_dst=$(tr -cd '}' < "$_dst.tmp" 2>/dev/null | wc -c | tr -cd '0-9')
+    if [ "$_n_src" = "$_n_dst" ] && [ "$_ob_dst" = "$_ob_src" ] && [ "$_cb_dst" = "$_cb_src" ] \
+       && [ "$_ob_dst" = "$_cb_dst" ] && [ "${_ob_dst:-0}" -gt 0 ] 2>/dev/null; then
       # Stamp the result. The hash is of the SOURCE, so a later run can tell "this came
       # from the file I am about to use" from "this came from something else".
       mv -f "$_dst.tmp" "$_dst" 2>/dev/null
