@@ -2805,17 +2805,22 @@ case "$_dsp_g" in ''|0|off) NOTE "dsp_loudness = off - the effect is released fr
       NOTE "  heat back-off: step ${_dsp_th_step} (battery ${_dsp_th_c} C, ${_dsp_th_why}) - loudspeaker only; 42/45 C down, 43/40 C back"
     [ "$_dsp_requested_mb" -ne "$_dsp_expected_mb" ] && \
       NOTE "  requested ${_dsp_requested_mb}mB is safely capped to ${_dsp_expected_mb}mB (+30 dB source limit; old prebuilts remain capped at +25 dB)"
-    V "  DSP enabled" "1" "$(gp persist.asb.dsp.enable)" eq
-    # T48 (Ace 6 since test33): "want 1, live 0" with no library in /vendor/lib64/soundfx.
-    # The module refuses enable=1 without a visible library, so the FAIL is the symptom. Say
-    # which half is missing: the copy in the module tree, or its appearance under /vendor.
-    if [ "$(gp persist.asb.dsp.enable)" != "1" ] && [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] \
-       && [ ! -f /vendor/lib/soundfx/libasbdsp.so ]; then
-      if [ -f "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" ] || [ -f "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so" ]; then
+    # enable=1 is only reachable when the native effect has a library to load. Gate the verdict
+    # on a staged library (T48, Ace 6 / 15R since test33): with none under /vendor and none in the
+    # module tree the installer deliberately staged nothing for this device's audio-effect
+    # interface version, so enable=0 is correct, not a failure - a red line would only train
+    # people to skim past it. _dsp_lib is the live /vendor copy, else the module copy, else empty.
+    if [ -n "$_dsp_lib" ]; then
+      V "  DSP enabled" "1" "$(gp persist.asb.dsp.enable)" eq
+      # "want 1, live 0" when the library is staged in the module tree but not yet visible under
+      # /vendor - a reboot or reinstall through the root manager mounts it.
+      if [ "$(gp persist.asb.dsp.enable)" != "1" ] && [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] \
+         && [ ! -f /vendor/lib/soundfx/libasbdsp.so ] \
+         && { [ -f "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" ] || [ -f "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so" ]; }; then
         NOTE "  why: the module holds the DSP library (system/vendor/lib64/soundfx) but /vendor does not show it - the root manager or metamodule ($(sed -n 's/^id=//p' /data/adb/metamodule/module.prop 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9_.-' | grep . || echo none)) did not mount it; a reboot or reinstall through the root manager is the fix"
-      else
-        NOTE "  why: the DSP library was never staged into the module (no system/vendor/lib64/soundfx/libasbdsp.so) - reinstall ASB; the install log says why under 'ASB DSP'"
       fi
+    else
+      NOTE "  DSP enabled: n/a - no DSP library is staged for this device's audio-effect interface (dsp_soundfx=0); enable stays 0 by design, not a failure (see 'installed library' above and the install log under 'ASB DSP')"
     fi
     if [ "$_dsp_requested_mb" -gt 2500 ] 2>/dev/null; then
       _dsp_cap_lib=""

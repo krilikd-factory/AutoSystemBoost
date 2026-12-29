@@ -3083,6 +3083,50 @@ grep -q '^\[ "$(cfg dsp_outputs)" = "off" \] && _dsp_g=outputs_off$' "$ROOT/tool
 echo "PASS dsp outputs off: one switch turns the DSP off, sliders kept, mirror keeps it off"
 )
 
+t_dsp_enabled_gated_on_library() (
+# Field (Ace 6 ktm / 15R macan, test33+): "[FAIL] DSP enabled want 1 live 0" on a device whose
+# audio-effect interface version has no matching library in the build. asb_install_dsp_lib stages
+# nothing there on purpose ("a missing version means the DSP genuinely cannot run"), so enable=0 is
+# correct and must read as a NOTE, not a red FAIL. A device that DOES hold a library (including a
+# module-only copy awaiting a reboot) must still get the real verdict so a genuine miss is caught.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL dsp enabled gate: $*" >&2; exit 1; }
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+grep -q 'if \[ -n "\$_dsp_lib" \]; then' "$D" || fail "the DSP-enabled verdict is not gated on _dsp_lib"
+grep -q 'DSP enabled: n/a - no DSP library is staged' "$D" || fail "no honest NOTE when the device has no DSP library"
+grep -q "never staged into the module" "$D" && fail "the misleading 'reinstall ASB' branch is still present"
+# Slice the gate block (from the _dsp_lib guard to its matching 4-space fi) and run it in isolation.
+awk '/^    if \[ -n "\$_dsp_lib" \]; then$/{f=1} f{print} f&&/^    fi$/{exit}' "$D" > "$T/block.sh"
+[ -s "$T/block.sh" ] || fail "could not slice the DSP-enabled block"
+run() {
+  { echo 'V() { echo "V|$1|$2|$3"; }'
+    echo 'NOTE() { echo "NOTE|$1"; }'
+    echo 'gp() { echo "$FAKE_ENABLE"; }'
+    echo "_dsp_lib=\"$1\""
+    echo "MODDIR=\"$2\""
+    cat "$T/block.sh"
+  } > "$T/run.sh"
+  FAKE_ENABLE="$3" sh "$T/run.sh"
+}
+# A: no library anywhere, enable=0 -> honest NOTE, and no FAIL-able verdict line
+oA="$(run "" "$T/none" 0)"
+printf '%s\n' "$oA" | grep -q '^NOTE|  DSP enabled: n/a - no DSP library is staged' || fail "A: no n/a NOTE: $oA"
+printf '%s\n' "$oA" | grep -q '^V|  DSP enabled|' && fail "A: a FAIL-able verdict fired with no library: $oA"
+# B: a live library present, enable=0 -> the real verdict still fires (a genuine miss is kept)
+mkdir -p "$T/mod"; : > "$T/libpresent"
+oB="$(run "$T/libpresent" "$T/mod" 0)"
+printf '%s\n' "$oB" | grep -q '^V|  DSP enabled|1|0$' || fail "B: real verdict suppressed with a library present: $oB"
+# C: module-only copy (pending reboot), /vendor absent -> verdict plus the reboot NOTE
+mkdir -p "$T/mod/system/vendor/lib64/soundfx"; : > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
+oC="$(run "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so" "$T/mod" 0)"
+printf '%s\n' "$oC" | grep -q '^V|  DSP enabled|1|0$' || fail "C: verdict missing for a module-only library: $oC"
+printf '%s\n' "$oC" | grep -q '^NOTE|  why: the module holds the DSP library' || fail "C: no reboot NOTE for a module-only library: $oC"
+echo "PASS dsp enabled gate: no library -> honest NOTE; library present -> real verdict; module-only -> verdict + reboot hint"
+)
+
 t_dsp_reference_contract() (
 # Regression: the known-good DSP path must not depend on a device-pack
 # marker. It stages the exact shipped AIDL library selected by the ABI helper.
