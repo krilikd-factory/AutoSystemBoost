@@ -208,6 +208,8 @@ ASB works fully without Zygisk. With **KriZygisk**, Magisk's built-in Zygisk or 
 
 ## 📊 WebUI: your control centre
 
+<p align="center"><img src="docs/assets/webui-en.jpg" alt="AutoSystemBoost WebUI: Profiles, Monitor, Settings, Audio and DSP, sample data" width="100%"></p>
+
 | Page | What you will find |
 |:---|:---|
 | 🏠 **Profiles** | Profile selection, current state and quick access to the main behaviour. A second tap on the same card confirms the switch, so a stray touch changes nothing. |
