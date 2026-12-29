@@ -388,13 +388,9 @@ body.live-active .page:not(.live-page) .app-name, body.live-active .page:not(.li
 body.live-active .page:not(.live-page) .dot::after, body.live-active .page:not(.live-page) .ai-glow {
   animation-play-state: paused !important;
 }
-/* Pause preserves each native animation timeline. Removing and recreating animations during
- * rapid navigation made WebView occasionally leave the reopened header on a stale frame.
- * webui-perf N2: only the page in front runs - an open Monitor under Settings, Device or
- * the report is open but covered, and its header kept animating (asb-top: asbNavSync). Not
- * while the manager is in the background (html.asb-hidden below). test39: nor at rest
- * (html.asb-rest, asbRestWatch) - this rule outranked the rest pause, so the Monitor's status
- * dots and logo kept pulsing on a page left untouched. */
+/* Pause keeps each native animation timeline (recreating them left a stale header frame).
+ * webui-perf N2: only the front page animates, not a covered Monitor (asbNavSync), not in the
+ * background (html.asb-hidden), and test39: not at rest (html.asb-rest, asbRestWatch). */
 html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .logo-sphere-a, html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .logo-sphere-b,
 html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .logo-inner, html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .app-name,
 html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .dot, html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .dot::after {
@@ -6287,14 +6283,10 @@ html[data-asb-glass="1"] .smart-banner-value .load-mid { color:var(--bal) !impor
 html[data-asb-glass="1"] .smart-banner-value:is(.cap-clamp,.basis-veto,.load-high),
 html[data-asb-glass="1"] .smart-banner-value .load-high { color:var(--perf) !important; }
 
-/* Every monitored value uses the same colour vocabulary in all four themes (fix252):
- * - the text colour: a plain fact with no judgement (uptime, the slot, a rate, a modem at its
- *   default); grey: not known yet or still warming up;
- * - green, green-lime, lime, yellow, orange, orange-red, red: one seven-step quality scale.
- *   Green is always the best end - for a temperature, a load, the headroom and the battery
- *   alike - and no step sits beyond it, so a green reading never looks second best;
- * - blue/cyan, turquoise, violet, pink: what the phone is doing (FSM state, app load);
- * - the green-to-blue shimmer: charging. */
+/* Every monitored value uses the same colour vocabulary in all four themes (fix252): text
+ * colour = a plain fact, grey = not known yet; green..red = one seven-step quality scale, green
+ * always the best end; blue/cyan, turquoise, violet, pink = what the phone is doing; the
+ * green-blue shimmer = charging. */
 html .smart-banner-value.metric-good, html .live-cell-value.metric-good, html .smart-drain-val.metric-good, html .live-info-val.metric-good,
 html[data-asb-glass="1"] .smart-banner-value.metric-good, html[data-asb-glass="1"] .live-cell-value.metric-good,
 html[data-asb-glass="1"] .smart-drain-val.metric-good, html[data-asb-glass="1"] .live-info-val.metric-good,
@@ -7702,18 +7694,11 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu {
   background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #fafcfb !important;
 }
 html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
-/* ── Icon plates (V67-test14, owner: "in the spirit of the organisation's artwork, only without
- * that neon in the icons"). The product marks on GitHub are one object: a plate that runs from a
- * bright corner to a deep one, a soft light across its upper half, and a dark glyph on it. Every
- * icon badge of the page is that plate now - a category tile, a profile, an enabled tweak, a page
- * emblem, the pill of a bar - and the thin glowing outline is gone from every glyph, which also
- * takes a hundred drop-shadow filters off a long page.
- * A plate has ONE hue and it is never invented at the place of use: a category and its tweaks
- * take the category's, a profile its own, everything else the brand emerald. A tweak left at
- * stock keeps the quiet neutral badge it had, so a filled plate means "this one is on".
- * Audio is a burgundy red (owner): a deep plate, so its glyph is the light one.
- * The repeated :root only lifts these rules over the three themes' own icon rules, which they
- * replace. */
+/* ── Icon plates (V67-test14): every icon badge is the GitHub marks' plate - bright to deep
+ * corner, soft upper light, dark glyph - and no glowing outline (a hundred drop-shadows fewer).
+ * One hue per plate, never invented locally: category and its tweaks share it, a profile has its
+ * own, the rest brand emerald; a stock tweak keeps the neutral badge. Audio: burgundy, light glyph.
+ * The repeated :root lifts these over the themes' own icon rules. */
 :root { --plate:#00cc99; --plate-ink:#02130e; }
 .cat-audio { --plate:#b8283e; --plate-ink:#fff5f3; } .cat-camera { --plate:#4f9dff; } .cat-battery { --plate:#2fd08a; }
 .cat-ux { --plate:#f0c02e; } .cat-net { --plate:#27c4de; } .cat-iface { --plate:#a988ff; }
@@ -13975,12 +13960,10 @@ const SNAP_KEYS = [
   'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g',
   'anim_window', 'anim_transition', 'anim_animator', 'haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength', 'feel_dc_auto_below', 'net_wifi_leave_dbm', 'pdns_wifi', 'pdns_wifi_host', 'pdns_mobile', 'pdns_mobile_host', 'charge_limit_mode', 'charge_limit_pct', 'auto_battery_low_pct', 'auto_battery_high_pct', 'auto_battery_saver', 'night_quiet_hour_start', 'night_quiet_hour_end', 'night_maint_enable', 'action_button',
   'net_per_network', 'charge_pause', 'night_quiet_charge', 'feel_night_dim', 'ui_back_left', 'ui_back_right', 'ui_statusbar_icons'];
-/* Plan X4 (07.12.2026): probe-first. A tweak added after runtime/asb_tweak_passport.tsv appears
- * only once runtime/asb_probe.sh has checked it on this phone: the setting or node exists, keeps
- * a written value and reads it back, and the check leaves the original in place. A tweak that
- * fails is hidden with its reason, the way the Kernel section hides a switch the kernel lacks.
- * This map mirrors the passport; tests/asb_features.sh t_tweak_passport_probe_first keeps the
- * two equal. g is the category, k the cards (key=option hides one option of a card). */
+/* Plan X4 (07.12.2026): probe-first. A tweak newer than runtime/asb_tweak_passport.tsv shows
+ * only after runtime/asb_probe.sh confirmed on this phone that it exists, keeps and reads back a
+ * value, and is restored; a failed one is hidden with its reason. Mirrors the passport
+ * (t_tweak_passport_probe_first); g = category, k = cards (key=option hides one option). */
 const TWEAK_PROBE = {
   anim_split: { g:'iface', k:['anim_window', 'anim_transition', 'anim_animator'] },
   ui_scale: { g:'iface', k:[] },
@@ -14502,14 +14485,9 @@ const X1_SETS = {
   balance: { icon:'balanced', v:null },
   stock: { icon:'switches', v:null }
 };
-/* S4 memory profiles from existing memory settings; null = ASB's default for that key.
- * more: full MGLRU keeps background apps most consistently, no extra protection window (a
- *   longer one closes background apps sooner), the freezer keeps cached apps from using CPU,
- *   child processes of apps are not limited.
- * balance: ASB's defaults.
- * fast: full MGLRU with one second of protection for the apps just used (fewer reload freezes
- *   when memory is full) and Android's limit of 32 extra child processes, so a runaway one in
- *   the background cannot take memory from the app in front. */
+/* S4 memory profiles over existing settings; null = ASB's default. more: full MGLRU, no extra
+ * protection window, freezer on, app children unlimited. balance: defaults. fast: full MGLRU, 1 s
+ * protection for just-used apps, Android's limit of 32 extra child processes. */
 const S4_SETS = {
   more: { v:[['mglru_mode','on'], ['kernel_mglru_min_ttl','stock'], ['app_freezer','on'], ['phantom_procs','relaxed']] },
   balance: { v:[['mglru_mode',null], ['kernel_mglru_min_ttl',null], ['app_freezer',null], ['phantom_procs',null]] },
@@ -18617,14 +18595,10 @@ const INF_SCREENS = {
   display: 'android.settings.DISPLAY_SETTINGS', wallpaper: 'android.intent.action.SET_WALLPAPER',
   overlay: 'android.settings.action.MANAGE_OVERLAY_PERMISSION'
 };
-/* A VPN app (the always-on VPN owner, or any app that declares a VpnService) carries other
- * apps' traffic through its tunnel, so the mobile-data and background work attributed to it are
- * not its own. Blocking its background data or background work breaks the tunnel for every app,
- * so a VPN owner is treated like a guarded app: its row opens the app's own settings instead of
- * offering the restrict-data/background fix. The set is read on-device only when the
- * recommendations card loads or refreshes - one bounded read, no wakelock, no polling.
- * Fail-closed: an owner that cannot be read leaves the set empty, so the current recommendation
- * is kept. Only INF_PKG_RE-valid, shell-quoted package names reach the shell. */
+/* A VPN app (always-on owner or a VpnService) carries other apps' traffic, so blocking its
+ * background data/work breaks every app: it is treated as guarded and opens its own settings.
+ * Read once per card load/refresh; fail-closed (unreadable = empty set); only INF_PKG_RE-valid,
+ * shell-quoted names reach the shell. */
 let _infVpnPkgs = {};
 function infPkgIsVpn(pkg) { return !!(pkg && _infVpnPkgs[pkg]); }
 async function infVpnScan(d) {
@@ -26177,14 +26151,10 @@ async function dozeKeepClose() {
   toast(T('doze_keep_saved', 'Kept: %s · applied').replace('%s', String(n)), 'ok');
 }
 
-/* Notification fix (fix279).
- *
- * The owner picks the apps whose notifications come late - only once the app is opened, or
- * only when the screen turns on - and one tap repairs what holds them back: Doze exemption,
- * background AppOps, background data / Data Saver, ASB's own trimming and wakelock limits
- * (runtime/asb_notif_fix.sh records every original state first and gives it back on untick or
- * uninstall). What it cannot change per app - ASB settings that delay push for every app, the
- * phone's savers, the ROM's own killer - is listed with a one-tap fix where ASB owns it. */
+/* Notification fix (fix279): for apps whose pushes arrive late, one tap repairs Doze, background
+ * AppOps, background data / Data Saver and ASB's trimming and wakelock limits;
+ * runtime/asb_notif_fix.sh records each original state and restores it on untick or uninstall.
+ * Global causes (ASB settings, savers, the ROM's killer) are listed, with a fix where ASB owns it. */
 const NF_SCRIPT = MD + '/runtime/asb_notif_fix.sh';
 const _nf = { tok: 0, busy: false, read: false, apps: [], sel: {}, applied: {}, rows: {}, findings: [], labels: false, q: '', filter: 'all', count: 0, bad: 0 };
 function nfParse(out) {
@@ -27532,12 +27502,9 @@ function logReportHolderName(w) {
   if (['sync', 'worker', 'job', 'alarm'].indexOf(w.kind) < 0) return w.pkg;
   return what && what !== w.pkg ? w.pkg + ' (' + what + ')' : w.pkg;
 }
-/* Sleep of a recording without a two-hour quiet chain, from the kernel's own time asleep over
- * every screen-off minute on battery. Screen-off playback keeps the CPU awake on purpose, so its
- * minutes are taken out before rating. Every glance adds an awake minute or two after the screen
- * goes off: an ordinary day of short pauses reads 25-60 % awake, so only more than that is a
- * problem, and "good" starts at 20 %, not at the 10 % asked of a quiet night. The figures it
- * hands out are the rated ones, so a day with much playback never reads "good, 70 % awake". */
+/* Sleep without a two-hour quiet chain: kernel time asleep over screen-off battery minutes,
+ * playback minutes taken out. Glances make an ordinary day 25-60 % awake, so only more is a
+ * problem and "good" starts at 20 % (not a quiet night's 10 %); the rated figures are shown. */
 function logReportScreenOffSleep(d) {
   const kpi = function (id) { return (d.kpis || []).find(function (x) { return x.id === id && x.q === 'ok' && /^\d+$/.test(x.v); }); };
   const a = kpi('sleep_awake'), w = kpi('sleep_wakes');
@@ -27547,14 +27514,10 @@ function logReportScreenOffSleep(d) {
   const own = Math.round(Math.max(0, +a.v * min / 100 - music) * 100 / rest);
   return { state: own > 60 ? 'problem' : own <= 20 ? 'good' : 'normal', awake: own, wakes: w.v, min: rest, music: music };
 }
-/* The one idle figure the page judges by. scr.idle_pctph is whole-percent steps over every
- * screen-off minute, so a day of short pauses reads as heavy idle beside a key figure that says
- * the phone rests well. When the digest rated the pieces of half an hour and longer (kpi idle),
- * that rate is the verdict, and the rest of the screen-off time is named apart (split). A usual
- * range for the model moves the line either way: what is ordinary there is no problem, and a
- * figure over 1 %/h above it stays one. A long rest without one percent step reads 0.0: enough to
- * say where the drain was not, too coarse to be a rate of its own. Captures without such a piece
- * keep the old figure. */
+/* The one idle figure the page judges by. idle_pctph counts every screen-off minute, so short
+ * pauses look heavy; when the digest rated pieces of 30 min and longer (kpi idle) that rate is the
+ * verdict and the rest is named apart (split). A model's usual range shifts the line; 1 %/h above
+ * it stays a problem. A long rest without a 1 % step reads 0.0. Otherwise the old figure. */
 function logReportIdleFigure(d) {
   const s = (d && d.sections) || {}, scr = s.scr || null;
   if (!scr || !((+scr.idle_min || 0) > 0) || scr.idle_pctph === undefined) return null;
@@ -31608,12 +31571,10 @@ async function zygiskGuardSet(level) {
            : T('zy_mode_failed', 'Could not change the mode'), ok ? 'good' : 'bad');
   if (_zygiskOpen) zygiskPageRender(window._asbZygiskLinkData || null);
 }
-/* fix281: faster app starts from the Zygisk start ledger. runtime/asb_zygisk_aot.sh ranks the
- * apps the user opens most (top-app process starts in the ledger, launches in Android's own
- * launch log otherwise), reads their ART compile state and, only while charging with the screen
- * off and the battery below 40 C, compiles the ones running without ahead-of-time code the way
- * the nightly maintenance job does (bg-dexopt: speed-profile at background priority). The card
- * shows each app's cold-start median from Android's launch log before and after. */
+/* fix281: faster app starts. runtime/asb_zygisk_aot.sh ranks the most opened apps (ledger
+ * top-app starts, else the launch log), reads their ART state and, only charging, screen off and
+ * battery under 40 C, compiles those without AOT code like bg-dexopt (speed-profile, background
+ * priority). The card shows each app's cold-start median before and after. */
 let _zyAot = null, _zyAotErr = '';
 function zygiskAotErrLine(out) {
   const ln = String(out || '').split('\n').map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^[a-z_]+=/.test(x); })[0] || '';
@@ -32388,12 +32349,10 @@ async function smart7Act(cmd, a1, a2) {
   else toast(ok ? T('s7_t_done', 'Done') : T('zy_mode_failed', 'Could not change the mode'), ok ? 'good' : 'bad');
   if (_zygiskOpen) zygiskPageRender(window._asbZygiskLinkData || null);
 }
-/* fix286: one engine. runtime/asb_zygisk_link.sh joins what each part of ASB knows about an app:
- * the Zygisk start ledger, the LSPosed modules scoped to it, its cold-start median from Android's
- * launch log, the background guard, ART and the protection lists. From the cold-start median (or,
- * before three starts are measured, the LSPosed modules on it) each app gets a launch class the
- * Zygisk companion looks up at the next cold start: the governor keeps the lift twice as long for
- * a slow starter and half as long for a fast one. Other Zygisk modules and LSPosed are read only. */
+/* fix286: runtime/asb_zygisk_link.sh joins the Zygisk start ledger, scoped LSPosed modules, the
+ * cold-start median, background guard, ART and protection lists. The median (or, before three
+ * starts, the LSPosed modules) sets a launch class: the governor keeps the lift twice as long for
+ * a slow starter, half for a fast one. Other Zygisk modules and LSPosed are only read. */
 let _zyLink = null;
 function zygiskLinkParse(out) {
   const g = { ok: false, kv: {}, apps: [], zmods: [], cmp: null };
@@ -36941,14 +36900,11 @@ function asbApplyUiScale() {
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 
-/* Fill the screen the way Monitor does (fix168): the free height above the floating bar is
- * measured and shared out to the profile cards and category tiles, within limits.
- * fix202/203: the compaction tier is decided from the page as it asks to be (fitted heights
- * zeroed, fixed overlays unclamped, content bottom vs the fit line 20 px above the bar, never a
- * padding-inclusive scroll size). An overflow within a fifth of the screen just scrolls; past
- * that asb-fit-c1/c2 go on <html> (cards 68/58/48 px, tiles 104/92/80 px), and come off with a
- * hysteresis margin. Beyond tier 2 the page scrolls; the log report and an open tweak category
- * never take a tier (fix205). Re-run on resize, page open/close and hub/report rebuilds. */
+/* Fill the screen like Monitor (fix168): the free height above the floating bar goes to the
+ * profile cards and tiles. fix202/203: the tier is measured from the unfitted page (content
+ * bottom vs 20 px above the bar); an overflow under a fifth of the screen scrolls, beyond it
+ * asb-fit-c1/c2 (cards 68/58/48, tiles 104/92/80 px) with hysteresis, past tier 2 it scrolls; the
+ * report and an open category never take a tier (fix205). Re-run on resize, open/close, rebuilds. */
 /* fix278: every caller asks through asbUiFrame.request(asbFitPages); the calls join into one pass,
  * and during a page transition it waits for the end (each pass forces whole-page layouts). */
 var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;
@@ -37653,15 +37609,9 @@ function closeConfigPage(toMain) {
   asbUiFrame.request(asbFitPages);
 }
 
-/*
- * ---- Swipe navigation ------------------------------------------------- Three screens laid
- * out left-to-right: Main (profiles) | Live (monitoring) | Config Swiping left moves toward
- * the RIGHT neighbour, swiping right toward the LEFT: - Main : swipe left -> Live (swipe
- * right: nothing, leftmost) - Live : swipe left -> Config , swipe right -> Main - Config:
- * swipe right -> Live (swipe left: nothing, rightmost) A gesture only counts when it is
- * clearly horizontal (dx dominates dy) and long enough, so it never fights vertical scrolling
- * inside a page.
- */
+/* Swipe navigation: Main | Live | Config, left to right. Swipe left goes to the right
+ * neighbour, swipe right to the left one; nothing past the ends. Only a clearly horizontal,
+ * long enough gesture counts, so vertical scrolling is never taken. */
 (function initSwipeNav() {
   var x0 = null, y0 = null, t0 = 0, tracking = false;
   var MIN_DX = 60;     // minimum horizontal travel (px)
@@ -38799,15 +38749,9 @@ async function pollLive(visible, prefetch) {
       else if (advActive === 1) chip.classList.add('has-issue');
     }
 
-    /* Keep collecting for the ROM banner on Battery, Balanced and Performance.
-     *
-     * This ran after the governor state was read and passed false, which makes
-     * pollStockTelemetry return without reading anything - so it undid the collection
-     * started earlier in the same pass. The banner had no data and stayed hidden, which
-     * is why the green card never appeared outside Stock and Smart.
-     *
-     * Smart is excluded inside pollStockTelemetry itself, so passing the real visibility
-     * here does not compete with its own richer banner. */
+    /* Keep collecting for the ROM banner on Battery, Balanced and Performance: passing false here
+     * undid this pass's collection, so the green card never showed outside Stock and Smart.
+     * Smart is excluded inside pollStockTelemetry itself. */
     if (_selectedProfile !== 'stock') pollStockTelemetry(visible);
     if (!visible && !prime) return;
 
@@ -39699,12 +39643,10 @@ requestAnimationFrame(() => setTimeout(() => {
 }, 0));
 window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart);
 
-/* Ten quick taps on the logo: the saucer leaves its nest, flies, and lands back in it.
- * Taps more than 900 ms apart reset the count; a second launch while one runs is ignored; the
- * listener is delegated from document. The 20 s flight blends a wandering path in from and back
- * out to the glyph's own position (smootherstep), banks with low-passed velocity, and restores
- * the cards' inline styles on landing or a hidden-page abort. Sound is synthesised (theremin-
- * style sine with 7 Hz vibrato, a fifth and a hum), started inside the tap as WebViews require. */
+/* Ten quick taps on the logo: (under 900 ms apart) the saucer flies 20 s and lands back; one
+ * flight at a time, delegated listener, smootherstep path from and to the glyph, banked by
+ * low-passed velocity, card styles restored on landing or hidden-page abort. Synthesised
+ * theremin sound (sine, 7 Hz vibrato, a fifth, a hum), started inside the tap for WebView. */
 (function () {
   var taps = 0, last = 0, flying = false;
   var DUR = 20.0, LIFT = 1.1, IN_END = 2.6, OUT_START = DUR - 4.4, LAND = DUR - 1.0;
