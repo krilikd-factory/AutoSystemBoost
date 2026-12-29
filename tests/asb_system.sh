@@ -762,8 +762,8 @@ awk -F'|' '
   {print $1}
   END {exit bad}
 ' "$REG" | sort > "$TMP/registry" || fail 'registry row format/class vocabulary'
-[ "$(wc -l < "$TMP/conf")" = "332" ] || fail "expected 332 config keys, got $(wc -l < "$TMP/conf")"
-[ "$(wc -l < "$TMP/registry")" = "332" ] || fail "expected 332 registry keys, got $(wc -l < "$TMP/registry")"
+[ "$(wc -l < "$TMP/conf")" = "333" ] || fail "expected 333 config keys, got $(wc -l < "$TMP/conf")"
+[ "$(wc -l < "$TMP/registry")" = "333" ] || fail "expected 333 registry keys, got $(wc -l < "$TMP/registry")"
 [ "$(uniq -d "$TMP/registry" | wc -l)" = "0" ] || fail "duplicate registry keys: $(uniq -d "$TMP/registry" | tr '\n' ' ')"
 diff -u "$TMP/conf" "$TMP/registry" >/dev/null || fail 'registry key set differs from governor.conf'
 grep -qx 'kernel_sched_stats|advanced|webui_sensitive|shell' "$REG" || fail 'kernel_sched_stats consumer is not pinned to shell'
@@ -795,7 +795,7 @@ for _route in speaker wired bt; do
 done >> "$TMP/cards"
 printf 'dsp_eq_target\n' >> "$TMP/cards"
 sort -u "$TMP/cards" > "$TMP/cards.all"; mv "$TMP/cards.all" "$TMP/cards"
-[ "$(wc -l < "$TMP/cards")" = "182" ] || fail "expected 182 WebUI cards, got $(wc -l < "$TMP/cards")"
+[ "$(wc -l < "$TMP/cards")" = "183" ] || fail "expected 183 WebUI cards, got $(wc -l < "$TMP/cards")"
 _card_bad="$(while IFS= read -r key; do
   cls="$(awk -F'|' -v k="$key" '$1==k {print $2; exit}' "$REG")"
   case "$cls" in user|advanced) : ;; *) printf '%s ' "$key" ;; esac
@@ -839,7 +839,7 @@ for _c in $(grep -oE "\{ key:'[A-Za-z_][A-Za-z_0-9]*'" "$ROOT/webroot/index.html
 done
 [ -z "$_missing" ] || fail "cards missing from the install.sh settings snapshot:$_missing"
 
-echo 'PASS config ownership registry contract (332 keys; 64 user, 118 advanced, 150 internal)'
+echo 'PASS config ownership registry contract (333 keys; 64 user, 119 advanced, 150 internal)'
 )
 
 t_config_metadata_coherence_buildfix1() (
@@ -5479,7 +5479,7 @@ fail() { echo "FAIL L12 diag: $*"; exit 1; }
 D="$ROOT/tools/asb_diag.sh"
 grep -q '_vclip=$(printf .%s\\n. "$_vvals" | awk' "$D" || fail "Digital Volume count not taken from the peak's values"
 grep -q "Digital Volume\" value=\"\\\\(9" "$D" && fail "the BRE Digital Volume count is back"
-grep -q 'Digital Volume above 88 in $_vclip line(s) - the vendor mixer' "$D" || fail "vendor mixer above 88 is not a note"
+grep -q 'Digital Volume reads above the 88 reference in $_vclip line(s)' "$D" || fail "vendor mixer above 88 is not a note"
 _vv="$(printf '<ctl name="WSA_RX0 Digital Volume" value="100"/>\n<ctl name="RX_RX1 Digital Volume" value="84"/>\n' | grep -oE '(RX_RX[012]|WSA_RX[01]) Digital Volume" value="[0-9]+"' | sed 's/.*value="//; s/"$//')"
 [ "$(printf '%s\n' "$_vv" | awk '$1 + 0 > 88 { c++ } END { print c + 0 }')" = 1 ] || fail "value 100 not counted"
 grep -q "grep -m1 -oE 'status:(kernel_floor_higher" "$D" || fail "skip cause still matched on key names"

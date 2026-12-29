@@ -20230,6 +20230,16 @@ w() { asb_dsp_live_where "$T/$1" "$2"; }
 case "$(w stranded bt)" in "where=stranded eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=192000") ;; *) f "stranded: $(w stranded bt)" ;; esac
 case "$(w direct bt)" in where=direct*play_type=DIRECT*) ;; *) f "direct: $(w direct bt)" ;; esac
 case "$(w bitp bt)" in where=direct*play_type=BIT_PERFECT*) ;; *) f "numeric bit-perfect type: $(w bitp bt)" ;; esac
+# A FAST (low-latency) music output cannot host the ASB effect, so it must read as direct (a
+# skip), not stranded - otherwise the follower burns its restart budget reattaching to an
+# output Android will never place the effect on (fleet V67: reattached_still_stranded restarts=2,3,4
+# with music on a PRIMARY|FAST thread while the effect sat on a DEEP_BUFFER thread).
+printf '%s\n' \
+  "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: yes" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)" \
+  "${TB}Effect ID 7:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       2     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350" \
+  "Output thread 0xb, name AudioOut_9D, tid 2, type 0 (MIXER):" "  AudioStreamOut: 0x1 flags 0x6 (AUDIO_OUTPUT_FLAG_PRIMARY|AUDIO_OUTPUT_FLAG_FAST)" "  Standby: no" "  Sample rate: 48000 Hz" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)" \
+  "Input thread 0xc, name AudioIn_3, tid 3, type 3 (RECORD):" "  Standby: no" > "$T/fast"
+case "$(w fast bt)" in where=direct*play=AudioOut_9D*) ;; *) f "a FAST music output must read as direct, not stranded: $(w fast bt)" ;; esac
 case "$(w onmusic bt)" in where=on_music*) ;; *) f "on music: $(w onmusic bt)" ;; esac
 case "$(w idle bt)" in where=idle*) ;; *) f "idle: $(w idle bt)" ;; esac
 case "$(w notif bt)" in where=idle*) ;; *) f "a speaker sound counted as the Bluetooth music: $(w notif bt)" ;; esac

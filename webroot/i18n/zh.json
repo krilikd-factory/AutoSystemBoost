@@ -2342,6 +2342,7 @@
   "kc_verdict_write_failed": "内核拒绝写入",
   "kc_why_io_scheduler": "没有任何可读取的非旋转块设备队列提供调度器列表，或者队列处于只读状态。ASB 不会创建通用 sysfs 写入器，也不会声称具备实际不存在的支持。",
   "kc_why_kernel_bore": "此内核未提供 /proc/sys/kernel/sched_bore 控件。仅有 CONFIG_SCHED_BORE 或安装日志中的一行，并不能证明存在运行时接口。ASB 不会写入任何内容。",
+  "kc_why_kernel_fair": "此内核未提供 /sys/kernel/debug/sched/migration_cost_ns。需要启用调度器调试（CONFIG_SCHED_DEBUG）和 debugfs；ASB 仅在读取或写入该值的瞬间私下挂载 debugfs，因此只要两者都已编入，就无需其他操作。仅有 Sultan sched/fair 补丁或安装日志中的一行，并不能证明存在这个运行时节点。ASB 不会写入任何内容。",
   "kc_why_kernel_lpm_prediction": "此内核既未提供旧 lpm_levels 驱动的 lpm_prediction，也未提供 qcom-cpu-lpm 调速器的 prediction_disabled。ASB 不写入任何内容；诊断导出会列出此内核拥有的空闲驱动参数。",
   "kc_why_kernel_rt_boost": "此内核没有 sched_util_clamp_min_rt_default：编译时未启用 CONFIG_UCLAMP_TASK。ASB 不写入任何内容。",
   "kc_why_kernel_sched_autogroup": "此内核没有 autogroup 开关。GKI 内核通常不启用 CONFIG_SCHED_AUTOGROUP，因为它会改变厂商模块编译所依据的 signal_struct；ASB 不会绕过这一点。即使编译进内核，它也只会重新分组仍留在根 CPU cgroup 中的任务，而 Android 会把应用任务放入自己的 CPU 组。",

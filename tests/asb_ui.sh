@@ -15868,7 +15868,7 @@ import json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
 b = h[h.index('function kernelUnavailableWhy('):h.index('function kernelDecorateControlRow(')]
 fb = dict(re.findall(r"\n    (kernel_[a-z_]+): '([^']*)'", b))
-assert set(fb) == {'kernel_sched_nr_migrate', 'kernel_sched_autogroup', 'kernel_lpm_prediction', 'kernel_rt_boost', 'kernel_bore'}, fb
+assert set(fb) == {'kernel_sched_nr_migrate', 'kernel_sched_autogroup', 'kernel_lpm_prediction', 'kernel_rt_boost', 'kernel_bore', 'kernel_fair'}, fb
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
 for k, v in fb.items(): assert en['kc_why_' + k] == v, k
 for p in sorted((root / 'webroot/i18n').glob('*.json')):
@@ -16213,11 +16213,11 @@ for l in LOC:
 for k in K:
     assert jsdesc(k) == en['cfg'][k]['desc'], (k, 'JS fallback differs from en.json')
 assert "name:'%s'" % en['cfg']['kernel_rt_boost']['name'] in h
-for token in ("  'kernel_rt_boost',\n  'kernel_bore',\n  'cool_gaming',", "kernel_rt_boost:'system',", "kernel_rt_boost:'kernel',",
-              "'kernel_usb_autosuspend','kernel_rt_boost','kernel_bore'], card:'wakeup' }", "kernel_rt_boost:'rt_boost',",
+for token in ("  'kernel_rt_boost',\n  'kernel_bore',\n  'kernel_fair',\n  'cool_gaming',", "kernel_rt_boost:'system',", "kernel_rt_boost:'kernel',",
+              "'kernel_usb_autosuspend','kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }", "kernel_rt_boost:'rt_boost',",
               "kernel_rt_boost: APPLY_LIVE,", "  rt_boost: '<path"):
     assert token in h, token
-assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_rt_boost','kernel_bore'\]", h)
+assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_rt_boost','kernel_bore','kernel_fair'\]", h)
 assert "kernel_rt_boost: '%s'" % en['kc_why_kernel_rt_boost'] in h
 assert "deferred: '%s'" % en['kc_verdict_deferred'].replace("'", "\\'") in h and "auto_kernel: '%s'" % en['kc_verdict_auto_kernel'].replace("'", "\\'") in h
 assert "asbKernelControlVerdict(kp[1], kp[3], kp[2])" in h and "kp[1] === 'deferred'" in h
@@ -16845,9 +16845,9 @@ i=h.index("{ key:'kernel_bore', type:'seg'"); j=h.index("desc:'",i)+6; e=j
 while h[e]!="'": e+=2 if h[e]=='\\' else 1
 js=h[j:e].encode().decode('unicode_escape').encode('latin-1').decode('utf-8')
 assert js==en['cfg']['kernel_bore']['desc'], (len(js),len(en['cfg']['kernel_bore']['desc']),repr(js[-120:]),repr(en['cfg']['kernel_bore']['desc'][-120:]))
-for token in ["  'kernel_rt_boost',\n  'kernel_bore',\n  'cool_gaming',", "kernel_bore:'system'", "kernel_bore:'kernel'", "'kernel_rt_boost','kernel_bore'], card:'wakeup' }", "kernel_bore:'bore_scheduler'", "kernel_bore: APPLY_LIVE", "kernel_bore: { off:'0', on:'1' }", "['kernel_bore', 'dev_sec_kernel_bore'"]:
+for token in ["  'kernel_rt_boost',\n  'kernel_bore',\n  'kernel_fair',\n  'cool_gaming',", "kernel_bore:'system'", "kernel_bore:'kernel'", "'kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }", "kernel_bore:'bore_scheduler'", "kernel_bore: APPLY_LIVE", "kernel_bore: { off:'0', on:'1' }", "['kernel_bore', 'dev_sec_kernel_bore'"]:
  assert token in h,token
-assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_bore'\]",h)
+assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_bore','kernel_fair'\]",h)
 assert "kernel_bore: '%s'"%en['kc_why_kernel_bore'] in h
 assert "kernel_bore: ['dev_guide_kernel_bore', '%s']"%en['dev_guide_kernel_bore'] in h
 assert 'textContent' in h[h.index('/* Device diagnostics'):h.index('function parseDeviceInfo')]

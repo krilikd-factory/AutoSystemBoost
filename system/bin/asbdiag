@@ -2328,10 +2328,10 @@ if [ -n "$MIX" ]; then
   _vclip=$(printf '%s\n' "$_vvals" | awk '$1 + 0 > 88 { c++ } END { print c + 0 }')
   _iir=$(grep -c 'IIR0 Enable Band[1-5]" value="1"' "$MIX" 2>/dev/null)
   _rdac=$(grep -c 'HPH[LR]_RDAC Switch" value="1"' "$MIX" 2>/dev/null)
-  NOTE "RX/WSA Digital Volume peak: ${_vpeak:-n/a}  (84=0dB unity; SM8650/pineapple caps at 84, sun/canoe accept 88)"
+  NOTE "RX/WSA Digital Volume peak: ${_vpeak:-n/a}  (84=0dB unity; SM8650/pineapple caps at 84, sun/SM8750 at 88; SM8845/SM8850 ship a wider stock scale, peak 100)"
   _vol_vov="$(grep -E '^[[:space:]]*VENDOR_OVERLAY=' "$MODDIR/features.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r' | cut -d'#' -f1)"
   if [ "${_vclip:-0}" -gt 0 ] 2>/dev/null && { [ "$(cfg audio_profile)" = "stock" ] || [ "${_vol_vov:-0}" != "1" ]; }; then
-    NOTE "Digital Volume above 88 in $_vclip line(s) - the vendor mixer (ASB does not write it with audio_profile=stock or VENDOR_OVERLAY=0)"
+    NOTE "Digital Volume reads above the 88 reference in $_vclip line(s) - the vendor's own stock scale (SM8845/SM8850 ship peak 100); ASB does not write it with audio_profile=stock or VENDOR_OVERLAY=0"
   else
     V "No out-of-range Digital Volume (>88 would break the speaker path)" "0" "$_vclip" eq
   fi
@@ -7210,6 +7210,17 @@ for _tz in /sys/class/thermal/thermal_zone*; do
   [ -d "$_tz" ] || continue
   _ty=$(cat "$_tz/type" 2>/dev/null)
   _tp=$(cat "$_tz/temp" 2>/dev/null)
+  # This list claims to be live temperatures, so keep it that way. Hardware trip/setpoint
+  # registers (e.g. cpu-hw-trip-* is a constant 95000 = 95C shutdown threshold, not a
+  # reading) and the non-temperature pseudo-zone socd are not measurements; printing them
+  # here made the governor look like it was reading 95C. Drop those, plus empty/non-numeric
+  # and offline sensors (an unplugged PA reports -273000). The plausibility band is applied
+  # to a milli-normalised copy so it holds whether the kernel reports milli-C or C.
+  case "$_ty" in *trip*|*limit*|*setpoint*|*shutdown*|*crit*|*alarm*|socd) continue ;; esac
+  case "$_tp" in ''|*[!0-9-]*) continue ;; esac
+  _tc="$_tp"; [ "$_tc" -ge 1000 ] 2>/dev/null && _tc=$(( _tc / 1000 ))
+  [ "$_tc" -lt -40 ] 2>/dev/null && continue
+  [ "$_tc" -gt 150 ] 2>/dev/null && continue
   case "$_ty" in
     *cpu*|*gpu*|*skin*|*shell*|*soc*|*battery*|*modem*|*ddr*)
       P "    $(basename $_tz) [$_ty] = $_tp" ;;

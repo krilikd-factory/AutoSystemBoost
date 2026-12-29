@@ -154,6 +154,16 @@ asb_dsp_live_where() {
     }
     /^[ \t]*(Input|Record|Mmap capture) thread / { cur = ""; next }
     cur == "" { next }
+    # A FAST (low-latency) output cannot host the ASB effect - Android never attaches an aux
+    # effect to a FAST track - so remember the flag per thread and treat such an output like
+    # DIRECT below, instead of burning the attacher restart budget on something that will
+    # never take the effect (fleet logs: result=reattached_still_stranded restarts=2,3,4 on
+    # music sitting on a PRIMARY|FAST output while the effect was on a DEEP_BUFFER thread).
+    /AudioStreamOut: .* flags 0x[0-9a-fA-F]+ \(/ {
+      v = $0; sub(/.*flags 0x[0-9a-fA-F]+ \(/, "", v); sub(/\).*/, "", v)
+      if (v ~ /FAST/) fast[cur] = 1
+      next
+    }
     /^[ \t]*Standby: / { v = $0; sub(/.*Standby: */, "", v); sub(/[^a-z].*/, "", v); sb[cur] = v; next }
     /^[ \t]*Sample rate: [0-9]+/ { if (!(cur in rt)) { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt[cur] = v }; next }
     /Output devices?:/ { dev[cur] = dev[cur] " " $0; next }
@@ -201,6 +211,7 @@ asb_dsp_live_where() {
       else if (play == eff) w = "on_music"
       else if (typ[play] == "OFFLOAD") w = "offload"
       else if (typ[play] ~ /^(DIRECT|BIT_PERFECT|MMAP_PLAYBACK)$/) w = "direct"
+      else if (fast[play]) w = "direct"
       else w = "stranded"
       printf "where=%s eff=%s eff_type=%s play=%s play_type=%s play_rate=%s%s\n", w, eff, typ[eff], \
              (play == "" ? "-" : play), (play == "" ? "-" : typ[play]), ((play in rt) ? rt[play] : "?"), \
