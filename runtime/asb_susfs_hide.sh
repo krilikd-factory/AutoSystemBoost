@@ -46,7 +46,7 @@ fi
 # One probe of the CLI's usage text, shared by the path- and mount-hiders below.
 _subs=" $("$SUSFS" 2>&1 | sed -n 's/^    \([a-z_]*\).*/\1/p' | tr '\n' ' ') "
 
-# ASB's own injected shared libs (libasbdsp.so) reach /vendor via KernelSU magic-mount, not an
+# ASB's own injected shared libs (libz_asbdsp.so) reach /vendor via KernelSU magic-mount, not an
 # ASB bind, so the mount pass below never sees them. A new name appended to an EROFS soundfx
 # directory comes back LAST from getdents instead of the partition's native lexical order, and the
 # library is visible to any app listing the dir - a readdir/order detector flags both. These are
@@ -62,7 +62,7 @@ if [ "${ASB_SUSFS_PATH:-1}" != 0 ]; then
     *" add_sus_path "*)      _pv=add_sus_path ;;
   esac
   if [ -n "$_pv" ]; then
-    for _lp in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+    for _lp in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do
       if "$SUSFS" "$_pv" "$_lp" >/dev/null 2>&1; then
         _log "action=susfs_hide_path target=$_lp verb=$_pv result=hidden"
       else

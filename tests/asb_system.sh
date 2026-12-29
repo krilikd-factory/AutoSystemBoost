@@ -12689,14 +12689,14 @@ stage() {
 FAKE_ABILIST=arm64-v8a FAKE_ABILIST32= FAKE_ZYGOTE=zygote64; export FAKE_ABILIST FAKE_ABILIST32 FAKE_ZYGOTE
 stage only64
 M="$T/m_only64"
-for f in zygisk/armeabi-v7a.so bin/libasbdsp_v2_32.so bin/libasbdsp_v3_32.so bin/libasbdsp_legacy_32.so system/vendor/lib/soundfx/libasbdsp.so; do
+for f in zygisk/armeabi-v7a.so bin/libasbdsp_v2_32.so bin/libasbdsp_v3_32.so bin/libasbdsp_legacy_32.so system/vendor/lib/soundfx/libz_asbdsp.so; do
   [ ! -e "$M/$f" ] || fail "64-bit-only phone kept $f"
 done
 [ ! -d "$M/system/vendor/lib" ] || fail 'an empty /vendor/lib overlay directory was left (one more magic-mount point)'
 for f in zygisk/arm64-v8a.so bin/libasbdsp_v2.so bin/libasbdsp_v3.so bin/libasbdsp_legacy.so; do
   [ -s "$M/$f" ] || fail "64-bit-only phone lost $f"
 done
-cmp -s "$M/bin/libasbdsp_v3.so" "$M/system/vendor/lib64/soundfx/libasbdsp.so" || fail 'the 64-bit DSP copy was not staged'
+cmp -s "$M/bin/libasbdsp_v3.so" "$M/system/vendor/lib64/soundfx/libz_asbdsp.so" || fail 'the 64-bit DSP copy was not staged'
 grep -qx 'reason=no_32bit_abi' "$M/abi32_not_installed" || fail 'marker reason missing'
 grep -qx 'files=zygisk/armeabi-v7a.so bin/libasbdsp_legacy_32.so bin/libasbdsp_v2_32.so bin/libasbdsp_v3_32.so' "$M/abi32_not_installed" \
   || fail "marker file list: $(cat "$M/abi32_not_installed")"
@@ -12707,7 +12707,7 @@ for case_ in 'armeabi-v7a,armeabi zygote64_32' ' zygote64_32' ' zygote32' 'armea
   FAKE_ABILIST32="${case_%% *}"; FAKE_ZYGOTE="${case_#* }"; export FAKE_ABILIST32 FAKE_ZYGOTE
   printf stale > "$T/stale"; stage keep; M="$T/m_keep"
   [ -s "$M/zygisk/armeabi-v7a.so" ] && [ -s "$M/bin/libasbdsp_v3_32.so" ] || fail "[$case_] 32-bit files removed"
-  cmp -s "$M/bin/libasbdsp_v3_32.so" "$M/system/vendor/lib/soundfx/libasbdsp.so" || fail "[$case_] 32-bit DSP copy not staged"
+  cmp -s "$M/bin/libasbdsp_v3_32.so" "$M/system/vendor/lib/soundfx/libz_asbdsp.so" || fail "[$case_] 32-bit DSP copy not staged"
   [ ! -e "$M/abi32_not_installed" ] || fail "[$case_] marker written"
 done
 FAKE_ABILIST= FAKE_ABILIST32= FAKE_ZYGOTE=; export FAKE_ABILIST FAKE_ABILIST32 FAKE_ZYGOTE
@@ -12725,12 +12725,12 @@ FAKE_ABILIST32=; export FAKE_ABILIST32
 out="$(MODDIR="$M" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" aidl_v2)" || fail "ABI switch failed: $out"
 printf '%s\n' "$out" | grep -q 'staged the aidl_v2 effect (1 lib(s))' || fail "ABI switch: $out"
 printf '%s\n' "$out" | grep -q '32-bit copy not staged: this phone has no 32-bit ABI' || fail "ABI switch did not say why: $out"
-cmp -s "$M/bin/libasbdsp_v2.so" "$M/system/vendor/lib64/soundfx/libasbdsp.so" || fail 'ABI switch did not stage the 64-bit library'
-[ ! -e "$M/system/vendor/lib/soundfx/libasbdsp.so" ] || fail 'ABI switch created a 32-bit copy'
+cmp -s "$M/bin/libasbdsp_v2.so" "$M/system/vendor/lib64/soundfx/libz_asbdsp.so" || fail 'ABI switch did not stage the 64-bit library'
+[ ! -e "$M/system/vendor/lib/soundfx/libz_asbdsp.so" ] || fail 'ABI switch created a 32-bit copy'
 FAKE_ABILIST32=armeabi-v7a; export FAKE_ABILIST32
 out="$(MODDIR="$M" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" aidl_v3)" || fail "ABI switch failed after a 32-bit ABI appeared: $out"
 printf '%s\n' "$out" | grep -q 'reinstall ASB to add it' || fail "a phone that gained a 32-bit ABI is not told to reinstall: $out"
-[ ! -e "$M/system/vendor/lib/soundfx/libasbdsp.so" ] || fail 'a 32-bit copy appeared from nowhere'
+[ ! -e "$M/system/vendor/lib/soundfx/libz_asbdsp.so" ] || fail 'a 32-bit copy appeared from nowhere'
 # 6. The Zygisk report: installed_abis stays honest, the new field explains the absence.
 FAKE_ABILIST32=; export FAKE_ABILIST32
 : > "$T/zout"
@@ -13375,8 +13375,8 @@ let m;
 m = asbUpdModel(kv('view=live_failed\nto_version=V1\nreason=two_governors')); chk(m.action === 'reboot' && m.tone === 'bad' && /two_governors/.test(m.body), 'failed');
 m = asbUpdModel(kv('view=pending_soft\nto_version=V1\nreason=boot_stage_changed\ndetail=post-fs-data.sh,features.conf,system.prop'));
 chk(m.action === 'soft' && m.body.indexOf('boot-stage files (post-fs-data.sh, features.conf)') > 0 && m.body.indexOf('system.prop') < 0, 'soft ' + m.body);
-m = asbUpdModel(kv('view=pending_reboot\nto_version=V1\nreason=overlay_changed\ndetail=system/vendor/lib64/soundfx/libasbdsp.so'));
-chk(m.action === 'reboot' && /mounted into system\/vendor \(system\/vendor\/lib64\/soundfx\/libasbdsp\.so\)/.test(m.body), 'reboot ' + m.body);
+m = asbUpdModel(kv('view=pending_reboot\nto_version=V1\nreason=overlay_changed\ndetail=system/vendor/lib64/soundfx/libz_asbdsp.so'));
+chk(m.action === 'reboot' && /mounted into system\/vendor \(system\/vendor\/lib64\/soundfx\/libz_asbdsp\.so\)/.test(m.body), 'reboot ' + m.body);
 for (const r of ['no_hot_install', 'old_disabled', 'bind_payload_changed', 'zygisk_or_init_changed', 'running_version_cannot_quick_restart', 'manager_fallback', 'hot_script_not_run', 'odd'])
   chk(asbUpdModel(kv('view=pending_reboot\nto_version=V1\nreason=' + r)).body.indexOf('{') < 0, 'placeholder left for ' + r);
 m = asbUpdModel(kv('view=reboot_still_needed\nto_version=V1\nreason=overlay_changed\ndetail=a')); chk(m.action === 'reboot', 'still needed');
@@ -13492,7 +13492,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL dsp registration idempotent: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
-mkdir -p "$T/m/system/vendor/lib64/soundfx"; : > "$T/m/system/vendor/lib64/soundfx/libasbdsp.so"
+mkdir -p "$T/m/system/vendor/lib64/soundfx"; : > "$T/m/system/vendor/lib64/soundfx/libz_asbdsp.so"
 printf '<audio_effects_conf>\n    <libraries>\n        <library name="bundle" path="libbundlewrapper.so"/>\n    </libraries>\n    <effects>\n        <effect name="bassboost" library="bundle" uuid="x"/>\n    </effects>\n</audio_effects_conf>\n' > "$T/a.xml"
 sed -n '/^asb_register_dsp_effect() {/,/^}/p' "$ROOT/common/install.sh" > "$T/f.sh"
 for SH in sh bash; do
@@ -13505,7 +13505,7 @@ for SH in sh bash; do
 done
 # test43: a library with the ringtone descriptor gets a second entry, right after asb_loudness,
 # and reinstalling keeps exactly one of each.
-printf 'ELF..ASB Loudness ring..' > "$T/m/system/vendor/lib64/soundfx/libasbdsp.so"
+printf 'ELF..ASB Loudness ring..' > "$T/m/system/vendor/lib64/soundfx/libz_asbdsp.so"
 for SH in sh bash; do
   cp "$T/a.xml" "$T/b.xml"
   "$SH" -c 'sedi() { sed -i "$@"; }; MODPATH="$1"; ASB_DSP_UUID=u; ASB_DSP_TYPE=t; ASB_DSP_RING_UUID=r; . "$2"
@@ -13543,7 +13543,7 @@ cat > "$T/a.xml" <<'X'
 <audio_effects_conf>
     <libraries>
         <library name="vendor" path="libvendor.so"/>
-        <library name="asbdsp" path="libasbdsp.so"/>
+        <library name="asbdsp" path="libz_asbdsp.so"/>
     </libraries>
     <effects>
         <effect name="music_helper" library="vendor" uuid="v"/>

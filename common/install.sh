@@ -1816,7 +1816,7 @@ fi
 # idempotent and the previous install's overlay may already be shadowing /vendor/etc.
 
 # --- ASB DSP effect ----------------------------------------------------------- Installs
-# libasbdsp.so into the /vendor overlay and registers it in the device's
+# libz_asbdsp.so into the /vendor overlay and registers it in the device's
 # audio_effects_config.xml.
 ASB_DSP_UUID="a5b10001-7e55-4c60-9f21-415342445350"
 ASB_DSP_TYPE="fe3199be-aed0-413f-87bb-11260eb63cf1"
@@ -1875,7 +1875,7 @@ asb_prune_abi32() {
   _a32_files=""
   _a32_bytes=0
   for _a32 in "$MODPATH/zygisk/armeabi-v7a.so" "$MODPATH"/bin/libasbdsp*_32.so \
-              "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so"; do
+              "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so"; do
     [ -f "$_a32" ] || continue
     _a32_bytes=$((_a32_bytes + $(wc -c < "$_a32" 2>/dev/null || echo 0)))
     _a32_files="${_a32_files:+$_a32_files }${_a32#"$MODPATH"/}"
@@ -2070,8 +2070,8 @@ asb_install_dsp_lib() {
     _dsp_live="${_dsp_rest##*\|}"
     [ -f "$_dsp_src" ] || continue
     mkdir -p "$_dsp_dir" 2>/dev/null || continue
-    cp -f "$_dsp_src" "$_dsp_dir/libasbdsp.so" 2>/dev/null || continue
-    chmod 0644 "$_dsp_dir/libasbdsp.so" 2>/dev/null
+    cp -f "$_dsp_src" "$_dsp_dir/libz_asbdsp.so" 2>/dev/null || continue
+    chmod 0644 "$_dsp_dir/libz_asbdsp.so" 2>/dev/null
     # Borrow the SELinux label from a real library in the matching live soundfx dir.
     # Without a vendor_file-ish context audioserver is not allowed to dlopen it and the
     # effect silently never loads.
@@ -2080,7 +2080,7 @@ asb_install_dsp_lib() {
     if [ -n "$_dsp_ref" ]; then
       _dsp_ctx="$(ls -Zd "$_dsp_ref" 2>/dev/null | awk '{print $1}')"
       case "$_dsp_ctx" in
-        ?*:?*:?*:?*) chcon "$_dsp_ctx" "$_dsp_dir/libasbdsp.so" 2>/dev/null || true ;;
+        ?*:?*:?*:?*) chcon "$_dsp_ctx" "$_dsp_dir/libz_asbdsp.so" 2>/dev/null || true ;;
       esac
     fi
     _dsp_any=1
@@ -2134,17 +2134,17 @@ asb_register_dsp_effect() {
   # Either ABI is enough to justify registering the effect: audio_effects_config.xml
   # names the library by filename, and each process picks the soundfx dir matching its
   # own bitness.
-  [ -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] \
-    || [ -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ] || return 0
+  [ -f "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" ] \
+    || [ -f "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" ] || return 0
   grep -q '<libraries>' "$1" 2>/dev/null || return 0
   grep -q '<effects>' "$1" 2>/dev/null || return 0
-  sedi "s#<libraries>#<libraries>\n        <library name=\"asbdsp\" path=\"libasbdsp.so\"/>#" "$1"
+  sedi "s#<libraries>#<libraries>\n        <library name=\"asbdsp\" path=\"libz_asbdsp.so\"/>#" "$1"
   sedi "s#<effects>#<effects>\n        <effect name=\"asb_loudness\" library=\"asbdsp\" uuid=\"${ASB_DSP_UUID}\" type=\"${ASB_DSP_TYPE}\"/>#" "$1"
   # The ringtone registration only for a library that answers it (its descriptor name is in the
   # binary); an older library would answer the music descriptor under a second uuid. Placed after
   # asb_loudness, so a lookup of the Loudness Enhancer type by an app still finds the INSERT one.
-  if grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null \
-     || grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" 2>/dev/null; then
+  if grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null \
+     || grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" 2>/dev/null; then
     sedi "s#\(<effect name=\"asb_loudness\" [^>]*/>\)#\1\n        <effect name=\"asb_loudness_ring\" library=\"asbdsp\" uuid=\"${ASB_DSP_RING_UUID}\" type=\"${ASB_DSP_TYPE}\"/>#" "$1"
   fi
   # Attach to the music stream.
@@ -2230,15 +2230,15 @@ asb_patch_audio_inplace() {
         ui_print "      + ASB ${ASB_D_DSP_ENGINE:-DSP engine}: +${_dspg} dB ${ASB_D_DSP_GAIN:-gain}"
         ui_print "        ${ASB_D_DSP_CHAIN:-soft-knee compressor -> makeup gain -> peak limiter (no clip)}"
         _dsp_abis=""
-        [ -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] && _dsp_abis="64-bit"
-        [ -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ] && _dsp_abis="${_dsp_abis:+$_dsp_abis + }32-bit"
+        [ -f "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" ] && _dsp_abis="64-bit"
+        [ -f "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" ] && _dsp_abis="${_dsp_abis:+$_dsp_abis + }32-bit"
         asb_abi32_absent && _dsp_abis="${_dsp_abis:-none} (${ASB_L_ABI32_NONE:-32-bit not installed: this phone has no 32-bit ABI})"
         ui_print "        ${ASB_D_DSP_STAGED:-library staged for}: ${_dsp_abis:-none}"
     else
         ui_print "      + ASB DSP: ${ASB_D_DSP_OFF:-library staged, effect off} (dsp_loudness=off)"
     fi
   else
-    ui_print "    ! ASB DSP: libasbdsp.so missing from build - skipped"
+    ui_print "    ! ASB DSP: libz_asbdsp.so missing from build - skipped"
   fi
 
   # Media loudness: reshape the MUSIC volume curves from a pristine stock copy.
@@ -3052,8 +3052,8 @@ asb_register_dsp_all_configs() {
           "$_d"/system/odm/etc/audio_effects_config.xml.asbbak 2>/dev/null
   done
 
-  if [ ! -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] \
-     && [ ! -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ]; then
+  if [ ! -f "$MODPATH/system/vendor/lib64/soundfx/libz_asbdsp.so" ] \
+     && [ ! -f "$MODPATH/system/vendor/lib/soundfx/libz_asbdsp.so" ]; then
     ui_print "    ! ASB DSP: library not staged - nothing to register"
     return 0
   fi

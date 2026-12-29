@@ -275,7 +275,7 @@ grep -q '_dsp_held' "$T/b.sh" && grep -q 'dsp_effects_blocked' "$T/b.sh" || fail
 grep -q 'HELD=' "$T/v.sh" || fail "verdict block not found"
 mkdir -p "$T/data/adb/asb" "$T/data/adb/modules/AutoSystemBoost" "$T/vendor/lib64/soundfx"
 printf 'legacy\n' > "$T/data/adb/modules/AutoSystemBoost/dsp_abi_installed"
-: > "$T/vendor/lib64/soundfx/libasbdsp.so"
+: > "$T/vendor/lib64/soundfx/libz_asbdsp.so"
 run() {  # $1 = effect line audioflinger prints ('' = not registered); NOPID=1: no HAL; XFAIL=1: an unrelated FAIL
   { echo 'OUT1=""; OUT2=""'
     echo 'getprop() { case "$1" in persist.asb.dsp.enable) echo 1 ;; persist.asb.dsp.outputs) echo all ;; *) : ;; esac; }'
@@ -312,7 +312,7 @@ printf '%s\n' "$out" | grep -F 'held by: effects safety guard (ts=1[31mbad)' >/d
 printf 'ts=1795456411 restarts=3\n' > "$T/data/adb/asb/dsp_effects_blocked"
 out="$(NOPID=1 run '')"
 [ "$(printf '%s\n' "$out" | grep -c '\[HELD\]')" = 1 ] && ! printf '%s\n' "$out" | grep -F 'library mapped' >/dev/null || fail "no audio HAL: only the registration is held: $out"
-mkdir -p "$T/proc/4799"; printf '7f00 r-xp /vendor/lib64/soundfx/libasbdsp.so\n' > "$T/proc/4799/maps"
+mkdir -p "$T/proc/4799"; printf '7f00 r-xp /vendor/lib64/soundfx/libz_asbdsp.so\n' > "$T/proc/4799/maps"
 out="$(run '')"
 printf '%s\n' "$out" | grep -E '\[PASS\] +library mapped into the audio HAL' >/dev/null && printf '%s\n' "$out" | grep -E '\[HELD\] +effect registered' >/dev/null || fail "mapped but not registered under the guard: $out"
 rm -rf "$T/proc/4799"
@@ -6856,10 +6856,10 @@ policy6 (BIG) actual_max=90 -> shell_overridden_down (profile=100 actual=90)
 policy0 (MAIN) actual_max=110 -> DESYNC_mismatch (profile=100 actual=110)
 EOF_CAP
 printf 'Cmdline: com.crashy.app\nsignal 11\n' > "$T/tomb/tombstone_01"; touch -d "@$((NOW-4000))" "$T/tomb/tombstone_01"
-printf 'Cmdline: /vendor/bin/hw/foo\nbacktrace:\n  #00 pc 00000088  /vendor/lib64/soundfx/libasbdsp.so\n\n' > "$T/tomb/tombstone_02"; touch -d "@$((NOW-3000))" "$T/tomb/tombstone_02"
+printf 'Cmdline: /vendor/bin/hw/foo\nbacktrace:\n  #00 pc 00000088  /vendor/lib64/soundfx/libz_asbdsp.so\n\n' > "$T/tomb/tombstone_02"; touch -d "@$((NOW-3000))" "$T/tomb/tombstone_02"
 printf 'Cmdline: old.crash\n' > "$T/tomb/tombstone_03"; touch -d "@$((NOW-200000))" "$T/tomb/tombstone_03"
 # A library in maps is not proof that its code is in the crashing thread.
-printf 'Cmdline: com.maps.only\nmemory map:\n7a00000000-7a00010000 r-xp /vendor/lib64/soundfx/libasbdsp.so\n' > "$T/tomb/tombstone_04"; touch -d "@$((NOW-5000))" "$T/tomb/tombstone_04"
+printf 'Cmdline: com.maps.only\nmemory map:\n7a00000000-7a00010000 r-xp /vendor/lib64/soundfx/libz_asbdsp.so\n' > "$T/tomb/tombstone_04"; touch -d "@$((NOW-5000))" "$T/tomb/tombstone_04"
 
 # Activity context is projected only for closed, sufficiently long/high-drain screen-on
 # phases. Malformed components become unknown and never enter markup as raw text.

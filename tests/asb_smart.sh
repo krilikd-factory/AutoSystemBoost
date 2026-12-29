@@ -3882,7 +3882,7 @@ echo "PASS asbdiag msm owner: msm_performance's ceilings are named as ASB's, lef
 t_native_crash_names_runtime() (
 # Runtime (fix141): asbdiag and the full-day report name the processes behind native crashes
 # and say when ASB code is in one - the crashed process or the crashing thread's backtrace,
-# not the memory map (every audio HAL maps libasbdsp, whatever crashed it).
+# not the memory map (every audio HAL maps libz_asbdsp, whatever crashed it).
 #
 # The 22:45 OP15 asbdiag: "dropbox SYSTEM_TOMBSTONE : 18 (latest 22:45:25)" and nothing else.
 set -eu
@@ -3907,12 +3907,12 @@ backtrace:
       #01 pc 0000000000012345  $3
 
 memory map (2 entries):
-    7a00000000-7a00010000 r-xp  /vendor/lib64/soundfx/libasbdsp.so
+    7a00000000-7a00010000 r-xp  /vendor/lib64/soundfx/libz_asbdsp.so
     7b00000000-7b00010000 r-xp  /apex/com.android.runtime/lib64/bionic/libc.so
 X
 }
 tomb tombstone_00 /vendor/bin/hw/audiohalservice.qti /vendor/lib64/libaudioroute.so
-tomb tombstone_01 /vendor/bin/hw/audiohalservice.qti '/vendor/lib64/soundfx/libasbdsp.so (asb_core_process_f32+88)'
+tomb tombstone_01 /vendor/bin/hw/audiohalservice.qti '/vendor/lib64/soundfx/libz_asbdsp.so (asb_core_process_f32+88)'
 tomb tombstone_02 /data/adb/asb/asb_dsp_attach /system/lib64/libaudioclient.so
 true > "$D/tombstone_00.pb"
 touch -d '2026-10-12 22:40:00' "$D/tombstone_00"; touch -d '2026-10-12 22:41:00' "$D/tombstone_01"; touch -d '2026-10-12 22:42:00' "$D/tombstone_02"
@@ -3929,7 +3929,7 @@ printf '%s\n' "$out" | grep -q '^NOTE 2 of these crashes have ASB code' || fail 
 printf '%s\n' "$out" | grep -q 'pb' && fail "a .pb tombstone listed"
 # fix142: whose code asked for the abort, and one message in many processes read as one cause.
 printf '%s\n' "$out" | grep -q 'first frame outside libc: /vendor/lib64/libaudioroute.so$' || fail "first non-libc frame not named: $out"
-printf '%s\n' "$out" | grep -q 'first frame outside libc: /vendor/lib64/soundfx/libasbdsp.so (asb_core_process_f32+88)' || fail "frame function not kept: $out"
+printf '%s\n' "$out" | grep -q 'first frame outside libc: /vendor/lib64/soundfx/libz_asbdsp.so (asb_core_process_f32+88)' || fail "frame function not kept: $out"
 printf '%s\n' "$out" | grep -q '^NOTE 3 of the listed crashes end with the same abort message' || fail "same abort not grouped: $out"
 printf '%s\n' "$out" | grep -q 'start in code of' && fail "an injected-module note without one: $out"
 # fix178: a hook module's code inside a system process is named (a CPH2691: LuckyTool's
@@ -3989,8 +3989,8 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag cop
 # Full-day report: only tombstones newer than the capture start.
 out="$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1
          LK_START_EPOCH="$(date -d '2026-10-12 22:40:30' +%s)" ASB_TOMBSTONE_DIR="$D" lk_emit_native_crashes) )"
-# libasbdsp may appear only as the crashing frame of the one crash it is in, never from a map.
-[ "$(printf '%s\n' "$out" | grep -c 'libasbdsp')" = 1 ] || fail "memory-map library leaked into the report: $out"
+# libz_asbdsp may appear only as the crashing frame of the one crash it is in, never from a map.
+[ "$(printf '%s\n' "$out" | grep -c 'asbdsp')" = 1 ] || fail "memory-map library leaked into the report: $out"
 [ "$(printf '%s\n' "$out" | grep -c '^  [0-9]')" = 2 ] || fail "capture window not applied: $out"
 printf '%s\n' "$out" | grep '^2 of them with ASB code in the crash' >/dev/null || fail "report summary missing: $out"
 printf '%s\n' "$out" | grep 'first frame outside libc: /system/lib64/libaudioclient.so' >/dev/null || fail "report does not name the frame: $out"

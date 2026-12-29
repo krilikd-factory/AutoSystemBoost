@@ -128,7 +128,7 @@ _probe() {
     # The module's own staged copy counts too: the probe runs in post-fs-data, before the
     # root manager has mounted the overlay, so the live path is still empty at that moment
     # (OP15 capabilities.env: dsp_soundfx=0 on a phone with the effect attached and audible).
-    for _l in "$_d"/libasbdsp*.so; do
+    for _l in "$_d"/lib*asbdsp*.so; do
       [ -f "$_l" ] && { _dsp=1; break 2; }
     done
   done

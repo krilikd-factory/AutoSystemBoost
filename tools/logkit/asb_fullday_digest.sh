@@ -1644,7 +1644,7 @@ if [ -d "$_tdir" ]; then
     # says that the process loaded/mapped something, not that ASB code crashed it.
     _dcmd="$(grep -m1 '^Cmdline:' "$_f" 2>/dev/null)"
     _dbt="$(awk '/^backtrace:/ { b = 1; next } b && /^[[:space:]]*$/ { exit } b' "$_f" 2>/dev/null)"
-    if printf '%s\n%s\n' "$_dcmd" "$_dbt" | grep -qE 'libasbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
+    if printf '%s\n%s\n' "$_dcmd" "$_dbt" | grep -qE 'asbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
       _ca=$((_ca + 1))
     fi
     if [ "$_mt" -gt "$_clt" ]; then

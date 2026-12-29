@@ -808,10 +808,10 @@ _asb_tombstones() {
       _tb_ab="$(grep -m1 '^Abort message:' "$_tb" 2>/dev/null | cut -c1-140)"
       _tb_asb=""
       # The crashed process and the crashing thread's backtrace only: the memory map further
-      # down lists every library the process had loaded, libasbdsp included in any audio HAL,
+      # down lists every library the process had loaded, libz_asbdsp included in any audio HAL,
       # whatever crashed it.
       _tb_bt="$(awk '/^backtrace:/ { b = 1; next } b && /^[[:space:]]*$/ { exit } b' "$_tb" 2>/dev/null)"
-      if printf '%s\n%s\n' "$_tb_cmd" "$_tb_bt" | grep -qE 'libasbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
+      if printf '%s\n%s\n' "$_tb_cmd" "$_tb_bt" | grep -qE 'asbdsp|asb_dsp_attach|AutoSystemBoost|/data/adb/asb/'; then
         _tb_asb="  << ASB code in this crash"; _tb_asb_n=$((_tb_asb_n + 1))
       fi
       # fix142: the first frame outside libc names the code that asked for the abort. Eight
@@ -2759,9 +2759,9 @@ SEC "1b. DSP ENGINE  (what the effect is actually doing)"
 # Marker probes are content checks: under a mountless metamodule this shell may not see the
 # /vendor copy the audio HAL maps, so the module copy (same bytes) stands in, and says so.
 _dsp_lib=""; _dsp_lib_src=live
-for _dlc in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; break; }; done
+for _dlc in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; break; }; done
 if [ -z "$_dsp_lib" ]; then
-  for _dlc in "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so"; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; _dsp_lib_src=module; break; }; done
+  for _dlc in "$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so" "$MODDIR/system/vendor/lib/soundfx/libz_asbdsp.so"; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; _dsp_lib_src=module; break; }; done
 fi
 _dsp_g="$(cfg dsp_loudness)"
 [ "$(cfg audio_profile)" = "eq_compat" ] && _dsp_g=eq_compat
@@ -2814,9 +2814,9 @@ case "$_dsp_g" in ''|0|off) NOTE "dsp_loudness = off - the effect is released fr
       V "  DSP enabled" "1" "$(gp persist.asb.dsp.enable)" eq
       # "want 1, live 0" when the library is staged in the module tree but not yet visible under
       # /vendor - a reboot or reinstall through the root manager mounts it.
-      if [ "$(gp persist.asb.dsp.enable)" != "1" ] && [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] \
-         && [ ! -f /vendor/lib/soundfx/libasbdsp.so ] \
-         && { [ -f "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" ] || [ -f "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so" ]; }; then
+      if [ "$(gp persist.asb.dsp.enable)" != "1" ] && [ ! -f /vendor/lib64/soundfx/libz_asbdsp.so ] \
+         && [ ! -f /vendor/lib/soundfx/libz_asbdsp.so ] \
+         && { [ -f "$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so" ] || [ -f "$MODDIR/system/vendor/lib/soundfx/libz_asbdsp.so" ]; }; then
         NOTE "  why: the module holds the DSP library (system/vendor/lib64/soundfx) but /vendor does not show it - the root manager or metamodule ($(sed -n 's/^id=//p' /data/adb/metamodule/module.prop 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9_.-' | grep . || echo none)) did not mount it; a reboot or reinstall through the root manager is the fix"
       fi
     else
@@ -3081,9 +3081,9 @@ if [ "$(gp persist.asb.dsp.enable)" = "1" ]; then
     '') NOTE "outputs property unset - library may predate per-output routing (rebuild libasbdsp)" ;;
   esac
 fi
-_sfx64="$(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}')"; _sfx_src=""
+_sfx64="$(ls -l /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null | awk '{print $5}')"; _sfx_src=""
 if [ -z "$_sfx64" ] && [ "$_dsp_lib_src" = module ]; then
-  _sfx64="$(ls -l "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null | awk '{print $5}')"
+  _sfx64="$(ls -l "$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null | awk '{print $5}')"
   [ -n "$_sfx64" ] && _sfx_src=" (module copy - not visible from this shell)"
 fi
 NOTE "installed library: ${_sfx64:-<absent>} bytes 64-bit${_sfx_src}  ·  ABI $(cat /data/adb/modules/AutoSystemBoost/dsp_abi_installed 2>/dev/null)"
@@ -3343,7 +3343,7 @@ elif [ "$_dsp_on" = "1" ]; then
       fi
     fi
     grep -s 'action=effects_guard' /data/adb/asb/vendor_mounts.log | tail -n 3 | while IFS= read -r _dl; do P "    $_dl"; done
-    for _dlib in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+    for _dlib in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do
       [ -f "$_dlib" ] && NOTE "  $(ls -Z "$_dlib" 2>/dev/null | awk '{print $1}')  $_dlib"
     done
     logcat -d -t 4000 2>/dev/null | grep -iE 'asbdsp|asb_loudness|EffectsFactory.*(fail|error|cannot|could not)|loadLibrary|dlopen.*soundfx' \

@@ -738,7 +738,7 @@ asb_migrate_perf_thermal
         sleep 45
         _dlc=/data/adb/asb/dsp_load_check.txt
         rm -f "$_dlc" 2>/dev/null
-        [ -f /vendor/lib64/soundfx/libasbdsp.so ] || exit 0
+        [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || exit 0
         _dlp=""
         for _dlh in audiohalservice.qti android.hardware.audio.service android.hardware.audio.service_64 \
                     vendor.audio-hal vendor.audio-hal-aidl android.hardware.audio.service.qti; do
@@ -746,8 +746,8 @@ asb_migrate_perf_thermal
           [ -n "$_dlp" ] && break
         done
         [ -n "$_dlp" ] || exit 0
-        grep -q 'libasbdsp' "/proc/$_dlp/maps" 2>/dev/null && exit 0
-        { echo "$(date '+%Y-%m-%d %H:%M:%S') $_dlh (pid $_dlp) has not loaded libasbdsp.so - ABI $(cat "$MODDIR/dsp_abi_installed" 2>/dev/null), $(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}') bytes"
+        grep -q 'asbdsp' "/proc/$_dlp/maps" 2>/dev/null && exit 0
+        { echo "$(date '+%Y-%m-%d %H:%M:%S') $_dlh (pid $_dlp) has not loaded libz_asbdsp.so - ABI $(cat "$MODDIR/dsp_abi_installed" 2>/dev/null), $(ls -l /vendor/lib64/soundfx/libz_asbdsp.so 2>/dev/null | awk '{print $5}') bytes"
           logcat -d -b main,system,crash 2>/dev/null | grep -iE 'asbdsp|ASB Loudness' | tail -n 12 | cut -c1-240
         } > "$_dlc.tmp" 2>/dev/null && mv -f "$_dlc.tmp" "$_dlc" 2>/dev/null
       ) &
@@ -778,7 +778,7 @@ asb_migrate_perf_thermal
       esac
 
       if [ -f "$MODDIR/runtime/asb_audio_apply.sh" ]; then
-        if { [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ]; } \
+        if { [ -f /vendor/lib64/soundfx/libz_asbdsp.so ] || [ -f /vendor/lib/soundfx/libz_asbdsp.so ]; } \
            && [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" != "1" ]; then
           sh "$MODDIR/runtime/asb_audio_apply.sh" dsp >/dev/null 2>&1
         else

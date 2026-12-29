@@ -241,10 +241,10 @@ if asb_feature_enabled VENDOR_OVERLAY && command -v asb_device_pack_allows >/dev
     # Tearing out the mixer XML while leaving the effect library in place would have left
     # the actual suspect running. Cleared here so a phone that has failed to boot three
     # times comes back with the audio path fully stock.
-    rm -f "$MODDIR"/system/lib64/soundfx/libasbdsp*.so \
-          "$MODDIR"/system/lib/soundfx/libasbdsp*.so \
-          "$MODDIR"/system/vendor/lib64/soundfx/libasbdsp*.so \
-          "$MODDIR"/system/vendor/lib/soundfx/libasbdsp*.so 2>/dev/null
+    rm -f "$MODDIR"/system/lib64/soundfx/lib*asbdsp*.so \
+          "$MODDIR"/system/lib/soundfx/lib*asbdsp*.so \
+          "$MODDIR"/system/vendor/lib64/soundfx/lib*asbdsp*.so \
+          "$MODDIR"/system/vendor/lib/soundfx/lib*asbdsp*.so 2>/dev/null
     resetprop -n persist.asb.dsp.enable 0 >/dev/null 2>&1 \
       || setprop persist.asb.dsp.enable 0 >/dev/null 2>&1
     rm -rf "$MODDIR/system/vendor/odm/etc/camera" \
@@ -321,7 +321,7 @@ fi
 # the switcher with "&" inside ksu.exec, and that child does not survive the exec call
 # returning; media_loudness and disable_blur looked like they worked only because both
 # have a boot-time self-heal of their own. dsp_effect_abi had none, so on a OnePlus 15 the
-# config read "legacy" while /vendor/lib64/soundfx/libasbdsp.so was still the 378760-byte
+# config read "legacy" while /vendor/lib64/soundfx/libz_asbdsp.so was still the 378760-byte
 # AIDL build, and nothing anywhere was going to change that.
 # Force the read-only blur keys with resetprop.
 #
@@ -393,7 +393,7 @@ if asb_feature_enabled AUDIO \
   # "auto" is not a no-op: it means "whatever the installer's probe chose", which is
   # recorded in dsp_abi_installed. Skipping it made the switch one-way - trying legacy
   # once and setting the card back to auto left the legacy library staged, so the config
-  # said auto while /vendor/lib64/soundfx/libasbdsp.so was still the 9488-byte legacy
+  # said auto while /vendor/lib64/soundfx/libz_asbdsp.so was still the 9488-byte legacy
   # build. On an AIDL-only device that is a silently dead DSP in every mode.
   if [ "$_abi_want" = "auto" ] || [ -z "$_abi_want" ]; then
     _abi_want="$(cat "$MODDIR/dsp_abi_installed" 2>/dev/null)"
@@ -405,7 +405,7 @@ if asb_feature_enabled AUDIO \
         legacy)   _abi_src="$MODDIR/bin/libasbdsp_legacy.so" ;;
         aidl_v*)  _abi_src="$MODDIR/bin/libasbdsp_${_abi_want#aidl_}.so" ;;
       esac
-      _abi_dst="$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so"
+      _abi_dst="$MODDIR/system/vendor/lib64/soundfx/libz_asbdsp.so"
       if [ -f "$_abi_src" ] && [ -f "$_abi_dst" ] && ! cmp -s "$_abi_src" "$_abi_dst"; then
         sh "$MODDIR/runtime/asb_dsp_abi_apply.sh" "$_abi_want" >/dev/null 2>&1
       fi

@@ -2402,7 +2402,7 @@ cat > "$T/effects.xml" <<'DSP_XML'
 <audio_effects_conf>
 <libraries>
 <library name="vendor" path="libvendor.so"/>
-<library name="asbdsp" path="libasbdsp.so"/>
+<library name="asbdsp" path="libz_asbdsp.so"/>
 </libraries>
 <effects>
 <effect name="vendor_effect" library="vendor"/>
@@ -2413,7 +2413,7 @@ DSP_XML
 sh -c '. "$1"; asb_register_dsp_effect "$2" blocked' sh "$T/register.sh" "$T/effects.xml" || f "blocked cleanup failed"
 grep -q 'asbdsp\|asb_loudness' "$T/effects.xml" && f "blocked config retains ASB registration"
 grep -q 'vendor_effect' "$T/effects.xml" || f "blocked cleanup removed unrelated effects"
-printf '%s\n' '<root><libraries><library name="vendor"/><library name="asbdsp" path="libasbdsp.so"/></libraries><effects><effect name="vendor_effect"/><effect name="asb_loudness" library="asbdsp"/></effects></root>' > "$T/inline.xml"
+printf '%s\n' '<root><libraries><library name="vendor"/><library name="asbdsp" path="libz_asbdsp.so"/></libraries><effects><effect name="vendor_effect"/><effect name="asb_loudness" library="asbdsp"/></effects></root>' > "$T/inline.xml"
 sh -c '. "$1"; asb_register_dsp_effect "$2" blocked' sh "$T/register.sh" "$T/inline.xml" || f "inline cleanup failed"
 grep -q 'asbdsp\|asb_loudness' "$T/inline.xml" && f "inline blocked config retains ASB registration"
 grep -q '<root><libraries><library name="vendor"/></libraries><effects><effect name="vendor_effect"/></effects></root>' "$T/inline.xml" || f "inline cleanup damaged other elements"
@@ -2423,8 +2423,8 @@ grep -q 'asb_register_dsp_effect "$_ec" "$_dsp_registration_mode"' "$I" || f "fu
 # Exercise the installer's full blocked path: clean stale ASB nodes but do not
 # report the deliberately omitted registration as an additional failure.
 mkdir -p "$T/mod/system/vendor/lib64/soundfx" "$T/mod/system/vendor/etc/audio/sku_test" "$T/state"
-: > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
-printf '%s\n' '<root><libraries><library name="asbdsp" path="libasbdsp.so"/><library name="vendor"/></libraries><effects><effect name="asb_loudness" library="asbdsp"/><effect name="vendor_effect"/></effects></root>' > "$T/mod/system/vendor/etc/audio/sku_test/audio_effects.xml"
+: > "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so"
+printf '%s\n' '<root><libraries><library name="asbdsp" path="libz_asbdsp.so"/><library name="vendor"/></libraries><effects><effect name="asb_loudness" library="asbdsp"/><effect name="vendor_effect"/></effects></root>' > "$T/mod/system/vendor/etc/audio/sku_test/audio_effects.xml"
 : > "$T/state/dsp_effects_blocked"
 sed -n '/^asb_register_dsp_all_configs() {/,/^}/p' "$I" | sed "s|/data/adb/asb|$T/state|g" > "$T/register-all.sh"
 output="$(MODPATH="$T/mod" ASB_AUDIO=true sh -c 'ui_print() { printf "%s\n" "$*"; }; . "$1"; . "$2"; asb_register_dsp_all_configs' sh "$T/register.sh" "$T/register-all.sh")"
@@ -2964,8 +2964,8 @@ for c in pkill killall dumpsys settings; do printf '#!/bin/sh\necho "%s $*" >> "
 chmod 0755 "$BIN"/*
 # The library check looks at /vendor; the test runs where it may not exist, so the check is
 # pointed at a stand-in only when the real path is absent.
-if [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] && [ ! -f /vendor/lib/soundfx/libasbdsp.so ]; then
-  sed -i "s|/vendor/lib64/soundfx/libasbdsp.so|$T/libasbdsp.so|g" "$MOD/runtime/asb_audio_apply.sh"
+if [ ! -f /vendor/lib64/soundfx/libz_asbdsp.so ] && [ ! -f /vendor/lib/soundfx/libz_asbdsp.so ]; then
+  sed -i "s|/vendor/lib64/soundfx/libz_asbdsp.so|$T/libasbdsp.so|g" "$MOD/runtime/asb_audio_apply.sh"
   : > "$T/libasbdsp.so"
 fi
 export PATH="$BIN:$PATH" PROPS CALLS ASB_DSP_TH_STATE="$T/th" ASB_DSP_TH_BAT="$T/bat"
@@ -3120,8 +3120,8 @@ mkdir -p "$T/mod"; : > "$T/libpresent"
 oB="$(run "$T/libpresent" "$T/mod" 0)"
 printf '%s\n' "$oB" | grep -q '^V|  DSP enabled|1|0$' || fail "B: real verdict suppressed with a library present: $oB"
 # C: module-only copy (pending reboot), /vendor absent -> verdict plus the reboot NOTE
-mkdir -p "$T/mod/system/vendor/lib64/soundfx"; : > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
-oC="$(run "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so" "$T/mod" 0)"
+mkdir -p "$T/mod/system/vendor/lib64/soundfx"; : > "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so"
+oC="$(run "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so" "$T/mod" 0)"
 printf '%s\n' "$oC" | grep -q '^V|  DSP enabled|1|0$' || fail "C: verdict missing for a module-only library: $oC"
 printf '%s\n' "$oC" | grep -q '^NOTE|  why: the module holds the DSP library' || fail "C: no reboot NOTE for a module-only library: $oC"
 echo "PASS dsp enabled gate: no library -> honest NOTE; library present -> real verdict; module-only -> verdict + reboot hint"
@@ -3224,8 +3224,8 @@ if [ "$_pb_missing" = 1 ]; then
   exit 0
 fi
 MODDIR="$MOD" sh "$MOD/runtime/asb_dsp_abi_apply.sh" aidl_v3 >/dev/null
-cmp -s "$MOD/bin/libasbdsp_v3.so" "$MOD/system/vendor/lib64/soundfx/libasbdsp.so"
-cmp -s "$MOD/bin/libasbdsp_v3_32.so" "$MOD/system/vendor/lib/soundfx/libasbdsp.so"
+cmp -s "$MOD/bin/libasbdsp_v3.so" "$MOD/system/vendor/lib64/soundfx/libz_asbdsp.so"
+cmp -s "$MOD/bin/libasbdsp_v3_32.so" "$MOD/system/vendor/lib/soundfx/libz_asbdsp.so"
 
 printf '%s\n' 'PASS DSP reference contract'
 )
@@ -17282,9 +17282,9 @@ printf '"packageName": "org.telegram.messenger"\n' >> "$T/ns$T/vb"
 o="$(vb)"; printf '%s\n' "$o" | grep -q "private-namespace mount: the init namespace reads the graded file" || fail "graded init view lost the note: $o"
 # DSP library and volume curves through the module copy
 awk '/^_dsp_lib=""; _dsp_lib_src=live$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$D" > "$T/dsp.sh"
-mkdir -p "$T/mod/system/vendor/lib64/soundfx"; printf 'gain_cap_mb=3000\n' > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
-if [ ! -e /vendor/lib64/soundfx/libasbdsp.so ] && [ ! -e /vendor/lib/soundfx/libasbdsp.so ]; then
-  [ "$(MODDIR="$T/mod" sh -c ". '$T/dsp.sh'; printf '%s %s' \"\$_dsp_lib_src\" \"\$_dsp_lib\"")" = "module $T/mod/system/vendor/lib64/soundfx/libasbdsp.so" ] \
+mkdir -p "$T/mod/system/vendor/lib64/soundfx"; printf 'gain_cap_mb=3000\n' > "$T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so"
+if [ ! -e /vendor/lib64/soundfx/libz_asbdsp.so ] && [ ! -e /vendor/lib/soundfx/libz_asbdsp.so ]; then
+  [ "$(MODDIR="$T/mod" sh -c ". '$T/dsp.sh'; printf '%s %s' \"\$_dsp_lib_src\" \"\$_dsp_lib\"")" = "module $T/mod/system/vendor/lib64/soundfx/libz_asbdsp.so" ] \
     || fail 'DSP marker probes do not fall back to the module copy'
 fi
 grep -Fq 'for _dsp_cap_c in $_dsp_lib; do' "$D" && grep -Fq 'for _tf_c in $_dsp_lib; do' "$D" || fail 'marker probes still read only /vendor'
@@ -20169,20 +20169,20 @@ mk() { # $1 dir, then files under bin/
 ab() { MODDIR="$1" ASB_DSP_ABI_ACTIVE="$1/active" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" "$2" 2>&1; }
 mk "$T/rel" libasbdsp_v2.so libasbdsp_v2_32.so libasbdsp_v3.so libasbdsp_v3_32.so libasbdsp_legacy.so libasbdsp_legacy_32.so
 out="$(ab "$T/rel" aidl)" || f "release package: aidl refused: $out"
-[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "64-bit pick is not the newest versioned build: $out"
-[ "$(cat "$T/rel/system/vendor/lib/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3_32.so ] || f "32-bit pick does not match the 64-bit one"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "64-bit pick is not the newest versioned build: $out"
+[ "$(cat "$T/rel/system/vendor/lib/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v3_32.so ] || f "32-bit pick does not match the 64-bit one"
 printf '%s\n' "$out" | grep -qx 'library: libasbdsp_v3.so' || f "the staged file is not named: $out"
 [ "$(cat "$T/rel/active" 2>/dev/null)" = aidl ] || f "the active choice was not recorded"
 mk "$T/gen" libasbdsp.so libasbdsp_32.so
 ab "$T/gen" aidl >/dev/null || f "generic-only build: aidl refused"
-[ "$(cat "$T/gen/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp.so ] || f "generic-only build: wrong pick"
+[ "$(cat "$T/gen/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp.so ] || f "generic-only build: wrong pick"
 mk "$T/both" libasbdsp.so libasbdsp_32.so libasbdsp_v3.so libasbdsp_v3_32.so
 ab "$T/both" aidl >/dev/null
-[ "$(cat "$T/both/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "a versioned build lost to the older generic copy"
+[ "$(cat "$T/both/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "a versioned build lost to the older generic copy"
 ab "$T/rel" aidl_v2 >/dev/null
-[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v2.so ] || f "aidl_v2 no longer stages v2"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_v2.so ] || f "aidl_v2 no longer stages v2"
 ab "$T/rel" legacy >/dev/null
-[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_legacy.so ] || f "legacy no longer stages the legacy build"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libz_asbdsp.so" 2>/dev/null)" = libasbdsp_legacy.so ] || f "legacy no longer stages the legacy build"
 mk "$T/none" libasbdsp_legacy.so
 out="$(ab "$T/none" aidl)" && f "no AIDL build at all was accepted"
 printf '%s\n' "$out" | grep -q 'not in this build' || f "no AIDL build: $out"
@@ -26735,7 +26735,7 @@ _first="$(awk '/^\($/ { open = NR; first = ""; next } open && first == "" && $0 
 [ "$_first" = '  asb_feature_enabled AUDIO || exit 0' ] || f "first command of the route loop: '$_first'"
 _body="$(awk '/^\($/ { buf = ""; open = 1 } open { buf = buf $0 "\n" } /^\)/ && open { if (buf ~ /_prev_route=""/) { printf "%s", buf; exit } open = 0 }' "$S")"
 [ -n "$_body" ] || f "route loop not found"
-printf '%s\n' "$_body" | grep -q 'dsp_enable.*exit 0\|libasbdsp.*exit 0' && f "the loop exits on a runtime DSP switch or a library check"
+printf '%s\n' "$_body" | grep -q 'dsp_enable.*exit 0\|asbdsp.*exit 0' && f "the loop exits on a runtime DSP switch or a library check"
 [ "$fail" = 0 ] && echo "PASS dsp route loop gate: no AUDIO feature, no route loop; the runtime DSP switch keeps it"
 exit "$fail"
 )

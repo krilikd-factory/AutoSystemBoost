@@ -23941,7 +23941,7 @@ const CFG_REQUIRES = [
   /* asb_doze_apply.sh: trims the whitelist only for aggressive|night|extreme. */
   { key:'doze_trim_whitelist', on:function(v){ return String(v) === '1'; },
     needs:'doze_level', ok:function(v){ return v === 'aggressive' || v === 'night' || v === 'extreme'; } },
-  /* libasbdsp: the bass shelf and compressor sit inside the gain stage. */
+  /* libz_asbdsp: the bass shelf and compressor sit inside the gain stage. */
   { key:'dsp_bass', on:function(v){ return Number(v) > 0; },
     needs:'dsp_loudness', ok:function(v){ return Number(v) > 0; } },
   { key:'dsp_voice', on:function(v){ return Number(v) > 0; },
