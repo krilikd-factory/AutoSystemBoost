@@ -245,7 +245,7 @@ Reports save as text or HTML, and **No app names** replaces app names with “Ap
 |:---|:---|
 | 📱 **Devices** | OnePlus, including Ace models. Device bounds cover Snapdragon 8 Gen 2 to 8 Elite Gen 5 (SM8550–SM8850); other OnePlus models, MediaTek included, are recognised by model code. What works depends on firmware and kernel. |
 | 🧪 **Reference device** | OnePlus 15 (SM8850) on ColorOS 17 / Android 17: development, measurements and diagnostics are done here first. |
-| 👑 **Root** | Magisk, KernelSU, KernelSU-Next, APatch and compatible derivatives. |
+| 👑 **Root** | Magisk, KernelSU, KernelSU-Next, SukiSU Nova, APatch and compatible derivatives. |
 | 🐧 **Kernel** | Stock or custom. Kernel controls appear only when the running kernel exposes the interface. |
 | 🧩 **Zygisk** | Optional. Needed only for the Zygisk page and the Screenshot fix. |
 
