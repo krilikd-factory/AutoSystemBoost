@@ -27,9 +27,9 @@ PROJECTS = {
     "kernel": {
         "name": "KRILIKD Kernel", "short": "Kernel", "repo": ORG + "/KRILIKD-KERNEL", "icon": "icon_kernel.png",
         "role": "KERNEL SPACE", "word": "KERNEL",
-        "en": "Custom GKI kernels for OnePlus: KernelSU-Next, SUSFS, BORE + ADIOS, the exec gate",
-        "ru": "Кастомные GKI-ядра для OnePlus: KernelSU-Next, SUSFS, BORE + ADIOS, exec gate",
-        "sub": "GKI · KernelSU-Next · SUSFS", "pill": "GKI · KernelSU-Next",
+        "en": "Custom GKI kernels for OnePlus: SukiSU Nova, SUSFS, BORE + ADIOS, the exec gate",
+        "ru": "Кастомные GKI-ядра для OnePlus: SukiSU Nova, SUSFS, BORE + ADIOS, exec gate",
+        "sub": "GKI · SukiSU Nova · SUSFS", "pill": "GKI · SukiSU Nova",
         "tone": "#f2706a", "chip": "#fde1de", "label": "#fca29c", "card0": "#2e1413", "card1": "#130808",
     },
     "krisusfs": {

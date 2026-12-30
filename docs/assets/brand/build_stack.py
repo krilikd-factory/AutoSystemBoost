@@ -103,7 +103,7 @@ LAYERS = [
         'sus-path · sus-path-loop', 'sus mounts hidden', 'sus-map: libraries on disk', 'uname spoof',
         'AVC-log spoof', 'su_compat · selinux_hide', '/sdcard hygiene', 'inotify, no idle polling', 'WebUI: RU / EN']),
     ('kernel', '0s', [
-        'KernelSU-Next + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
+        'SukiSU Nova + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
         'calmer sleep', 'exec gate', 'Re-Kernel', 'wakeup blocker', 'boot check in every build']),
 ]
 assert [k for k, _, _ in LAYERS] == list(reversed(ORDER))

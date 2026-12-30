@@ -90,7 +90,7 @@
 <text class="t lbl" x="836.0" y="1214" text-anchor="middle">wakeup blocker · Re-Kernel · SDP 900 mA</text>
 <rect x="19.2" y="995" width="296" height="172" rx="22" fill="url(#card)" stroke="#1f5a48" stroke-width="2"/>
 <text class="t name" x="167.2" y="1126" text-anchor="middle">KRILIKD Kernel</text>
-<text class="t sub" x="167.2" y="1152" text-anchor="middle">GKI · KernelSU-Next · SUSFS</text>
+<text class="t sub" x="167.2" y="1152" text-anchor="middle">GKI · SukiSU Nova · SUSFS</text>
 <path d="M281.2 1029 l14 -14 m-9 0 h9 v9" stroke="#6ee7b7" stroke-opacity=".75" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="353.6" y="995" width="296" height="172" rx="22" fill="url(#card)" stroke="#1f5a48" stroke-width="2"/>
 <text class="t name" x="501.6" y="1126" text-anchor="middle">KriSUSFS</text>

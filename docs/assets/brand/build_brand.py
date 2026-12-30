@@ -270,7 +270,7 @@ def factory_banner():
 
 # --------------------------------------------------------------------------- personal
 HERO_LINES = (       # the line that types itself under the focus list, one project every four seconds
-    ("kernel", "GKI + KernelSU-Next + SUSFS"),
+    ("kernel", "GKI + SukiSU Nova + SUSFS"),
     ("krisusfs", "lean SUSFS root hiding for KernelSU"),
     ("krizygisk", "one Zygisk for every root manager"),
     ("krintegrity", "Play Integrity + keystore attestation"),

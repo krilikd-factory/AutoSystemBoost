@@ -58,11 +58,11 @@ TEXT = {
     "kernel": {
         "name": "KRILIKD Kernel", "fs": 116,
         "ru": ("GKI-ядра для OnePlus", "15 · 15R · 13R · 12 · Ace 6T · Ace 6 · Ace 5", (
-            ("🔑", "KernelSU Next", "+ SUSFS"), ("📂", "NoMount", "· VPN Hide"), ("⚙️", "BORE", "+ ADIOS"),
+            ("🔑", "SukiSU Nova", "+ SUSFS"), ("📂", "NoMount", "· VPN Hide"), ("⚙️", "BORE", "+ ADIOS"),
             ("😴", "Спокойный", "сон"), ("🔋", "Re-Kernel", "· SDP 900 мА"), ("🧱", "Baseband", "Guard"),
             ("🧪", "Проверка", "каждой сборки"), ("🚪", "Exec gate", "для KriZygisk"))),
         "en": ("GKI kernels for OnePlus", "15 · 15R · 13R · 12 · Ace 6T · Ace 6 · Ace 5", (
-            ("🔑", "KernelSU Next", "+ SUSFS"), ("📂", "NoMount", "· VPN Hide"), ("⚙️", "BORE", "+ ADIOS"),
+            ("🔑", "SukiSU Nova", "+ SUSFS"), ("📂", "NoMount", "· VPN Hide"), ("⚙️", "BORE", "+ ADIOS"),
             ("😴", "Calmer", "sleep"), ("🔋", "Re-Kernel", "· SDP 900 mA"), ("🧱", "Baseband", "Guard"),
             ("🧪", "Boot check", "in every build"), ("🚪", "Exec gate", "for KriZygisk"))),
     },

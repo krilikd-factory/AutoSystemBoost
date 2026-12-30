@@ -155,18 +155,18 @@
     <circle cx="179" cy="858" r="12" fill="#f2706a"/>
     <text class="t" x="179" y="863" text-anchor="middle" style="font-size:14px;font-weight:800;fill:#07131a">1</text>
     <text class="t h" x="201" y="866">KRILIKD Kernel<tspan class="m r" dx="14" style="fill:#f2706a">KERNEL SPACE</tspan></text>
-    <rect x="166.0" y="882" width="174.7" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="253.4" y="898.5" text-anchor="middle" style="fill:#fde1de">KernelSU-Next + SUSFS</text>
-    <rect x="350.8" y="882" width="76.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="388.8" y="898.5" text-anchor="middle" style="fill:#fde1de">NoMount</text>
-    <rect x="436.9" y="882" width="80.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="477.1" y="898.5" text-anchor="middle" style="fill:#fde1de">VPN Hide</text>
-    <rect x="527.4" y="882" width="120.3" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="587.5" y="898.5" text-anchor="middle" style="fill:#fde1de">BORE scheduler</text>
-    <rect x="657.6" y="882" width="86.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="700.7" y="898.5" text-anchor="middle" style="fill:#fde1de">ADIOS I/O</text>
-    <rect x="753.8" y="882" width="98.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="803.0" y="898.5" text-anchor="middle" style="fill:#fde1de">calmer sleep</text>
+    <rect x="166.0" y="882" width="158.4" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="245.2" y="898.5" text-anchor="middle" style="fill:#fde1de">SukiSU Nova + SUSFS</text>
+    <rect x="334.4" y="882" width="76.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="372.4" y="898.5" text-anchor="middle" style="fill:#fde1de">NoMount</text>
+    <rect x="420.5" y="882" width="80.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="460.8" y="898.5" text-anchor="middle" style="fill:#fde1de">VPN Hide</text>
+    <rect x="511.0" y="882" width="120.3" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="571.1" y="898.5" text-anchor="middle" style="fill:#fde1de">BORE scheduler</text>
+    <rect x="641.2" y="882" width="86.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="684.3" y="898.5" text-anchor="middle" style="fill:#fde1de">ADIOS I/O</text>
+    <rect x="737.4" y="882" width="98.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="786.6" y="898.5" text-anchor="middle" style="fill:#fde1de">calmer sleep</text>
     <rect x="166.0" y="914" width="82.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
     <text class="t c" x="207.2" y="930.5" text-anchor="middle" style="fill:#fde1de">exec gate</text>
     <rect x="258.5" y="914" width="86.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>

@@ -63,7 +63,7 @@ def jpeg_uri(path, size, quality=80, bg=(4, 20, 15)):
 
 ICONS = {k: jpeg_uri(HERE / PROJECTS[k]["icon"], (160, 160), 86) for k in ORDER}
 
-SUBS = {"kernel": "GKI · KernelSU-Next · SUSFS", "krisusfs": "SUSFS root hiding", "krizygisk": "Zygisk + ZN API · hiding",
+SUBS = {"kernel": "GKI · SukiSU Nova · SUSFS", "krisusfs": "SUSFS root hiding", "krizygisk": "Zygisk + ZN API · hiding",
         "krintegrity": "Play Integrity · TEE", "asb": "Smart mode · DSP · thermal"}
 NODES = tuple((k, TILE_W / 2 + i * TILE_W, PROJECTS[k]["name"], SUBS[k]) for i, k in enumerate(ORDER))  # key, centre x, name, line
 
