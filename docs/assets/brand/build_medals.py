@@ -25,12 +25,12 @@ CY = 196         # disc centre of the first row
 MEDALS = [
     # (key, emblem, motto on the ring, title, subtitle)
     ("arch", "compass", "ORDO AB CHAO", "GRAND ARCHITECT", "Founder · KRILIKD Factory"),
-    ("eye", "eye", "LUX E TENEBRIS", "ALL-SEEING KERNEL", "KRILIKD Kernel · OnePlus 15"),
+    ("eye", "eye", "LUX E TENEBRIS", "ALL-SEEING KERNEL", "KRILIKD Kernel · Android GKI"),
     ("ward", "krisusfs", "VIDET · NON VIDETUR", "THE WARDED EYE", "KriSUSFS · SUSFS root hiding"),
     ("pill", "pillars", "AUDI · VIDE · TACE", "KEEPER OF THE PILLARS", "KriZygisk · every root manager"),
     ("key", "krintegrity", "CLAVIS AUREA", "KEEPER OF THE KEY", "KRINTEGRITY · Play Integrity"),
     ("star", "star", "FIAT LUX", "MASTER OF LIGHT", "AutoSystemBoost · Smart"),
-    ("lodge", "lodge", "SAPIENTIA · VIS · DECOR", "ONEPLUS LODGE", "OnePlus 15 · reference device"),
+    ("lodge", "lodge", "SAPIENTIA · VIS · DECOR", "ANDROID LODGE", "measured on real phones"),
 ]
 N = len(MEDALS)
 FIRST = 4        # medals in the first row; the rest sit in the second, under the gaps of the first
@@ -134,7 +134,7 @@ def emblem(kind, cx, cy, i):
             f'<path d="{rays(cx, top + 22, 14, 22, 34, 0.07)}" fill="url(#gold)" opacity=".6">'
             f'<animate attributeName="opacity" values=".35;.8;.35" dur="4s" begin="{i * .9}s" repeatCount="indefinite"/></path>'
             f'<path d="M{f(cx)} {f(top)}L{f(cx - 50)} {f(cy - 16)}H{f(cx + 50)}Z" fill="#06211a" {gs} stroke-width="4"/>'
-            f'<text x="{f(cx)}" y="{f(cy - 21)}" text-anchor="middle" class="s" font-size="15" font-weight="700" fill="url(#gold)">15</text>'
+            f'<text x="{f(cx)}" y="{f(cy - 21)}" text-anchor="middle" class="s" font-size="15" font-weight="700" fill="url(#gold)">A</text>'
             f'<rect x="{f(cx - 48)}" y="{f(cy - 16)}" width="96" height="5" fill="url(#gold)"/>'
             + cols + steps
         )

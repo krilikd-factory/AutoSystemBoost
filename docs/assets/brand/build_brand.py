@@ -5,7 +5,7 @@ usage: python3 build_brand.py            (run from this directory)
 
 Writes factory_banner.svg (organization page) and profile_hero.svg (personal page), both with
 the five projects in the order of projects.py (the layers of the phone, bottom to top), and
-the linked cells of both in links/ (factory7_*.svg, hero7_*.svg; the markup is printed).
+the linked cells of both in links/ (factory8_*.svg, hero8_*.svg; the markup is printed).
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
 icon_kernel.png, icon_krisusfs.png, icon_krizygisk.png and icon_krintegrity.png (the marks, see
@@ -159,8 +159,8 @@ def factory_banner():
     # five project cards in one row, in the order of the layers: icon, name, one line
     px0, pw, gap, py, ph = 476, 142, 15, 272, 118
     eyebrow = EYEBROW
-    tag_en = "Root tools for OnePlus that work as one system"
-    tag_ru = "Инструменты для root на OnePlus, которые работают как одна система"
+    tag_en = "Android root tools that work as one system"
+    tag_ru = "Инструменты для root на Android, которые работают как одна система"
     foot = "❯ open source · CI-built · tested on real devices ▍"
     names = "".join(PROJECTS[k]["name"] for k in ORDER)
     lines = "".join(PROJECTS[k]["pill"] for k in ORDER)
@@ -198,7 +198,7 @@ def factory_banner():
 
     FACTORY_CELLS[:] = [px0 - 6] + cuts[:-1] + [W]
     FACTORY_ROWS[:] = [py - 8, py + ph + 8, H]
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="KRILIKD FACTORY: root tools for OnePlus that work as one system: {NAMES_EN}">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="KRILIKD FACTORY: Android root tools that work as one system: {NAMES_EN}">
   <defs>
     <radialGradient id="bg" cx="19%" cy="50%" r="80%">
       <stop offset="0" stop-color="#0e2c23"/>
@@ -270,8 +270,8 @@ def factory_banner():
 
 # --------------------------------------------------------------------------- personal
 HERO_LINES = (       # the line that types itself under the focus list, one project every four seconds
-    ("kernel", "GKI + SukiSU Nova + SUSFS"),
-    ("krisusfs", "lean SUSFS root hiding for KernelSU"),
+    ("kernel", "Android GKI + built-in root + SUSFS"),
+    ("krisusfs", "lean SUSFS root hiding on Android"),
     ("krizygisk", "one Zygisk for every root manager"),
     ("krintegrity", "Play Integrity + keystore attestation"),
     ("asb", "a phone that learns your day"),
@@ -308,7 +308,7 @@ def profile_hero():
 
     rows = [
         ("builds", "kernel · hiding · Zygisk · attestation · tuning"),
-        ("device", "OnePlus · Android root · GKI kernels"),
+        ("device", "Android · root · GKI kernels"),
         ("rule", "measured on real phones, no made-up numbers"),
         ("based", "Tunisia · Italy"),
     ]
@@ -321,7 +321,7 @@ def profile_hero():
     # the first line stands typed out at the start and in a still; the lines change while the clip is shut
     cycle = "\n      ".join(f'<text class="l{" l0" if i == 0 else ""}" style="animation-delay:{i * 4 - 1.36:.2f}s" x="90" y="543" fill="#ecfdf5">{PROJECTS[k]["name"]} — {t}</text>'
                               for i, (k, t) in enumerate(HERO_LINES))
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: {NAMES_EN} for OnePlus">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: {NAMES_EN} for Android">
   <defs>
     <radialGradient id="bg" cx="76%" cy="52%" r="80%">
       <stop offset="0" stop-color="#0b3a2c"/>
@@ -384,7 +384,7 @@ def profile_hero():
   <g class="fade"><text class="m" x="66" y="104" font-size="16" fill="#34d399" letter-spacing="1.5">~/krilikd $ whoami</text></g>
   <g class="fade d1"><text class="f" x="62" y="182" font-size="78" font-weight="900" fill="url(#name)" letter-spacing="-1.5">Dima Krylov</text></g>
   <g class="fade d2">
-    <text class="f" x="66" y="234" font-size="22" fill="#7fb5a3">Founder of <tspan fill="#6ee7b7" font-weight="800">KRILIKD Factory</tspan> — root tools for OnePlus</text>
+    <text class="f" x="66" y="234" font-size="22" fill="#7fb5a3">Founder of <tspan fill="#6ee7b7" font-weight="800">KRILIKD Factory</tspan> — root tools for Android</text>
   </g>
   <g class="fade d3"><text class="m" x="66" y="326" font-size="15" fill="#34d399" letter-spacing="1">~/krilikd $ cat focus.yml</text></g>
   {''.join(row_svg)}
@@ -431,7 +431,7 @@ def hero_links(svg):
                   (r0, 1280, *link("b4", right))]),
         (y2, 640, [(0, mid - 236, "c1", ORG, fac), (mid - 236, mid, *link("c2", low_l)),
                    (mid, mid + 236, *link("c3", low_r)), (mid + 236, 1280, "c4", ORG, fac)]),
-    ], LINKS_DIR, "hero7", LINKS_RAW)
+    ], LINKS_DIR, "hero8", LINKS_RAW)
 
 
 def factory_links(svg):
@@ -441,11 +441,11 @@ def factory_links(svg):
     xs = FACTORY_CELLS
     name = {"krizygisk": "kz"}
     return slicer.write(svg, [
-        (0, y0, [(0, 1280, "top", ORG, "KRILIKD FACTORY: root tools for OnePlus that work as one system")]),
+        (0, y0, [(0, 1280, "top", ORG, "KRILIKD FACTORY: Android root tools that work as one system")]),
         (y0, y1, [(0, xs[0], "l", ORG, "KRILIKD FACTORY")]
                  + [(xs[i], xs[i + 1], name.get(k, k), PROJECTS[k]["repo"], PROJECTS[k]["name"]) for i, k in enumerate(ORDER)]),
         (y1, y2, [(0, 1280, "foot", ORG, "KRILIKD FACTORY")]),
-    ], LINKS_DIR, "factory7", LINKS_RAW)
+    ], LINKS_DIR, "factory8", LINKS_RAW)
 
 
 if __name__ == "__main__":

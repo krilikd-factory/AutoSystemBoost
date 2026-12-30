@@ -103,7 +103,7 @@ LAYERS = [
         'sus-path · sus-path-loop', 'sus mounts hidden', 'sus-map: libraries on disk', 'uname spoof',
         'AVC-log spoof', 'su_compat · selinux_hide', '/sdcard hygiene', 'inotify, no idle polling', 'WebUI: RU / EN']),
     ('kernel', '0s', [
-        'SukiSU Nova + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
+        'built-in root + SUSFS', 'NoMount', 'VPN Hide', 'BORE scheduler', 'ADIOS I/O',
         'calmer sleep', 'exec gate', 'Re-Kernel', 'wakeup blocker', 'boot check in every build']),
 ]
 assert [k for k, _, _ in LAYERS] == list(reversed(ORDER))
@@ -201,7 +201,7 @@ def build():
   <rect x="{X0}" y="84" width="{X1 - X0}" height="32" rx="12" fill="none" stroke="#5eead4" stroke-opacity=".35" stroke-dasharray="4 5"/>
   <text class="t s" x="{(X0 + X1) / 2}" y="105" text-anchor="middle">your apps · games · music · camera  —  ваши приложения работают поверх всего стека</text>
   <rect x="{X0}" y="{hw_y}" width="{X1 - X0}" height="30" rx="12" fill="#0e1416" stroke="#94a3b8" stroke-opacity=".25"/>
-  <text class="t s" x="{(X0 + X1) / 2}" y="{hw_y + 20}" text-anchor="middle" style="fill:#aab6c3">OnePlus · Snapdragon · Android GKI — measured on real phones, no made-up numbers</text>""")
+  <text class="t s" x="{(X0 + X1) / 2}" y="{hw_y + 20}" text-anchor="middle" style="fill:#aab6c3">Android · GKI kernel — measured on real phones, no made-up numbers</text>""")
     p.extend(cards_svg)
 
     # The install order: five steps of one width across the cards, each in the colour of its layer.
@@ -272,7 +272,7 @@ def build():
         y0 = rows[-1][1]
         y1 = bot_of(k) + 1 if i < len(keys) - 1 else H
         rows.append((y0, y1, [(0, W, {'krizygisk': 'kz'}.get(k, k), PROJECTS[k]['repo'], PROJECTS[k]['name'])]))
-    print(slicer.write(svg, rows, os.path.join(HERE, 'links'), 'stack6', RAW + '/links'))
+    print(slicer.write(svg, rows, os.path.join(HERE, 'links'), 'stack7', RAW + '/links'))
 
 
 if __name__ == '__main__':

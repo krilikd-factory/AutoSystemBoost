@@ -44,7 +44,7 @@
   <rect x="62" y="84" width="836" height="32" rx="12" fill="none" stroke="#5eead4" stroke-opacity=".35" stroke-dasharray="4 5"/>
   <text class="t s" x="480.0" y="105" text-anchor="middle">your apps · games · music · camera  —  ваши приложения работают поверх всего стека</text>
   <rect x="62" y="1064" width="836" height="30" rx="12" fill="#0e1416" stroke="#94a3b8" stroke-opacity=".25"/>
-  <text class="t s" x="480.0" y="1084" text-anchor="middle" style="fill:#aab6c3">OnePlus · Snapdragon · Android GKI — measured on real phones, no made-up numbers</text>
+  <text class="t s" x="480.0" y="1084" text-anchor="middle" style="fill:#aab6c3">Android · GKI kernel — measured on real phones, no made-up numbers</text>
 
   <g>
     <rect class="lit" x="62" y="132" width="836" height="130" rx="18" fill="url(#card_asb)" stroke="#34d399" stroke-width="1.3" style="animation-delay:2.4s"/>
@@ -156,7 +156,7 @@
     <text class="t" x="179" y="863" text-anchor="middle" style="font-size:14px;font-weight:800;fill:#07131a">1</text>
     <text class="t h" x="201" y="866">KRILIKD Kernel<tspan class="m r" dx="14" style="fill:#f2706a">KERNEL SPACE</tspan></text>
     <rect x="166.0" y="882" width="158.4" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
-    <text class="t c" x="245.2" y="898.5" text-anchor="middle" style="fill:#fde1de">SukiSU Nova + SUSFS</text>
+    <text class="t c" x="245.2" y="898.5" text-anchor="middle" style="fill:#fde1de">built-in root + SUSFS</text>
     <rect x="334.4" y="882" width="76.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
     <text class="t c" x="372.4" y="898.5" text-anchor="middle" style="fill:#fde1de">NoMount</text>
     <rect x="420.5" y="882" width="80.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
