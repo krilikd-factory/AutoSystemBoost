@@ -329,6 +329,10 @@ _touch_entry_name() {
   printf '%s\n' "$1" | LC_ALL=C grep -Eq '^[A-Za-z0-9_.:-]{1,48}$'
 }
 
+# Owner log 30.12: this readout took 41 of asbdiag's 134 s - two or three processes for every bus
+# driver, sysfs class, init file and vendor binary. The names of one directory go through one filter.
+_touch_pick() { ls "$1" 2>/dev/null | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$' | grep -iE "$2"; }
+
 _touch_attr_name() {
   case "$1" in
     uevent|driver|subsystem|power|modalias|of_node|supplier:*|consumer:*|firmware_node|waiting_for_supplier|driver_override) return 1 ;;
@@ -360,11 +364,8 @@ _touch_device_attrs() (
 
 _touch_bus_drivers() (
   for _bus in spi i2c platform; do
-    for _driver in "$SYS_ROOT/bus/$_bus/drivers/"*; do
-      [ -d "$_driver" ] || continue
-      _driver_name="${_driver##*/}"
-      _touch_entry_name "$_driver_name" || continue
-      printf '%s\n' "$_driver_name" | grep -iqE "$1" || continue
+    for _driver_name in $(_touch_pick "$SYS_ROOT/bus/$_bus/drivers" "$1"); do
+      [ -d "$SYS_ROOT/bus/$_bus/drivers/$_driver_name" ] || continue
       printf '%s/%s\n' "$_bus" "$_driver_name"
     done
   done
@@ -397,11 +398,9 @@ _touch_bus_bindings() (
 _touch_named_interfaces() (
   _count=0
   for _root in class kernel devices/virtual; do
-    for _interface in "$SYS_ROOT/$_root/"*; do
+    for _name in $(_touch_pick "$SYS_ROOT/$_root" "$1"); do
+      _interface="$SYS_ROOT/$_root/$_name"
       [ -d "$_interface" ] || continue
-      _name="${_interface##*/}"
-      _touch_entry_name "$_name" || continue
-      printf '%s\n' "$_name" | grep -iqE "$1" || continue
       _attrs="$(_touch_device_attrs "$_interface" | tr '\n' ',' | sed 's/,$//')"
       printf '%s/%s:%s;' "$_root" "$_name" "${_attrs:-none}"
       _count=$((_count + 1))
@@ -450,11 +449,9 @@ _touch_interface_children() (
   # once per real directory (class/ entries link to devices/virtual/).
   _count=0; _seen=" "
   for _root in class kernel devices/virtual; do
-    for _interface in "$SYS_ROOT/$_root/"*; do
+    for _name in $(_touch_pick "$SYS_ROOT/$_root" "$1"); do
+      _interface="$SYS_ROOT/$_root/$_name"
       [ -d "$_interface" ] || continue
-      _name="${_interface##*/}"
-      _touch_entry_name "$_name" || continue
-      printf '%s\n' "$_name" | grep -iqE "$1" || continue
       for _child in "$_interface"/*; do
         [ -d "$_child" ] || continue
         _child_name="${_child##*/}"
@@ -681,8 +678,8 @@ _touch_hal_api() (
   case "$1" in
     rcif)
       for _rc in "$VENDOR_ROOT"/etc/init/*.rc "$VENDOR_ROOT"/etc/init/hw/*.rc "$ODM_ROOT"/etc/init/*.rc; do
+        case "${_rc##*/}" in *[Tt][Oo][Uu][Cc][Hh]*) ;; *) continue ;; esac
         [ -f "$_rc" ] || continue
-        printf '%s\n' "${_rc##*/}" | grep -iq touch || continue
         head -c 65536 "$_rc" 2>/dev/null | awk '$1 == "interface" && NF == 3 { if ($2 == "aidl") print $3; else print $2 "/" $3 }'
       done | LC_ALL=C grep -E '^[A-Za-z0-9_.:@/-]{1,80}$' | sort -u | head -n 6 ;;
     svc)
@@ -691,8 +688,8 @@ _touch_hal_api() (
     api)
       _n=0
       for _b in "$VENDOR_ROOT"/bin/hw/* "$VENDOR_ROOT"/bin/* "$ODM_ROOT"/bin/hw/* "$ODM_ROOT"/bin/*; do
+        case "${_b##*/}" in *[Tt][Oo][Uu][Cc][Hh]*) ;; *) continue ;; esac
         [ -f "$_b" ] || continue
-        printf '%s\n' "${_b##*/}" | grep -iq touch || continue
         _n=$((_n + 1)); [ "$_n" -le 3 ] || break
         head -c 8388608 "$_b" 2>/dev/null | tr -c 'A-Za-z0-9_' '\n'
       done | LC_ALL=C grep -E '^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]{3,40}$' |
@@ -736,9 +733,8 @@ _touch_vendor_init() (
   # rc: init files under vendor/odm that mention the touch chip's node or touch; services:
   # service names in them whose name or program speaks of touch. At most 8 each.
   _re='tcm[0-9]|touch|(^|[^a-z])tp_|syna'
-  for _rc in "$VENDOR_ROOT"/etc/init/*.rc "$VENDOR_ROOT"/etc/init/hw/*.rc "$ODM_ROOT"/etc/init/*.rc; do
+  grep -liE "$_re" /dev/null "$VENDOR_ROOT"/etc/init/*.rc "$VENDOR_ROOT"/etc/init/hw/*.rc "$ODM_ROOT"/etc/init/*.rc 2>/dev/null | while IFS= read -r _rc; do
     [ -f "$_rc" ] || continue
-    head -c 65536 "$_rc" 2>/dev/null | grep -iqE "$_re" || continue
     if [ "$1" = rc ]; then
       printf '%s\n' "${_rc##*/}" | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$'
     else

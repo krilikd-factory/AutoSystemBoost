@@ -222,6 +222,53 @@ _emit kernel_bore write_access "$_bore_access"
 _emit kernel_bore toggle "$_bore_toggle"
 _emit kernel_bore control_policy 'fixed node; Stock/Auto/Off/On; 0/1 only; fresh native thermal/battery guards for Auto; read-back and exact kernel-bound baseline restore required'
 
+# FAIR (Sultan sched/fair placement + 16 ms PELT) has no config option and no sysfs node of its
+# own. Its one runtime trace is the default task-migration cost: 0 ns instead of the mainline
+# 500000. ASB may have changed the live value itself, so the value captured before ASB's first
+# write decides; the caps token counts too where a kernel announces it. The kernel-controls
+# helper reads the node through its private debugfs mount and drops the mount again.
+_fair_node="$SYS/kernel/debug/sched/migration_cost_ns"
+_fair_live=''; _fair_base=''; _fair_mode=''; _fair_access=not_exposed
+_fair_via='debugfs path'
+if [ -r "$MODDIR/runtime/asb_kernel_controls.sh" ]; then
+  _fair_kc="$([ ! -e "$_fair_node" ] || export ASB_FAIR_MIGRATION_COST_NODE="$_fair_node"
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_kernel_controls.sh" status kernel_fair 2>/dev/null | tail -n 1)"
+  case "$_fair_kc" in
+    'kernel_fair|'*'|'*'|'*'|'*)
+      _fair_access="$(printf '%s' "$_fair_kc" | cut -d'|' -f2)"
+      _fair_mode="$(printf '%s' "$_fair_kc" | cut -d'|' -f3)"
+      _fair_live="$(printf '%s' "$_fair_kc" | cut -d'|' -f4)"
+      _fair_base="$(printf '%s' "$_fair_kc" | cut -d'|' -f5)" ;;
+  esac
+  [ -e "$_fair_node" ] || _fair_via="ASB's private debugfs mount"
+elif [ -e "$_fair_node" ]; then
+  _fair_live="$(_read "$_fair_node")"
+  if [ ! -r "$_fair_node" ]; then _fair_access=not_readable
+  elif [ -w "$_fair_node" ]; then _fair_access=writable
+  else _fair_access=not_writable; fi
+fi
+case "$_fair_live" in ''|*[!0-9]*) _fair_live='' ;; esac
+case "$_fair_base" in ''|*[!0-9]*) _fair_base='' ;; esac
+_fair_boot="${_fair_base:-$_fair_live}"
+case " $(sed -n 's/^tokens=//p' "$SYS/kernel/krilikd/caps" 2>/dev/null | head -n 1) " in
+  *' FAIR '*) _fair_token=announced ;;
+  *) if [ -r "$SYS/kernel/krilikd/caps" ]; then _fair_token='not announced; kernels before the FAIR token carry the patch without it'
+     else _fair_token='no KRILIKD caps file'; fi ;;
+esac
+if [ "$_fair_token" = announced ]; then _fair_state='active; announced by the kernel'
+elif [ "$_fair_boot" = 0 ]; then _fair_state='active by evidence; kernel default migration cost is 0 ns (mainline 500000 ns)'
+elif [ "$_fair_boot" = 500000 ]; then _fair_state='not observed; mainline default migration cost 500000 ns'
+elif [ -n "$_fair_boot" ]; then _fair_state="unknown; unexpected default migration cost $_fair_boot ns"
+else _fair_state='unknown; migration cost not readable'; fi
+_emit kernel_fair state "$_fair_state"
+_emit kernel_fair migration_cost_live "$([ -n "$_fair_live" ] && printf '%s ns' "$_fair_live" || printf unknown)"
+_emit kernel_fair migration_cost_default "$([ -n "$_fair_base" ] && printf '%s ns; captured before the first ASB write' "$_fair_base" || printf 'no ASB baseline; the live value is used')"
+_emit kernel_fair pelt_half_life 'compile-time (16 ms in FAIR, 32 ms in mainline); not runtime-discoverable'
+_emit kernel_fair caps_token "$_fair_token"
+_emit kernel_fair node "$([ "$_fair_access" = not_exposed ] && printf '%s' "$_fair_node" || printf '%s; %s' "$_fair_node" "$_fair_via")"
+_emit kernel_fair write_access "$_fair_access"
+_emit kernel_fair asb_mode "${_fair_mode:-unknown}"
+
 # One bounded kallsyms pass supplies named evidence to several built-in features.
 # Built-in drivers normally have no /sys/module directory, so config-only/module-only
 # detection produces false "unknown" verdicts. Symbols prove code presence, not that

@@ -17686,7 +17686,7 @@ function s6WarmEffect(w) {
   if (['faster', 'slower', 'no_difference'].indexOf(w.verdict) >= 0)
     return T('s6_warm_eff', 'cold starts after a warm start %1 ms (%2), others %3 ms (%4)').replace('%1', w.after_ms || '-').replace('%2', w.after_n || '0')
       .replace('%3', w.other_ms || '-').replace('%4', w.other_n || '0') + ' · ' + T('s6_warm_' + w.verdict, w.verdict === 'faster' ? 'faster' : w.verdict === 'slower' ? 'slower' : 'no difference');
-  const n0 = function (v) { return String(Math.max(0, parseInt(v, 10) || 0)); };
+  const n0 = function (v) { return String(Math.min(5, Math.max(0, parseInt(v, 10) || 0))); };   /* "64 of 5" read as an error: five are enough */
   return T('s6_warm_wait', 'needs launch data (%1 of 5 cold starts after a warm start, %2 of 5 others)').replace('%1', n0(w.after_n)).replace('%2', n0(w.other_n));
 }
 function slHeatSection(root, g) {
@@ -29702,6 +29702,7 @@ const DEVICE_SECTION_ORDER = [
   ['kernel', 'dev_sec_kernel', 'Kernel build', 'kernel'],
   ['kernel_origin', 'dev_sec_kernel_origin', 'Kernel origin evidence', 'kernel'],
   ['kernel_bore', 'dev_sec_kernel_bore', 'BORE scheduler', 'kernel'],
+  ['kernel_fair', 'dev_sec_kernel_fair', 'FAIR scheduler', 'kernel'],
   ['adios', 'dev_sec_adios', 'ADIOS I/O scheduler', 'kernel'],
   ['kernel_btf', 'dev_sec_kernel_btf', 'BTF evidence', 'kernel'],
   ['kernel_ebpf', 'dev_sec_kernel_ebpf', 'eBPF evidence', 'kernel'],
@@ -29742,6 +29743,7 @@ const DEVICE_SECTION_GUIDES = {
   lsposed_hooks: ['dev_guide_lsposed_hooks', 'LSPosed does not count individual hook calls or their energy, and ASB adds no hook of its own to measure them. This card joins evidence per hooked app: enabled modules and their scope, LSPosed log volume and errors, crash and ANR records whose stack passes through a hook, CPU time of hooked apps and restart loops from the Zygisk start ledger. A finding is a correlation to check by disabling one module for one app, not a proven cause.'],
   kernel_origin: ['dev_guide_kernel_origin', 'Stock-like and custom-like describe exposed indicators, not a guaranteed builder or provenance. Capability decisions still use each exposed control node.'],
   kernel_bore: ['dev_guide_kernel_bore', 'CONFIG_SCHED_BORE is build evidence; /proc/sys/kernel/sched_bore is the runtime interface. This read-only diagnostic never writes it. The separate Kernel setting accepts Stock, conservative Auto, Off and On; an apply is successful only after read-back.'],
+  kernel_fair: ['dev_guide_kernel_fair', 'FAIR is the Sultan sched/fair placement patch with a 16 ms PELT half-life. It has no config option of its own, so the page shows its one runtime trace: a default task-migration cost of 0 ns, where mainline has 500000. This is evidence, not a full proof; the placement part and PELT cannot be read at runtime. This page never writes the value.'],
   adios: ['dev_guide_adios', 'ADIOS schedules block I/O; BORE schedules CPU tasks. Build config and symbols do not prove runtime selection. Queue scheduler lists show exposure, and [adios] shows actual selection. No latency, throughput or battery gain is inferred.'],
   asb_properties: ['dev_guide_asb_properties', 'Static and validated managed properties are listed separately. Selected means the corresponding ASB owner and feature block were active; readback compares the live value. A mismatch is not rewritten here. Other unrelated Android/vendor properties are not dumped.'],
   kernel_btf: ['dev_guide_kernel_btf', 'BTF config, vmlinux exposure and module entries are separate facts. No BTF program or probe is loaded by this read-only page.'],

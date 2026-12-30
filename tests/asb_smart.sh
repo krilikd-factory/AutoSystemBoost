@@ -16019,6 +16019,22 @@ static void t_env(void) {
     W += 24 * 3600L; g_th.env_ts = 0; g_th_hot_since = 0;
     rest_ticks(32, 420, 300);
     CHK(g_th_heat_today == 1 && g_th.heat_days == hd + 1, "a level 42 C still makes a hot day");
+    /* 30.12 (owner log): two warm hours in the morning are not the whole day, and a phone in use
+     * does not latch the day through the slow average */
+    rest_ticks(5, 250, 300);
+    CHK(g_th_heat_today == 1, "five cool minutes do not take the day back yet");
+    rest_ticks(7, 250, 300);
+    CHK(g_th_heat_today == 0 && strstr(g_th_event, "over"), "ten minutes of cool rest end the hot day");
+    rest_ticks(45, 250, 300);
+    CHK(g_th_heat_today == 0 && g_th.heat_days == hd + 1, "the slow average does not latch it again");
+    rest_ticks(60, 420, 300);
+    CHK(g_th_heat_today == 1 && g_th.heat_days == hd + 1, "hot again the same day: held, counted once");
+    W += 24 * 3600L; g_th.env_ts = 0; g_th_hot_since = 0;
+    rest_ticks(12, 420, 300);
+    CHK(g_th_env == TH_ENV_HOT && !g_th_heat_today, "12 hot minutes at rest, then the screen goes on");
+    for (int m = 0; m < 40; m++) { W += 60; asb_th_in_t in = tin(0, NULL, 420); in.screen_on = 1; in.bat_dc = 420; in.norm_rest_dc = 300; asb_th_tick(&in); }
+    CHK(!g_th_heat_today, "use does not run the window: its own heat is not the room");
+    rest_ticks(32, 420, 300);
     char b[64]; asb_un_why(b, sizeof(b), UNW_HEAT | UNW_HOG);
     CHK(!strcmp(b, "cpu_hog,hot_env"), "unusual_why names hot_env");
     /* the soft pre-lean band starts earlier, the veto line does not move */

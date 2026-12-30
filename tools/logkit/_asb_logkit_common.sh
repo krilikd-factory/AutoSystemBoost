@@ -2029,6 +2029,8 @@ lk_emit_jank_why() {
       fr[k] += $4; jk[k] += $5; ui[k] += $6; dr[k] += $7; ni[k]++
       if ($16 + 0 > 0 && $17 ~ /^[0-9]+$/ && $18 ~ /^[0-9]+$/) { gn[k] += $16; g8[k] += $17; g16[k] += $18
         # The interval with the most frames over a 60 Hz frame of GPU work, for the burst check.
+        # (Per ceiling too: a ceiling is the limit only where a higher one had fewer such frames.)
+        if ($20 ~ /^[0-9]+$/) { cz[$20] = 1; kz[k SUBSEP $20] += $16; k16[k SUBSEP $20] += $18; if ($19 == "0") free[k] += $16 }
         if ($18 + 0 > mx16[k] + 0) { mx16[k] = $18; mxf[k] = $4; mxj[k] = $5; mxu[k] = $6; mxd[k] = $7; mxgn[k] = $16; mxg8[k] = $17; mxe[k] = $1 } }
       if ($14 ~ /^[0-9]+$/ && $16 + 0 > 0) { gp[k] += $14 * $16; gw[k] += $16 }
       if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
@@ -2085,6 +2087,18 @@ lk_emit_jank_why() {
       if (best == "") return "-"
       return (best in mz) ? best " (" mz[best] " MHz)" : best
     }
+    # Field log 30.12 (OnePlus 13R): YouTube in LIGHT_IDLE had 12.8% of its frames over 16 ms of GPU
+    # work at a 366 MHz ceiling and 16.8% with none, and the verdict still named the ceiling. Same
+    # app, same state only: another state is another kind of work.
+    function above(k,   m, x, hn, h16, top) {
+      m = 0; for (x in cz) if (kz[k SUBSEP x] + 0 > kz[k SUBSEP m] + 0) m = x
+      if (m == 0) return ""
+      hn = 0; h16 = 0; top = 0
+      for (x in cz) if (x + 0 > m + 0 && kz[k SUBSEP x] > 0) { hn += kz[k SUBSEP x]; h16 += k16[k SUBSEP x]; if (x + 0 > top) top = x + 0 }
+      if (hn == 0 && free[k] > 0) return "GPU work over a 60 Hz frame made at least 40% of the late ones, with no GPU ceiling for the largest part of its frames: the work itself is the limit"
+      if (hn < 1000 || kz[k SUBSEP m] < 1000 || h16 * kz[k SUBSEP m] * 10 < k16[k SUBSEP m] * hn * 9) return ""
+      return sprintf("GPU work over a 60 Hz frame made at least 40%% of the late ones, but the ceiling is not the limit: %.1f%% of its frames at %d MHz, %.1f%% under higher ceilings (up to %d MHz)", 100 * k16[k SUBSEP m] / kz[k SUBSEP m], m, 100 * h16 / hn, top)
+    }
     function held(k,   v) { v = level(k); return (v ~ / MHz$/) ? "ceiling " v : "ceiling level " v }
     END {
       if (n == 0) exit
@@ -2105,7 +2119,7 @@ lk_emit_jank_why() {
           if (!jtr) { jtr = 1; while ((getline l < JT) > 0) { if (l ~ /^#/) continue; split(l, jr, "|"); if (jr[2] ~ /T[0-9][0-9]:[0-9][0-9]/) hm[jr[1]] = substr(jr[2], index(jr[2], "T") + 1, 5) }; close(JT) }
           v = verdict(rest[k]); if (v == "") v = "too few late frames for a verdict"
           v = sprintf("one interval%s carried most of the frames with GPU work over a 60 Hz frame (%d of %d); across the other intervals: %s", ((mxe[k] in hm) ? " at " hm[mxe[k]] : ""), mx16[k], g16[k], v)
-        } else v = verdict(c)
+        } else { v = verdict(c); if (c == "gpu" && (ab = above(k)) != "") v = ab }
         if (v != "") vl = vl sprintf("  %s in %s: %s\n", z[1], z[2], v)
       }
       if (vl != "") printf "%s", vl

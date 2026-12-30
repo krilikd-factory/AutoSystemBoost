@@ -11792,6 +11792,7 @@ want lsposed_hooks present 0
 want kernel_origin assessment custom-like; want kernel_origin confidence 'indicative; not a provenance proof'
 want kernel_bore config y; want kernel_bore runtime_interface readable; want kernel_bore state on
 want kernel_bore write_access writable; want kernel_bore toggle available
+want kernel_fair state 'unknown; migration cost not readable'; want kernel_fair caps_token 'no KRILIKD caps file'
 want kernel_btf summary 'built-in config; vmlinux exposed'; want kernel_btf vmlinux 'vmlinux readable and non-empty'
 want kernel_btf module_entries '1 entries exposed'; want kernel_ebpf summary 'configured; runtime interfaces exposed'
 want kernel_ebpf bpfs 'directory exposed'; want kernel_ebpf pinned_objects '1 top-level entries exposed'
@@ -11929,7 +11930,7 @@ want kernel_features oplus_sdp_900ma 'node present but unreadable'
 rmdir "$T/proc/sdp900ma"
 sed -i 's/^CONFIG_OPLUS_SDP_900MA=y$/# CONFIG_OPLUS_SDP_900MA is not set/' "$T/config"; gzip -c "$T/config" > "$T/proc/config.gz"
 out="$(run --kernel)"; want kernel_features oplus_sdp_900ma 'not observed; exposed config says not set'
-printf '%s\n' "$out" | awk -F '\t' '$2 !~ /^(meta|firmware|soc|kernel|susfs|kernel_external|kernel_config|kernel_origin|kernel_bore|adios|kernel_btf|kernel_ebpf|kernel_fuse_bpf|kernel_features|metamodule|companion_modules)$/ { bad = 1 } END { exit bad }' || fail "--kernel ran full-collector sections: $out"
+printf '%s\n' "$out" | awk -F '\t' '$2 !~ /^(meta|firmware|soc|kernel|susfs|kernel_external|kernel_config|kernel_origin|kernel_bore|kernel_fair|adios|kernel_btf|kernel_ebpf|kernel_fuse_bpf|kernel_features|metamodule|companion_modules)$/ { bad = 1 } END { exit bad }' || fail "--kernel ran full-collector sections: $out"
 printf '%s\n' "$out" | grep 'DO_NOT_COLLECT' >/dev/null && fail "--kernel collected a sensitive identifier"
 rm -f "$T/proc/sys/kernel/sched_schedstats"
 sed -i 's/^CONFIG_SCHEDSTATS=y$/# CONFIG_SCHEDSTATS is not set/' "$T/config"; gzip -c "$T/config" > "$T/proc/config.gz"
@@ -12196,6 +12197,36 @@ eval(fs.readFileSync(process.argv[2], 'utf8'));
 EOF
 [ "$(node "$T/t.js" "$T/extract.js")" = ok ] || fail 'camera coverage state mismatch'
 echo 'PASS WebUI camera coverage: zero keys = not exposed, multi-file stats summed, missing = unknown'
+)
+
+t_device_info_fair() (
+# Owner 30.12: a KRILIKD kernel with FAIR, and the Device page said nothing about it. FAIR has no
+# config option; its default migration cost (0 ns, mainline 500000) is the runtime trace. The value
+# from before ASB's first write decides, so ASB's own write never makes or hides FAIR.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL device FAIR: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/runtime" "$T/proc" "$T/sys/kernel/debug/sched" "$T/sys/kernel/krilikd" "$T/data" "$T/kc" "$T/dev"
+cp "$ROOT/runtime/asb_kernel_controls.sh" "$T/mod/runtime/"
+N="$T/sys/kernel/debug/sched/migration_cost_ns"; printf 'x\n' > "$T/props"
+printf 'Linux version 6.12.69-test\n' > "$T/proc/version"
+fair() { ASB_DEVINFO_MODDIR="$T/mod" ASB_DEVINFO_SYS="$T/sys" ASB_DEVINFO_PROC="$T/proc" ASB_DEVINFO_DATA="$T/data" \
+  ASB_DEVINFO_PROP_FILE="$T/props" ASB_DEVINFO_DEV="$T/dev" ASB_DEVINFO_ASB_STATE="$T/data/asb" ASB_KERNEL_STATE_DIR="$T/kc" ASB_KC_KERNEL_ID=kernel \
+  sh "$ROOT/tools/asb_device_info.sh" --kernel 2>/dev/null | sed -n "s/^D	kernel_fair	$1	//p"; }
+echo 0 > "$N"
+case "$(fair state)" in 'active by evidence;'*) ;; *) fail "0 ns: $(fair state)" ;; esac
+[ "$(fair migration_cost_live)" = '0 ns' ] || fail "live: $(fair migration_cost_live)"
+echo 500000 > "$N"
+case "$(fair state)" in 'not observed;'*) ;; *) fail "mainline: $(fair state)" ;; esac
+printf '0\nkernel\n' > "$T/kc/kernel_fair.prev"
+case "$(fair state)|$(fair migration_cost_default)" in 'active by evidence;'*'|0 ns;'*) ;; *) fail "ASB's own write hid FAIR: $(fair state) / $(fair migration_cost_default)" ;; esac
+printf '500000\nkernel\n' > "$T/kc/kernel_fair.prev"; echo 0 > "$N"
+case "$(fair state)" in 'not observed;'*) ;; *) fail "ASB's own write made FAIR: $(fair state)" ;; esac
+printf 'contract=1\ntokens=BORE FAIR ADIOS\n' > "$T/sys/kernel/krilikd/caps"
+[ "$(fair state)" = 'active; announced by the kernel' ] || fail "token: $(fair state)"
+[ "$(cat "$N")" = 0 ] || fail 'the page wrote the node'
+echo "PASS device FAIR: evidence from the default migration cost, ASB's own write never counts, caps token, read only"
 )
 
 t_device_info_krilikd_field_regression() (
@@ -14153,6 +14184,18 @@ mkdir -p "$T/df"
 dw="$(LK_OUT_DIR="$T/df" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
 printf '%s\n' "$dw" | grep -E '^  com.example.reader +MODERATE .*  450 MHz$' >/dev/null || f "devfreq ceiling in the table: $dw"
 printf '%s\n' "$dw" | grep -F 'MODERATE 3% of its frames (ceiling 450 MHz), LIGHT_IDLE 3% of its frames (ceiling 230 MHz)' >/dev/null || f "devfreq ceilings by state: $dw"
+mkdir -p "$T/ab"
+{ echo '# h'
+  echo '1|LIGHT_IDLE|com.example.video|3000|800|10|790|0|800|5|20|30|4|18|25|3000|1500|400|9|366'
+  echo '2|LIGHT_IDLE|com.example.video|2000|600|10|590|0|600|5|20|30|4|18|25|2000|1000|330|0|903'
+  echo '3|MODERATE|com.example.game|3000|800|10|790|0|800|5|20|30|4|18|25|3000|1500|400|9|366'
+  echo '4|MODERATE|com.example.game|2000|100|10|90|0|100|5|20|30|4|18|25|2000|200|20|0|903'
+  echo '5|HEAVY|com.example.free|3000|400|10|390|0|400|5|20|30|4|18|25|3000|1500|400|0|903'
+} > "$T/ab/jank_detail.tsv"
+aw="$(LK_OUT_DIR="$T/ab" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$aw" | grep -F 'com.example.video in LIGHT_IDLE: ' | grep -qF 'the ceiling is not the limit: 13.3% of its frames at 366 MHz, 16.5% under higher ceilings (up to 903 MHz)' || f "a ceiling that costs nothing is still blamed: $aw"
+printf '%s\n' "$aw" | grep -F 'com.example.game in MODERATE: ' | grep -q 'not the limit' && f "a ceiling that costs frames is cleared: $aw"
+printf '%s\n' "$aw" | grep -F 'com.example.free in HEAVY: ' | grep -qF 'with no GPU ceiling for the largest part of its frames' || f "a ceiling is blamed where there was none: $aw"
 touch "$T/df/_full_day_report.txt"
 sh "$DG" "$T/df" 2>/dev/null | grep '^jwhy' | grep -q 'state=LIGHT_IDLE	.*	lvl=-	mhz=230	' || f "devfreq ceiling in the digest: $(sh "$DG" "$T/df" 2>/dev/null | grep '^jwhy')"
 # The wake trace carries both nodes in every row, the 1 Hz ones and the ordinary tick's.
@@ -17653,7 +17696,7 @@ for loc in LOC:
  assert all(v.strip() for v in c['descOpt'].values())
  assert c['desc'].count('\n🔋 ')==1 and c['desc'].count('⚡ ')==1 and c['desc'].count('\n✋ ')==1
  assert set(c['descOpt']) <= set(d['optFor']['kernel_bore'])
- for k in ['kc_why_kernel_bore','dev_sec_kernel_bore','dev_guide_kernel_bore','dev_kernel_bore_config','dev_kernel_bore_runtime_interface','dev_kernel_bore_state','dev_kernel_bore_write_access','dev_kernel_bore_toggle']:
+ for k in ['dev_sec_kernel_fair','dev_guide_kernel_fair']+['dev_kernel_fair_'+x for x in ('state','migration_cost_live','migration_cost_default','pelt_half_life','caps_token','node','write_access','asb_mode')]+['kc_why_kernel_bore','dev_sec_kernel_bore','dev_guide_kernel_bore','dev_kernel_bore_config','dev_kernel_bore_runtime_interface','dev_kernel_bore_state','dev_kernel_bore_write_access','dev_kernel_bore_toggle']:
   assert d.get(k),(loc,k)
 en=json.loads((W/'i18n/en.json').read_text()); ru=json.loads((W/'i18n/ru.json').read_text())
 assert ru['cfg']['kernel_bore']['desc']!=en['cfg']['kernel_bore']['desc']
@@ -17661,7 +17704,7 @@ i=h.index("{ key:'kernel_bore', type:'seg'"); j=h.index("desc:'",i)+6; e=j
 while h[e]!="'": e+=2 if h[e]=='\\' else 1
 js=h[j:e].encode().decode('unicode_escape').encode('latin-1').decode('utf-8')
 assert js==en['cfg']['kernel_bore']['desc'], (len(js),len(en['cfg']['kernel_bore']['desc']),repr(js[-120:]),repr(en['cfg']['kernel_bore']['desc'][-120:]))
-for token in ["  'kernel_rt_boost',\n  'kernel_bore',\n  'kernel_fair',\n  'cool_gaming',", "kernel_bore:'system'", "kernel_bore:'kernel'", "'kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }", "kernel_bore:'bore_scheduler'", "kernel_bore: APPLY_LIVE", "kernel_bore: { off:'0', on:'1' }", "['kernel_bore', 'dev_sec_kernel_bore'"]:
+for token in ["  'kernel_rt_boost',\n  'kernel_bore',\n  'kernel_fair',\n  'cool_gaming',", "kernel_bore:'system'", "kernel_bore:'kernel'", "'kernel_rt_boost','kernel_bore','kernel_fair'], card:'wakeup' }", "kernel_bore:'bore_scheduler'", "kernel_bore: APPLY_LIVE", "kernel_bore: { off:'0', on:'1' }", "['kernel_bore', 'dev_sec_kernel_bore'", "['kernel_fair', 'dev_sec_kernel_fair'"]:
  assert token in h,token
 assert re.search(r"const ASB_KERNEL_STATUS_KEYS = \[[^\]]*'kernel_bore','kernel_fair'\]",h)
 assert "kernel_bore: '%s'"%en['kc_why_kernel_bore'] in h
