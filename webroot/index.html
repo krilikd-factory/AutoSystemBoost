@@ -15545,7 +15545,7 @@ const CFG_ITEMS = [
   { key:'BG_TRIM_LEVEL', type:'seg', def:'safe', opts:['off','safe','aggressive'], name:'Background Trim Level',
     desc:'How strongly ASB holds back apps you are not using: rarely used apps go to stricter Android standby buckets. Calls, messages, alarms and the keyboard stay protected.\n\n🔋 Battery life: Aggressive\n🔔 Notifications on time: Off or Safe\n✋ Not sure: Safe' },
   { key:'io_scheduler', type:'enum', def:'stock', opts:['stock','auto'], icon:'kernel', group:'kernel', cat:'tune',
-    name:'I/O scheduler', desc:'Chooses only schedulers exposed by each block device. In the active Smart profile, Auto follows the existing bounded Smart scenario: ADIOS for gaming/heavy, Kyber for ordinary screen-on work, and mq-deadline for idle and none for screen-off, using discovered fallbacks. Outside Smart, Auto retains the profile policy. BFQ is never selected automatically; it remains an explicit experimental choice. Stock restores the exact per-device baseline. An unavailable explicit choice fails without substitution.\n\n🔋 Smart idle: mq-deadline; screen-off/Battery: none first\n⚡ Smart gaming/heavy: ADIOS first\n✋ Not sure: Auto in Smart; Stock to leave kernel ownership\n\nScheduler selection alone does not prove better FPS, latency or battery life; compare on-device captures.' },
+    name:'I/O scheduler', desc:'Chooses only schedulers exposed by each block device. In the active Smart profile, Auto follows the existing bounded Smart scenario: ADIOS for gaming/heavy, Kyber for ordinary screen-on work, and the current one stays when idle or screen-off, using discovered fallbacks. Outside Smart, Auto retains the profile policy. BFQ is never selected automatically; it remains an explicit experimental choice. Stock restores the exact per-device baseline. An unavailable explicit choice fails without substitution.\n\n🔋 Smart idle or screen-off: current one stays; Battery: none first\n⚡ Smart gaming/heavy: ADIOS first\n✋ Not sure: Auto in Smart; Stock to leave kernel ownership\n\nScheduler selection alone does not prove better FPS, latency or battery life; compare on-device captures.' },
   { key:'mglru_mode', type:'seg', def:'smart', stock:'stock',
     opts:['stock','off','on','smart'], name:'MGLRU Mode', cat:'battery',
     desc:'How the kernel picks which memory to free when RAM runs low. MGLRU is the newer method: it is designed to keep the apps you use in memory more reliably and to need less CPU work for reclaiming.\n\n🔋 Battery life: Smart\n⚡ Performance: On\n✋ Not sure: Smart (the default)' },
@@ -32119,7 +32119,7 @@ function smart7LearnParse(txt) {
     const f = ln.split('|');
     const gm = f[0] === 'meter' && f.length >= 2 ? /^gauge_x100=(-?\d+)$/.exec(f[1]) : null;
     if (gm) { g.gauge = parseInt(gm[1], 10); return; }
-    if (f[0] === 'knob' && (f.length === 18 || f.length === 20) && /^(radio|wake_lift|membus_on|membus_off|membus_music|app[123])$/.test(f[1]) &&
+    if (f[0] === 'knob' && (f.length === 18 || f.length === 20) && /^(radio|wake_lift|membus_on|membus_off|membus_music|krilikd_fair|app[123])$/.test(f[1]) &&
         /^(off|free|best|testing|watching)$/.test(f[2])) {
       g.lab.push({ name: f[1], state: f[2], best: f[3], trying: f[4], pairs: num(f[5]), diff: num(f[6]) / 10,
         gain: num(f[10]) / 10, wins: num(f[11]), reopen: num(f[13]), blocks: num(f[14]),
@@ -32229,7 +32229,8 @@ function smart7LabArm(a) {
     'lift as set': ['s7l_arm_lift_set', 'lift as set'], 'lift -15': ['s7l_arm_lift_less', 'lift 15 points lower'],
     'bus free': ['s7l_arm_bus_free', 'bus not capped'], 'bus lowest': ['s7l_arm_bus_low', 'bus at its lowest step'],
     'lean as situation': ['s7l_arm_lean_sit', "the situation's lean"], 'lean +0.1': ['s7l_arm_lean_eco', 'lean 0.1 toward economy'],
-    'lean -0.1': ['s7l_arm_lean_head', 'lean 0.1 toward headroom'] };
+    'lean -0.1': ['s7l_arm_lean_head', 'lean 0.1 toward headroom'],
+    'tasks move at once': ['s7l_arm_fair_now', 'tasks move to a free core at once'], 'tasks move after 0.5 ms': ['s7l_arm_fair_late', 'tasks move after 0.5 ms'] };
   const t = map[a];
   return t ? T(t[0], t[1]) : String(a || '\u2014');
 }
@@ -32243,12 +32244,13 @@ function smart7LabRows(g, nm) {
     if (k.name === 'membus_on') return T('s7l_lab_mem_on', 'Memory bus, screen on');
     if (k.name === 'membus_off') return T('s7l_lab_mem_off', 'Memory bus, screen off');
     if (k.name === 'membus_music') return T('s7l_lab_mem_mus', 'Memory bus, music with the screen off');
+    if (k.name === 'krilikd_fair') return T('s7l_lab_fair', 'FAIR kernel: task balancer, screen on');
     return T('s7l_lab_app', 'App: %s').replace('%s', k.pkg ? nm(k.pkg) : k.name);
   };
   out.push(logReportRow(T('s7l_lab', 'Smart lab: settings tried side by side'), '', false));
   let any = false;
   g.lab.forEach(function (k) {
-    if (k.state === 'free') return;
+    if (k.state === 'free' || (k.state === 'off' && k.name === 'krilikd_fair')) return;   /* not a FAIR kernel: nothing to say */
     let v;
     if (k.state === 'off') v = k.name === 'radio' ? (typeof cfgCurVal === 'function' && cfgCurVal('net_lte_light') === '1'
       ? T('s7l_lab_off_radio_idle', 'switch is on; nothing to test now (no 5G or mobile data)') : T('s7l_lab_off_radio', 'waits for the "5G Only When Needed" switch'))
@@ -32454,7 +32456,7 @@ function zygiskLinkCard() {
  * THIS build support; the card shows the limits before any percentage and never a proven saving.
  * It has no button. Values are parsed strictly (malformed is unknown, never 0), shown as text. */
 let _zyEvo = null;
-const EVO_KNOBS = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music'];
+const EVO_KNOBS = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music', 'krilikd_fair'];
 const EVO_VERDICTS = ['eligible_for_holdout', 'rejected', 'inconclusive', 'held', 'blocked'];
 /* English fallbacks, so a missing locale file never shows a bare code. */
 const EVO_VERDICT_TEXT = {"eligible_for_holdout": "worth a repeat check", "rejected": "rejected", "inconclusive": "undecided", "held": "held", "blocked": "cannot judge"};
@@ -32486,7 +32488,8 @@ function evolutionParse(out) {
 }
 function evolutionKnobName(k) {
   return T('evo_k_' + k, ({ radio: '5G only when needed', wake_lift: 'Wake lift', membus_on: 'Memory bus, screen on',
-    membus_off: 'Memory bus, screen off', app1: 'App 1', app2: 'App 2', app3: 'App 3', membus_music: 'Memory bus, music with the screen off' })[k] || k);
+    membus_off: 'Memory bus, screen off', app1: 'App 1', app2: 'App 2', app3: 'App 3', membus_music: 'Memory bus, music with the screen off',
+    krilikd_fair: 'FAIR kernel: task balancer, screen on' })[k] || k);
 }
 function evoFix(v, mul, dig, sign) {
   if (v === null || v === undefined) return T('evo_unknown', 'unknown');

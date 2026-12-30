@@ -8017,7 +8017,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 K="$ROOT/runtime/asb_kernel_controls.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL kernel fixed nodes: $*" >&2; exit 1; }
-grep -Fq 'kernel_sched_nr_migrate) printf' "$K" || fail 'migration binding missing'
+grep -Fq 'kernel_sched_nr_migrate) _akn_p=' "$K" || fail 'migration binding missing'
 grep -Fq '${ASB_SCHED_NR_MIGRATE_NODE:-/sys/kernel/debug/sched/nr_migrate}' "$K" || fail 'migration default is not the Linux 6.12 debugfs node'
 grep -Fq '${ASB_SCHED_STATS_NODE:-/proc/sys/kernel/sched_schedstats}' "$K" || fail 'stats default is not sched_schedstats'
 _legacy="$(grep -nE '/proc/sys/kernel/(sched_nr_migrate|sched_stats)([^[:alnum:]_]|$)' \
@@ -8636,6 +8636,7 @@ tune() {
     ASB_MGLRU_ENABLED_NODE="$T/node" ASB_MGLRU_MEMO_DIR="$T/memo" KC_LOG="$T/kc.log"
     export MODDIR ASB_CONF ASB_MGLRU_ENABLED_NODE KC_LOG
     _cfg() { grep -E "^[[:space:]]*$1=" "$ASB_CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'; }
+    _rd() { _f="$(cat "$1" 2>/dev/null || :)"; }
     . "$T/block.sh" )
 }
 : > "$T/kc.log"
@@ -8682,6 +8683,7 @@ tune() {
     KC_LOG="$T/kc.log" KC_FAILED_ONCE="$T/failed-once"
     export MODDIR ASB_CONF ASB_MGLRU_ENABLED_NODE KC_LOG KC_FAILED_ONCE
     _cfg() { grep -E "^[[:space:]]*$1=" "$ASB_CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'; }
+    _rd() { _f="$(cat "$1" 2>/dev/null || :)"; }
     . "$T/block.sh" )
 }
 tune
@@ -19312,6 +19314,57 @@ grep -Eq 'echo [4-9] > ' "$T/fn.sh" || fail 'schema not bumped to 4 or later (Sm
 echo 'PASS kernel profile follow: Auto values per profile, exact release elsewhere and under Stock, one-process follow on profile switches, Smart MGLRU left to the governor, RT baseline deferred until post-boot, bounded RT values, safe writer, defaults, lists and schema-4 migration'
 )
 
+t_smart_fair_kernel_runtime() (
+# Smart on a KRILIKD FAIR kernel (its own migration cost is 0): the screen being on is enough for
+# the author's 0 - calm, light, heavy and hot - and only sleep gets the lazy 1000000. Any other
+# kernel keeps the old table. The lab's file moves the calm scenarios to 500000 and back, never a
+# game, and "lab-fair" applies it alone. The governor is told only when Smart owns the key.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+K="$ROOT/runtime/asb_kernel_controls.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL Smart on a FAIR kernel: $*" >&2; exit 1; }
+SHELLS=sh; command -v mksh >/dev/null 2>&1 && SHELLS='sh mksh'
+run() {
+  MODDIR="$T/mod" ASB_KERNEL_STATE_DIR="$T/state" ASB_KC_KERNEL_ID=k612 ASB_KRILIKD_CAPS="$T/caps" \
+    ASB_SAFE_MODE_FILE="$T/safe_mode" ASB_RECOVERY_DISABLED_FILE="$T/recovery_disabled" ASB_KC_DBG_NOTE="$T/note" \
+    ASB_TIMER_MIGRATION_NODE="$T/none" ASB_HRTIMER_MIGRATION_NODE="$T/none" ASB_SCHED_NR_MIGRATE_NODE="$T/nr" \
+    ASB_SCHED_STATS_NODE="$T/none" ASB_LPM_PREDICTION_NODE="$T/none" ASB_RT_BOOST_NODE="$T/none" ASB_BORE_NODE="$T/none" \
+    ASB_FAIR_MIGRATION_COST_NODE="$T/cost" ASB_LAB_FAIR_FILE="$T/lab_fair" ASB_FAIR_STATE_FILE="$T/fair_state" "$SH" "$K" "$@"
+}
+is() { [ "$(cat "$T/cost")" = "$1" ] || fail "$SH $2: $(cat "$T/cost"), not $1"; }
+for SH in $SHELLS; do
+  for base in 0 500000; do
+    rm -rf "$T/mod" "$T/state" "$T/lab_fair" "$T/fair_state" "$T/note"; mkdir -p "$T/mod/config" "$T/state"
+    printf 'kernel_fair=auto\nmglru_mode=stock\n' > "$T/mod/config/governor.conf"
+    printf '%s\n' "$base" > "$T/cost"; printf '32\n' > "$T/nr"
+    if [ "$base" = 0 ]; then calm=0 hot=0; else calm=500000 hot=1000000; fi
+    run smart 2 0 1 >/dev/null || :; is 0 "light, own cost $base"
+    run smart 0 0 1 >/dev/null || :; is $calm "idle, own cost $base"
+    run smart 4 0 1 >/dev/null || :; is 0 "heavy, own cost $base"
+    run smart 4 2 1 >/dev/null || :; is $hot "hot, own cost $base"
+    run smart 2 0 0 >/dev/null || :; is 1000000 "screen off, own cost $base"
+    [ "$(head -n 1 "$T/state/kernel_fair.prev")" = "$base" ] || fail "$SH: the kernel's own cost was lost"
+    [ "$(cat "$T/fair_state")" = "$([ "$base" = 0 ] && echo 1 || echo 0)" ] || fail "$SH: the governor was told $(cat "$T/fair_state") on own cost $base"
+  done
+  # the FAIR token says it even where the cost was changed before ASB saw it; and the lab's choice
+  printf 'tokens=BORE FAIR ADIOS\n' > "$T/caps"
+  run smart 2 0 1 >/dev/null || :; [ "$(cat "$T/fair_state")" = 1 ] || fail "$SH: the FAIR token was not read"
+  printf '500000\n' > "$T/lab_fair"
+  run lab-fair >/dev/null || fail "$SH: lab-fair failed"; is 500000 'the lab tries the wait'
+  run smart 4 0 1 >/dev/null || :; is 0 'a game under the lab'
+  run smart 0 0 1 >/dev/null || :; is 500000 'calm under the lab'
+  rm -f "$T/lab_fair"; run lab-fair >/dev/null; is 0 'the lab gave it back'
+  : > "$T/safe_mode"; printf '500000\n' > "$T/lab_fair"; run lab-fair >/dev/null; is 0 'Safe mode'
+  rm -f "$T/safe_mode"
+  printf 'kernel_fair=on\nmglru_mode=stock\n' > "$T/mod/config/governor.conf"
+  run lab-fair >/dev/null; is 0 'a manual choice'
+  run smart 2 0 1 >/dev/null || :; [ "$(cat "$T/fair_state")" = 0 ] || fail "$SH: a manual choice still offered to the lab"
+  rm -f "$T/caps" "$T/lab_fair"
+done
+echo "PASS Smart on a FAIR kernel ($SHELLS): 0 while the screen is on, 1000000 asleep, other kernels unchanged, the lab's choice applied and returned, never in a game, Safe mode or over a manual value"
+)
+
 t_smart_kernel_scenarios_buildfix11() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -19911,6 +19964,7 @@ printf 'smart\n' > "$T/mod/current_profile"
 cat > "$T/hook" <<'HOOK'
 #!/bin/sh
 _cfg() { sed -n "s/^$1=//p" "$ASB_CONF" | head -1; }
+_rd() { _f="$(cat "$1" 2>/dev/null || :)"; }
 _sdt_stale() { return 1; }   # the generation guard of the full script: one run here, never stale
 HOOK
 sed -n '/^# Only an explicit Smart network-queue/,/^# The camera guard owns the VM knobs/{ /^# The camera guard owns the VM knobs/d; p; }' "$ROOT/runtime/smart_dynamic_tune.sh" >> "$T/hook"

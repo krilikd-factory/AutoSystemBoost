@@ -16,13 +16,31 @@ EVN_CFG="${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}"
 EVN_ARM="${ASB_EVN_ARM:-/data/adb/asb/evolution/night_arm}"
 EVN_ON="${ASB_EVN_ON:-/data/adb/asb/evolution/night_on}"
 EVN_APP="${ASB_EVN_APPLIED:-/dev/.asb/evo_night_applied}"
+# The keys this script reads, taken from the config once per run (each look used to be grep, head,
+# sed and tr); the first line of a key counts.
+_cfg_all="$(grep -E '^[[:space:]]*(wifi_powersave|net_screen_off_lte|mglru_mode|io_scheduler|net_txqueue)=' \
+  "${ASB_CONF:-/data/adb/modules/AutoSystemBoost/config/governor.conf}" 2>/dev/null)"
 _cfg() {
   if [ -s "$EVN_CFG" ]; then
     _ov="$(grep -m1 "^$1=" "$EVN_CFG" 2>/dev/null | sed 's/.*=//' | tr -d ' \r')"
     [ -n "$_ov" ] && { printf '%s\n' "$_ov"; return 0; }
   fi
-  grep -E "^[[:space:]]*$1=" "${ASB_CONF:-/data/adb/modules/AutoSystemBoost/config/governor.conf}" 2>/dev/null \
-    | head -1 | sed 's/.*=//' | tr -d ' \r'
+  case "$1" in wifi_powersave|net_screen_off_lte|mglru_mode|io_scheduler|net_txqueue) : ;; *) return 1 ;; esac
+  _cl="
+$_cfg_all
+"
+  while :; do
+    case "$_cl" in *"$1="*) : ;; *) return 0 ;; esac
+    _cb="${_cl%%"$1="*}"; _cl="${_cl#*"$1="}"
+    # the key starts its line: only blanks since the last line break
+    case "${_cb##*
+}" in *[!\ \	]*) continue ;; esac
+    break
+  done
+  _cv="${_cl%%
+*}"; _cv="${_cv##*=}"
+  case "$_cv" in *[!a-z0-9_-]*) _cv="$(printf '%s' "$_cv" | tr -d ' \r')" ;; esac
+  printf '%s\n' "$_cv"
 }
 # 16.12: a Smart "radio" grant (asb_smart_authority.sh) turns the user's off into screen_off.
 _wps_mode() {
@@ -88,6 +106,9 @@ _evn_set
 writef() {
   [ "$MODE" = manual ] && return 0
   [ -w "$1" ] || return 0
+  # Already there: not written again. A repeated nr_requests freezes and drains the queue on some
+  # kernels, and this ran over every block device on every app change.
+  _rd "$1" && [ "$_f" = "$2" ] && return 0
   echo "$2" > "$1" 2>/dev/null || true
 }
 
@@ -98,11 +119,18 @@ writef() {
 # Each run stamps its generation; a run that finds a newer stamp at the next section stops,
 # leaving every node to the newer run. Without a writable stamp nothing is skipped.
 SDT_GEN="${ASB_SDT_GEN:-/dev/.asb/sdt_gen}"
+# One small file into _f, white space at the ends aside. $(<file) is built into Android's shell and
+# starts no process; "read" is not a substitute, /proc/sys gives it only the first digit.
+_rd() {
+  _f=""; [ -r "$1" ] || return 1
+  case "${KSH_VERSION:-}" in *KSH*) { _f="$(<"$1")"; } 2>/dev/null ;; *) _f="$(cat "$1" 2>/dev/null)" ;; esac
+  return 0
+}
 _sdt_me="$$:$HINT:$THERM:$SCREEN"
 _sdt_gen_ok=0
-_sdt_prev="$(cut -d: -f1 "$SDT_GEN" 2>/dev/null)"
-{ mkdir -p "${SDT_GEN%/*}" && printf '%s\n' "$_sdt_me" > "$SDT_GEN"; } 2>/dev/null && _sdt_gen_ok=1
-_sdt_stale() { [ "$_sdt_gen_ok" = 1 ] && [ "$(cat "$SDT_GEN" 2>/dev/null)" != "$_sdt_me" ]; }
+_rd "$SDT_GEN"; _sdt_prev="${_f%%:*}"
+{ { [ -d "${SDT_GEN%/*}" ] || mkdir -p "${SDT_GEN%/*}"; } && printf '%s\n' "$_sdt_me" > "$SDT_GEN"; } 2>/dev/null && _sdt_gen_ok=1
+_sdt_stale() { [ "$_sdt_gen_ok" = 1 ] && { _rd "$SDT_GEN"; [ "$_f" != "$_sdt_me" ]; }; }
 # The older run may be inside a section; it stops at the next one. Wait for it (8 s at most)
 # so its last write cannot land after ours.
 case "$_sdt_prev" in
@@ -142,12 +170,13 @@ _sdt_stale || _wb_screen_rules
 SMC_FILE="${ASB_SMC_FILE:-/dev/.asb/smart_mem_choice}"
 SMC_WBASE="${ASB_SMC_WBASE:-/data/adb/asb/wmark_smart_base}"
 SMC_WNODE="${ASB_SMC_WNODE:-/proc/sys/vm/watermark_scale_factor}"
-_smc() { sed -n "s/^$1=//p" "$SMC_FILE" 2>/dev/null | head -n 1 | tr -dc '0-9-'; }
+_smc() { [ -s "$SMC_FILE" ] || return 0; sed -n "s/^$1=//p" "$SMC_FILE" 2>/dev/null | head -n 1 | tr -dc '0-9-'; }
 # Screen on: Smart's watermark_scale_factor (10..300) over the profile's; "base written" kept so
 # the profile's own value comes back - unless someone else changed the node since.
 _t5_wmark() {
   [ "$MODE" = manual ] && return 0
   [ -w "$SMC_WNODE" ] || return 0
+  [ -s "$SMC_FILE" ] || [ -s "$SMC_WBASE" ] || return 0   # nothing chosen, nothing to give back
   _tw="$(_smc watermark_on)"
   _tn="$(tr -dc '0-9' < "$SMC_WNODE" 2>/dev/null)"
   _tb=''; _tl=''
@@ -180,11 +209,15 @@ esac
 # Screen off drops readahead further regardless of hint.
 [ "$SCREEN" = "0" ] && { ra=48; nrq=64; }
 
-for b in /sys/block/sd* /sys/block/mmcblk* /sys/block/dm-*; do
+# A hot phone gets the short queue at once: it used to be given the scenario's here and the short
+# one at the end of the same run. Mapped volumes (dm-*) keep the scenario's, as before.
+for b in "${ASB_SDT_BLOCK:-/sys/block}"/sd* "${ASB_SDT_BLOCK:-/sys/block}"/mmcblk* "${ASB_SDT_BLOCK:-/sys/block}"/dm-*; do
   [ -d "$b/queue" ] || continue
-  [ "$(cat "$b/queue/rotational" 2>/dev/null)" = "1" ] && continue
-  writef "$b/queue/read_ahead_kb" "$ra"
-  writef "$b/queue/nr_requests"   "$nrq"
+  _rd "$b/queue/rotational"; [ "$_f" = 1 ] && continue
+  case "$THERM:${b##*/}" in
+    2:sd*|2:mmcblk*) writef "$b/queue/read_ahead_kb" 64; writef "$b/queue/nr_requests" 64 ;;
+    *) writef "$b/queue/read_ahead_kb" "$ra"; writef "$b/queue/nr_requests" "$nrq" ;;
+  esac
 done
 
 if [ "$MODE" != manual ] && [ "$(_cfg mglru_mode)" = smart ]; then
@@ -195,8 +228,9 @@ if [ "$MODE" != manual ] && [ "$(_cfg mglru_mode)" = smart ]; then
   _kc_mod="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
   _lgn="${ASB_MGLRU_ENABLED_NODE:-/sys/kernel/mm/lru_gen/enabled}"
   _lgf="${ASB_MGLRU_MEMO_DIR:-/dev/.asb}/lru_gen_took_$_lg"
-  _lgc="$(cat "$_lgn" 2>/dev/null)"
-  if [ -r "$_kc_mod/runtime/asb_kernel_controls.sh" ] && { [ -z "$_lgc" ] || [ "$_lgc" != "$(cat "$_lgf" 2>/dev/null)" ]; }; then
+  _rd "$_lgf"; _lgt="$_f"
+  _rd "$_lgn"; _lgc="$_f"
+  if [ -r "$_kc_mod/runtime/asb_kernel_controls.sh" ] && { [ -z "$_lgc" ] || [ "$_lgc" != "$_lgt" ]; }; then
     _kc_result="$(MODDIR="$_kc_mod" ASB_CONF="${ASB_CONF:-$_kc_mod/config/governor.conf}" \
       sh "$_kc_mod/runtime/asb_kernel_controls.sh" apply mglru_mode "$_lg" 2>/dev/null || true)"
     case "$_kc_result" in
@@ -220,7 +254,7 @@ _sdt_stale && exit 0
 # manual schedulers, including experimental BFQ, never enter this branch.
 if [ "$MODE" != manual ] && [ "$(_cfg io_scheduler)" = auto ]; then
   _ios_mod="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
-  _ios_profile="$(cat "$_ios_mod/current_profile" 2>/dev/null | tr -d ' \t\r\n')"
+  _rd "$_ios_mod/current_profile"; _ios_profile="${_f%%[!a-z_]*}"
   if [ "$_ios_profile" = smart ] && [ -r "$_ios_mod/runtime/asb_io_scheduler.sh" ]; then
     MODDIR="$_ios_mod" ASB_CONF="${ASB_CONF:-$_ios_mod/config/governor.conf}" ASB_PROFILE=smart \
       sh "$_ios_mod/runtime/asb_io_scheduler.sh" smart "$HINT" "$SCREEN" >/dev/null 2>&1 || true
@@ -239,11 +273,12 @@ _sdt_stale && exit 0
 # its desired phase is unchanged; manual network choices remain untouched.
 {
   _ns_mod="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
-  _ns_profile="$(cat "$_ns_mod/current_profile" 2>/dev/null | tr -d ' \t\r\n')"
+  _rd "$_ns_mod/current_profile"; _ns_profile="${_f%%[!a-z_]*}"
   _ns_file="${ASB_NET_SMART_PHASE_FILE:-/dev/.asb/net_smart_phase}"
   _ns_phase=idle
   if [ "$MODE" != manual ] && [ "$_ns_profile" = smart ] && [ "$HINT" = 4 ] && [ "$THERM" = 0 ] && [ "$SCREEN" = 1 ]; then _ns_phase=game; fi
-  if [ "$(cat "$_ns_file" 2>/dev/null)" != "$_ns_phase" ]; then
+  _rd "$_ns_file"
+  if [ "$_f" != "$_ns_phase" ]; then
     mkdir -p "$(dirname "$_ns_file")" 2>/dev/null || true
     if printf '%s\n' "$_ns_phase" > "$_ns_file" 2>/dev/null && [ "$(_cfg net_txqueue)" = smart ]; then
       MODDIR="$_ns_mod" ASB_CONF="${ASB_CONF:-$_ns_mod/config/governor.conf}" sh "$_ns_mod/runtime/asb_net_offload.sh" >/dev/null 2>&1 || true
@@ -268,7 +303,7 @@ _cam_guard=0
 # model.
 _dirty_mode="ratio"
 if [ -r /proc/sys/vm/dirty_bytes ]; then
-  _db_cur="$(cat /proc/sys/vm/dirty_bytes 2>/dev/null)"
+  _rd /proc/sys/vm/dirty_bytes; _db_cur="$_f"
   case "$_db_cur" in ''|0) : ;; *) _dirty_mode="bytes" ;; esac
 fi
 
@@ -344,7 +379,7 @@ if [ "$_cam_guard" = "0" ]; then
     # screen-off call cannot overwrite the saved value with the lowered one.
     _wm_node=/proc/sys/vm/watermark_scale_factor
     if [ -w "$_wm_node" ]; then
-      _wm_now="$(cat "$_wm_node" 2>/dev/null | tr -dc '0-9')"
+      _rd "$_wm_node"; _wm_now="$_f"
       case "$_wm_now" in ''|*[!0-9]*) _wm_now=0 ;; esac
       if [ "$MODE" != manual ] && [ "$_wm_now" -gt 10 ] 2>/dev/null; then
         printf '%s\n' "$_wm_now" > /data/adb/asb/wmark_restore 2>/dev/null
@@ -355,7 +390,7 @@ if [ "$_cam_guard" = "0" ]; then
     writef /proc/sys/vm/laptop_mode 0
     # Screen on: restore the profile watermark if sleep lowered it. A missing file means
     # nothing was lowered, so nothing is touched.
-    _wm_save="$(cat /data/adb/asb/wmark_restore 2>/dev/null | tr -dc '0-9')"
+    _rd /data/adb/asb/wmark_restore; _wm_save="$_f"
     case "$_wm_save" in ''|*[!0-9]*) : ;; *)
       [ -w /proc/sys/vm/watermark_scale_factor ] && writef /proc/sys/vm/watermark_scale_factor "$_wm_save"
       rm -f /data/adb/asb/wmark_restore 2>/dev/null ;;
@@ -379,7 +414,7 @@ if [ "$_cam_guard" = "0" ]; then
   # and it is on now with the tweak off, it is ours, marker or not.
   _wpm="$(_wps_mode)"
   if [ "$MODE" != manual ] && [ "$_wpm" = "off" ] && [ ! -f /data/adb/asb/wifipm_restore ] \
-     && [ "$(cat /data/adb/asb/wifipm_baseline 2>/dev/null)" = "off" ] \
+     && { _rd /data/adb/asb/wifipm_baseline; [ "$_f" = "off" ]; } \
      && command -v iw >/dev/null 2>&1; then
     if [ "$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -1)" = "on" ]; then
       iw dev wlan0 set power_save off >/dev/null 2>&1 || true
@@ -422,14 +457,15 @@ _sdt_stale && exit 0
 # because nothing is waiting on a page; gaming and heavy pull the other way so a fault
 # on the hot path is less likely. The nudge is bounded and clamped to 0..100.
 if [ "$_cam_guard" = "0" ]; then
-  _prof="$(cat /data/adb/asb/active_profile 2>/dev/null)"
-  [ -n "$_prof" ] || _prof="$(cat /data/adb/modules/AutoSystemBoost/current_profile 2>/dev/null)"
+  _rd /data/adb/asb/active_profile; _prof="$_f"
+  [ -n "$_prof" ] || { _rd /data/adb/modules/AutoSystemBoost/current_profile; _prof="$_f"; }
   case "$_prof" in
     performance|battery) : ;;
     *) _prof="balanced" ;;   # smart blends battery<->balanced; balanced is its baseline
   esac
-  _base="$(grep -E '^VM_SWAPPINESS=' "/data/adb/modules/AutoSystemBoost/profiles/${_prof}.sh" \
-           2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
+  _base="$(grep -m1 -E '^VM_SWAPPINESS=' "/data/adb/modules/AutoSystemBoost/profiles/${_prof}.sh" 2>/dev/null)"
+  _base="${_base##*=}"
+  case "$_base" in *[!0-9]*) _base="$(printf '%s' "$_base" | tr -d ' \r')" ;; esac
   case "$_base" in ''|*[!0-9]*) _base=35 ;; esac
 
   # Screen off raises swappiness only when memory is actually tight.
@@ -444,11 +480,6 @@ if [ "$_cam_guard" = "0" ]; then
   #
   # 25% free is the line: below it the device is genuinely under pressure and the old
   # behaviour is right; above it, keep the profile value and let the pages sit.
-  _mt="$(grep -m1 MemTotal /proc/meminfo 2>/dev/null | tr -dc "0-9")"
-  _ma="$(grep -m1 MemAvailable /proc/meminfo 2>/dev/null | tr -dc "0-9")"
-  _freepct=100
-  [ -n "$_mt" ] && [ "$_mt" -gt 0 ] 2>/dev/null && [ -n "$_ma" ] && \
-    _freepct=$(( _ma / (_mt / 100 + 1) ))   # divide first: _ma*100 overflows mksh's 32 bits on 24 GB phones
   # PSI, not free-memory share: it measures pressure instead of its aftermath.
 #
 # A field snapshot reads available=3883 of 15109 - 25%, right on the threshold - while
@@ -460,9 +491,17 @@ if [ "$_cam_guard" = "0" ]; then
 # PSI "some" is the fraction of time at least one task stalled waiting on memory. Above 5
 # there is real contention worth swapping for; below it the pages would be faulted back.
 # Free share stays as the fallback where PSI is absent.
-_psi="$(sed -n 's/^some .*avg60=\([0-9.]*\).*/\1/p' /proc/pressure/memory 2>/dev/null | head -1)"
-_psi_i="${_psi%%.*}"
+_rd "${ASB_PSI_MEMORY:-/proc/pressure/memory}"; _psi_all="$_f"
+_psi_i=""
+case "$_psi_all" in *"some "*avg60=*) _psi_i="${_psi_all#*some }"; _psi_i="${_psi_i#*avg60=}"; _psi_i="${_psi_i%%.*}" ;; esac
 case "$_psi_i" in ''|*[!0-9]*) _psi_i="" ;; esac
+_freepct=100
+if [ -z "$_psi_i" ] && [ "$SCREEN" = "0" ]; then
+  _mt="$(grep -m1 MemTotal /proc/meminfo 2>/dev/null | tr -dc "0-9")"
+  _ma="$(grep -m1 MemAvailable /proc/meminfo 2>/dev/null | tr -dc "0-9")"
+  [ -n "$_mt" ] && [ "$_mt" -gt 0 ] 2>/dev/null && [ -n "$_ma" ] && \
+    _freepct=$(( _ma / (_mt / 100 + 1) ))   # divide first: _ma*100 overflows mksh's 32 bits on 24 GB phones
+fi
 if [ "$SCREEN" = "0" ] && { [ -n "$_psi_i" ] && [ "$_psi_i" -ge 5 ] 2>/dev/null \
    || { [ -z "$_psi_i" ] && [ "$_freepct" -lt 25 ] 2>/dev/null; }; }; then
     _swp=$((_base + 20))
@@ -485,8 +524,8 @@ if [ "$SCREEN" = "0" ] && { [ -n "$_psi_i" ] && [ "$_psi_i" -ge 5 ] 2>/dev/null 
     # above is right on a calm system and exactly wrong on a stalling one; the OP15 debug6
     # boot read full avg10 4.78 at swappiness 25. Only the stall raises it; a calm phone
     # keeps the profile's value.
-    _psf="$(sed -n 's/^full .*avg10=\([0-9.]*\).*/\1/p' /proc/pressure/memory 2>/dev/null | head -1)"
-    _psf_i="${_psf%%.*}"
+    _psf_i=0
+    case "$_psi_all" in *"full "*avg10=*) _psf_i="${_psi_all#*full }"; _psf_i="${_psf_i#*avg10=}"; _psf_i="${_psf_i%%.*}" ;; esac
     case "$_psf_i" in ''|*[!0-9]*) _psf_i=0 ;; esac
     # V67-test14: which pages the stall is waiting for. The rule above assumes the phone
     # stalls on file pages it dropped. An OP15 report shows the other case: 6.5 GiB of app
@@ -531,16 +570,6 @@ if [ "$SCREEN" = "0" ] && { [ -n "$_psi_i" ] && [ "$_psi_i" -ge 5 ] 2>/dev/null 
   [ "$_swp" -lt 0 ]   && _swp=0
   [ "$_swp" -gt 100 ] && _swp=100
   writef /proc/sys/vm/swappiness "$_swp"
-fi
-
-# Thermal back-off: when bucket=2 (hot), force shorter readahead and shallower
-if [ "$THERM" = "2" ]; then
-  for b in /sys/block/sd* /sys/block/mmcblk*; do
-    [ -d "$b/queue" ] || continue
-    [ "$(cat "$b/queue/rotational" 2>/dev/null)" = "1" ] && continue
-    writef "$b/queue/read_ahead_kb" 64
-    writef "$b/queue/nr_requests"   64
-  done
 fi
 
 # DSP is deliberately outside Smart ownership. Its user-requested effects are applied by

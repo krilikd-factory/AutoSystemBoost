@@ -635,7 +635,7 @@ for r in ('no_challenger', 'unmeasurable', 'no_pairs_yet', 'unproven_pair_identi
 keys |= {'evo_v_' + v for v in re.findall(r'verdict = "([a-z_]+)"', sh)}
 keys |= {'evo_rec_' + v for v in re.findall(r'REC=([a-z_]+)', sh) if v not in ('none', 'not_requested')}
 keys |= {'evo_q_limited', 'evo_q_unknown', 'evo_meter_limited', 'evo_meter_unknown'}
-keys |= {'evo_k_' + k for k in ('radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music')}
+keys |= {'evo_k_' + k for k in ('radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music', 'krilikd_fair')}
 assert 'evo_v_eligible_for_holdout' in keys and 'evo_rec_busy' in keys, sorted(keys)[:8]
 for f in sorted((root / 'webroot/i18n').glob('*.json')):
     d = json.loads(f.read_text(encoding='utf-8')); miss = sorted(k for k in keys if k not in d)
@@ -10528,7 +10528,7 @@ assert ordered_features == ['susfs','susfs_version','bbg_baseband_guard','rekern
 # fix252: five groups in reading order - hardware, firmware and system, kernel, root, ASB.
 order = re.search(r'const DEVICE_SECTION_ORDER = \[(.*?)\n\];', h, re.S).group(1)
 specs = re.findall(r"\['([a-z_]+)', '(dev_sec_[a-z_]+)', '[^']*', '([a-z]+)'", order)
-assert [x[0] for x in specs] == ['firmware','soc','cpu_policy','gpu','memory','battery','firmware','system','system_load','kernel','kernel_origin','kernel_bore','adios',
+assert [x[0] for x in specs] == ['firmware','soc','cpu_policy','gpu','memory','battery','firmware','system','system_load','kernel','kernel_origin','kernel_bore','kernel_fair','adios',
                                  'kernel_btf','kernel_ebpf','kernel_fuse_bpf','kernel_features','kernel_runtime','kernel_external','kernel_config',
                                  'root','susfs','metamodule','companion_modules','zygisk_provider','zygisk_observer','lsposed_hooks','asb','asb_properties','asb_caps','meta'], specs
 groups = [x[2] for x in specs]

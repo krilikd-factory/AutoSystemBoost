@@ -3280,7 +3280,7 @@ echo "PASS: fix104/fix233 service cpuset contract"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 fail() { echo "FAIL fix107: $*"; exit 1; }
 D="$ROOT/runtime/smart_dynamic_tune.sh"
-grep -q "s/^full .*avg10=" "$D" || fail "screen-on swappiness ignores memory stalls"
+grep -Fq '*"full "*avg10=*' "$D" || fail "screen-on swappiness ignores memory stalls"
 grep -q 'if \[ "$_psf_i" -ge 2 \] 2>/dev/null && \[ "$_swp" -lt $((_base + 20)) \]; then' "$D" || fail "stall gate changed"
 sh -n "$D" || fail "smart_dynamic_tune.sh syntax"
 grep -q 'fsm.state == ASB_STATE_MODERATE ? "MODERATE" : "HEAVY"' "$ROOT/src/asb_governor.c" || fail "lift log does not name the state"
@@ -3288,8 +3288,8 @@ grep -q 'fsm.state == ASB_STATE_MODERATE ? "MODERATE" : "HEAVY"' "$ROOT/src/asb_
 # coming back out of zram (anon refaults twice the file ones) keeps the profile's value; a stall
 # on dropped file pages, no counters, a first run or a stale sample raise it as before.
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-{ echo 'set -u; _base=35; _swp=35'
-  sed -n '/^    _psf="\$(sed -n .s\/\^full /,/^    # Smart V8 (T5)/p' "$D" | sed '$d' | sed 's#/proc/pressure/memory#"$PSI"#'
+{ echo 'set -u; _base=35; _swp=35; _psi_all="$(cat "$PSI")"'
+  sed -n '/^    _psf_i=0$/,/^    # Smart V8 (T5)/p' "$D" | sed '$d'
   echo 'echo "$_swp"'; } > "$T/blk.sh"
 grep -q 'workingset_refault_anon' "$T/blk.sh" && grep -q '_swp=\$((_base + 20))' "$T/blk.sh" || fail "the stall block was not found in the tuner"
 vm() { printf 'nr_free_pages 1\nworkingset_refault_anon %s\nworkingset_refault_file %s\n' "$1" "$2" > "$T/vmstat"; }
@@ -12236,6 +12236,40 @@ echo 'PASS logkit output hierarchy: new full-day captures use ASB/logs/asb_log_f
 )
 
 
+t_smart_tuner_quiet_pass_runtime() (
+# A Smart pass that has nothing to change writes nothing: every write of a queue depth can freeze
+# and drain the queue, and the tuner runs on each app, heat and screen change over dozens of mapped
+# volumes. A changed scenario still reaches every queue, and a hot phone gets the short one.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL quiet tuner pass: $*" >&2; exit 1; }
+SHELLS=sh; command -v mksh >/dev/null 2>&1 && SHELLS='sh mksh'
+for SH in $SHELLS; do
+  rm -rf "$T/d"; mkdir -p "$T/d/adb/asb" "$T/d/adb/modules/AutoSystemBoost/config" "$T/d/dev/.asb" "$T/d/vm"
+  sed "s#/proc/sys/vm#$T/d/vm#g; s#/data/adb#$T/d/adb#g; s#/dev/\\.asb#$T/d/dev/.asb#g; s#/sys/kernel/mm/lru_gen#$T/d/none#g" \
+    "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/d/tune.sh"
+  cp "$ROOT/config/governor.conf" "$T/d/adb/modules/AutoSystemBoost/config/"
+  for b in sda sdb dm-0 dm-9; do
+    mkdir -p "$T/d/block/$b/queue"; echo 0 > "$T/d/block/$b/queue/rotational"
+    echo 1 > "$T/d/block/$b/queue/read_ahead_kb"; echo 1 > "$T/d/block/$b/queue/nr_requests"
+  done
+  for k in laptop_mode dirty_bytes dirty_background_bytes dirty_ratio dirty_background_ratio swappiness watermark_scale_factor; do echo 0 > "$T/d/vm/$k"; done
+  run() { MODDIR="$T/d/adb/modules/AutoSystemBoost" ASB_CONF="$T/d/adb/modules/AutoSystemBoost/config/governor.conf" ASB_SDT_BLOCK="$T/d/block" "$SH" "$T/d/tune.sh" "$@" >/dev/null 2>&1 || :; }
+  run 2 0 1
+  first="$(cat "$T"/d/block/*/queue/nr_requests | sort -u)"
+  [ "$first" != 1 ] && [ "$(printf '%s\n' "$first" | wc -l)" = 1 ] || fail "$SH: the scenario did not reach every queue: $first"
+  touch -d '2001-01-01' "$T"/d/block/*/queue/* "$T"/d/vm/*
+  run 2 0 1
+  w="$(find "$T/d/block" "$T/d/vm" -type f -newermt 2002-01-01)"
+  [ -z "$w" ] || fail "$SH: an unchanged pass wrote $w"
+  run 2 2 1
+  [ "$(cat "$T/d/block/sda/queue/nr_requests" "$T/d/block/sdb/queue/read_ahead_kb" | sort -u)" = 64 ] || fail "$SH: a hot phone kept the long queue"
+  [ "$(cat "$T/d/block/dm-9/queue/nr_requests")" = "$first" ] || fail "$SH: a mapped volume lost the scenario's queue"
+done
+echo "PASS quiet tuner pass ($SHELLS): an unchanged pass writes nothing, a changed one reaches every queue, a hot phone gets the short queue"
+)
+
 t_io_scheduler_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -12466,9 +12500,9 @@ expect_smart 4 1 adios
 expect_smart 3 1 adios
 expect_smart 2 1 kyber
 expect_smart 1 1 kyber
-expect_smart 0 1 mq-deadline
-expect_smart 4 0 mq-deadline
-expect_smart 0 0 mq-deadline
+expect_smart 0 1 kyber   # a calm screen keeps the scheduler: a change drains every queue
+expect_smart 4 0 kyber
+expect_smart 0 0 kyber
 printf 'none mq-deadline kyber adios [bfq]\n' > "$T/block/sda/queue/scheduler"
 printf 'none mq-deadline kyber adios [bfq]\n' > "$T/block/mmcblk0/queue/scheduler"
 expect_smart 0 0 none
@@ -12516,7 +12550,8 @@ run_io restore >/dev/null || fail 'manual BFQ Stock restore failed'
 
 new_fixture
 expect_smart 4 1 adios
-expect_smart 0 1 mq-deadline
+expect_smart 0 1 adios
+expect_smart 0 0 adios
 printf 'io_scheduler=stock\n' > "$T/conf"
 out="$(run_io restore)" || fail "Smart Auto Stock restore failed: $out"
 printf '%s\n' "$out" | grep -Fq 'io_scheduler|restored|stock|' || fail "Smart Stock verdict: $out"
@@ -12553,7 +12588,7 @@ expect_smart 4 0 kyber
 printf '[adios] bfq\n' > "$T/block/sda/queue/scheduler"
 printf '[adios] bfq\n' > "$T/block/mmcblk0/queue/scheduler"
 expect_smart 4 0 adios
-echo 'PASS Smart I/O scheduler scenarios: gaming/heavy ADIOS, daily Kyber, idle mq-deadline, screen-off keeps the live scheduler with discovered fallbacks, Battery none, Balanced mq-deadline, manual-only BFQ and exact Stock restore'
+echo 'PASS Smart I/O scheduler scenarios: gaming/heavy ADIOS, daily Kyber, calm keeps the live one, screen-off keeps the live scheduler with discovered fallbacks, Battery none, Balanced mq-deadline, manual-only BFQ and exact Stock restore'
 )
 
 

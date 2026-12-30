@@ -740,7 +740,7 @@ _propose() {
     *) printf 'cand|-|reason=champion_unknown\n' ;;
   esac
   # Every other knob is shadow-only: the Evaluator re-checks the lab's own trials of it.
-  for k in radio wake_lift membus_on app1 app2 app3; do printf 'shadow|%s|reason=no_owner_readback_review\n' "$k"; done
+  for k in radio wake_lift membus_on app1 app2 app3 krilikd_fair; do printf 'shadow|%s|reason=no_owner_readback_review\n' "$k"; done
   # Priority is evidence quality and risk, never the biggest preliminary percentage.
   echo 'priority|membus_off|evidence_first|screen_off_only|owner_reads_back'
 }

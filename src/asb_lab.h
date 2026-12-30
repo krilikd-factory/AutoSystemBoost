@@ -65,6 +65,11 @@
 #ifndef ASB_LAB_RADIO_FILE
 #define ASB_LAB_RADIO_FILE  "/dev/.asb/lab_radio"
 #endif
+/* What a FAIR kernel's task balancer is asked for with the screen on: "500000" = mainline's wait,
+ * no file = the author's 0. runtime/asb_kernel_controls.sh reads it, while kernel_fair=auto. */
+#ifndef ASB_LAB_FAIR_FILE
+#define ASB_LAB_FAIR_FILE   "/dev/.asb/lab_fair"
+#endif
 #ifndef ASB_MEM_ROOT
 #define ASB_MEM_ROOT        "/sys/devices/system/cpu/bus_dcvs"
 #endif
@@ -110,12 +115,16 @@
 #define ASB_LABX_VERSION    1
 #define ASB_LABX_D          160
 
-enum { LAB_RADIO = 0, LAB_LIFT, LAB_MEM_ON, LAB_MEM_OFF, LAB_APP0, LAB_APP1, LAB_APP2, LAB_MEM_MUS, LAB_N };
+enum { LAB_RADIO = 0, LAB_LIFT, LAB_MEM_ON, LAB_MEM_OFF, LAB_APP0, LAB_APP1, LAB_APP2, LAB_MEM_MUS, LAB_FAIR, LAB_N };
 /* Evolution plan E19: LAB_MEM_MUS, the bus cap while music plays with the screen off, came after
- * the app slots so a store of the seven older knobs is the same bytes up to it (see the load). */
+ * the app slots so a store of the seven older knobs is the same bytes up to it (see the load).
+ * LAB_FAIR came after it the same way: how soon a KRILIKD FAIR kernel may move a task to a free
+ * core while the screen is on. New knobs go to the end, and the older counts are listed here. */
 #define LAB_N_OLD 7
+static const int g_lab_old_n[] = { LAB_N_OLD, 8 };
+#define LAB_OLD_SIZES ((int)(sizeof(g_lab_old_n) / sizeof(g_lab_old_n[0])))
 static const char *const g_lab_names[LAB_N] = {
-    "radio", "wake_lift", "membus_on", "membus_off", "app1", "app2", "app3", "membus_music"
+    "radio", "wake_lift", "membus_on", "membus_off", "app1", "app2", "app3", "membus_music", "krilikd_fair"
 };
 #define LAB_APPS 3
 
@@ -258,6 +267,7 @@ typedef struct {
     int       radio_watch;      /* the light-traffic watcher runs (screen on or off) */
     int       radio_blind;      /* the watcher has not seen an NR leg yet: no trial block starts */
     int       mem_ok;           /* lab memory-bus control allowed (smart_lab_mem=1) */
+    int       fair_ok;          /* a KRILIKD FAIR kernel whose balancer Smart owns (kernel_fair=auto) */
     int       rec_on_busy;      /* the records try a setting for this screen-on situation now */
     int       rec_off_busy;     /* ... for this screen-off situation */
     int       bright_band;
@@ -355,7 +365,8 @@ static const uint16_t g_lab_mver[LAB_N] = {
     1,  /* app1 */
     1,  /* app2 */
     1,  /* app3 */
-    1   /* membus_music */
+    1,  /* membus_music */
+    1   /* krilikd_fair */
 };
 static int      g_lab_mver_migrated = 0; /* knobs of an older store that adopted their version (no reopen) */
 static int      g_lab_build_kept = 0;    /* this load: another ROM/kernel, the evidence kept */
@@ -528,7 +539,7 @@ static const int g_lab_mem_off_arm[3] = { 0, 50, -1 };
 static const int g_lab_mem_mus_arm[3] = { 0, 75, 50 };
 static const int g_lab_app_arm[3]     = { 0, 100, -100 };
 
-static int asb_lab_narms(int k) { return (k == LAB_RADIO || k == LAB_LIFT) ? 2 : 3; }
+static int asb_lab_narms(int k) { return (k == LAB_RADIO || k == LAB_LIFT || k == LAB_FAIR) ? 2 : 3; }
 static int asb_lab_is_app(int k) { return k >= LAB_APP0 && k < LAB_APP0 + LAB_APPS; }
 static int asb_lab_is_off(int k) { return k == LAB_MEM_OFF || k == LAB_MEM_MUS; }
 static void asb_lab_short(int k) {
@@ -555,6 +566,7 @@ static const char *asb_lab_arm_name(int k, int arm) {
     switch (k) {
     case LAB_RADIO: return arm ? "5G allowed" : "LTE on light traffic";
     case LAB_LIFT:  return arm ? "lift -15" : "lift as set";
+    case LAB_FAIR:  return arm ? "tasks move after 0.5 ms" : "tasks move at once";
     case LAB_MEM_ON:
         if (!arm) return "bus free";
         snprintf(buf, sizeof(buf), "bus %d%%", g_lab_mem_on_arm[arm]);
@@ -646,6 +658,7 @@ static double asb_lab_slack(double v) { return g_lab_goal == 2 ? 0.0 : (g_lab_go
 static int asb_lab_costs_speed(int k, int arm) {
     if (k == LAB_LIFT) return arm == 1;
     if (k == LAB_MEM_ON) return arm > 0;
+    if (k == LAB_FAIR) return arm == 1;
     if (asb_lab_is_app(k)) return arm == 2;
     return 0;
 }
@@ -2079,18 +2092,20 @@ static int asb_lab_load(void) {
     memset(&tmp, 0, sizeof(tmp));
     size_t n = fread(&tmp, 1, sizeof(tmp), f);
     fclose(f);
-    /* E19: a store from before the music knob holds LAB_N_OLD knobs and then the two totals; the
-     * knobs are kept, the totals move after the new knob, and the new knob starts fresh. */
+    /* E19: an older store holds fewer knobs (g_lab_old_n) and then the two totals; the knobs are
+     * kept, the totals move after the new ones, and the new ones start fresh. */
     int grew = 0;
-    const size_t old_sz = sizeof(tmp) - (size_t)(LAB_N - LAB_N_OLD) * sizeof(asb_lab_knob_t);
-    if (n == old_sz && tmp.magic == ASB_LAB_MAGIC && tmp.size == old_sz) {
+    for (int i = 0; i < LAB_OLD_SIZES && !grew; i++) {
+        const int on = g_lab_old_n[i];
+        const size_t old_sz = sizeof(tmp) - (size_t)(LAB_N - on) * sizeof(asb_lab_knob_t);
+        if (n != old_sz || tmp.magic != ASB_LAB_MAGIC || tmp.size != old_sz) continue;
         uint32_t tail[2];
-        memcpy(tail, (const char *)tmp.k + LAB_N_OLD * sizeof(asb_lab_knob_t), sizeof(tail));
-        for (int k = LAB_N_OLD; k < LAB_N; k++) { memset(&tmp.k[k], 0, sizeof(tmp.k[k])); tmp.k[k].tried = 1; tmp.k[k].mver = g_lab_mver[k]; }
+        memcpy(tail, (const char *)tmp.k + (size_t)on * sizeof(asb_lab_knob_t), sizeof(tail));
+        for (int k = on; k < LAB_N; k++) { memset(&tmp.k[k], 0, sizeof(tmp.k[k])); tmp.k[k].tried = 1; tmp.k[k].mver = g_lab_mver[k]; }
         tmp.wins_total = tail[0]; tmp.reopen_total = tail[1];
         tmp.size = (uint32_t)sizeof(tmp);
         n = sizeof(tmp);
-        grew = 1;
+        grew = on;
         g_lab_dirty = 1;
     }
     if (n != sizeof(tmp) || tmp.magic != ASB_LAB_MAGIC || tmp.size != sizeof(tmp) ||
@@ -2120,11 +2135,11 @@ static int asb_lab_load(void) {
         memset(&xt, 0, sizeof(xt));
         size_t xn = fread(&xt, 1, sizeof(xt), xf);
         fclose(xf);
-        const size_t xold = sizeof(xt) - (size_t)(LAB_N - LAB_N_OLD) * sizeof(asb_labx_knob_t);
+        const size_t xold = sizeof(xt) - (size_t)(LAB_N - (grew ? grew : LAB_N)) * sizeof(asb_labx_knob_t);
         if (grew && xn == xold && xt.magic == ASB_LABX_MAGIC && xt.size == xold) {
             asb_labx_bg_t bg;
-            memcpy(&bg, (const char *)xt.k + LAB_N_OLD * sizeof(asb_labx_knob_t), sizeof(bg));
-            for (int k = LAB_N_OLD; k < LAB_N; k++) memset(&xt.k[k], 0, sizeof(xt.k[k]));
+            memcpy(&bg, (const char *)xt.k + (size_t)grew * sizeof(asb_labx_knob_t), sizeof(bg));
+            for (int k = grew; k < LAB_N; k++) memset(&xt.k[k], 0, sizeof(xt.k[k]));
             xt.bg = bg;
             xt.size = (uint32_t)sizeof(xt);
             xn = sizeof(xt);
@@ -2202,6 +2217,7 @@ static const char *asb_lab_state_name(int k, const asb_lab_in_t *in) {
     if (asb_lab_is_app(k) && !kn->key) return "free";
     if (k == LAB_RADIO && in && !in->radio_ok && !in->radio_watch) return "off";
     if ((k == LAB_MEM_ON || asb_lab_is_off(k)) && (g_mem_probe == -1 || (in && !in->mem_ok))) return "off";
+    if (k == LAB_FAIR && (!in || !in->fair_ok)) return "off";
     if (kn->converged) return "best";
     if (kn->challenger != kn->champion) return "testing";
     if (asb_labx_unmeasurable(k)) return "unmeasurable";
@@ -2344,8 +2360,28 @@ static void asb_lab_radio_publish(void) {
     g_lab_radio_written = g_lab_radio_arm;
 }
 
+/* The balancer's setting for the kernel controls. A write there costs a process, so the governor
+ * runs them only when g_lab_fair_changed says the file changed (and the screen is on: the pass that
+ * every screen-on brings reads the file anyway). */
+static int g_lab_fair_arm = 0, g_lab_fair_written = -1, g_lab_fair_changed = 0;
+static void asb_lab_fair_publish(void) {
+    if (g_lab_fair_written == g_lab_fair_arm) return;
+    if (g_lab_fair_arm) {
+        FILE *f = fopen(ASB_LAB_FAIR_FILE, "w");
+        if (!f) return;
+        fputs("500000\n", f);
+        fclose(f);
+    } else if (unlink(ASB_LAB_FAIR_FILE) != 0 && g_lab_fair_written < 0) {
+        g_lab_fair_written = 0;         /* a start with nothing left behind: nothing changed */
+        return;
+    }
+    g_lab_fair_written = g_lab_fair_arm;
+    g_lab_fair_changed = 1;
+}
+
 static int asb_lab_value(int k, int arm, const asb_lab_in_t *in) {
     switch (k) {
+    case LAB_FAIR:    return arm;
     case LAB_RADIO:   return arm;
     case LAB_LIFT:    return asb_lab_lift_value(arm, in->lift_cfg_pct);
     case LAB_MEM_ON:  return g_lab_mem_on_arm[arm];
@@ -2356,9 +2392,10 @@ static int asb_lab_value(int k, int arm, const asb_lab_in_t *in) {
 }
 static int asb_lab_arm_in_force(int k) {
     /* A paused screen-on block is not measuring: its setting is not in force meanwhile,
-     * except the radio's, which would otherwise switch networks for a minute and back. */
+     * except the radio's, which would otherwise switch networks for a minute and back, and the
+     * task balancer's, which costs a process each way. */
     if (g_lab_on.active && g_lab_on.knob == k)
-        return (g_lab_on.paused_at > 0 && k != LAB_RADIO) ? g_lab.k[k].champion : g_lab_on.arm;
+        return (g_lab_on.paused_at > 0 && k != LAB_RADIO && k != LAB_FAIR) ? g_lab.k[k].champion : g_lab_on.arm;
     if (g_lab_off.active && g_lab_off.knob == k) return g_lab_off.arm;
     if (k == LAB_LIFT && g_lab_lift.active) return g_lab_lift.arm;
     return g_lab.k[k].champion;
@@ -2372,6 +2409,7 @@ static int asb_lab_on_eligible(int k, const asb_lab_in_t *in, int app_slot) {
     if (app_slot >= 0 || in->rec_on_busy) return 0;
     if (k == LAB_RADIO) return in->radio_ok && !in->radio_blind && in->on_mobile;
     if (k == LAB_MEM_ON) return in->mem_ok && g_mem_probe == 1 && asb_mem_active_voters() > 0;
+    if (k == LAB_FAIR) return in->fair_ok;
     return 0;
 }
 
@@ -2431,7 +2469,7 @@ static void asb_lab_unpair(void) {
 
 static void asb_lab_reset_outputs(void) {
     g_lab_radio_arm = 0; g_lab_lift_pct = 0; g_lab_mem_on_pct = 0; g_lab_mem_off_pct = 0; g_lab_mem_mus_pct = 0;
-    g_lab_app_offset = 0; g_lab_app_front = 0;
+    g_lab_app_offset = 0; g_lab_app_front = 0; g_lab_fair_arm = 0;
 }
 
 /* Once per governor tick. */
@@ -2446,6 +2484,7 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         g_lab_on.active = g_lab_off.active = g_lab_lift.active = 0;
         asb_lab_reset_outputs();
         asb_lab_radio_publish();
+        asb_lab_fair_publish();
         g_lab_prev_on = -1;
         return;
     }
@@ -2514,9 +2553,10 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         int want = -1;
         if (app_slot >= 0 && asb_lab_on_eligible(LAB_APP0 + app_slot, in, app_slot)) want = LAB_APP0 + app_slot;
         else {
-            int cands[2], nc = 0;
+            int cands[3], nc = 0;
             if (asb_lab_on_eligible(LAB_RADIO, in, app_slot)) cands[nc++] = LAB_RADIO;
             if (asb_lab_on_eligible(LAB_MEM_ON, in, app_slot)) cands[nc++] = LAB_MEM_ON;
+            if (asb_lab_on_eligible(LAB_FAIR, in, app_slot)) cands[nc++] = LAB_FAIR;
             want = asb_lab_pick_on(cands, nc, in->wall);
         }
         if (want >= 0) {
@@ -2525,6 +2565,9 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
             g_lab_on_last_k = want;
             g_lab_on_started[want] = in->wall;
             asb_lab_blk_begin(&g_lab_on, want, in, asb_lab_is_app(want) ? g_lab.k[want].pkg : NULL);
+            /* Compared at like brightness, as the radio and the bus are. Set here: the block code
+             * above is the measurement, and a change there would drop every knob's evidence. */
+            if (want == LAB_FAIR) g_lab_on.band = in->bright_band;
         }
     }
 
@@ -2598,6 +2641,8 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     g_lab_app_offset = g_lab_app_front ?
         in->app_base_x1000 + asb_lab_value(LAB_APP0 + app_slot, asb_lab_arm_in_force(LAB_APP0 + app_slot), in) : 0;
     asb_lab_radio_publish();
+    g_lab_fair_arm = in->fair_ok ? asb_lab_arm_in_force(LAB_FAIR) : 0;
+    asb_lab_fair_publish();
 
     if (g_labx_dirty && !g_lab_dirty) g_lab_dirty = 1;
     if (g_lab_dirty && (g_lab_saved_ts == 0 || in->wall - g_lab_saved_ts >= ASB_LAB_SAVE_EVERY_S || in->wall < g_lab_saved_ts)) {

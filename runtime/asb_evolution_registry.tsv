@@ -29,7 +29,7 @@ background_cleanup|night|tuner|night_screen_off|stock,restricted|night_energy|wa
 krilikd_sched|block|lab|screen_on_calm|stock,bore_tuned|energy_gauge|jank,ceiling|block_end,canary,safe_mode|krilikd_caps_BORE|planned
 krilikd_io|block|lab|screen_on|stock,adios_tuned|energy_gauge|jank,launch_time|block_end,canary,safe_mode|krilikd_caps_ADIOS|planned
 krilikd_mem|block|lab|screen_on|stock,awl_tuned|energy_gauge|jank,launch_time|block_end,canary,safe_mode|krilikd_caps_AWL|planned
-krilikd_fair|block|lab|screen_on|stock,fair_tuned|energy_gauge|jank,launch_time|block_end,canary,safe_mode|krilikd_caps_FAIR|planned
+krilikd_fair|block|lab|screen_on|at_once,after_0.5ms|energy_gauge|ceiling,heat|block_end,canary,safe_mode|fair_kernel|active
 gaming|-|records|game_in_front|-|frames|jank,heat|-|-|protected
 navigation|-|records|navigation_screen_on|-|energy_gauge|location,jank|-|-|protected
 feed|block|lab|app_in_front|see_app1_app3|energy_gauge|jank,launch_time|block_end,canary,safe_mode|-|observed

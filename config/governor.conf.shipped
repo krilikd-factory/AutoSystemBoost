@@ -392,7 +392,9 @@ kernel_bore=stock
 # like nr_migrate). The FAIR kernel patch pins this to 0 (migrate sooner, more responsive); ASB
 # holds or relaxes it by context. Auto follows profile/Smart: interactive or game 0, idle 500000,
 # screen-off or hot 1000000; Performance 0, Battery 1000000, Balanced 500000. on pins 0, off pins
-# the mainline 500000, stock restores the exact kernel-bound baseline. Missing or read-only node
+# the mainline 500000, stock restores the exact kernel-bound baseline. On a FAIR kernel (its own
+# cost is 0) Balanced writes 0 and Smart keeps 0 whenever the screen is on, unless the Smart lab
+# measured 500000 as cheaper on this phone; screen-off stays 1000000. Missing or read-only node
 # is never treated as success.
 kernel_fair=auto
 

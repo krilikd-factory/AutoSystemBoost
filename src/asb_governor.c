@@ -2522,6 +2522,17 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     li.radio_ok = li.radio_watch && m->misc.screen_on;
     li.radio_blind = li.radio_watch && !g_lab_radio_nr;
     li.mem_ok = li.enabled && g_asb_cfg.smart_lab_mem;
+    {   /* A FAIR kernel whose balancer Smart owns; written by the kernel controls (tmpfs). */
+        static long fair_ts = 0;
+        static int fair_ok = 0;
+        if (li.enabled && (fair_ts == 0 || now - fair_ts >= 60 || now < fair_ts)) {
+            fair_ts = now;
+            fair_ok = 0;
+            FILE *ff = fopen("/dev/.asb/kernel_fair_state", "r");
+            if (ff) { fair_ok = fgetc(ff) == '1'; fclose(ff); }
+        }
+        li.fair_ok = li.enabled && fair_ok;
+    }
     li.rec_on_busy = on_busy;
     li.rec_off_busy = off_busy;
     li.bright_band = g_rec_bright_band;
@@ -2567,6 +2578,13 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
         if (li.enabled && !li.noexp) asb_lab_glance((int)g_en_ses_last_dur, g_en_ses_last_j, g_en_ses_last_s, &li);
     }
     asb_lab_tick(&li);
+    /* Not with the screen off (its own value, and the next screen-on pass reads the file) and not
+     * once Smart is left: the new profile writes its own cost, this would put Smart's over it. */
+    int fair_run = li.enabled && li.screen_on;
+    if (g_lab_fair_changed && (!fair_run || asb_fork_budget_take(now))) {
+        g_lab_fair_changed = 0;
+        if (fair_run) asb_run_modscript("runtime/asb_kernel_controls.sh", "lab-fair");
+    }
     asb_evn_tick(&li);
     if (g_lab_event) { asb_log("%s", g_lab_event_msg); g_lab_event = 0; }
     /* E5: a night was written while night experiments are on - the planner decides the next one. */
@@ -5339,10 +5357,10 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_rec_replay, g_class_auto_now,
             (g_en_class_now >= 0 && g_en_class_now < EN_CLASSES) ? g_en_class_names[g_en_class_now] : "-",
             g_en_plug_eta_min, g_en_mix_rate_x10, g_en_budget_plug);
-    fprintf(f, "lab_on=%d\nlab_radio_arm=%d\nlab_lift_pct=%d\nlab_mem_on_pct=%d\nlab_mem_off_pct=%d\nlab_mem_cap_now=%d\n"
+    fprintf(f, "lab_on=%d\nlab_fair_ms_x10=%d\nlab_radio_arm=%d\nlab_lift_pct=%d\nlab_mem_on_pct=%d\nlab_mem_off_pct=%d\nlab_mem_cap_now=%d\n"
                "lab_mem_kind=%s\nlab_mem_voters=%d\nlab_app_front=%d\nlab_calm=%d\nlab_wins=%u\nlab_gfx_asks=%lu\n"
                "fork_budget_hour=%d\nfork_budget_skips=%lu\nfork_budget_total=%lu\nfork_early_probes=%d\nfork_early_skips=%lu\n",
-            g_asb_cfg.smart_lab, g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_mem_cap_now,
+            g_asb_cfg.smart_lab, g_lab_fair_arm ? 5 : 0, g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_mem_cap_now,
             g_mem_probe == 1 ? g_mem_kind : (g_mem_probe == 0 ? "unprobed" : "none"), g_mem_nv, g_lab_app_front,
             g_lab_calm, g_lab.wins_total, g_lab_gfx_asks, g_fork_budget_n, g_fork_budget_skips, g_fork_budget_total,
             g_fork_early_n, g_fork_early_skips);

@@ -8,14 +8,24 @@ CONF="${ASB_CONF:-$MODDIR/config/governor.conf}"
 ROOT="${ASB_IO_BLOCK_ROOT:-/sys/block}"
 STATE="${ASB_IO_SCHEDULER_STATE:-/data/adb/asb/io_scheduler}"
 
-_ios_clean() { printf '%s' "$1" | tr -d ' \t\r\n'; }
-_ios_mode() {
-  _iosm_v="$(grep -E '^[[:space:]]*io_scheduler=' "$CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \t\r\n')"
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
+# One small file into _ios_f, without a process in Android's shell (asb_kernel_controls.sh).
+_ios_cat() {
+  _ios_f=""
+  case "${KSH_VERSION:-}" in
+    *KSH*) [ -r "$1" ] || return 1; { _ios_f="$(<"$1")"; } 2>/dev/null ;;
+    *) _ios_f="$(cat "$1" 2>/dev/null)" ;;
+  esac
+}
+_ios_mode() { _ios_mode_v; printf '%s\n' "$_iosm_v"; }
+_ios_mode_v() {
+  _iosm_v="$(grep -m1 -E '^[[:space:]]*io_scheduler=' "$CONF" 2>/dev/null)"
+  _iosm_v="${_iosm_v##*=}"
+  case "$_iosm_v" in *[!a-z0-9_-]*) _iosm_v="$(printf '%s' "$_iosm_v" | tr -d ' \t\r\n')" ;; esac
   case "$_iosm_v" in ''|stock) _iosm_v=stock ;; auto) : ;;
     *) case "$_iosm_v" in *[!a-z0-9_-]*|[!a-z0-9]*) _iosm_v=stock ;; esac
        [ "${#_iosm_v}" -le 32 ] || _iosm_v=stock ;;
   esac
-  printf '%s\n' "$_iosm_v"
 }
 _ios_dev_ok() {
   case "$1" in
@@ -27,7 +37,7 @@ _ios_dev_ok() {
 }
 _ios_node() { _ios_dev_ok "$1" || return 1; printf '%s/%s/queue/scheduler\n' "$ROOT" "$1"; }
 _ios_active() {
-  _iosa_line="$(cat "$1" 2>/dev/null)" || return 1
+  _ios_cat "$1" || return 1; _iosa_line="$_ios_f"
   _iosa_old_ifs="$IFS"; IFS=' '; set -f
   for _iosa_tok in $_iosa_line; do
     case "$_iosa_tok" in \[*\]) _iosa_tok="${_iosa_tok#\[}"; printf '%s\n' "${_iosa_tok%\]}"; IFS="$_iosa_old_ifs"; set +f; return 0 ;; esac
@@ -43,7 +53,7 @@ _ios_name_ok() {
   [ "${#1}" -le 32 ]
 }
 _ios_has() {
-  _iosh_line="$(cat "$1" 2>/dev/null)" || return 1
+  _ios_cat "$1" || return 1; _iosh_line="$_ios_f"
   _iosh_old_ifs="$IFS"; IFS=' '; set -f
   for _iosh_tok in $_iosh_line; do
     _iosh_tok="${_iosh_tok#\[}"; _iosh_tok="${_iosh_tok%\]}"
@@ -52,7 +62,7 @@ _ios_has() {
   IFS="$_iosh_old_ifs"; set +f; return 1
 }
 _ios_options() {
-  _ioso_line="$(cat "$1" 2>/dev/null)" || return 1
+  _ios_cat "$1" || return 1; _ioso_line="$_ios_f"
   _ioso_old_ifs="$IFS"; IFS=' '; set -f
   for _ioso_tok in $_ioso_line; do
     _ioso_tok="${_ioso_tok#\[}"; _ioso_tok="${_ioso_tok%\]}"
@@ -68,7 +78,7 @@ _ios_devices() {
     _ios_dev_ok "$_iosd_name" || continue
     [ -r "$_iosd_dir/queue/scheduler" ] || continue
     # Rotational devices are deliberately outside the phone-oriented policy.
-    [ "$(cat "$_iosd_dir/queue/rotational" 2>/dev/null)" = 1 ] && continue
+    _ios_cat "$_iosd_dir/queue/rotational"; [ "$_ios_f" = 1 ] && continue
     printf '%s\n' "$_iosd_name"
   done
 }
@@ -78,8 +88,9 @@ command -v asb_kernel_id >/dev/null 2>&1 || {
   asb_kernel_is() { AK_OLD=0; [ "$1" = "$(asb_kernel_id)" ]; }
 }
 _ios_kid_stored() {
-  local id
-  id="$(sed -n '2p' "$1")" || return 1
+  local id one
+  [ -r "$1" ] || return 1
+  one=""; id=""; { read -r one; read -r id; } < "$1"
   if [ -n "$id" ]; then printf '%s\n' "$id"
   elif [ -s "$1.kid" ]; then cat "$1.kid"
   else return 1; fi
@@ -108,7 +119,7 @@ _ios_capture() {
     rm -f "$_iosc_prev" "$_iosc_prev.kid" 2>/dev/null || return 1
   fi
   if [ -f "$_iosc_prev" ]; then
-    _iosc_orig="$(head -n 1 "$_iosc_prev" 2>/dev/null)"
+    _iosc_orig=""; read -r _iosc_orig < "$_iosc_prev" 2>/dev/null
     _ios_name_ok "$_iosc_orig" || return 1
     [ "${AK_OLD:-0}" = 0 ] || _ios_write_prev "$_iosc_prev" "$_iosc_orig"
     return 0
@@ -136,7 +147,7 @@ _ios_baseline() {
     [ -f "$_iosb_file" ] || continue
     _ios_kid_ok "$_iosb_file" || continue
     _iosb_any=1
-    _iosb_val="$(head -n 1 "$_iosb_file" 2>/dev/null)"
+    _iosb_val=""; read -r _iosb_val < "$_iosb_file" 2>/dev/null
     _ios_name_ok "$_iosb_val" || continue
     if [ -z "$_iosb_seen" ]; then _iosb_seen="$_iosb_val"
     elif [ "$_iosb_seen" != "$_iosb_val" ]; then _iosb_mixed=1; fi
@@ -193,7 +204,12 @@ _ios_choose() {
       case "$_iosch_live" in ''|bfq) _iosch_live='' ;; esac
       _iosch_order="$_iosch_live none mq-deadline kyber adios"
     elif [ "$_iosch_hint" = 0 ]; then
-      _iosch_order='mq-deadline none kyber adios'
+      # V67: a calm screen keeps the live scheduler too. Every pause between two apps went to
+      # mq-deadline and the next touch back to Kyber: each queue frozen and drained twice, the
+      # second time while the app was loading. An idle queue has nothing to schedule.
+      _iosch_live="$(_ios_active "$_iosch_node" 2>/dev/null)"
+      case "$_iosch_live" in ''|bfq) _iosch_live='' ;; esac
+      _iosch_order="$_iosch_live mq-deadline none kyber adios"
     else
       case "$_iosch_hint" in
         3|4) _iosch_order='adios kyber mq-deadline none' ;;
@@ -236,6 +252,43 @@ _ios_apply_failed() {
   _ios_attempt_rollback "$2" || _iosaf_reason=rollback_failed
   _ios_emit "$_iosaf_reason"
   return 1
+}
+# The Smart tuner asks on every app, heat and screen change, and nearly always the queues already
+# run what it would choose. This answers that case with one grep and no other process; any doubt -
+# an unreadable queue, a missing or foreign baseline, another choice - goes the full way below.
+_ios_smart_settled() {   # $1 hint, $2 screen
+  _ios_mode_v; [ "$_iosm_v" = auto ] || return 1
+  command -v asb_kernel_read >/dev/null 2>&1 || return 1
+  asb_kernel_read; _iosq_id="$AK_REL|$AK_VER${AK_STACK:+|$AK_STACK}"
+  _iosq_live=""; _iosq_base=""; _iosq_n=0
+  for _iosq_d in "$ROOT"/*; do
+    _iosq_name="${_iosq_d##*/}"; _iosq_node="$_iosq_d/queue/scheduler"
+    _ios_dev_ok "$_iosq_name" && [ -r "$_iosq_node" ] || continue
+    _ios_cat "$_iosq_d/queue/rotational"; [ "$_ios_f" != 1 ] || continue
+    [ -w "$_iosq_node" ] || return 1
+    _ios_cat "$_iosq_node" || return 1
+    case "$_ios_f" in *\[*\]*) _iosq_cur="${_ios_f#*\[}"; _iosq_cur="${_iosq_cur%%\]*}" ;; *) return 1 ;; esac
+    _ios_name_ok "$_iosq_cur" || return 1
+    if [ "$2" = 0 ] || [ "$1" = 0 ]; then
+      [ "$_iosq_cur" != bfq ] || return 1
+    else
+      case "$1" in 3|4) _iosq_order='adios kyber mq-deadline none' ;; *) _iosq_order='kyber mq-deadline adios none' ;; esac
+      _iosq_all=" ${_ios_f%%\[*}$_iosq_cur${_ios_f#*\]} "; _iosq_want=""
+      for _iosq_o in $_iosq_order; do case "$_iosq_all" in *" $_iosq_o "*) _iosq_want="$_iosq_o"; break ;; esac; done
+      [ "$_iosq_want" = "$_iosq_cur" ] || return 1
+    fi
+    _iosq_v=""; _iosq_k=""
+    [ -r "$STATE/$_iosq_name.prev" ] && { read -r _iosq_v; read -r _iosq_k; } < "$STATE/$_iosq_name.prev" 2>/dev/null
+    [ "$_iosq_k" = "$_iosq_id" ] && _ios_name_ok "$_iosq_v" || return 1
+    [ "$_iosq_n" = 0 ] && { _iosq_live="$_iosq_cur"; _iosq_base="$_iosq_v"; }
+    [ "$_iosq_live" = "$_iosq_cur" ] || _iosq_live=mixed
+    [ "$_iosq_base" = "$_iosq_v" ] || _iosq_base=mixed
+    _iosq_n=$((_iosq_n + 1))
+  done
+  [ "$_iosq_n" -gt 0 ] || return 1
+  _ios_cat "$STATE/smart.plan"
+  [ "$_ios_f" = "$1 $2" ] || _ios_smart_plan_write "$1" "$2" || :
+  printf '%s\n' "io_scheduler|applied|auto|$_iosq_live|$_iosq_base"
 }
 _ios_apply() {
   _iosap_hint="${1:-}"; _iosap_screen="${2:-}"
@@ -325,6 +378,6 @@ case "${1:-status}" in
     [ "$#" = 3 ] || { printf 'usage: asb_io_scheduler.sh smart HINT SCREEN\n' >&2; exit 2; }
     case "$2" in 0|1|2|3|4) : ;; *) printf 'error=bad_hint\n' >&2; exit 2 ;; esac
     case "$3" in 0|1) : ;; *) printf 'error=bad_screen\n' >&2; exit 2 ;; esac
-    ASB_PROFILE=smart _ios_apply "$2" "$3" ;;
+    _ios_smart_settled "$2" "$3" || ASB_PROFILE=smart _ios_apply "$2" "$3" ;;
   *) printf 'usage: asb_io_scheduler.sh status|apply|restore|smart HINT SCREEN\n' >&2; exit 2 ;;
 esac

@@ -34,7 +34,7 @@ MEASURE="${ASB_EVO_MEASURE:-$(dirname "$ENGINE")/asb_measure.gen}"
 GATE="${ASB_EVO_GATE:-/dev/.asb/evo_gate}"
 ASB_BIN="${ASB_EVO_BIN:-asb}"
 J="$D/journal"
-KNOBS='radio wake_lift membus_on membus_off app1 app2 app3 membus_music'
+KNOBS='radio wake_lift membus_on membus_off app1 app2 app3 membus_music krilikd_fair'
 SCHEMA=4          # journal/kstat/fixture contract; part of the trust key (4: executor notes, range checks)
 EXEC_STATE="${ASB_EVO_EXEC_STATE:-$D/exp/state}"
 
@@ -641,7 +641,8 @@ case "${1:-status}" in
     _reg="${ASB_EVO_REGISTRY:-$(dirname "$ENGINE")/asb_evolution_registry.tsv}"
     _caps="$(sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps 2>/dev/null)"
     _bus=0; grep -q '^mem|' "$LAB" 2>/dev/null && ! grep -q '^mem|none|' "$LAB" 2>/dev/null && _bus=1
-    awk -F'|' -v caps=" $_caps " -v bus="$_bus" -v iw="$(command -v iw >/dev/null 2>&1 && echo 1 || echo 0)" \
+    _fair=0; read -r _fair 2>/dev/null < "${ASB_FAIR_STATE_FILE:-/dev/.asb/kernel_fair_state}" || :
+    awk -F'|' -v caps=" $_caps " -v bus="$_bus" -v fair="${_fair:-0}" -v iw="$(command -v iw >/dev/null 2>&1 && echo 1 || echo 0)" \
         -v ke="$( [ -r /sys/kernel/krilikd/energy ] && echo 1 || echo 0)" '
       /^#/ || NF != 10 { next }
       { need = $9; have = 1
@@ -649,6 +650,7 @@ case "${1:-status}" in
         else if (need == "krilikd_energy") have = ke
         else if (need == "bus_dcvs_voters") have = bus
         else if (need == "iw") have = iw
+        else if (need == "fair_kernel") have = fair
         printf "reg|%s|have=%d\n", $0, have }' "$_reg" 2>/dev/null
     exit 0 ;;
   mode)
@@ -722,7 +724,7 @@ case "${1:-status}" in
           }
           printf "gate1|knob=%s|c=%s|decision=%s|why=%s\n", k, tr[k], d, why
         } }' "$LAB")"
-    case "${2:-}" in ''|radio|wake_lift|membus_on|membus_off|app1|app2|app3|membus_music) : ;; *) echo 'result=invalid_knob'; exit 2 ;; esac
+    case "${2:-}" in ''|radio|wake_lift|membus_on|membus_off|app1|app2|app3|membus_music|krilikd_fair) : ;; *) echo 'result=invalid_knob'; exit 2 ;; esac
     [ -z "${2:-}" ] || case "${3:-}" in allow|deny) : ;; *) echo 'result=invalid_answer'; exit 2 ;; esac
     # Reports only: a change is shown, never applied - not even by an Apply sent to the engine.
     [ "${3:-}" = allow ] && [ "$(_mode)" = report ] && { echo 'result=report_only'; exit 5; }

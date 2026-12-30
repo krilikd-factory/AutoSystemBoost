@@ -12712,6 +12712,73 @@ grep -q '|value=1|.*|champ=1$' "$T/d/night_arm" || fail "the next night is not t
 echo "PASS evolution night: fleet order, ABBA, clean win applied + canary, confirm path, dirty nights ignored, dearer stops at 3 pairs, unmeasurable, Safe mode, stop/resume, tuner override only screen-off in the window; a missed night keeps the window (not by day, not after two weeks), a setting the user changed stands and restarts the plan, skipped nights and a running knob are reported"
 )
 
+t_lab_fair_knob_runtime() (
+# The Smart lab's FAIR knob on its REAL code: tried only on a kernel that has it; a wait that costs
+# less on this phone wins and stays, one that makes no difference or costs more leaves the author's
+# 0; the file is written only on a change; the performance goal never tries it; a block that is
+# paused keeps its setting.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL lab FAIR knob: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP lab FAIR knob: no C compiler"; exit 0; }
+cat > "$T/f.c" <<X
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
+#define ASB_LAB_EVO_GOAL "$T/goal"
+#define ASB_LAB_SUMMARY "$T/lab.txt"
+#define ASB_LAB_RADIO_FILE "$T/lab_radio"
+#define ASB_LAB_FAIR_FILE "$T/lab_fair"
+#define ASB_MEM_ROOT "$T/nobus"
+#define ASB_MEM_DEVFREQ "$T/nodevfreq"
+#include "$ROOT/src/asb_lab.h"
+X
+cat >> "$T/f.c" <<'X'
+int main(int argc, char **argv) {
+    int fair = atoi(argv[1]), late_ma = atoi(argv[2]);
+    (void)argc;
+    remove(ASB_LAB_FILE); remove(ASB_LAB_X_FILE); remove(ASB_LAB_FAIR_FILE);
+    asb_lab_init(); asb_labx_init(0); g_lab_loaded = 1; asb_lab_goal_read();
+    asb_lab_in_t in; memset(&in, 0, sizeof(in));
+    in.enabled = 1; in.explore = 1; in.screen_on = 1; in.soc = 80; in.bat_temp_dc = 320; in.voltage_uv = 4000000;
+    in.unplug_age_s = 100000; in.lift_cfg_pct = 80; in.fair_ok = fair; in.bright_band = 1;
+    int changes = 0, paused_flip = 0; long wall = 1792368000L;
+    for (long t = 0; t < 40L * 3600; t += 5) {
+        in.wall = wall + t; in.now_ms = 1000 + t * 1000LL;
+        in.soc = 80 - (int)(t / 3600);
+        in.heavy = (t % 3000) >= 2900;                       /* a heavy minute now and then: the block waits */
+        int before = g_lab_fair_arm;
+        in.ma = (g_lab_fair_arm ? late_ma : 400) + (int)((t * 7919) % 9) - 4;
+        asb_lab_tick(&in);
+        if (g_lab_fair_changed) { changes++; g_lab_fair_changed = 0; }
+        if (in.heavy && g_lab_on.active && g_lab_on.paused_at && g_lab_fair_arm != before) paused_flip++;
+        if (g_lab_fair_arm != (access(ASB_LAB_FAIR_FILE, F_OK) == 0)) { printf("file\n"); return 1; }
+    }
+    const asb_lab_knob_t *k = &g_lab.k[LAB_FAIR];
+    printf("champ=%u blocks=%u changed=%d paused_flip=%d state=%s\n", k->champion, k->blocks, changes > 0, paused_flip, asb_lab_state_name(LAB_FAIR, &in));
+    in.enabled = 0; asb_lab_tick(&in);
+    printf("off file=%d\n", access(ASB_LAB_FAIR_FILE, F_OK) == 0);
+    return 0;
+}
+X
+"$CC" -O1 -Wall -Wextra -Werror -Wno-unused-function -o "$T/f" "$T/f.c" -lm || fail "did not compile"
+printf 'battery\n' > "$T/goal"
+o="$("$T/f" 1 360)"; echo "$o" | grep -q '^champ=1 blocks=[1-9][0-9]* changed=1 paused_flip=0 ' || fail "a cheaper wait did not win: $o"
+echo "$o" | grep -q '^off file=0$' || fail "the file outlived the lab: $o"
+o="$("$T/f" 1 400)"; echo "$o" | grep -q '^champ=0 blocks=[1-9][0-9]* ' || fail "a wait that changes nothing won: $o"
+o="$("$T/f" 1 440)"; echo "$o" | grep -q '^champ=0 blocks=[1-9][0-9]* ' || fail "a dearer wait won: $o"
+o="$("$T/f" 0 360)"; echo "$o" | grep -q '^champ=0 blocks=0 changed=0 paused_flip=0 state=off$' || fail "tried on a kernel without FAIR: $o"
+printf 'performance\n' > "$T/goal"
+o="$("$T/f" 1 360)"; echo "$o" | grep -q '^champ=0 .*changed=0 ' || fail "the performance goal tried it: $o"
+grep -q '"runtime/asb_kernel_controls.sh", "lab-fair"' "$ROOT/src/asb_governor.c" && grep -q 'lab-fair) asb_kc_lab_fair' "$ROOT/runtime/asb_kernel_controls.sh" || fail "the governor's call and the script do not meet"
+grep -q 'int fair_run = li.enabled && li.screen_on;' "$ROOT/src/asb_governor.c" || fail "the call could put Smart's cost over another profile's"
+echo "PASS lab FAIR knob: cheaper wins, equal and dearer do not, off without FAIR, not under the performance goal, kept through a pause, the file only on a change"
+)
+
 t_lab_evolution_e17_e20_runtime() (
 # Evolution plan E18-E20 and the store's growth, on the Smart lab's REAL code (src/asb_lab.h):
 #  - E18 goal: battery keeps the guards' slack, balance halves it, performance allows none and
@@ -12841,29 +12908,31 @@ echo "$out" | grep -q '^stale n=10$' || fail "a stale answer was taken: $out"
 out="$("$T/e" music)"
 echo "$out" | grep -q '^music mus_blocks=[1-9][0-9]* off_blocks=0 ' || fail "music: $out"
 grep -q '^knob|membus_music|' "$T/lab.txt" && grep -q '^kx|membus_music|' "$T/lab.txt" && grep -q '^now|.*mem_music=' "$T/lab.txt" || fail "summary lacks the music knob: $(cat "$T/lab.txt")"
+for old in 7 8; do   # the store before the music knob, and the one before the FAIR knob
 "$T/e" store >/dev/null
 set -- $("$T/e" sizes); st="$1"; kn="$2"; xt="$3"; xk="$4"
-# The old layout: the same header and 7 knobs, then the totals (the 8th knob cut out), size patched.
-python3 - "$T/lab.bin" "$st" "$kn" 16 <<'PY' || fail "could not cut the store"
+# The old layout: the same header and fewer knobs, then the totals (the newer knobs cut out), size patched.
+python3 - "$T/lab.bin" "$st" "$kn" 16 "$old" <<'PY' || fail "could not cut the store"
 import struct, sys
 p, st, kn, hd = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 b = open(p, 'rb').read(); assert len(b) == st, (len(b), st)
-o = b[:hd + 7 * kn] + b[hd + 8 * kn:]
+o = b[:hd + int(sys.argv[5]) * kn] + b[hd + 9 * kn:]
 o = o[:8] + struct.pack('<I', len(o)) + o[12:]
 open(p, 'wb').write(o)
 PY
-python3 - "$T/labx.bin" "$xt" "$xk" 16 <<'PY' || fail "could not cut the second store"
+python3 - "$T/labx.bin" "$xt" "$xk" 16 "$old" <<'PY' || fail "could not cut the second store"
 import struct, sys
 p, st, kn, hd = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 b = open(p, 'rb').read(); assert len(b) == st, (len(b), st)
-o = b[:hd + 7 * kn] + b[hd + 8 * kn:]
+o = b[:hd + int(sys.argv[5]) * kn] + b[hd + 9 * kn:]
 o = o[:8] + struct.pack('<I', len(o)) + o[12:]
 open(p, 'wb').write(o)
 PY
 out="$("$T/e" reload)"
 echo "$out" | grep -q '^load=3 radio_wins=5 radio_pairs=11 app2_pairs=9 wins_total=42 reopen_total=7 mus_tried=1 mus_champ=0 bg_n=9 app2_nd=9$' || fail "an old store lost data: $out"
 out="$("$T/e" reload)"; echo "$out" | grep -q '^load=0 radio_wins=5 .* bg_n=9 app2_nd=9$' || fail "the grown store was not saved in the new layout: $out"
-echo "PASS lab E17-E20: goal slack and speed rule, launch guard (asked app and block only, 5 a side, goal slack + 30 ms, stale answers dropped), music bus blocks apart from quiet idle, old 7-knob store migrates"
+done
+echo "PASS lab E17-E20: goal slack and speed rule, launch guard (asked app and block only, 5 a side, goal slack + 30 ms, stale answers dropped), music bus blocks apart from quiet idle, old 7- and 8-knob stores migrate"
 )
 
 t_evolution_night_sampler_runtime() (
@@ -13013,7 +13082,7 @@ n="$(printf '%s\n' "$reg" | grep -c '^reg|')"
 [ "$n" = "$(grep -vc '^#' "$ROOT/runtime/asb_evolution_registry.tsv" | tr -d ' ')" ] || [ "$n" = "$(grep -v '^#' "$ROOT/runtime/asb_evolution_registry.tsv" | grep -c .)" ] || fail "registry lines: $n"
 printf '%s\n' "$reg" | awk -F'|' '$1 == "reg" && (NF != 12 || $12 !~ /^have=[01]$/) { bad = 1 } END { exit bad }' || fail "a registry line is not 10 fields + have"
 [ "$(printf '%s\n' "$reg" | cut -d'|' -f2 | sort | uniq -d)" = '' ] || fail "a setting is listed twice"
-for k in radio wake_lift membus_on membus_off membus_music app1 app2 app3 night_lte night_wifi_ps; do
+for k in krilikd_fair radio wake_lift membus_on membus_off membus_music app1 app2 app3 night_lte night_wifi_ps; do
   printf '%s\n' "$reg" | grep -q "^reg|$k|[a-z]*|[a-z]*|[a-z_,]*|[^|]*|[a-z_]*|[^|]*|[^|]*|[^|]*|active|have=[01]$" || fail "$k not active in the registry"
 done
 printf '%s\n' "$reg" | grep -q '^reg|membus_music|.*|bus_dcvs_voters|active|have=1$' || fail "the bus need was not seen: $reg"
@@ -13544,7 +13613,7 @@ t_smart_v8_lever_contract() (
     }' "$F")"
   [ -z "$bad" ] || fail "incomplete contracts: $bad"
   # every lab knob, the records, the lifts, the frame boost and the predictor, plus placeholders
-  for l in radio wake_lift membus_on membus_off membus_music app1 app2 app3 records_off records_on unlock_lift \
+  for l in krilikd_fair radio wake_lift membus_on membus_off membus_music app1 app2 app3 records_off records_on unlock_lift \
            cold_lift_length glance_lift frame_boost next_app refresh_rate gpu_per_app background_apps doze_night \
            memory_policy working_set prefetch wifi_radio charge_to_wake thermal_point thermal_env zram_recomp cached_procs quiet_charge_night; do
     grep -q "^$l|" "$F" || fail "no contract for $l"

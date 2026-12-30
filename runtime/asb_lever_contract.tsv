@@ -4,7 +4,7 @@
 # one is empty or "-", and asbdiag prints the summary. One line per lever:
 #   name|class|authority|bounds|owner|readback|rollback|benefit|guards|status
 # class:     lift, frame_threads, ceilings, lean, bus, radio, refresh_rate, gpu, background, doze,
-#            memory, charging, thermal, prefetch, recipe
+#            memory, charging, thermal, prefetch, recipe, scheduler
 # authority: the level after the report-only period (owner's decision 06.12.2026): autopilot for
 #            lifts, frame threads and refresh rate; ask for background, Doze, memory and charging.
 #            Every new class starts report-only; a user's manual setting always wins.
@@ -20,6 +20,7 @@ wake_lift|lift|autopilot|unlock_lift_pct,minus15_floor50|governor_writer|ceiling
 membus_on|bus|autopilot|free,75,55_pct_of_bus_max|lab:asb_mem_apply|voter_max_freq_reread|own_value_restored,yield_on_foreign_write|energy_gauge_pairs|ceiling,jank,heat|active
 membus_off|bus|autopilot|free,50,lowest_step|lab:asb_mem_apply|voter_max_freq_reread|own_value_restored,screen_on,safe_mode|charge_counter_or_kernel_meter_pairs|bg_model,traffic|active
 membus_music|bus|autopilot|free,75,50_pct_of_bus_max|lab:asb_mem_apply|voter_max_freq_reread|own_value_restored,music_stop,safe_mode|charge_counter_pairs|traffic_x2|active
+krilikd_fair|scheduler|autopilot|0,500000_ns_migration_cost|asb_kernel_controls.sh(lab-fair,smart)|node_readback|author_value_0,screen_off_value,safe_mode|energy_gauge_pairs|ceiling_time,heat|active
 app1|lean|autopilot|situation_lean_plus_minus_0.1|governor_fsm_bounds|fsm_bounds_in_force|block_end,canary,safe_mode|energy_gauge_pairs|jank,ceiling,heat,launch_time|active
 app2|lean|autopilot|situation_lean_plus_minus_0.1|governor_fsm_bounds|fsm_bounds_in_force|block_end,canary,safe_mode|energy_gauge_pairs|jank,ceiling,heat,launch_time|active
 app3|lean|autopilot|situation_lean_plus_minus_0.1|governor_fsm_bounds|fsm_bounds_in_force|block_end,canary,safe_mode|energy_gauge_pairs|jank,ceiling,heat,launch_time|active

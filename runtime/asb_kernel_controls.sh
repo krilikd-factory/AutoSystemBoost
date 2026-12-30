@@ -8,76 +8,84 @@ ASB_KC_STATE="${ASB_KERNEL_STATE_DIR:-/data/adb/asb/kernel_controls}"
 ASB_KC_DBG_MP=""
 ASB_KC_DBG_VAR=""
 
-asb_kc_node() {
+_asb_kc_cat() {
+  _ak_s=""
+  case "${KSH_VERSION:-}" in
+    *KSH*) [ -r "$1" ] || return 1; { _ak_s="$(<"$1")"; } 2>/dev/null ;;
+    *) _ak_s="$(cat "$1" 2>/dev/null)" ;;
+  esac
+}
+asb_kc_strip() { case "$_ak_s" in *[!0-9A-Za-z_-]*) _ak_s="$(printf '%s' "$_ak_s" | tr -d ' \t\r\n')" ;; esac; }
+asb_kc_slurp() { _asb_kc_cat "$1"; asb_kc_strip; }   # the file without white space
+asb_kc_prev_read() {   # $1 a .prev file: _ak_s its value, _akpv_id the kernel it belongs to ("" = untagged)
+  _ak_s=""; _akpv_id=""
+  [ -r "$1" ] && { read -r _ak_s; read -r _akpv_id; } < "$1" 2>/dev/null
+  asb_kc_strip
+  if [ -z "$_akpv_id" ] && [ -s "$1.kid" ]; then _akpv_id="$(cat "$1.kid" 2>/dev/null)"; fi
+  [ -n "$_akpv_id" ]
+}
+
+asb_kc_node_v() {
   case "$1" in
-    kernel_mglru_min_ttl) printf '%s\n' "${ASB_MGLRU_MIN_TTL_NODE:-/sys/kernel/mm/lru_gen/min_ttl_ms}" ;;
-    mglru_mode) printf '%s\n' "${ASB_MGLRU_ENABLED_NODE:-/sys/kernel/mm/lru_gen/enabled}" ;;
-    kernel_timer_migration) printf '%s\n' "${ASB_TIMER_MIGRATION_NODE:-/proc/sys/kernel/timer_migration}" ;;
-    kernel_sched_nr_migrate) printf '%s\n' "${ASB_SCHED_NR_MIGRATE_NODE:-/sys/kernel/debug/sched/nr_migrate}" ;;
-    kernel_sched_stats) printf '%s\n' "${ASB_SCHED_STATS_NODE:-/proc/sys/kernel/sched_schedstats}" ;;
-    kernel_sched_autogroup) printf '%s\n' "${ASB_SCHED_AUTOGROUP_NODE:-/proc/sys/kernel/sched_autogroup_enabled}" ;;
-    kernel_sched_child_runs_first) printf '%s\n' "${ASB_SCHED_CHILD_RUNS_FIRST_NODE:-/proc/sys/kernel/sched_child_runs_first}" ;;
-    kernel_hrtimer_migration) printf '%s\n' "${ASB_HRTIMER_MIGRATION_NODE:-/proc/sys/kernel/hrtimer_migration}" ;;
+    kernel_mglru_min_ttl) _akn_p="${ASB_MGLRU_MIN_TTL_NODE:-/sys/kernel/mm/lru_gen/min_ttl_ms}" ;;
+    mglru_mode) _akn_p="${ASB_MGLRU_ENABLED_NODE:-/sys/kernel/mm/lru_gen/enabled}" ;;
+    kernel_timer_migration) _akn_p="${ASB_TIMER_MIGRATION_NODE:-/proc/sys/kernel/timer_migration}" ;;
+    kernel_sched_nr_migrate) _akn_p="${ASB_SCHED_NR_MIGRATE_NODE:-/sys/kernel/debug/sched/nr_migrate}" ;;
+    kernel_sched_stats) _akn_p="${ASB_SCHED_STATS_NODE:-/proc/sys/kernel/sched_schedstats}" ;;
+    kernel_sched_autogroup) _akn_p="${ASB_SCHED_AUTOGROUP_NODE:-/proc/sys/kernel/sched_autogroup_enabled}" ;;
+    kernel_sched_child_runs_first) _akn_p="${ASB_SCHED_CHILD_RUNS_FIRST_NODE:-/proc/sys/kernel/sched_child_runs_first}" ;;
+    kernel_hrtimer_migration) _akn_p="${ASB_HRTIMER_MIGRATION_NODE:-/proc/sys/kernel/hrtimer_migration}" ;;
     kernel_lpm_prediction)
       if [ -n "${ASB_LPM_PREDICTION_NODE:-}" ]; then
-        printf '%s\n' "$ASB_LPM_PREDICTION_NODE"
+        _akn_p="$ASB_LPM_PREDICTION_NODE"
       elif [ -e "${ASB_LPM_LEVELS_NODE:-/sys/module/lpm_levels/parameters/lpm_prediction}" ]; then
-        printf '%s\n' "${ASB_LPM_LEVELS_NODE:-/sys/module/lpm_levels/parameters/lpm_prediction}"
+        _akn_p="${ASB_LPM_LEVELS_NODE:-/sys/module/lpm_levels/parameters/lpm_prediction}"
       else
-        printf '%s\n' "${ASB_QCOM_LPM_PREDICTION_NODE:-/sys/devices/system/cpu/qcom_lpm/parameters/prediction_disabled}"
+        _akn_p="${ASB_QCOM_LPM_PREDICTION_NODE:-/sys/devices/system/cpu/qcom_lpm/parameters/prediction_disabled}"
       fi
       ;;
-    kernel_usb_autosuspend) printf '%s\n' "${ASB_USB_AUTOSUSPEND_NODE:-/sys/module/usbcore/parameters/autosuspend}" ;;
-    kernel_rt_boost) printf '%s\n' "${ASB_RT_BOOST_NODE:-/proc/sys/kernel/sched_util_clamp_min_rt_default}" ;;
-    kernel_bore) printf '%s\n' "${ASB_BORE_NODE:-/proc/sys/kernel/sched_bore}" ;;
-    kernel_fair) printf '%s\n' "${ASB_FAIR_MIGRATION_COST_NODE:-/sys/kernel/debug/sched/migration_cost_ns}" ;;
+    kernel_usb_autosuspend) _akn_p="${ASB_USB_AUTOSUSPEND_NODE:-/sys/module/usbcore/parameters/autosuspend}" ;;
+    kernel_rt_boost) _akn_p="${ASB_RT_BOOST_NODE:-/proc/sys/kernel/sched_util_clamp_min_rt_default}" ;;
+    kernel_bore) _akn_p="${ASB_BORE_NODE:-/proc/sys/kernel/sched_bore}" ;;
+    kernel_fair) _akn_p="${ASB_FAIR_MIGRATION_COST_NODE:-/sys/kernel/debug/sched/migration_cost_ns}" ;;
+    *) return 1 ;;
+  esac
+}
+asb_kc_node() { asb_kc_node_v "$1" || return 1; printf '%s\n' "$_akn_p"; }
+
+asb_kc_dbg_absent() {   # is this key's node only in a debugfs that nobody mounted
+  case "$1" in
+    kernel_sched_nr_migrate) [ -z "${ASB_SCHED_NR_MIGRATE_NODE:-}" ] && [ ! -e "${ASB_KC_DEBUGFS_DEFAULT:-/sys/kernel/debug/sched/nr_migrate}" ] ;;
+    kernel_fair) [ -z "${ASB_FAIR_MIGRATION_COST_NODE:-}" ] && [ ! -e "${ASB_KC_DEBUGFS_FAIR_DEFAULT:-/sys/kernel/debug/sched/migration_cost_ns}" ] ;;
     *) return 1 ;;
   esac
 }
 
 asb_kc_dbg_up() {
-  case "$1" in
-    kernel_sched_nr_migrate)
-      [ -z "${ASB_SCHED_NR_MIGRATE_NODE:-}" ] || return 0
-      [ -e "${ASB_KC_DEBUGFS_DEFAULT:-/sys/kernel/debug/sched/nr_migrate}" ] && return 0
-      grep -qw debugfs "${ASB_KC_FILESYSTEMS:-/proc/filesystems}" 2>/dev/null || return 0
-      _akd_mp="${ASB_KC_DEBUGFS_MP:-/dev/.asb_kc_debugfs}"
-      mkdir -p "$_akd_mp" 2>/dev/null || return 0
-      if mount -t debugfs debugfs "$_akd_mp" 2>/dev/null; then
-        ASB_KC_DBG_MP="$_akd_mp"
-        ASB_KC_DBG_VAR=ASB_SCHED_NR_MIGRATE_NODE
-        ASB_SCHED_NR_MIGRATE_NODE="$_akd_mp/sched/nr_migrate"
-      else
-        rmdir "$_akd_mp" 2>/dev/null
-      fi
-      ;;
-    kernel_fair)
-      [ -z "${ASB_FAIR_MIGRATION_COST_NODE:-}" ] || return 0
-      [ -e "${ASB_KC_DEBUGFS_FAIR_DEFAULT:-/sys/kernel/debug/sched/migration_cost_ns}" ] && return 0
-      grep -qw debugfs "${ASB_KC_FILESYSTEMS:-/proc/filesystems}" 2>/dev/null || return 0
-      _akd_mp="${ASB_KC_DEBUGFS_MP:-/dev/.asb_kc_debugfs}"
-      mkdir -p "$_akd_mp" 2>/dev/null || return 0
-      if mount -t debugfs debugfs "$_akd_mp" 2>/dev/null; then
-        ASB_KC_DBG_MP="$_akd_mp"
-        ASB_KC_DBG_VAR=ASB_FAIR_MIGRATION_COST_NODE
-        ASB_FAIR_MIGRATION_COST_NODE="$_akd_mp/sched/migration_cost_ns"
-      else
-        rmdir "$_akd_mp" 2>/dev/null
-      fi
-      ;;
-    *) return 0 ;;
-  esac
+  asb_kc_dbg_absent "$1" || return 0
+  grep -qw debugfs "${ASB_KC_FILESYSTEMS:-/proc/filesystems}" 2>/dev/null || return 0
+  _akd_mp="${ASB_KC_DEBUGFS_MP:-/dev/.asb_kc_debugfs}"
+  mkdir -p "$_akd_mp" 2>/dev/null || return 0
+  if mount -t debugfs debugfs "$_akd_mp" 2>/dev/null; then
+    ASB_KC_DBG_MP="$_akd_mp"
+    if asb_kc_dbg_absent kernel_sched_nr_migrate; then
+      ASB_KC_DBG_VAR="$ASB_KC_DBG_VAR nr"; ASB_SCHED_NR_MIGRATE_NODE="$_akd_mp/sched/nr_migrate"
+    fi
+    if asb_kc_dbg_absent kernel_fair; then
+      ASB_KC_DBG_VAR="$ASB_KC_DBG_VAR fair"; ASB_FAIR_MIGRATION_COST_NODE="$_akd_mp/sched/migration_cost_ns"
+    fi
+  else
+    rmdir "$_akd_mp" 2>/dev/null
+  fi
   return 0
 }
 
 asb_kc_dbg_down() {
-  [ -n "$ASB_KC_DBG_MP" ] || return 0
+  [ -n "$ASB_KC_DBG_MP" ] && [ -z "${ASB_KC_DBG_HOLD:-}" ] || return 0
   umount "$ASB_KC_DBG_MP" 2>/dev/null || umount -l "$ASB_KC_DBG_MP" 2>/dev/null
   rmdir "$ASB_KC_DBG_MP" 2>/dev/null
-  case "$ASB_KC_DBG_VAR" in
-    ASB_SCHED_NR_MIGRATE_NODE) ASB_SCHED_NR_MIGRATE_NODE="" ;;
-    ASB_FAIR_MIGRATION_COST_NODE) ASB_FAIR_MIGRATION_COST_NODE="" ;;
-  esac
+  case "$ASB_KC_DBG_VAR" in *nr*) ASB_SCHED_NR_MIGRATE_NODE="" ;; esac
+  case "$ASB_KC_DBG_VAR" in *fair*) ASB_FAIR_MIGRATION_COST_NODE="" ;; esac
   ASB_KC_DBG_VAR=""
   ASB_KC_DBG_MP=""
   return 0
@@ -87,9 +95,9 @@ asb_kc_dbg_needed() {
   case "$2" in kernel_sched_nr_migrate|kernel_fair) ;; *) return 1 ;; esac
   case "$1" in
     status) return 0 ;;
-    apply) [ "$(asb_kc_mode "$2" 2>/dev/null)" = stock ] || return 0 ;;
+    apply) asb_kc_mode_v "$2" || _akm_v=""; [ "$_akm_v" = stock ] || return 0 ;;
   esac
-  [ -f "$(asb_kc_prev "$2")" ]
+  asb_kc_prev_v "$2"; [ -f "$_akpv" ]
 }
 
 asb_kc_run() {
@@ -103,8 +111,26 @@ asb_kc_run() {
 
 asb_kc_clean() { printf '%s' "$1" | tr -d ' \t\r\n'; }
 
-asb_kc_mode() {
-  _akm_v="$(grep -E "^[[:space:]]*$1=" "$ASB_KC_CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \t\r\n')"
+asb_kc_conf_load() {
+  _akcl="$(grep -E '^[[:space:]]*(mglru_mode|kernel_[a-z_]+)=' "$ASB_KC_CONF" 2>/dev/null)"
+  _akcl_ifs="$IFS"; IFS="
+"; set -f
+  for _akcl_l in $_akcl; do
+    IFS="$_akcl_ifs"
+    _ak_s="${_akcl_l%%=*}"; asb_kc_strip; _akcl_k="$_ak_s"
+    case " ${_akm_have:-} " in *" $_akcl_k "*) continue ;; esac
+    case "$_akcl_k" in ''|*[!a-z_]*) continue ;; esac
+    _akm_have="${_akm_have:-} $_akcl_k"
+    _ak_s="${_akcl_l##*=}"; asb_kc_strip
+    eval "_akmc_$_akcl_k=\$_ak_s"
+  done
+  IFS="$_akcl_ifs"; set +f
+  _akm_loaded=1
+}
+asb_kc_mode() { asb_kc_mode_v "$1" || return 1; printf '%s\n' "$_akm_v"; }
+asb_kc_mode_v() {
+  if [ -n "${_akm_loaded:-}" ]; then eval "_akm_v=\${_akmc_$1:-}"
+  else _akm_v="$(grep -E "^[[:space:]]*$1=" "$ASB_KC_CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \t\r\n')"; fi
   case "$1:$_akm_v" in
     kernel_mglru_min_ttl:) _akm_v=stock ;;
     kernel_mglru_min_ttl:stock|kernel_mglru_min_ttl:1000|kernel_mglru_min_ttl:2000) ;;
@@ -135,7 +161,6 @@ asb_kc_mode() {
     kernel_fair:*) _akm_v=stock ;;
     *) return 1 ;;
   esac
-  printf '%s\n' "$_akm_v"
 }
 
 asb_kc_valid_value() {
@@ -184,6 +209,11 @@ asb_kc_number() {
 }
 
 asb_kc_same() {
+  case "$1:$2" in
+    0:0|[1-9]:0|0:[1-9]) [ "$1" = "$2" ]; return $? ;;
+    *[!0-9:]*|:*|*:|0*|*:0*) ;;
+    *) [ "$1" = "$2" ]; return $? ;;
+  esac
   _aks_a="$(asb_kc_number "$1")" || return 1
   _aks_b="$(asb_kc_number "$2")" || return 1
   [ "$_aks_a" = "$_aks_b" ]
@@ -197,13 +227,14 @@ asb_kc_accepts() {
   [ $((_akx_l & ~_akx_w)) -eq 0 ] && [ $((_akx_l & 1)) -eq $((_akx_w & 1)) ]
 }
 
-asb_kc_prev() {
+asb_kc_prev_v() {
   if [ "$1" = kernel_sched_stats ] && [ -z "${ASB_KERNEL_STATE_DIR+x}" ]; then
-    printf '%s\n' "${ASB_SCHED_STATS_PREV:-/data/adb/asb/kernel_sched_stats.prev}"
+    _akpv="${ASB_SCHED_STATS_PREV:-/data/adb/asb/kernel_sched_stats.prev}"
   else
-    printf '%s/%s.prev\n' "$ASB_KC_STATE" "$1"
+    _akpv="$ASB_KC_STATE/$1.prev"
   fi
 }
+asb_kc_prev() { asb_kc_prev_v "$1"; printf '%s\n' "$_akpv"; }
 
 [ -r "$ASB_KC_MODDIR/runtime/asb_kernel_id.sh" ] && . "$ASB_KC_MODDIR/runtime/asb_kernel_id.sh"
 command -v asb_kernel_id >/dev/null 2>&1 || {
@@ -215,19 +246,14 @@ asb_kc_kid() {
   printf '%s\n' "$_akk_id"
 }
 
-asb_kc_kid_stored() {
-  local id
-  id="$(sed -n '2p' "$1")" || return 1
-  if [ -n "$id" ]; then printf '%s\n' "$id"
-  elif [ -s "$1.kid" ]; then cat "$1.kid"
-  else return 1; fi
-}
-asb_kc_kid_ok() {
-  local saved
+asb_kc_kid_is() {   # $1 a saved id: this kernel's? AK_OLD=1 when an older ASB wrote it
   AK_OLD=0
-  saved="$(asb_kc_kid_stored "$1")" || return 1
-  if [ -n "${ASB_KC_KERNEL_ID:-}" ]; then [ "$saved" = "$ASB_KC_KERNEL_ID" ]; else asb_kernel_is "$saved"; fi
+  [ -n "$1" ] || return 1
+  [ -n "${_akk_id:-}" ] || _akk_id="${ASB_KC_KERNEL_ID:-$(asb_kernel_id)}"
+  [ "$1" = "$_akk_id" ] && return 0
+  [ -z "${ASB_KC_KERNEL_ID:-}" ] && asb_kernel_is "$1"
 }
+asb_kc_kid_ok() { AK_OLD=0; asb_kc_prev_read "$1" && asb_kc_kid_is "$_akpv_id"; }   # and _ak_s = its value
 asb_kc_write_prev() {   # $1 file, $2 value: the value and this kernel's id, replaced in one step
   _akc_tmp="$1.tmp.$$"
   (umask 077; printf '%s\n%s\n' "$2" "$(asb_kc_kid)" > "$_akc_tmp" 2>/dev/null) || { rm -f "$_akc_tmp" 2>/dev/null; return 1; }
@@ -236,7 +262,8 @@ asb_kc_write_prev() {   # $1 file, $2 value: the value and this kernel's id, rep
 
 
 asb_kc_lpm_inverted() {
-  case "$(asb_kc_node kernel_lpm_prediction)" in
+  asb_kc_node_v kernel_lpm_prediction
+  case "$_akn_p" in
     */prediction_disabled) return 0 ;;
   esac
   return 1
@@ -256,7 +283,7 @@ asb_kc_emit() {
     _akp_l="$(asb_kc_flip "$_akp_l")"
     _akp_b="$(asb_kc_flip "$_akp_b")"
   fi
-  printf '%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$_akp_l" "$_akp_b"
+  printf '%s\n' "$1|$2|$3|$_akp_l|$_akp_b"
 }
 
 asb_kc_verify_emit() { asb_kc_emit "$@"; }
@@ -280,7 +307,7 @@ asb_kc_hrtimer_covered() {
   _ahc_mode="$1" _ahc_base="$2"
   _ahc_node="${ASB_TIMER_MIGRATION_NODE:-/proc/sys/kernel/timer_migration}"
   if [ -e "$_ahc_node" ]; then
-    _ahc_live="$(asb_kc_clean "$(cat "$_ahc_node" 2>/dev/null)")"
+    asb_kc_slurp "$_ahc_node"; _ahc_live="$_ak_s"
     asb_kc_emit kernel_hrtimer_migration covered_by_timer_migration "$_ahc_mode" "$_ahc_live" "$_ahc_base"
   else
     asb_kc_emit kernel_hrtimer_migration not_exposed "$_ahc_mode" "" "$_ahc_base"
@@ -291,7 +318,7 @@ asb_kc_hrtimer_covered() {
 
 asb_kc_capture() {
   _akc_key="$1" _akc_node="$2" _akc_prev="$3"
-  if [ -f "$_akc_prev" ] && ! asb_kc_kid_stored "$_akc_prev" >/dev/null; then
+  if [ -f "$_akc_prev" ] && ! asb_kc_prev_read "$_akc_prev"; then
     _mtime="$(stat -c %Y "$_akc_prev")" && _uptime="$(cut -d. -f1 /proc/uptime)" || return 1
     [ "$_mtime" -lt "$(($(date +%s) - _uptime))" ] || return 1
   fi
@@ -299,12 +326,12 @@ asb_kc_capture() {
     rm -f "$_akc_prev" "$_akc_prev.kid" 2>/dev/null || return 1
   fi
   if [ -f "$_akc_prev" ]; then
-    _akc_saved="$(asb_kc_clean "$(head -n 1 "$_akc_prev" 2>/dev/null)")"
+    _akc_saved="$_ak_s"
     asb_kc_valid_value "$_akc_key" "$_akc_saved" || return 1
     [ "${AK_OLD:-0}" = 0 ] || asb_kc_write_prev "$_akc_prev" "$_akc_saved"
     return 0
   fi
-  _akc_orig="$(asb_kc_clean "$(cat "$_akc_node" 2>/dev/null)")"
+  asb_kc_slurp "$_akc_node"; _akc_orig="$_ak_s"
   asb_kc_valid_value "$_akc_key" "$_akc_orig" || return 1
   mkdir -p "${_akc_prev%/*}" 2>/dev/null || return 1
   asb_kc_write_prev "$_akc_prev" "$_akc_orig"
@@ -316,24 +343,24 @@ asb_kc_restore() {
     return 0
   fi
   _akr_key="$1" _akr_mode="${2:-stock}"
-  _akr_node="$(asb_kc_node "$_akr_key")" || return 1
+  asb_kc_node_v "$_akr_key" || return 1; _akr_node="$_akn_p"
   if [ "$_akr_key" = kernel_hrtimer_migration ] && [ ! -e "$_akr_node" ]; then
     asb_kc_hrtimer_covered "$_akr_mode" none
     return $?
   fi
-  _akr_prev="$(asb_kc_prev "$_akr_key")"
+  asb_kc_prev_v "$_akr_key"; _akr_prev="$_akpv"
   [ -f "$_akr_prev" ] || { asb_kc_emit "$_akr_key" stock_unowned "$_akr_mode" "" none; return 0; }
   if ! asb_kc_kid_ok "$_akr_prev"; then
     rm -f "$_akr_prev" "$_akr_prev.kid" 2>/dev/null
     asb_kc_emit "$_akr_key" stock_unowned "$_akr_mode" "" none
     return 0
   fi
-  _akr_orig="$(asb_kc_clean "$(head -n 1 "$_akr_prev" 2>/dev/null)")"
+  _akr_orig="$_ak_s"
   asb_kc_valid_value "$_akr_key" "$_akr_orig" || { asb_kc_emit "$_akr_key" baseline_invalid "$_akr_mode" "" invalid; return 1; }
   [ -e "$_akr_node" ] || { asb_kc_emit "$_akr_key" not_exposed "$_akr_mode" "" "$_akr_orig"; return 1; }
   [ -w "$_akr_node" ] || { asb_kc_emit "$_akr_key" not_writable "$_akr_mode" "" "$_akr_orig"; return 1; }
   printf '%s\n' "$_akr_orig" > "$_akr_node" 2>/dev/null || { asb_kc_emit "$_akr_key" write_failed "$_akr_mode" "" "$_akr_orig"; return 1; }
-  _akr_live="$(asb_kc_clean "$(cat "$_akr_node" 2>/dev/null)")"
+  asb_kc_slurp "$_akr_node"; _akr_live="$_ak_s"
   if asb_kc_same "$_akr_orig" "$_akr_live"; then
     rm -f "$_akr_prev" "$_akr_prev.kid" 2>/dev/null || { asb_kc_emit "$_akr_key" state_cleanup_failed "$_akr_mode" "$_akr_live" "$_akr_orig"; return 1; }
     asb_kc_emit "$_akr_key" restored "$_akr_mode" "$_akr_live" none
@@ -404,32 +431,101 @@ asb_kc_bore_auto_hold() {
   return 1
 }
 
-asb_kc_smart_value() {
+asb_kc_fair_kernel() {
+  if [ -z "${_akf_is:-}" ]; then
+    _akf_is=0; _akf_cost=""
+    _akf_caps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
+    if [ -r "$_akf_caps" ]; then
+      while IFS='=' read -r _akf_k _akf_v; do
+        [ "$_akf_k" = tokens ] || continue
+        case " $_akf_v " in *[\ ,]FAIR[\ ,]*) _akf_is=1 ;; esac
+      done < "$_akf_caps" 2>/dev/null
+    fi
+    if [ "$_akf_is" = 0 ]; then
+      asb_kc_prev_v kernel_fair
+      if [ -f "$_akpv" ] && asb_kc_kid_ok "$_akpv"; then _akf_cost="$_ak_s"
+      else asb_kc_node_v kernel_fair; [ -e "$_akn_p" ] && { asb_kc_slurp "$_akn_p"; _akf_cost="$_ak_s"; }; fi
+      [ "$_akf_cost" = 0 ] && _akf_is=1
+    fi
+  fi
+  [ "$_akf_is" = 1 ]
+}
+asb_kc_fair_screen_on() {
+  _aksv=0
+  [ -r "${ASB_LAB_FAIR_FILE:-/dev/.asb/lab_fair}" ] || return 0
+  _asb_kc_cat "${ASB_LAB_FAIR_FILE:-/dev/.asb/lab_fair}"
+  [ "$_ak_s" = 500000 ] && _aksv=500000
+  return 0
+}
+
+asb_kc_smart_value_v() {   # $1 key, $2 scenario -> _aksv
+  _aksv=""
   case "$2" in idle|light|heavy|conserve) ;; *) return 1 ;; esac
   case "$1:$2" in
-    kernel_timer_migration:heavy|kernel_hrtimer_migration:heavy) printf '0\n' ;;
-    kernel_timer_migration:*|kernel_hrtimer_migration:*) printf '1\n' ;;
-    kernel_sched_nr_migrate:heavy) printf '8\n' ;;
-    kernel_sched_nr_migrate:light) printf '4\n' ;;
-    kernel_sched_nr_migrate:idle|kernel_sched_nr_migrate:conserve) printf '2\n' ;;
-    kernel_lpm_prediction:heavy) printf '0\n' ;;
-    kernel_lpm_prediction:idle|kernel_lpm_prediction:light|kernel_lpm_prediction:conserve) printf '1\n' ;;
-    kernel_rt_boost:heavy) printf '256\n' ;;
-    kernel_rt_boost:light) printf '128\n' ;;
-    kernel_rt_boost:idle|kernel_rt_boost:conserve) printf '0\n' ;;
-    kernel_bore:light|kernel_bore:heavy) printf '1\n' ;;
-    kernel_bore:idle|kernel_bore:conserve) printf '0\n' ;;
-    kernel_fair:light|kernel_fair:heavy) printf '0\n' ;;
-    kernel_fair:idle) printf '500000\n' ;;
-    kernel_fair:conserve) printf '1000000\n' ;;
-    kernel_sched_stats:idle|kernel_sched_stats:light|kernel_sched_stats:heavy|kernel_sched_stats:conserve) printf '0\n' ;;
+    kernel_timer_migration:heavy|kernel_hrtimer_migration:heavy) _aksv=0 ;;
+    kernel_timer_migration:*|kernel_hrtimer_migration:*) _aksv=1 ;;
+    kernel_sched_nr_migrate:heavy) _aksv=8 ;;
+    kernel_sched_nr_migrate:light) _aksv=4 ;;
+    kernel_sched_nr_migrate:idle|kernel_sched_nr_migrate:conserve) _aksv=2 ;;
+    kernel_lpm_prediction:heavy) _aksv=0 ;;
+    kernel_lpm_prediction:idle|kernel_lpm_prediction:light|kernel_lpm_prediction:conserve) _aksv=1 ;;
+    kernel_rt_boost:heavy) _aksv=256 ;;
+    kernel_rt_boost:light) _aksv=128 ;;
+    kernel_rt_boost:idle|kernel_rt_boost:conserve) _aksv=0 ;;
+    kernel_bore:light|kernel_bore:heavy) _aksv=1 ;;
+    kernel_bore:idle|kernel_bore:conserve) _aksv=0 ;;
+    kernel_fair:heavy) _aksv=0 ;;
+    kernel_fair:light|kernel_fair:idle)
+      if asb_kc_fair_kernel; then asb_kc_fair_screen_on
+      elif [ "$2" = light ]; then _aksv=0; else _aksv=500000; fi ;;
+    kernel_fair:conserve)
+      if [ "${_aksm_screen:-0}" = 1 ] && asb_kc_fair_kernel; then asb_kc_fair_screen_on; else _aksv=1000000; fi ;;
+    kernel_sched_stats:idle|kernel_sched_stats:light|kernel_sched_stats:heavy|kernel_sched_stats:conserve) _aksv=0 ;;
     *) return 1 ;;
   esac
 }
+asb_kc_smart_value() { asb_kc_smart_value_v "$@" || return 1; printf '%s\n' "$_aksv"; }
 asb_kc_smart_plan() { printf '%s\n' "$ASB_KC_STATE/smart.plan"; }
 asb_kc_t5_ttl() {
+  [ -s "${ASB_SMC_FILE:-/dev/.asb/smart_mem_choice}" ] || return 0
   _akt_v="$(sed -n 's/^min_ttl_ms=//p' "${ASB_SMC_FILE:-/dev/.asb/smart_mem_choice}" 2>/dev/null | head -n 1 | tr -dc '0-9')"
   case "$_akt_v" in 1000|2000) printf '%s\n' "$_akt_v" ;; esac
+}
+ASB_KC_DBG_NOTE="${ASB_KC_DBG_NOTE:-/dev/.asb/kc_debugfs_note}"
+asb_kc_dbg_sig() {
+  asb_kc_mode_v kernel_sched_nr_migrate; _aksg_n="$_akm_v"
+  asb_kc_mode_v kernel_fair; _aksg_f="$_akm_v"
+  _asb_kc_cat "${ASB_LAB_FAIR_FILE:-/dev/.asb/lab_fair}"
+  _aksg="$_aksm_scenario:$_aksm_screen:$_aksg_n:$_aksg_f:$_ak_s"
+  _aksg_up=""; [ -r "${ASB_UPTIME:-/proc/uptime}" ] && read -r _aksg_up _ak_s < "${ASB_UPTIME:-/proc/uptime}" 2>/dev/null
+  _aksg_up="${_aksg_up%%.*}"
+  case "$_aksg_up" in ''|*[!0-9]*) return 1 ;; esac
+}
+asb_kc_dbg_settled() {
+  [ -s "$ASB_KC_DBG_NOTE" ] || return 1
+  asb_kc_dbg_absent kernel_sched_nr_migrate && asb_kc_dbg_absent kernel_fair || return 1
+  asb_kc_dbg_sig || return 1
+  _aksn_up=""; _aksn=""; read -r _aksn_up _aksn < "$ASB_KC_DBG_NOTE" 2>/dev/null
+  case "$_aksn_up" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$_aksn" = "$_aksg" ] && [ "$_aksg_up" -ge "$_aksn_up" ] && [ $((_aksg_up - _aksn_up)) -lt 600 ]
+}
+asb_kc_dbg_note() { asb_kc_dbg_sig && printf '%s\n' "$_aksg_up $_aksg" 2>/dev/null > "$ASB_KC_DBG_NOTE"; return 0; }
+asb_kc_dbg_forget() { [ ! -e "$ASB_KC_DBG_NOTE" ] || rm -f "$ASB_KC_DBG_NOTE" 2>/dev/null; return 0; }
+asb_kc_fair_publish() {
+  asb_kc_mode_v kernel_fair
+  _akfp=0; asb_kc_node_v kernel_fair
+  [ "$_akm_v" = auto ] && [ -w "$_akn_p" ] && asb_kc_fair_kernel && _akfp=1
+  _asb_kc_cat "${ASB_FAIR_STATE_FILE:-/dev/.asb/kernel_fair_state}"
+  [ "$_ak_s" = "$_akfp" ] || printf '%s\n' "$_akfp" 2>/dev/null > "${ASB_FAIR_STATE_FILE:-/dev/.asb/kernel_fair_state}"
+  return 0
+}
+asb_kc_lab_fair() {
+  [ ! -e "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] && [ ! -e "${ASB_RECOVERY_DISABLED_FILE:-/data/adb/asb/recovery_disabled}" ] || return 0
+  asb_kc_mode_v kernel_fair; [ "$_akm_v" = auto ] || return 0
+  asb_kc_slurp "$ASB_KC_STATE/smart.plan"
+  case "$_ak_s" in idle|light|heavy|conserve) ;; *) return 0 ;; esac
+  _aksm_screen=1
+  asb_kc_run apply kernel_fair "$_ak_s" smart
 }
 asb_kc_smart() {
   _aksm_hint="$1" _aksm_therm="$2" _aksm_screen="$3"
@@ -449,16 +545,31 @@ asb_kc_smart() {
       *) _aksm_scenario=idle ;;
     esac
   fi
-  _aksm_plan="$(asb_kc_smart_plan)"
-  mkdir -p "$ASB_KC_STATE" 2>/dev/null || { printf 'smart_kernel|state=state_failed\n'; return 1; }
-  _aksm_tmp="$_aksm_plan.tmp.$$"
-  (umask 077; printf '%s\n' "$_aksm_scenario" > "$_aksm_tmp" 2>/dev/null) && mv -f "$_aksm_tmp" "$_aksm_plan" 2>/dev/null || { rm -f "$_aksm_tmp" 2>/dev/null; printf 'smart_kernel|state=state_failed\n'; return 1; }
+  _aksm_plan="$ASB_KC_STATE/smart.plan"
+  asb_kc_slurp "$_aksm_plan"
+  if [ "$_ak_s" != "$_aksm_scenario" ]; then
+    mkdir -p "$ASB_KC_STATE" 2>/dev/null || { printf 'smart_kernel|state=state_failed\n'; return 1; }
+    _aksm_tmp="$_aksm_plan.tmp.$$"
+    (umask 077; printf '%s\n' "$_aksm_scenario" > "$_aksm_tmp" 2>/dev/null) && mv -f "$_aksm_tmp" "$_aksm_plan" 2>/dev/null || { rm -f "$_aksm_tmp" 2>/dev/null; printf 'smart_kernel|state=state_failed\n'; return 1; }
+  fi
   _aksm_rc=0
+  asb_kc_conf_load
+  asb_kc_dbg_settled && _aksm_skip=1 || _aksm_skip=0
+  _aksm_dbg_rc=0
+  ASB_KC_DBG_HOLD=1
   for _aksm_key in kernel_timer_migration kernel_sched_nr_migrate kernel_sched_stats kernel_hrtimer_migration kernel_lpm_prediction kernel_rt_boost kernel_bore kernel_fair; do
-    [ "$(asb_kc_mode "$_aksm_key")" = auto ] || continue
-    asb_kc_run apply "$_aksm_key" "$_aksm_scenario" smart || _aksm_rc=1
+    asb_kc_mode_v "$_aksm_key"
+    [ "$_akm_v" = auto ] || continue
+    case "$_aksm_skip:$_aksm_key" in 1:kernel_sched_nr_migrate|1:kernel_fair) continue ;; esac
+    asb_kc_run apply "$_aksm_key" "$_aksm_scenario" smart && continue
+    _aksm_rc=1
+    case "$_aksm_key" in kernel_sched_nr_migrate|kernel_fair) _aksm_dbg_rc=1 ;; esac
   done
-  if [ "$(asb_kc_mode kernel_mglru_min_ttl)" = stock ] && { [ -n "$(asb_kc_t5_ttl)" ] || [ -f "$(asb_kc_prev kernel_mglru_min_ttl)" ]; }; then
+  [ -z "$ASB_KC_DBG_MP" ] || [ "$_aksm_dbg_rc" != 0 ] || asb_kc_dbg_note
+  [ "$_aksm_skip" = 1 ] || asb_kc_fair_publish
+  ASB_KC_DBG_HOLD=""; asb_kc_dbg_down
+  asb_kc_mode_v kernel_mglru_min_ttl; asb_kc_prev_v kernel_mglru_min_ttl
+  if [ "$_akm_v" = stock ] && { [ -n "$(asb_kc_t5_ttl)" ] || [ -f "$_akpv" ]; }; then
     asb_kc_run apply kernel_mglru_min_ttl "" smart || _aksm_rc=1
   fi
   [ "$_aksm_rc" = 0 ] && _aksm_state=applied || _aksm_state=degraded
@@ -468,8 +579,8 @@ asb_kc_smart() {
 
 asb_kc_apply() {
   _aka_key="$1" _aka_smart="${2:-}" _aka_profile="${3:-${ASB_PROFILE:-}}"
-  _aka_node="$(asb_kc_node "$_aka_key")" || return 1
-  _aka_mode="$(asb_kc_mode "$_aka_key")" || return 1
+  asb_kc_node_v "$_aka_key" || return 1; _aka_node="$_akn_p"
+  asb_kc_mode_v "$_aka_key" || return 1; _aka_mode="$_akm_v"
   if [ "$_aka_key" = kernel_mglru_min_ttl ]; then
     case "$_aka_mode" in
       stock|1000|2000) ;;
@@ -481,7 +592,7 @@ asb_kc_apply() {
     return $?
   fi
   if [ -z "$_aka_profile" ]; then
-    _aka_profile="$(cat "$ASB_KC_MODDIR/current_profile" 2>/dev/null | tr -d ' \t\r\n')"
+    asb_kc_slurp "$ASB_KC_MODDIR/current_profile"; _aka_profile="$_ak_s"
   fi
   _aka_t5=""
   [ "$_aka_key:$_aka_mode:$_aka_profile" = kernel_mglru_min_ttl:stock:smart ] && _aka_t5="$(asb_kc_t5_ttl)"
@@ -491,8 +602,8 @@ asb_kc_apply() {
     case "$_aka_key" in
       kernel_timer_migration|kernel_sched_nr_migrate|kernel_sched_stats|kernel_hrtimer_migration|kernel_lpm_prediction|kernel_rt_boost|kernel_bore|kernel_fair)
         _aka_scenario="$_aka_smart"
-        case "$_aka_scenario" in idle|light|heavy|conserve) ;; *) _aka_scenario="$(cat "$(asb_kc_smart_plan)" 2>/dev/null)" ;; esac
-        _aka_dynamic="$(asb_kc_smart_value "$_aka_key" "$_aka_scenario" 2>/dev/null)" ;;
+        case "$_aka_scenario" in idle|light|heavy|conserve) ;; *) asb_kc_slurp "$ASB_KC_STATE/smart.plan"; _aka_scenario="$_ak_s" ;; esac
+        asb_kc_smart_value_v "$_aka_key" "$_aka_scenario" && _aka_dynamic="$_aksv" ;;
     esac
   fi
   if [ -n "${ASB_KC_VERIFY:-}" ] && { [ -n "$_aka_dynamic" ] || [ "$_aka_key:$_aka_mode:$_aka_profile" = kernel_bore:auto:performance ]; }; then
@@ -515,9 +626,9 @@ asb_kc_apply() {
     *:auto:*) asb_kc_restore "$_aka_key" auto; return $? ;;
   esac
   fi
-  _aka_prev="$(asb_kc_prev "$_aka_key")"
+  asb_kc_prev_v "$_aka_key"; _aka_prev="$_akpv"
   _aka_saved=none
-  [ -f "$_aka_prev" ] && asb_kc_kid_ok "$_aka_prev" && _aka_saved="$(asb_kc_clean "$(head -n 1 "$_aka_prev" 2>/dev/null)")"
+  [ -f "$_aka_prev" ] && asb_kc_kid_ok "$_aka_prev" && _aka_saved="$_ak_s"
   if [ -n "${ASB_KC_VERIFY:-}" ] && { [ "$_aka_key" = kernel_sched_nr_migrate ] || [ "$_aka_key" = kernel_fair ]; } && [ ! -e "$_aka_node" ]; then
     asb_kc_verify_emit "$_aka_key" unverified "$_aka_mode" "" none
     return 0
@@ -556,7 +667,11 @@ asb_kc_apply() {
     kernel_fair:off) _aka_want=500000 ;;
     kernel_fair:on) _aka_want=0 ;;
     kernel_fair:auto)
-      case "$_aka_profile" in battery) _aka_want=1000000 ;; performance) _aka_want=0 ;; *) _aka_want=500000 ;; esac
+      case "$_aka_profile" in
+        battery) _aka_want=1000000 ;;
+        performance) _aka_want=0 ;;
+        *) if asb_kc_fair_kernel; then _aka_want=0; else _aka_want=500000; fi ;;   # Balanced: the kernel's own
+      esac
       ;;
     *) asb_kc_emit "$_aka_key" invalid_request "$_aka_mode" "" "$_aka_saved"; return 1 ;;
   esac
@@ -565,7 +680,7 @@ asb_kc_apply() {
     _aka_want="$(asb_kc_flip "$_aka_want")"
   fi
   if [ -n "${ASB_KC_VERIFY:-}" ]; then
-    _aka_live="$(asb_kc_clean "$(cat "$_aka_node" 2>/dev/null)")"
+    asb_kc_slurp "$_aka_node"; _aka_live="$_ak_s"
     if asb_kc_accepts "$_aka_key" "$_aka_want" "$_aka_live"; then
       asb_kc_verify_emit "$_aka_key" holds "$_aka_mode" "$_aka_live" "$_aka_want"
     else
@@ -578,12 +693,12 @@ asb_kc_apply() {
     return 0
   fi
   asb_kc_capture "$_aka_key" "$_aka_node" "$_aka_prev" || { asb_kc_emit "$_aka_key" baseline_failed "$_aka_mode" "" "$_aka_saved"; return 1; }
-  _aka_saved="$(asb_kc_clean "$(head -n 1 "$_aka_prev" 2>/dev/null)")"
-  _aka_before="$(asb_kc_clean "$(cat "$_aka_node" 2>/dev/null)")"
+  asb_kc_prev_read "$_aka_prev"; _aka_saved="$_ak_s"
+  asb_kc_slurp "$_aka_node"; _aka_before="$_ak_s"
   if ! asb_kc_same "$_aka_want" "$_aka_before"; then
     printf '%s\n' "$_aka_want" > "$_aka_node" 2>/dev/null || { asb_kc_emit "$_aka_key" write_failed "$_aka_mode" "$_aka_before" "$_aka_saved"; return 1; }
   fi
-  _aka_live="$(asb_kc_clean "$(cat "$_aka_node" 2>/dev/null)")"
+  asb_kc_slurp "$_aka_node"; _aka_live="$_ak_s"
   if asb_kc_accepts "$_aka_key" "$_aka_want" "$_aka_live"; then
     asb_kc_emit "$_aka_key" applied "$_aka_mode" "$_aka_live" "$_aka_saved"
     return 0
@@ -594,17 +709,17 @@ asb_kc_apply() {
 
 asb_kc_status() {
   _akst_key="$1"
-  _akst_node="$(asb_kc_node "$_akst_key")" || return 1
-  _akst_mode="$(asb_kc_mode "$_akst_key")" || return 1
+  asb_kc_node_v "$_akst_key" || return 1; _akst_node="$_akn_p"
+  asb_kc_mode_v "$_akst_key" || return 1; _akst_mode="$_akm_v"
   if [ "$_akst_key" = kernel_mglru_min_ttl ]; then
     case "$_akst_mode" in
       stock|1000|2000) ;;
       *) asb_kc_emit "$_akst_key" invalid_value "$_akst_mode" "" none; return 1 ;;
     esac
   fi
-  _akst_prev="$(asb_kc_prev "$_akst_key")"
+  asb_kc_prev_v "$_akst_key"; _akst_prev="$_akpv"
   _akst_base=none
-  [ -f "$_akst_prev" ] && asb_kc_kid_ok "$_akst_prev" && _akst_base="$(asb_kc_clean "$(head -n 1 "$_akst_prev" 2>/dev/null)")"
+  [ -f "$_akst_prev" ] && asb_kc_kid_ok "$_akst_prev" && _akst_base="$_ak_s"
   if [ ! -e "$_akst_node" ]; then
     if [ "$_akst_key" = kernel_hrtimer_migration ]; then
       asb_kc_hrtimer_covered "$_akst_mode" "$_akst_base"
@@ -613,7 +728,7 @@ asb_kc_status() {
     fi
     return 0
   fi
-  _akst_live="$(asb_kc_clean "$(cat "$_akst_node" 2>/dev/null)")"
+  asb_kc_slurp "$_akst_node"; _akst_live="$_ak_s"
   if [ -r "$_akst_node" ] && [ -w "$_akst_node" ]; then
     asb_kc_emit "$_akst_key" writable "$_akst_mode" "$_akst_live" "$_akst_base"
   elif [ -r "$_akst_node" ]; then
@@ -625,9 +740,11 @@ asb_kc_status() {
 
 asb_kc_each() {
   _ake_action="$1" _ake_rc=0
+  asb_kc_conf_load; ASB_KC_DBG_HOLD=1
   for _ake_key in mglru_mode kernel_mglru_min_ttl kernel_timer_migration kernel_sched_nr_migrate kernel_sched_stats kernel_sched_autogroup kernel_sched_child_runs_first kernel_hrtimer_migration kernel_lpm_prediction kernel_usb_autosuspend kernel_rt_boost kernel_bore kernel_fair; do
     asb_kc_run "$_ake_action" "$_ake_key" || _ake_rc=1
   done
+  ASB_KC_DBG_HOLD=""; asb_kc_dbg_down
   return "$_ake_rc"
 }
 
@@ -648,9 +765,11 @@ asb_kc_follow() {
     smart:smart) ;;
     *) _akf_keys="mglru_mode $_akf_keys" ;;
   esac
+  asb_kc_conf_load; ASB_KC_DBG_HOLD=1
   for _akf_key in $_akf_keys; do
     asb_kc_run apply "$_akf_key" "" "$_akf_profile" || _akf_rc=1
   done
+  ASB_KC_DBG_HOLD=""; asb_kc_dbg_down
   return "$_akf_rc"
 }
 
@@ -658,7 +777,9 @@ case "${0##*/}" in
   asb_kernel_controls.sh)
     _akc_cmd="${1:-status}" _akc_one="${2:-}"
     _akc_io="$ASB_KC_MODDIR/runtime/asb_io_scheduler.sh"
+    case "$_akc_cmd" in apply|restore|follow|lab-fair) asb_kc_dbg_forget ;; esac
     case "$_akc_cmd" in
+      lab-fair) asb_kc_lab_fair ;;
       apply)
         if [ "$_akc_one" = io_scheduler ]; then
           [ -f "$_akc_io" ] && MODDIR="$ASB_KC_MODDIR" ASB_CONF="$ASB_KC_CONF" sh "$_akc_io" apply

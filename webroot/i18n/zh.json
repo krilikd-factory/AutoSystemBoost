@@ -355,7 +355,7 @@
       "name": "HeyTap / OPPO 推送通知"
     },
     "io_scheduler": {
-      "desc": "仅选择每个块设备实际提供的调度器。在启用的 Smart 配置中，Auto 遵循现有的有界 Smart 场景：游戏/重负载优先 ADIOS，亮屏日常使用优先 Kyber，空闲优先 mq-deadline，熄屏优先 none，并仅使用探测到的回退项。Smart 之外保留原配置策略。BFQ 永不自动选择，只作为明确的手动实验选项。Stock 分别恢复每台设备的原始值。不可用的人工选项会失败，不会替换。\n\n🔋 Smart 空闲：mq-deadline；熄屏/Battery：优先 none\n⚡ Smart 游戏/重负载：优先 ADIOS\n✋ 不确定：Smart 中使用 Auto；Stock 交还内核管理\n\n仅凭调度器选择不能证明 FPS、延迟或续航改善；请比较设备上的记录。",
+      "desc": "仅选择每个块设备实际提供的调度器。在启用的 Smart 配置中，Auto 遵循现有的有界 Smart 场景：游戏/重负载优先 ADIOS，亮屏日常使用优先 Kyber，空闲或熄屏时保持当前调度器，并仅使用探测到的回退项。Smart 之外保留原配置策略。BFQ 永不自动选择，只作为明确的手动实验选项。Stock 分别恢复每台设备的原始值。不可用的人工选项会失败，不会替换。\n\n🔋 Smart 空闲或熄屏：保持当前；Battery：优先 none\n⚡ Smart 游戏/重负载：优先 ADIOS\n✋ 不确定：Smart 中使用 Auto；Stock 交还内核管理\n\n仅凭调度器选择不能证明 FPS、延迟或续航改善；请比较设备上的记录。",
       "descOpt": {
         "adios": "可用时由 Smart 在游戏和重负载中优先。不假定 UFS 延迟、FPS、吞吐量或电池收益。",
         "auto": "在 Smart 中遵循当前场景并使用探测到的回退项；排除 BFQ。其他配置保留静态 Auto 策略。",
@@ -378,9 +378,9 @@
       "name": "BORE 调度器"
     },
     "kernel_fair": {
-      "desc": "FAIR（Sultan sched/fair 任务放置 + 16 ms PELT 半衰期）在本内核中始终启用；ASB 只管理它唯一的运行时参数——任务迁移成本（/sys/kernel/debug/sched/migration_cost_ns）。“开启”固定为 0 ns，使调度器可以更早地把任务迁移到另一个 CPU——在负载下响应更快。“关闭”固定为 500000 ns，迁移更平缓、唤醒更少。保守的 Auto 跟随当前配置：性能选择 0，省电选择 1000000，均衡选择 500000，每项均经回读确认。“原厂”恢复本内核在 ASB 首次修改前的准确值（FAIR 内核上为 0）。在用户版系统上并未挂载 debugfs，因此 ASB 仅在每次读取或写入的瞬间私下将其挂载；只有当该节点提供一个整数并允许 root 写入时，此卡片才显示为可修改，且每次更改都会回读验证。16 ms PELT 半衰期是编译期设定，没有运行时接口，因此 ASB 不会为它写入任何内容。不承诺提升响应、流畅度或续航。在 Smart 中，Auto 改为跟随当前场景：light 和 heavy 选择 0；idle 选择 500000；conserve、screen-off 和 hot 选择 1000000，并保留回读验证和相同的精确基线。\n\n🔋 续航：关闭，或省电配置下的自动\n⚡ 响应：开启，或性能配置下的自动\n✋ 不确定：原厂",
+      "desc": "FAIR（Sultan sched/fair 任务放置 + 16 ms PELT 半衰期）在本内核中始终启用；ASB 只管理它唯一的运行时参数——任务迁移成本（/sys/kernel/debug/sched/migration_cost_ns）。“开启”固定为 0 ns，使调度器可以更早地把任务迁移到另一个 CPU——在负载下响应更快。“关闭”固定为 500000 ns，迁移更平缓、唤醒更少。保守的 Auto 跟随当前配置：性能选择 0，省电选择 1000000，均衡选择 500000，每项均经回读确认。“原厂”恢复本内核在 ASB 首次修改前的准确值（FAIR 内核上为 0）。在用户版系统上并未挂载 debugfs，因此 ASB 仅在每次读取或写入的瞬间私下将其挂载；只有当该节点提供一个整数并允许 root 写入时，此卡片才显示为可修改，且每次更改都会回读验证。16 ms PELT 半衰期是编译期设定，没有运行时接口，因此 ASB 不会为它写入任何内容。不承诺提升响应、流畅度或续航。在 Smart 中，Auto 改为跟随当前场景：light 和 heavy 选择 0；idle 选择 500000；conserve、screen-off 和 hot 选择 1000000，并保留回读验证和相同的精确基线。在 FAIR 内核上，亮屏期间 Smart 保持 0 ns；若其在本机的测试表明更省电，则使用 500000 ns。均衡写入 0 ns。\n\n🔋 续航：关闭，或省电配置下的自动\n⚡ 响应：开启，或性能配置下的自动\n✋ 不确定：原厂",
       "descOpt": {
-        "auto": "跟随当前配置：性能写入 0 ns，省电写入 1000000 ns，均衡写入 500000 ns，每项均经回读验证。在 Smart 中，Auto 改为跟随当前场景：light 和 heavy 写入 0 ns；idle 写入 500000 ns；conserve、screen-off 和 hot 写入 1000000 ns，并保留相同的回读验证和精确基线。",
+        "auto": "跟随当前配置：性能写入 0 ns，省电写入 1000000 ns，均衡写入 500000 ns，每项均经回读验证。在 Smart 中，Auto 改为跟随当前场景：light 和 heavy 写入 0 ns；idle 写入 500000 ns；conserve、screen-off 和 hot 写入 1000000 ns，并保留相同的回读验证和精确基线。在 FAIR 内核上，亮屏期间 Smart 保持 0 ns；若其在本机的测试表明更省电，则使用 500000 ns。均衡写入 0 ns。",
         "off": "写入 500000 ns 以获得更平缓的任务迁移，然后验证从内核回读的值。",
         "on": "写入 0 ns 使调度器可以更早地迁移任务，然后验证回读值。这是一次实验，并非保证有所改善。",
         "stock": "恢复 ASB 首次修改本内核前保存的准确迁移成本值（FAIR 内核上为 0 ns）；没有 ASB 基准值时不写入任何内容。"
@@ -5861,6 +5861,10 @@
   "dev_zygisk_observer_policy_loaded_generation": "策略代数（companion 已加载）",
   "dev_zygisk_observer_policy_written_after_report": "companion 报告后策略被重写",
   "evo_k_membus_music": "内存总线，息屏听音乐",
+  "evo_k_krilikd_fair": "FAIR 内核：任务均衡，亮屏",
+  "s7l_lab_fair": "FAIR 内核：任务均衡，亮屏",
+  "s7l_arm_fair_now": "任务立即移到空闲核心",
+  "s7l_arm_fair_late": "任务在 0.5 毫秒后移动",
   "s7l_lab_mem_mus": "内存总线，息屏听音乐",
   "evon_err": "无法读取夜间实验。未做任何更改。",
   "evon_k_lte": "夜间息屏时仅用 LTE",
