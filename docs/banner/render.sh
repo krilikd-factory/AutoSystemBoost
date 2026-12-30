@@ -14,7 +14,7 @@ from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGB")
 # The background fills most of the picture: the saucer and its five lights are counted again when the
 # palette is picked, or they turn grey. Pillow dithers only towards a palette it is given.
-part = im.crop((1238, 324, 1518, 494)).resize((840, 510))
+part = im.crop((790, 201, 1070, 371)).resize((840, 510))
 sheet = Image.new("RGB", (1672, 941 + 510)); sheet.paste(im, (0, 0)); sheet.paste(part, (0, 941))
 for i, light in enumerate(("#ff658d", "#ffd166", "#57f1d0", "#63cfff", "#c38aff")):
     sheet.paste(light, (840 + i * 166, 941, 1006 + i * 166, 1451))

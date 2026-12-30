@@ -3,9 +3,8 @@
 
 usage: python3 build_card.py > card.svg        (from anywhere)
 
-KernelSU Next draws the cover behind the whole card and crops it to the card's shape, so the name stands
-between the author line and the switch, and the saucer under the switch, right of the update URL and above
-the description; the boxes are in the "zones" line below. KriZygisk's docs/banner/preview.js draws that
+SukiSU Nova draws the cover behind the whole card, cropped around its centre: the saucer stands in the
+free top between the author line and the switch, the name in the free row between the buttons; the boxes are in the "zones" line below. KriZygisk's docs/banner/preview.js draws that
 card in every shape and lists overlaps:
     node <KriZygisk>/docs/banner/preview.js banner2.png <dir> card.svg <module.json>
 The background and the lettering are those of the KRINTEGRITY and KriSUSFS cards

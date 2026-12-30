@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Animated README covers of KRINTEGRITY and KriSUSFS, in the look of the ASB, KriZygisk and kernel covers.
 
-usage: python3 build_module_covers.py KEY REPO_ROOT [--frames DIR]      (KEY: krintegrity or krisusfs)
+usage: python3 build_module_covers.py KEY REPO_ROOT [--frames DIR | --card]      (KEY: krintegrity or krisusfs)
+--card writes only banner.png and docs/banner/card-zones.txt.
 
 Writes into the repository of the module:
   docs/assets/readme-cover.svg      1672x941, animated, shown on top of the README
@@ -18,10 +19,11 @@ moves is drawn over it as vectors, so it stays sharp at any width:
                into an empty outline.
 The mark is icon_<key>.svg (the same file as the module's webroot/icon.svg, both written by build_marks.py)
 and is never redrawn; the iris of KriSUSFS is a group of its own there, so that the eye can look around.
-KernelSU Next draws banner.png behind the whole module card and crops it to the card's shape, so there
-the name stands between the author line and the switch and the mark under the switch, above the
-description (CARD_*; the boxes are in docs/banner/card-zones.txt of the module). Check a change with
-KriZygisk docs/banner/preview.js, a mock of that card in all its shapes.
+SukiSU Nova draws banner.png behind the whole module card, cropped around its centre, under a veil that is
+92% opaque on the left, 78% in the middle and 45% on the right. So the mark stands in the free top between
+the author line and the switch, and the name in the free row between the buttons (CARD_*; the boxes are in
+docs/banner/card-zones.txt of the module). Check a change with KriZygisk docs/banner/preview.js, a mock of
+that card in both of its looks.
 The words come from the README of each module: change them here when the README changes.
 
 GitHub shows the file through <img>: no scripts, no other files, no web fonts. So the lettering of the
@@ -49,10 +51,10 @@ CX, CY = 836, 545                 # the centre of the mark and of its rings
 R = 236                           # the outer ring
 MARK = 1.48                       # the mark is 256 units wide, its hexagon 84 units from centre to tip
 # The card covers of the four modules share one grid (KriZygisk docs/banner/build_svg.py repeats it):
-CARD_NAME = (676, 560)            # x and width of the slot of the name, between the author line and the switch
-CARD_STRETCH, CARD_CAP = 1.5, 158 # the letters are half again as tall as in the font, at most this tall
-CARD_BASE, CARD_SUB = 254, (346, 50)  # baseline of the name; baseline and font size of the line under it
-CARD_MARK = (1378, 411, 214 / 173)    # centre and scale of the mark, straight under the switch: a hexagon 214 px high
+CARD_NAME = (600, 560)            # x and width of the slot of the name, between the buttons of the card
+CARD_STRETCH, CARD_CAP = 1.15, 107 # the letters are a little taller than in the font, at most this tall
+CARD_BASE, CARD_SUB = 680, (746, 40)  # baseline of the name; baseline and font size of the line under it
+CARD_MARK = (930, 288, 190 / 173)     # centre and scale of the mark, between the author line and the switch: a hexagon 190 px high
 CARD_ART = 780                    # centre line of the drawing under the description
 LANE = 852                        # centre line of the seals (KRINTEGRITY) and of the traces (KriSUSFS)
 FLOOR = 884
@@ -267,11 +269,13 @@ def card_scene(title, art, centre, mark):
  <linearGradient id="glass" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#eafff7"/><stop offset="1" stop-color="#35f0b4"/></linearGradient>
  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffefb8"/><stop offset="1" stop-color="#c8963f"/></linearGradient>
  <linearGradient id="mint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0c2"/><stop offset="1" stop-color="#17a57a"/></linearGradient>
+ <linearGradient id="gap" x1="0" y1="0" x2="1" y2="0"><stop offset=".28" stop-color="#fff"/><stop offset=".36" stop-color="#222"/><stop offset=".7" stop-color="#222"/><stop offset=".78" stop-color="#fff"/></linearGradient>
+ <mask id="aside" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}"><rect width="{W}" height="{H}" fill="url(#gap)"/></mask>
  <filter id="soft" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
  <filter id="lit" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
 </defs>
 <rect width="{W}" height="{H}" fill="url(#bg)"/><rect width="{W}" height="{H}" fill="url(#under)"/>{rays}
-<g filter="url(#soft)" opacity=".5">{art}</g>{art}
+<g mask="url(#aside)"><g filter="url(#soft)" opacity=".5">{art}</g>{art}</g>
 {title}
 <circle cx="{mx}" cy="{my}" r="235" fill="url(#aura)"/>
 {mark}
@@ -465,7 +469,8 @@ def shoot(jobs):
 
 def main():
     args = sys.argv[1:]
-    if len(args) not in (2, 4) or args[0] not in COVERS or (len(args) == 4 and args[2] != "--frames"):
+    only = args[2:] == ["--card"]
+    if not (only or len(args) in (2, 4)) or args[0] not in COVERS or (len(args) == 4 and args[2] != "--frames"):
         raise SystemExit(__doc__)
     name, root = args[0], Path(args[1]).resolve()
     assets, c, inter = root / "docs/assets", COVERS[name], Letters("Inter Display:black")
@@ -475,9 +480,10 @@ def main():
         t = Path(tmp)
         (t / "readme.html").write_text(scene(c), encoding="utf-8")
         (t / "card.svg").write_text(card(name, inter), encoding="utf-8")
-        shoot([(t / "readme.html", t / "readme.png", None), (t / "card.svg", t / "still.png", None)])
+        shoot(([] if only else [(t / "readme.html", t / "readme.png", None)]) + [(t / "card.svg", t / "still.png", None)])
         out = assets / "readme-cover.svg"
-        out.write_text(cover(name, jpeg_uri(t / "readme.png", (W, H), 84)), encoding="utf-8")
+        if not only:
+            out.write_text(cover(name, jpeg_uri(t / "readme.png", (W, H), 84)), encoding="utf-8")
         (root / "docs/banner/card-zones.txt").write_text(card_zones(name, inter), encoding="utf-8")
         still = Image.open(t / "still.png").convert("RGB")
         # Pillow dithers only towards a palette it is given, and without it the dark background breaks into steps
@@ -497,7 +503,8 @@ def main():
             shoot([(out, d / f"{name}-{s:04.1f}.png", s) for s in (.4, 1.9, 3.4, 5, 7.2, 9.8)])
     for f in (out, root / "banner.png"):
         print(f"{f}: {f.stat().st_size // 1024} KB")
-    print(write_row(name, assets))
+    if not only:
+        print(write_row(name, assets))
 
 
 if __name__ == "__main__":
