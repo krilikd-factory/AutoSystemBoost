@@ -30,6 +30,36 @@ ADB="${ASB_ADB_DIR:-/data/adb}"
 
 _log() { echo "ts=$(date +%s) $*" >> "$LOG" 2>/dev/null; }
 
+# The injected DSP library, where NoMount serves it. SUSFS cannot drop a NoMount entry from a
+# folder listing (it looks the entry up on the vendor file system, the library is on /data), so an
+# app saw the name and got ENOENT for it (field report 30.12.2026). A rule for uids below 10000
+# takes the name out for apps altogether; audioserver and the HAL still load the library.
+_scoped=" "
+if [ "${ASB_SUSFS_PATH:-1}" != 0 ]; then
+  for _nc in "${ASB_NM:-}" "$ADB/ksu/bin/nm" "$ADB/ap/bin/nm"; do
+    [ -n "$_nc" ] && [ -x "$_nc" ] || continue
+    _rules="$("$_nc" rule list --json 2>/dev/null)" || continue
+    for _lb in lib64 lib; do
+      _lp="/vendor/$_lb/soundfx/libz_asbdsp.so"
+      _src="${MODDIR:-$ADB/modules/AutoSystemBoost}"
+      for _lr in "$_src/system/vendor/$_lb/soundfx/libz_asbdsp.so" "$_src/vendor/$_lb/soundfx/libz_asbdsp.so"; do
+        [ -f "$_lr" ] && break
+        _lr=""
+      done
+      case "$_rules" in *"\"$_lp\""*) ;; *) continue ;; esac
+      [ -n "$_lr" ] || continue
+      if "$_nc" rule add --uid-range 0-9999 "$_lp" "$_lr" >/dev/null 2>&1 \
+         && "$_nc" rule del "$_lp" >/dev/null 2>&1; then
+        _scoped="$_scoped$_lp "
+        _log "action=nomount_scope target=$_lp result=system_only"
+      else
+        _log "action=nomount_scope target=$_lp result=failed"
+      fi
+    done
+    break
+  done
+fi
+
 # Locate the SUSFS CLI the same way action.sh's stack report does.
 SUSFS="${ASB_KSU_SUSFS:-}"
 if [ -z "$SUSFS" ]; then
@@ -63,6 +93,7 @@ if [ "${ASB_SUSFS_PATH:-1}" != 0 ]; then
   esac
   if [ -n "$_pv" ]; then
     for _lp in /vendor/lib64/soundfx/libz_asbdsp.so /vendor/lib/soundfx/libz_asbdsp.so; do
+      case "$_scoped" in *" $_lp "*) continue ;; esac
       if "$SUSFS" "$_pv" "$_lp" >/dev/null 2>&1; then
         _log "action=susfs_hide_path target=$_lp verb=$_pv result=hidden"
       else

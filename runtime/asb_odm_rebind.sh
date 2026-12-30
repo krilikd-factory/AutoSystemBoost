@@ -16,6 +16,7 @@
 #   redirected- as pinned, but the bind did not land on the path, so it was undone (nothing stacks)
 #   retry_ok  - the first bind did not show; stale binds on that path were peeled and a
 #               fresh one shows
+#   scoped    - NoMount serves the payload to system processes only; apps read the stock file
 #   hidden    - mount returned success but the path still reads something else
 #               (another layer sits in front - logged with the mountinfo line)
 #   failed    - mount itself failed
@@ -149,6 +150,34 @@ _sus_ro() {   # $1 = mountpoint just bound
   return 0
 }
 
+# NoMount can serve a file to a range of uids. An audio file is read by the HAL and audioserver
+# only, so the rule covers uids below 10000 and an app reads the genuine /odm file: same mount id,
+# attributes, birth time and EROFS answer as its neighbours, which no bind can give (field report
+# 30.12.2026: mnt_id, btime, immutable attribute and W_OK of audio_effects_config.xml). Camera
+# files stay with the bind, because the camera app reads them itself. ASB_ODM_NM=0 turns it off.
+_NM=""
+_nm_cli() {
+  [ -n "$_NM" ] && { [ "$_NM" = off ] && return 1; return 0; }
+  if [ "${ASB_ODM_NM:-1}" != 0 ]; then
+    for _nc in "${ASB_NM:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/nm" "${ASB_ADB_DIR:-/data/adb}/ap/bin/nm"; do
+      [ -n "$_nc" ] && [ -x "$_nc" ] && "$_nc" version >/dev/null 2>&1 && { _NM="$_nc"; return 0; }
+    done
+  fi
+  _NM=off
+  return 1
+}
+_nm_drop() { _nm_cli && "$_NM" rule del --uid-range 0-9999 "$1" >/dev/null 2>&1; return 0; }
+_nm_scope() {   # $1 target $2 payload -> 0 when system processes read the payload through the rule
+  case "$1" in */camera/*) return 1 ;; esac
+  _mounted "$1" && return 1
+  _nm_cli || return 1
+  if "$_NM" rule add --uid-range 0-9999 "$1" "$2" >/dev/null 2>&1 && _ns cmp -s "$2" "$1" 2>/dev/null; then
+    return 0
+  fi
+  _nm_drop "$1"
+  return 1
+}
+
 _bind() {   # $1 payload $2 target
   # Snapshot the genuine /odm kstat only while the path is still the original inode: if init's
   # namespace has no bind on it yet, the live file is that original. A re-bind (path already
@@ -267,6 +296,7 @@ _one() {   # $1 target $2 payload -> prints the verdict
     esac
     echo already; return
   fi
+  if _nm_scope "$1" "$2"; then echo scoped; return; fi
   if ! _bind "$2" "$1"; then echo failed; return; fi
   if _ns cmp -s "$2" "$1" 2>/dev/null; then echo ok; return; fi
   # Something in front of the new bind, or an older bind of a stale payload stacked
@@ -299,7 +329,7 @@ do_apply() {
     # camera now sees new content - count it as a change.
     [ "$_synced" = 1 ] && [ "$_v" = already ] && _camnew=1
     case "$_v" in
-      ok|retry_ok) _any=1; if [ "$_is_cam" = 0 ]; then _aud=1; else _camnew=1; fi ;;
+      ok|retry_ok|scoped) _any=1; if [ "$_is_cam" = 0 ]; then _aud=1; else _camnew=1; fi ;;
       hidden|failed) _bad=1 ;;
     esac
     if [ "$_v" = hidden ]; then
@@ -407,6 +437,7 @@ do_effects_guard() {
           _ns umount "$_t" 2>/dev/null || umount "$_t" 2>/dev/null || break
           _pl=$((_pl + 1))
         done
+        _nm_drop "$_t"
         rm -f "$_p" 2>/dev/null
         _log "action=effects_guard target=$_t result=unbound" ;;
       '') ;;
@@ -418,6 +449,7 @@ do_effects_guard() {
               _ns umount "$_t" 2>/dev/null || umount "$_t" 2>/dev/null || break
               _pl=$((_pl + 1))
             done
+            _nm_drop "$_t"
             rm -f "$_p" 2>/dev/null
             echo "ts=$(date +%s) restarts=$_deaths" > "${ASB_ODM_STATE:-/data/adb/asb}/dac_mixer_blocked" 2>/dev/null
             _log "action=effects_guard target=$_t result=unbound"

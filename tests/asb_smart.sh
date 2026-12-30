@@ -4165,6 +4165,73 @@ sed -n '/^asb_generate_odm_binds() {/,/^}/p' "$I" | grep '/odm/etc/audio_effects
 exit "$fail"
 )
 
+t_nomount_scope() (
+# Audio payloads and the DSP library go through a NoMount rule for uids below 10000, so apps read
+# the stock files; camera files keep the bind; without a working rule the bind is used as before.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL nomount scope: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/odm/camera" "$T/p" "$T/adb/ksu/bin" "$T/m/system/vendor/lib64/soundfx"
+cat > "$T/adb/ksu/bin/nm" <<'X'
+#!/bin/sh
+echo "$*" >> "$NMCALLS"
+case "$1 $2" in
+  "version ") exit 0 ;;
+  "rule list") printf '[\n  {\n    "virtual": "/vendor/lib64/soundfx/libz_asbdsp.so"\n  }\n]\n' ;;
+  "rule add") [ -f "$NMBAD" ] && exit 1
+    case "$5" in "$FAKE"/*) cp "$5" "$5.stock"; cp "$6" "$5" ;; esac ;;
+  "rule del") if [ "$3" = --uid-range ] && [ -f "$5.stock" ]; then mv "$5.stock" "$5"; fi ;;
+esac
+exit 0
+X
+cat > "$T/bin/mount" <<'X'
+#!/bin/sh
+[ "$1" = --bind ] || exit 1
+cp "$2" "$3"; echo "1 1 0:1 / $3 rw - f2fs /dev/block/dm-50 rw" >> "$MI"
+X
+cat > "$T/bin/ksu_susfs" <<'X'
+#!/bin/sh
+[ $# -eq 0 ] && { echo "    add_sus_path <path>"; exit 0; }
+echo "$*" >> "$SUSCALLS"
+X
+chmod +x "$T/bin/"* "$T/adb/ksu/bin/nm"
+export PATH="$T/bin:$PATH" FAKE="$T" MI="$T/mi" NMCALLS="$T/nm" NMBAD="$T/bad" SUSCALLS="$T/sus" ASB_ADB_DIR="$T/adb" \
+       ASB_ODM_NS=none ASB_ODM_MAN="$T/man" ASB_ODM_LOG="$T/log" ASB_ODM_MOUNTINFO="$T/mi" ASB_ODM_MODDIR="$T/m" ASB_ODM_MODS="$T/none"
+reset() { rm -f "$T"/odm/*.stock "$NMBAD"; true > "$MI"; true > "$NMCALLS"; true > "$SUSCALLS"; true > "$T/log"
+  echo stock > "$T/odm/mixer_paths.xml"; echo stock > "$T/odm/camera/c.json"; echo asb > "$T/p/mixer"; echo asb > "$T/p/cam"
+  printf '%s\n' "$T/odm/mixer_paths.xml|$T/p/mixer" "$T/odm/camera/c.json|$T/p/cam" > "$T/man"; }
+R="$ROOT/runtime/asb_odm_rebind.sh"
+
+reset; sh "$R" apply; [ $? = 10 ] || f "a scoped audio file does not ask for an audioserver restart"
+grep -q "mixer_paths.xml result=scoped" "$T/log" || f "audio file is not scoped: $(cat "$T/log")"
+grep -q "c.json result=ok" "$T/log" || f "camera file lost its bind"
+grep -q "mixer_paths" "$MI" && f "a scoped file is mounted as well"
+grep -q "rule add --uid-range 0-9999 $T/odm/mixer_paths.xml $T/p/mixer" "$NMCALLS" || f "wrong rule: $(cat "$NMCALLS")"
+sh "$R" apply; grep -q "mixer_paths.xml result=already" "$T/log" || f "the second pass is not idempotent"
+
+reset; true > "$NMBAD"; sh "$R" apply
+grep -q "mixer_paths.xml result=ok" "$T/log" || f "no fallback to the bind when the rule is refused"
+reset; ASB_ODM_NM=0 sh "$R" apply; grep -q "rule add" "$NMCALLS" && f "ASB_ODM_NM=0 is ignored"
+[ "$(grep -c '_nm_drop "\$_t"' "$R")" = 2 ] || f "the crash fuse does not remove the rule"
+
+H="$ROOT/runtime/asb_susfs_hide.sh"; L=/vendor/lib64/soundfx/libz_asbdsp.so
+reset; echo lib > "$T/m/system$L"
+MODDIR="$T/m" ASB_SUSFS_MOUNTINFO="$MI" ASB_SUSFS_LOG="$T/log" sh "$H"
+grep -qx "rule add --uid-range 0-9999 $L $T/m/system$L" "$NMCALLS" || f "library rule: $(cat "$NMCALLS")"
+grep -qx "rule del $L" "$NMCALLS" || f "the rule for every uid stays"
+[ "$(grep -n "rule add" "$NMCALLS" | cut -d: -f1)" -lt "$(grep -n "rule del" "$NMCALLS" | cut -d: -f1)" ] || f "library vanishes between the rules"
+grep -q "add_sus_path $L" "$SUSCALLS" && f "a scoped library is still given to sus_path"
+grep -q "add_sus_path /vendor/lib/soundfx" "$SUSCALLS" || f "the other path lost its hider"
+reset; true > "$NMBAD"
+MODDIR="$T/m" ASB_SUSFS_MOUNTINFO="$MI" ASB_SUSFS_LOG="$T/log" sh "$H"
+grep -q "rule del $L" "$NMCALLS" && f "the working rule is deleted although the new one failed"
+grep -q "add_sus_path $L" "$SUSCALLS" || f "no sus_path fallback"
+[ "$fail" = 0 ] && echo "PASS nomount scope"
+[ "$fail" = 0 ]
+)
+
 t_odm_rebind_runtime() (
 # Runtime: the /odm rebind judges every manifest line by what the path reads back after the
 # bind, peels a stale layer in front of it once, and logs a verdict per target - the field
