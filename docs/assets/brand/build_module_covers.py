@@ -52,10 +52,10 @@ R = 236                           # the outer ring
 MARK = 1.48                       # the mark is 256 units wide, its hexagon 84 units from centre to tip
 # The card covers of the four modules share one grid (KriZygisk docs/banner/build_svg.py repeats it):
 CARD_NAME = (600, 560)            # x and width of the slot of the name, between the buttons of the card
-CARD_STRETCH, CARD_CAP = 1.15, 107 # the letters are a little taller than in the font, at most this tall
-CARD_BASE, CARD_SUB = 680, (746, 40)  # baseline of the name; baseline and font size of the line under it
-CARD_MARK = (930, 288, 190 / 173)     # centre and scale of the mark, between the author line and the switch: a hexagon 190 px high
-CARD_ART = 780                    # centre line of the drawing under the description
+CARD_STRETCH, CARD_CAP = 1.15, 92  # the letters are a little taller than in the font, at most this tall
+CARD_BASE, CARD_SUB = 662, (706, 34)  # baseline of the name; baseline and font size of the line under it
+CARD_MARK = (930, 308, 168 / 173)     # centre and scale of the mark, between the author line and the switch: a hexagon 168 px high
+CARD_ART = 704                    # centre line of the drawing under the description
 LANE = 852                        # centre line of the seals (KRINTEGRITY) and of the traces (KriSUSFS)
 FLOOR = 884
 PILL_Y = (266, 360, 454, 548, 642, 736)
