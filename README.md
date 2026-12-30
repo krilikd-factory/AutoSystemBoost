@@ -52,6 +52,21 @@ While the phone is idle, ASB tries to avoid unnecessary energy use. During games
 
 > **The goal:** not maximum speed at any cost, but a controllable balance between responsiveness, heat and battery life — with evidence you can inspect.
 
+## 📊 WebUI: your control centre
+
+<p align="center"><img src="docs/assets/webui-en.jpg" alt="AutoSystemBoost WebUI: Profiles, Monitor, Settings, Audio and DSP, sample data" width="100%"></p>
+
+| Page | What you will find |
+|:---|:---|
+| 🏠 **Profiles** | Profile selection, current state and quick access to the main behaviour. A second tap on the same card confirms the switch, so a stray touch changes nothing. |
+| 📈 **Monitor** | Workload, clocks, temperature, battery, Smart state, smoothness and the source of an effective limit. |
+| ⚙️ **Config** | Nine categories, the **Infirmary** and **Evolution Engine** buttons, and the Configs menu: save, open, **Changed from stock**, **Goal presets** and reset. |
+| 📱 **Device** | From the SoC badge: processor, memory, root, kernel, capabilities and System Pressure, read only when requested. |
+| 🧩 **Zygisk** | From the header pill: connection, Mode, apps, guard, LSPosed card and provider tester. |
+| 🧾 **Logs** | From the header: `asbdiag`, Infinite Log, the saved report and **Send logs**. |
+
+**Goal presets** (Battery life, Smoothness, Sound, Games, Night, Video, Stock and more) set several existing settings at once, show every change first and can be given back with one button. **Changed from stock** lists every setting that differs from stock, with a way back per row. Pages open at once from their last reading, then refresh; turning, folding or changing the theme keeps the open page, a button takes you back to the top, and the open interface rests between updates. The interface has **13 languages**, dark and light themes and **Liquid Glass**; unknown or warming-up data stays neutral instead of being painted as success or failure.
+
 ## ✨ Everything in one place
 
 | Area | What ASB gives you |
@@ -205,21 +220,6 @@ ASB works fully without Zygisk. With **KriZygisk**, Magisk's built-in Zygisk or 
 - **LSPosed card.** Shows each module's reach and cost; **Lighten** takes its scope off listed apps, **Switch off** disables it (second tap needed), with **Undo** and an opt-in daily automatic mode. Uninstalling ASB undoes every change.
 - **Provider tester** measures the provider's memory and CPU and a cold Settings start, one run per tap.
 - **Boundaries.** The observer installs no hooks. Only the opt-in Screenshot fix hooks framework methods, and only in apps you select.
-
-## 📊 WebUI: your control centre
-
-<p align="center"><img src="docs/assets/webui-en.jpg" alt="AutoSystemBoost WebUI: Profiles, Monitor, Settings, Audio and DSP, sample data" width="100%"></p>
-
-| Page | What you will find |
-|:---|:---|
-| 🏠 **Profiles** | Profile selection, current state and quick access to the main behaviour. A second tap on the same card confirms the switch, so a stray touch changes nothing. |
-| 📈 **Monitor** | Workload, clocks, temperature, battery, Smart state, smoothness and the source of an effective limit. |
-| ⚙️ **Config** | Nine categories, the **Infirmary** and **Evolution Engine** buttons, and the Configs menu: save, open, **Changed from stock**, **Goal presets** and reset. |
-| 📱 **Device** | From the SoC badge: processor, memory, root, kernel, capabilities and System Pressure, read only when requested. |
-| 🧩 **Zygisk** | From the header pill: connection, Mode, apps, guard, LSPosed card and provider tester. |
-| 🧾 **Logs** | From the header: `asbdiag`, Infinite Log, the saved report and **Send logs**. |
-
-**Goal presets** (Battery life, Smoothness, Sound, Games, Night, Video, Stock and more) set several existing settings at once, show every change first and can be given back with one button. **Changed from stock** lists every setting that differs from stock, with a way back per row. Pages open at once from their last reading, then refresh; turning, folding or changing the theme keeps the open page, a button takes you back to the top, and the open interface rests between updates. The interface has **13 languages**, dark and light themes and **Liquid Glass**; unknown or warming-up data stays neutral instead of being painted as success or failure.
 
 ## 🧾 Infinite Log: reports that do not jump to conclusions
 
