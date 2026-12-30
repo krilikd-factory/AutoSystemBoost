@@ -1195,20 +1195,47 @@ html.asb-place .live-page { transition: none !important; }   /* asbPlaceBack */
 .daw-kicker { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:14px; color:var(--accent); font:600 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:2.2px; text-transform:uppercase; }
 .daw-kicker::before, .daw-kicker::after { content:""; height:1px; width:24px; background:linear-gradient(90deg,transparent,rgba(0,240,180,.5)); }
 .daw-kicker::after { background:linear-gradient(90deg,rgba(0,240,180,.5),transparent); }
-.daw-core { position:relative; width:68px; height:68px; margin:2px auto 14px; }
-.daw-core::before { content:""; position:absolute; inset:15px; border-radius:50%; background:radial-gradient(circle,rgba(0,240,180,.26),transparent 70%); animation:asbBootPulse 2.2s ease-in-out infinite; }
-.daw-ring { position:absolute; inset:0; border-radius:50%; }
-.daw-ring.a { border:1.5px solid rgba(0,240,180,.20); border-top-color:var(--accent); box-shadow:0 0 18px rgba(0,240,180,.16); animation:asbBootSpin 2.4s linear infinite; }
-.daw-ring.b { inset:9px; border:1px dashed rgba(0,212,255,.32); animation:asbBootSpin 6s linear infinite reverse; }
-.daw-pip { position:absolute; inset:0; margin:auto; width:12px; height:12px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent-glow), 0 0 0 4px rgba(0,240,180,.14); animation:asbBootPulse 2.2s ease-in-out infinite; }
+/* The lodge's building site (owner, 30.12): a saucer lowers ashlars down its beam onto the pyramid,
+ * a course per fifth of the run, and at the end lands on top as the capstone and opens its Eye.
+ * Each moving part is a layer of its own and moves by transform/opacity only. */
+.daw-core { --g:#e8c26a; position:relative; width:min(240px,66vw); aspect-ratio:10/9; margin:2px auto 14px; }
+.daw-l { position:absolute; inset:0; width:100%; height:100%; overflow:visible; fill:none; stroke:var(--accent); stroke-width:1.4; stroke-linejoin:round; stroke-linecap:round; }
+.daw-sky { stroke:#d9fbff; stroke-width:2.6; animation:dawFade 2.3s ease-in-out infinite alternate; }
+.daw-sky.b { stroke-width:1.8; animation-delay:-2.3s; }
+.daw-tools { fill:var(--g); stroke:var(--g); fill-opacity:.1; opacity:.42; }
+.daw-beam { stroke:none; transform-origin:50% 32%; transition:opacity .4s; animation:dawBeam 1.7s ease-in-out infinite alternate; }
+.daw-pyr path { fill:#04100d; stroke:rgba(0,240,180,.34); transition:fill .6s,stroke .6s; }
+.daw-pyr .on { fill:#0b4a3c; stroke:var(--accent); }
+.daw-pyr .now { fill:#4a3a12; stroke:var(--g); }
+.daw-pyr .daw-floor { stroke:var(--g); stroke-width:4; stroke-linecap:butt; stroke-dasharray:10; opacity:.7; }
+.daw-ashlar { fill:#4a3a12; stroke:var(--g); animation:dawDrop 2.6s cubic-bezier(.45,.05,.7,.6) infinite; }
+.daw-ufo { fill:#0a1f1b; stroke-width:1.8; animation:dawHover 3.4s ease-in-out infinite alternate; }
+.daw-ufo .g { fill:#1f1a0a; stroke:var(--g); }
+.daw-ufo .n { stroke:var(--g); stroke-width:4.5; }
+.daw-lid, .daw-eye { stroke:var(--g); transition:opacity .3s .7s,transform .5s .7s; }
+.daw-eye { fill:#04100d; opacity:0; transform:scaleY(.1); transform-origin:120px 46px; }
+.daw-eye circle { fill:var(--accent); stroke:none; }
+.daw-glow { stroke:var(--g); stroke-width:2.6; opacity:0; transform:scale(.7); transform-origin:50% 45%; transition:opacity .4s .9s,transform .7s .9s; }
+.daw-core.sealed .daw-ufo { animation:dawLand .8s cubic-bezier(.3,.7,.3,1) forwards; }
+.daw-core.sealed .daw-beam, .daw-core.sealed .daw-ashlar, .daw-core.sealed .daw-lid { opacity:0; animation:none; }
+.daw-core.sealed .daw-eye, .daw-core.sealed .daw-glow { opacity:1; transform:none; }
+@keyframes dawFade { from { opacity:.2; } to { opacity:.95; } }
+@keyframes dawBeam { from { opacity:.5; transform:scaleX(.9); } to { opacity:1; transform:scaleX(1.05); } }
+@keyframes dawDrop { 0% { opacity:0; transform:translateY(-4%) scale(.5); } 18% { opacity:1; } 80% { opacity:1; } 100% { opacity:0; transform:translateY(24%) scale(1.1); } }
+@keyframes dawHover { from { transform:translate(-2.5%,-1.5%) rotate(-3deg); } to { transform:translate(2.5%,1.5%) rotate(3deg); } }
+@keyframes dawLand { to { transform:translateY(24.5%); } }
+html[data-asb-theme="light"] .daw-core { --g:#9a6b0c; }
+html[data-asb-theme="light"] .daw-sky { stroke:#0b7860; }
+html[data-asb-theme="light"] .daw-pyr path, html[data-asb-theme="light"] .daw-ufo, html[data-asb-theme="light"] .daw-eye { fill:#eef8f5; }
+html[data-asb-theme="light"] .daw-pyr .on { fill:#9fe3d0; }
+html[data-asb-theme="light"] .daw-pyr .now, html[data-asb-theme="light"] .daw-ashlar, html[data-asb-theme="light"] .daw-ufo .g { fill:#f6e3b4; }
 .debug-action-wait-title { color:#d9fbff; font-size:15px; font-weight:800; letter-spacing:.1px; }
 .debug-action-wait-copy { margin-top:8px; color:rgba(225,241,244,.72); font-size:12px; line-height:1.45; }
 .daw-track { position:relative; height:4px; margin:16px 4px 0; overflow:hidden; border-radius:99px; background:rgba(8,34,29,.6); box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
 .daw-track::after { content:""; position:absolute; top:0; bottom:0; left:0; width:38%; border-radius:inherit; background:linear-gradient(90deg,transparent,var(--accent),transparent); box-shadow:0 0 12px var(--accent-glow); animation:dawTrack 1.25s ease-in-out infinite; }
 @keyframes dawTrack { 0% { transform:translateX(-120%); } 100% { transform:translateX(320%); } }
 /* asbsplash1: */
-.daw-ring, .daw-pip, .daw-track::after { will-change:transform; }
-.daw-core::before { will-change:transform, opacity; }
+.daw-ufo, .daw-ashlar, .daw-beam, .daw-sky, .daw-track::after { will-change:transform, opacity; }
 /* Seconds left: a reel of lines, one per second, moved by a single composited steps()
  * transform. The compositor flips it on time by itself; JS only builds and re-times it. */
 .daw-eta { position:relative; height:20px; margin:12px auto 0; overflow:hidden; contain:layout paint; }
@@ -1216,10 +1243,9 @@ html.asb-place .live-page { transition: none !important; }   /* asbPlaceBack */
 .daw-eta-reel { display:block; will-change:transform; }
 .daw-eta-reel > span { display:block; height:20px; color:var(--accent); font:700 15px/20px ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums; letter-spacing:.4px; white-space:nowrap; }
 .daw-eta-note { margin-top:4px; color:rgba(225,241,244,.5); font-size:10.5px; line-height:1.4; }
-/* owner 05.12.2026: the text under the ring as ONE compact block, so the ring sits in the middle
+/* owner 05.12.2026: the text under the scene as ONE compact block, so the scene sits in the middle
  * of the sheet - name and seconds left on one line, status and the estimate's source as one
  * short paragraph under it, inside a faint accent panel. */
-.daw-core { width:76px; height:76px; margin:22px auto 22px; }
 .daw-info { margin:0 auto; padding:9px 12px 10px; max-width:250px; border:1px solid rgba(0,240,180,.16); border-radius:14px; background:rgba(0,240,180,.045); }
 .daw-line { display:flex; align-items:center; justify-content:center; gap:8px; }
 .daw-line .daw-eta { margin:0; }
@@ -1231,7 +1257,7 @@ html.asb-place .live-page { transition: none !important; }   /* asbPlaceBack */
 html[data-asb-theme="light"] .daw-info { border-color:rgba(11,120,96,.18); background:rgba(11,120,96,.05); }
 html[data-asb-theme="light"] .daw-sub { color:var(--text-secondary); }
 html[data-asb-theme="light"] .daw-eta-note { color:var(--text-tertiary); }
-@media (prefers-reduced-motion:reduce) { .daw-ring, .daw-core::before, .daw-pip, .daw-track::after { animation:none !important; } }
+@media (prefers-reduced-motion:reduce) { .daw-l, .daw-track::after { animation:none !important; } .daw-core.sealed .daw-ufo { transform:translateY(24.5%); } }
 .tg-link {
   display: inline-flex;
   align-items: center;
@@ -7865,9 +7891,15 @@ html:root:root[data-asb-theme="light"] .cfg-row[class*="cat-"] .cfg-seg button.o
 <div class="debug-action-wait" id="debugActionWait" hidden role="status" aria-live="assertive" aria-modal="true">
   <div class="debug-action-wait-sheet">
     <div class="daw-kicker" id="debugActionWaitKicker">ASB // DIAGNOSTICS</div>
-    <div class="daw-core" aria-hidden="true">
-      <span class="daw-ring a"></span><span class="daw-ring b"></span>
-      <span class="daw-pip"></span>
+    <div class="daw-core" id="debugActionWaitScene" aria-hidden="true">
+      <svg class="daw-l daw-sky" viewBox="0 0 240 216"><path d="M22 30h0M58 14h0M206 24h0M226 86h0M14 104h0M182 8h0"/></svg>
+      <svg class="daw-l daw-sky b" viewBox="0 0 240 216"><path d="M38 66h0M84 34h0M168 40h0M214 56h0M200 118h0M30 146h0"/></svg>
+      <svg class="daw-l daw-tools" viewBox="0 0 240 216"><path d="M117 12L34 190l4 10 82-172 82 172 4-10L123 12Z"/><path d="M28 128l92 78 92-78-8-9-84 71-84-71Z"/><circle cx="120" cy="13" r="7"/></svg>
+      <svg class="daw-l daw-beam" viewBox="0 0 240 216"><defs><linearGradient id="dawBeam" x2="0" y2="1"><stop stop-color="#8dffe4" stop-opacity=".6"/><stop offset="1" stop-color="#00f0b4" stop-opacity=".04"/></linearGradient></defs><path d="M102 70h36l46 138H56Z" fill="url(#dawBeam)"/></svg>
+      <svg class="daw-l daw-pyr" viewBox="0 0 240 216"><path d="M53 192H187L196 207H44ZM75 192V207M98 192V207M120 192V207M142 192V207M165 192V207"/><path d="M63 176H177L186 191H54ZM86 176V191M109 176V191M131 176V191M154 176V191"/><path d="M73 160H167L176 175H64ZM96 160V175M120 160V175M144 160V175"/><path d="M83 144H157L166 159H74ZM108 144V159M132 144V159"/><path d="M92 128H148L157 143H83ZM120 128V143"/><path class="daw-floor" d="M20 210h200M30 214h180"/></svg>
+      <svg class="daw-l daw-ashlar" viewBox="0 0 240 216"><path d="M120 76l11 5v11l-11 5-11-5V81ZM109 81l11 5 11-5M120 86v11"/></svg>
+      <svg class="daw-l daw-glow" viewBox="0 0 240 216"><path d="M120 60V44M91 68L80 56M149 68l11-12M80 92H64M160 92h16"/></svg>
+      <svg class="daw-l daw-ufo" viewBox="0 0 240 216"><path class="g" d="M120 20L144 60H96Z"/><path d="M76 64Q82 56 98 55H142Q158 56 164 64Q152 74 120 75Q88 74 76 64Z"/><path class="n" d="M88 66h0M104 69.5h0M120 70.5h0M136 69.5h0M152 66h0"/><path class="daw-lid" d="M110 47Q120 52 130 47"/><g class="daw-eye"><path d="M108 46Q120 36 132 46Q120 56 108 46Z"/><circle cx="120" cy="46" r="3.6"/></g></svg>
     </div>
     <div class="daw-info">
       <div class="daw-line"><div class="debug-action-wait-title" id="debugActionWaitTitle">asbdiag</div>
@@ -10176,9 +10208,21 @@ function debugActionWaitOpen(action) {
    * at once instead of a closed menu and a silent pause until the share sheet. */
   copy.textContent = isSend ? T('dbg_send_packing', 'Packing asbdiag and the infinite log · please wait') :
     T(isDiag ? 'dbg_diag_wait' : 'dbg_log_wait', isDiag ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait');
+  debugScene(0);
   modal.hidden = false;
   modal.setAttribute('aria-hidden', 'false');
   if (typeof asbRestPoke === 'function') asbRestPoke();
+}
+
+/* f = share of the run that is over: that many fifths of the pyramid stand; 1 = the saucer lands. */
+function debugScene(f) {
+  const s = document.getElementById('debugActionWaitScene');
+  if (!s) return;
+  const n = Math.min(4, Math.floor(f * 5));
+  s.querySelectorAll('.daw-pyr path:not(.daw-floor)').forEach((p, i) => {
+    p.setAttribute('class', f >= 1 || i < n ? 'on' : i === n ? 'now' : '');
+  });
+  s.classList.toggle('sealed', f >= 1);
 }
 
 function debugActionWaitClose() {
@@ -10313,10 +10357,14 @@ async function debugDiagPoll(plan) {
     if (info.status === 'saved') {
       /* D12: the real length of this run labels the menu item next time ("usually about N min"). */
       try { localStorage.setItem('asb_diag_dur_s', String(Math.round((Date.now() - startedAt) / 1000))); } catch (e) { /* storage off */ }
+      debugEtaStop();
+      debugScene(1);
+      await debugDelay(1900);
       return { ok:true, info };
     }
     const elapsed = info.elapsed !== undefined && +info.elapsed >= 0 ? +info.elapsed : (Date.now() - startedAt) / 1000;
     debugEtaRefine(plan, info, elapsed);
+    debugScene(Math.min(.99, elapsed / Math.max(1, elapsed + debugEtaLeft())));
   }
   return { ok:false, info:{ error:'diag_status_timeout' } };
 }

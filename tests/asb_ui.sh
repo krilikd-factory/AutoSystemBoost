@@ -3350,20 +3350,24 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 # 1. The cause: the jank fallback must not stop the progress scene; OS reduced motion still does.
 grep -E 'data-asb-effects="reduced"\][^{]*\.daw-[^{]*\{[^}]*animation' "$UI" >/dev/null \
   && fail "the automatic jank fallback still stops the asbdiag splash animation"
-grep -E '@media \(prefers-reduced-motion:reduce\) \{ \.daw-ring, \.daw-core::before, \.daw-pip, \.daw-track::after \{ animation:none !important; \} \}' "$UI" >/dev/null \
+grep -E '@media \(prefers-reduced-motion:reduce\) \{ \.daw-l, \.daw-track::after \{ animation:none !important; \} \.daw-core\.sealed \.daw-ufo \{ transform:' "$UI" >/dev/null \
   || fail "OS reduced motion no longer stops the splash"
 # Every keyframe the scene runs is compositor-only: transform and opacity, nothing painted.
-for kf in asbBootSpin asbBootPulse dawTrack; do
+for kf in dawFade dawBeam dawDrop dawHover dawLand dawTrack; do
   body="$(grep -m1 -E "^@keyframes $kf \{" "$UI")" || fail "keyframes $kf missing"
   props="$(printf '%s\n' "$body" | sed -E "s/^@keyframes $kf \{//" | grep -oE '[a-z-]+:' | sort -u | tr -d ':' | tr '\n' ' ')"
   for p in $props; do
     case "$p" in transform|opacity) ;; *) fail "keyframes $kf animates '$p', which is not compositor-only" ;; esac
   done
 done
-for sel in '.daw-ring.a {' '.daw-ring.b {' '.daw-pip {' '.daw-core::before {' '.daw-track::after {'; do
-  grep -F -- "$sel" "$UI" | grep -Eq 'animation:(asbBootSpin|asbBootPulse|dawTrack) ' || fail "$sel runs an unexpected animation"
+for sel in '.daw-sky {' '.daw-beam {' '.daw-ashlar {' '.daw-ufo {' '.daw-core.sealed .daw-ufo { animation' '.daw-track::after {'; do
+  grep -F -- "$sel" "$UI" | grep -Eq 'animation:daw(Fade|Beam|Drop|Hover|Land|Track) ' || fail "$sel runs an unexpected animation"
 done
-need "$UI" '.daw-ring, .daw-pip, .daw-track::after { will-change:transform; }'
+need "$UI" '.daw-ufo, .daw-ashlar, .daw-beam, .daw-sky, .daw-track::after { will-change:transform, opacity; }'
+# Owner, 30.12: the saucer builds the pyramid with the run and lands on it when asbdiag is saved.
+grep -F 'debugScene(Math.min(.99,' "$UI" >/dev/null || fail "the pyramid does not follow the run"
+grep -A2 -F 'debugEtaStop();' "$UI" | grep -F 'debugScene(1);' >/dev/null || fail "the saucer never lands"
+[ "$(grep -A9 'class="daw-l daw-pyr"' "$UI" | grep -oE '<path d="M[0-9]+ [0-9]+H' | wc -l)" -ge 5 ] || fail "the pyramid lost a course"
 
 # 2. No long synchronous work on the animation path: the status poll is the only bridge call,
 #    it runs at most every 1.5 s (0.7 s near the end), and parses key=value lines only.
@@ -24677,7 +24681,8 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # L12 (owner, 12.12: a little over 2.6 MB is fine): +10 KB for the report truth fixes.
 # Raised again from 2.64 MB (owner, 24.12): the Smart pages' new layout with its dock, the larger
 # profile sheet and the category artwork in the app icon's style.
-if len(H.encode()) > 2700000: bad.append('index.html is %d bytes (budget 2.7 MB of source)' % len(H.encode()))
+# Raised by 6 KB (owner, 30.12): the saucer and pyramid scene of the asbdiag card.
+if len(H.encode()) > 2706000: bad.append('index.html is %d bytes (budget 2.706 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)
