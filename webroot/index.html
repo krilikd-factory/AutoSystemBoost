@@ -1199,6 +1199,7 @@ html.asb-place .live-page { transition: none !important; }   /* asbPlaceBack */
  * a course per fifth of the run, and at the end lands on top as the capstone and opens its Eye.
  * Each moving part is a layer of its own and moves by transform/opacity only. */
 .daw-core { --g:#e8c26a; position:relative; width:min(240px,66vw); aspect-ratio:10/9; margin:2px auto 14px; }
+.daw-core[hidden] { display:none; }
 .daw-l { position:absolute; inset:0; width:100%; height:100%; overflow:visible; fill:none; stroke:var(--accent); stroke-width:1.4; stroke-linejoin:round; stroke-linecap:round; }
 .daw-sky { stroke:#d9fbff; stroke-width:2.6; animation:dawFade 2.3s ease-in-out infinite alternate; }
 .daw-sky.b { stroke-width:1.8; animation-delay:-2.3s; }
@@ -2186,15 +2187,13 @@ body.config-category-active #configPage.cfg-short-fit .cfg-list { padding-bottom
 .wl-manual-action.is-restore { color:var(--text-secondary); border-color:var(--border); background:transparent; }
 .wl-manual-action.is-armed { color:var(--bal); border-color:var(--bal); background:rgba(255,165,2,.12); }
 .wl-manual-action:disabled { opacity:.48; }
-.wl-manual-loading { display:flex; align-items:center; justify-content:center; gap:10px; min-height:92px; color:var(--text-secondary); font-size:12px; }
-.wl-manual-loading::before { content:''; width:22px; height:22px; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:devEvidenceSpin 1s linear infinite; }
+.wl-manual-loading { display:flex; align-items:center; justify-content:center; gap:10px; padding:0 8px 18px; text-align:center; color:var(--text-secondary); font-size:12px; }
 .wl-manual-head-actions { display:flex; flex:0 0 auto; gap:7px; }
 .wl-manual-others { margin-top:6px; padding:10px 12px; border:1px solid var(--border); border-radius:13px; }
 .wl-manual-others summary { cursor:pointer; color:var(--text-secondary); font-size:12px; font-weight:700; }
 .wl-manual-others[open] summary { margin-bottom:8px; }
 .wl-manual-others-note { margin:0 0 8px; }
 .wl-manual-search { width:100%; box-sizing:border-box; margin:0 0 8px; padding:9px 11px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); font:12px var(--sans); }
-@media (prefers-reduced-motion:reduce) { .wl-manual-loading::before { animation:none; } }
 .dev-loading { width:100%; box-sizing:border-box; padding:22px 16px 18px; border:1px solid var(--border);
   border-radius:18px; background:linear-gradient(145deg,rgba(0,240,180,.065),rgba(0,212,255,.018)); text-align:center; overflow:hidden; }
 .dev-loading-orbit { position:relative; width:52px; height:52px; margin:0 auto 14px; border:1px solid var(--border); border-radius:50%; }
@@ -2239,23 +2238,77 @@ body.config-category-active #configPage.cfg-short-fit .cfg-list { padding-bottom
   -webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 26%,#000 74%,transparent 100%);
   mask-image:linear-gradient(90deg,transparent 0%,#000 26%,#000 74%,transparent 100%);
   opacity:0; animation:asbCosmicScan 3.4s ease-in-out infinite; }
-.asb-cosmic-scene { position:relative; width:156px; height:156px; margin:0 auto 18px;
-  transform:scale(1.14); transform-origin:50% 50%; }
-.asb-cosmic-scene::before { content:''; position:absolute; inset:42px; border-radius:50%;
-  background:radial-gradient(circle,rgba(75,243,200,.13),rgba(50,69,255,.055) 48%,transparent 72%);
-  box-shadow:0 0 34px rgba(75,243,200,.1); }
-.asb-cosmic-ring { position:absolute; border-radius:50%; transform-origin:center; pointer-events:none; }
-.asb-cosmic-ring-one { inset:4px; border:1px solid rgba(75,243,200,.3); border-left-color:rgba(50,69,255,.72);
-  border-bottom-color:rgba(150,102,255,.45); animation:devEvidenceSpin 8s linear infinite; }
-.asb-cosmic-ring-two { inset:21px; border:1px dashed rgba(185,205,235,.3); border-top-color:rgba(150,102,255,.85);
-  animation:asbCosmicReverse 11s linear infinite; }
-.asb-cosmic-ring-three { inset:38px; border:1px solid rgba(75,243,200,.18); }
-.asb-cosmic-satellite { position:absolute; left:50%; top:-3px; width:6px; height:6px; margin-left:-3px; border-radius:50%;
-  background:#4bf3c8; box-shadow:0 0 10px rgba(75,243,200,.9),0 0 22px rgba(75,243,200,.32); }
-.asb-cosmic-ring-two .asb-cosmic-satellite { top:auto; bottom:-2px; width:4px; height:4px; background:#b38aff;
-  box-shadow:0 0 10px rgba(150,102,255,.9); }
-.asb-cosmic-ufo { position:absolute; left:50%; top:50%; width:82px; height:62px; transform:translate(-50%,-50%);
-  color:#b9fff0; filter:drop-shadow(0 0 9px rgba(75,243,200,.26)); animation:asbCosmicHover 3.2s ease-in-out infinite; }
+.ldg { --g:#e8c26a; position:relative; width:min(226px,60vw); aspect-ratio:10/9; margin:0 auto 16px; }
+.ldg-l { position:absolute; inset:0; width:100%; height:100%; overflow:visible; fill:#04100d; stroke:var(--ldg,var(--accent)); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; will-change:transform,opacity; }
+.ldg .todo { fill:none; opacity:.34; }
+.ldg .gold { stroke:var(--g); fill:#1f1a0a; }
+.ldg .gold.todo { opacity:.5; }
+.ldg .lit { fill:color-mix(in srgb,var(--ldg,var(--accent)) 30%,#04100d); animation:ldgLit .6s ease-out calc(var(--d)*var(--i)) both; }
+.ldg .last { stroke:var(--g); fill:#4a3a12; animation:ldgLit .6s ease-out calc(var(--d)*var(--i)) both,ldgWait 1s ease-in-out calc(var(--d)*var(--i) + .6s) infinite alternate; }
+.ldg-report .lit { fill:none; stroke-width:2.6; }
+.ldg .ufo,
+.ldg .fly { stroke:none; fill:none; }
+.ldg .sky { stroke:#d9fbff; stroke-width:2.4; animation:dawFade 2.3s ease-in-out infinite alternate; }
+.ldg .sky.b { stroke-width:1.6; animation-delay:-2.3s; }
+.ldg .floor { stroke:none; fill:var(--ldg,var(--accent)); opacity:.16; }
+.ldg .eye { fill:#1f1a0a; animation:ldgWait 2.2s ease-in-out infinite alternate; }
+.ldg .pupil { stroke:var(--ldg,var(--accent)); stroke-width:7; }
+.ldg .lit, .ldg .gold:not(.todo) { filter:drop-shadow(0 0 4px color-mix(in srgb,var(--ldg,var(--accent)) 45%,transparent)); }
+.ldg .ufo { animation:dawHover 3.4s ease-in-out infinite alternate; }
+.ldg .late { stroke:var(--g); stroke-width:4; fill:none; opacity:0; animation:ldgLate .7s ease-in-out calc(var(--d)*2 + 2s) infinite alternate; }
+.ldg .leg { transform-origin:50% 15%; animation:ldgLeg 2.4s ease-in-out infinite alternate; }
+.ldg .leg.r { animation-name:ldgLegR; }
+.ldg .swing { transform-origin:50% 27%; animation:ldgSwing 1.9s ease-in-out infinite alternate; }
+.ldg .key { animation:ldgKey 2.6s cubic-bezier(.45,.05,.4,1) infinite; }
+.ldg .star.top { transform-origin:50% -20%; }
+.ldg .star { transform-origin:50% 15%; animation:ldgStar 2.2s ease-in-out infinite alternate; }
+.ldg .sun { transform-origin:50% 26.8%; animation:asbBootSpin 14s linear infinite; }
+.ldg-thermal .ufo { animation:ldgPass 6s ease-in-out infinite alternate; }
+.ldg-evolution .ufo { animation:ldgClimb calc(var(--d) + 1s) ease-out both; }
+.ldg .ray { stroke:none; fill:var(--ldg,var(--accent)); opacity:.2; transform-origin:50% 24%; animation:ldgSwing 2.6s ease-in-out infinite alternate; }
+.ldg .still { animation:ldgWait 1.4s ease-in-out infinite alternate; }
+.ldg .fly { animation:ldgFly 3.2s ease-in-out infinite alternate; }
+.ldg .fly.b { animation:ldgFly 2.7s ease-in-out infinite alternate-reverse; }
+.ldg .sand { transform-origin:50% 54%; animation:ldgSand var(--d) linear both; }
+.ldg .run { stroke-width:3; stroke-dasharray:3 6; animation:ldgWait .4s linear infinite alternate; }
+.ldg .wing { transform-origin:39% 50%; animation:ldgWing .9s ease-in-out infinite alternate; }
+.ldg .wing.r { transform-origin:61% 50%; animation-name:ldgWingR; }
+.ldg .up { animation:ldgUp 2.4s cubic-bezier(.5,0,.8,.6) infinite; }
+.ldg[data-p="performance"] { --ldg:var(--perf); }
+.ldg[data-p="balanced"] { --ldg:var(--bal); }
+.ldg[data-p="battery"] { --ldg:var(--bat); }
+@keyframes ldgLit { from { opacity:0; transform:translateY(-3%); } to { opacity:1; transform:none; } }
+@keyframes ldgWait { from { opacity:.25; } to { opacity:.95; } }
+@keyframes ldgLate { to { opacity:.95; } }
+@keyframes ldgLeg { from { transform:rotate(9deg); } to { transform:rotate(-5deg); } }
+@keyframes ldgLegR { from { transform:rotate(-9deg); } to { transform:rotate(5deg); } }
+@keyframes ldgSwing { from { transform:rotate(-11deg); } to { transform:rotate(11deg); } }
+@keyframes ldgKey { 0% { opacity:0; transform:translateY(-9%) scale(.6); } 25% { opacity:1; } 70%,88% { opacity:1; transform:none; } 100% { opacity:0; transform:none; } }
+@keyframes ldgStar { from { opacity:.55; transform:scale(.88) rotate(-6deg); } to { opacity:1; transform:scale(1.08) rotate(6deg); } }
+@keyframes ldgPass { from { transform:none; } to { transform:translateX(57%); } }
+@keyframes ldgClimb { from { transform:translateY(38%); } to { transform:translateY(-26%); } }
+@keyframes ldgFly { from { transform:translate(0,14%) rotate(-10deg); } to { transform:translate(6%,-12%) rotate(10deg); } }
+@keyframes ldgSand { from { transform:none; } to { transform:scaleY(.12); } }
+@keyframes ldgWing { from { transform:rotate(12deg); } to { transform:rotate(-14deg); } }
+@keyframes ldgWingR { from { transform:rotate(-12deg); } to { transform:rotate(14deg); } }
+@keyframes ldgUp { 0% { opacity:0; transform:translateY(16%); } 20% { opacity:1; } 75% { opacity:1; } 100% { opacity:0; transform:translateY(-34%) scale(.45); } }
+html[data-asb-theme="light"] .ldg { --g:#9a6b0c; }
+html[data-asb-theme="light"] .ldg-l { fill:#eef8f5; }
+html[data-asb-theme="light"] .ldg .gold, html[data-asb-theme="light"] .ldg .last { fill:#f6e3b4; }
+html[data-asb-theme="light"] .ldg .lit:not(.last) { fill:color-mix(in srgb,var(--ldg,var(--accent)) 34%,#fff); }
+html[data-asb-theme="light"] .ldg .todo,
+html[data-asb-theme="light"] .ldg .late,
+html[data-asb-theme="light"] .ldg .run,
+html[data-asb-theme="light"] .ldg-report .ldg-l.lit { fill:none; }
+html[data-asb-theme="light"] .ldg .sky { stroke:#0b7860; }
+html[data-asb-theme="light"] .ldg .floor { fill:var(--accent); }
+html[data-asb-theme="light"] .ldg .ray { fill:var(--accent); }
+.ldg-apps { width:112px; margin-bottom:8px; }
+.ldg-stairs { width:132px; margin-bottom:4px; }
+/* small waits: a turning delta with its point */
+.pload, .zygisk-page .zy-auto-btn.is-busy::before, .dev-status-busy::before, .bfx-step.is-run .bfx-mark, .log-menu-item.is-stopping .log-menu-ico::after {
+  -webkit-mask:var(--delta) center/contain no-repeat; mask:var(--delta) center/contain no-repeat; }
+:root { --delta:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linejoin='round'%3E%3Cpath d='M12 2.5L20.5 17H3.5Z'/%3E%3Ccircle cx='12' cy='12' r='1.6'/%3E%3C/svg%3E"); }
 .asb-cosmic-loading .dev-loading-title { position:relative; color:#edf7f5; font-size:15px; line-height:1.4; letter-spacing:.01em; }
 .asb-cosmic-loading .dev-loading-sub { position:relative; max-width:340px; margin:7px auto 0; color:#b2bfca; font-size:11.5px; line-height:1.55; }
 .asb-cosmic-loading .dev-loading-steps { position:relative; max-width:340px; margin:18px auto 0; gap:8px; }
@@ -2270,7 +2323,6 @@ html[data-asb-theme="light"] .asb-cosmic-loading { border-color:rgba(60,84,119,.
 html[data-asb-theme="light"] .asb-cosmic-loading .dev-loading-title { color:#1c2938; }
 html[data-asb-theme="light"] .asb-cosmic-loading .dev-loading-sub { color:#4c5e70; }
 html[data-asb-theme="light"] .asb-cosmic-loading .dev-loading-step { color:#405468; background:rgba(255,255,255,.48); border-color:rgba(60,84,119,.15); }
-html[data-asb-theme="light"] .asb-cosmic-ufo { color:#167c70; filter:drop-shadow(0 0 8px rgba(22,124,112,.18)); }
 /* buildfix44: inside the Active profile sheet the loader is not a second card. The sheet is
  * already the surface; a bordered panel under its sticky header read as two overlapping
  * cards. The scene, the text and the three stages stand on the sheet itself, the stages as
@@ -2290,11 +2342,9 @@ html:root[data-asb-glass="1"] .asb-cosmic-loading[data-cosmic="profile"] .dev-lo
 .asb-cosmic-loading[data-cosmic="profile"] .dev-loading-step:nth-child(2) { animation-delay:.3s; }
 .asb-cosmic-loading[data-cosmic="profile"] .dev-loading-step:nth-child(3) { animation-delay:.6s; }
 html[data-asb-theme="light"] .asb-cosmic-loading[data-cosmic="profile"] .dev-loading-step:not(asb-spec-pad) { color:#14604f; background:rgba(22,124,112,.09) !important; }
-@keyframes asbCosmicReverse { to { transform:rotate(-360deg); } }
-@keyframes asbCosmicHover { 0%,100% { transform:translate(-50%,-50%); } 50% { transform:translate(-50%,calc(-50% - 5px)); } }
 @keyframes asbCosmicStar { 0%,100% { opacity:.22; } 50% { opacity:.85; } }
 @keyframes asbCosmicScan { 0% { opacity:0; transform:translateY(-12px); } 22% { opacity:.85; } 70% { opacity:.5; } 100% { opacity:0; transform:translateY(116px); } }
-@media (prefers-reduced-motion:reduce) { .asb-cosmic-ring,.asb-cosmic-ufo,.asb-cosmic-star,.asb-cosmic-scan { animation:none; }
+@media (prefers-reduced-motion:reduce) { .asb-cosmic-star,.asb-cosmic-scan,.ldg .ldg-l { animation:none; } .ldg .late { opacity:0; }
   .asb-cosmic-loading[data-cosmic="profile"] .dev-loading-step { animation:none !important; }
   .asb-cosmic-scan { opacity:.2; transform:translateY(42px); } .asb-cosmic-star { opacity:.48; } }
 .device-page .dev-pressure { margin: 2px 0 12px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,.025); }
@@ -4341,13 +4391,8 @@ html[data-asb-theme="light"] .evo-pg-btn { background: var(--evolution-tint); }
 html[data-asb-theme="light"] .evo-pg-btn.primary { background: var(--evolution-tint-strong); }
 html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):hover, html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):active { background: var(--evolution-tint-strong); }
 html[data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; background: #fff0ee; }
-.evo-busy { display: grid; gap: 8px; margin: 2px 0 4px; }
+.evo-busy { text-align: center; display: grid; gap: 8px; margin: 2px 0 4px; }
 .evo-busy-t { font-size: 14px; line-height: 1.45; color: var(--text, #e8f3ef); }
-.evo-busy-bar { position: relative; height: 4px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--evolution-accent) 18%, transparent); }
-.evo-busy-bar > span { position: absolute; inset: 0 auto 0 0; width: 36%; border-radius: inherit; background: var(--evolution-accent); animation: evo-busy 1.4s ease-in-out infinite; }
-@keyframes evo-busy { 0% { transform: translateX(-100%); } 100% { transform: translateX(280%); } }
-@media (prefers-reduced-motion: reduce) { .evo-busy-bar > span { animation: none; width: 100%; opacity: .55; } }
-@media (forced-colors: active) { .evo-busy-bar > span { background: Highlight; } }
 html[data-asb-theme="light"] .evo-busy-t { color: #1b2a26; }
 html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: rgba(138,75,0,.55); }
 /* Evolution plan E22/E23 (test58): the four-line card on top, its one mode as three radio
@@ -6981,6 +7026,16 @@ html[data-asb-theme="light"] .cfg-lang-pop.cfg-reboot-pop button.armed {
   animation:asbBootPulse 2.2s ease-in-out infinite;
 }
 .asb-boot-ufo svg { width:calc(106px * var(--k)); height:calc(80px * var(--k)); overflow:visible; filter:drop-shadow(0 calc(5px * var(--k)) calc(8px * var(--k)) rgba(0,0,0,.40)); }
+/* The temple of the launch: two pillars, the starry arch and the chequered floor. A layer of the panel, not
+ * of the core: the core flies into the header alone. */
+.asb-boot-panel { position:relative; }
+.asb-boot-lodge { position:absolute; left:50%; top:-8px; width:340px; margin-left:-170px; pointer-events:none; }
+.asb-boot-lodge .ldg { width:340px; margin:0; }
+.asb-boot-lodge .late,
+.asb-boot-lodge .ufo,
+.asb-boot-lodge .floor { display:none; }
+.ldg-apps .floor { display:none; }
+.asb-boot-intro.is-ready .asb-boot-lodge .lit { animation:none; opacity:1; }
 .asb-boot-brand { margin-bottom:0; font-size:25px; line-height:1.1; font-weight:740; letter-spacing:-.8px; }
 .asb-boot-brand b { color:var(--boot-accent); font-weight:inherit; }
 .asb-boot-status { min-height:20px; margin-top:13px; color:var(--boot-muted); font-size:12px; font-weight:550; }
@@ -7033,7 +7088,7 @@ html[dir="rtl"] .asb-boot-progress > i { transform-origin:right center; }
   .asb-boot-progress > i { background:Highlight !important; box-shadow:none; }
 }
 /* dev18: */
-.asb-boot-warp .asb-boot-grid, .asb-boot-warp .asb-boot-scan, .asb-boot-warp .asb-boot-kicker,
+.asb-boot-warp .asb-boot-lodge, .asb-boot-warp .asb-boot-grid, .asb-boot-warp .asb-boot-scan, .asb-boot-warp .asb-boot-kicker,
 .asb-boot-warp .asb-boot-brand, .asb-boot-warp .asb-boot-status, .asb-boot-warp .asb-boot-progress,
 .asb-boot-warp .asb-boot-count {
   opacity:0 !important; transition:opacity .3s ease;
@@ -7874,6 +7929,7 @@ html:root:root[data-asb-theme="light"] .cfg-row[class*="cat-"] .cfg-seg button.o
   <div class="asb-boot-scan" aria-hidden="true"></div>
   <div class="asb-boot-panel">
     <div class="asb-boot-kicker">ASB // BOOT CACHE</div>
+    <div class="asb-boot-lodge" id="asbBootLodge" aria-hidden="true"></div>
     <div class="asb-boot-core" aria-hidden="true">
       <div class="asb-boot-orbit a"></div><div class="asb-boot-orbit b"></div>
       <div class="asb-boot-ring a"></div><div class="asb-boot-ring b"></div>
@@ -7891,6 +7947,7 @@ html:root:root[data-asb-theme="light"] .cfg-row[class*="cat-"] .cfg-seg button.o
 <div class="debug-action-wait" id="debugActionWait" hidden role="status" aria-live="assertive" aria-modal="true">
   <div class="debug-action-wait-sheet">
     <div class="daw-kicker" id="debugActionWaitKicker">ASB // DIAGNOSTICS</div>
+    <div id="debugActionWaitLodge" aria-hidden="true"></div>
     <div class="daw-core" id="debugActionWaitScene" aria-hidden="true">
       <svg class="daw-l daw-sky" viewBox="0 0 240 216"><path d="M22 30h0M58 14h0M206 24h0M226 86h0M14 104h0M182 8h0"/></svg>
       <svg class="daw-l daw-sky b" viewBox="0 0 240 216"><path d="M38 66h0M84 34h0M168 40h0M214 56h0M200 118h0M30 146h0"/></svg>
@@ -10209,6 +10266,8 @@ function debugActionWaitOpen(action) {
   copy.textContent = isSend ? T('dbg_send_packing', 'Packing asbdiag and the infinite log · please wait') :
     T(isDiag ? 'dbg_diag_wait' : 'dbg_log_wait', isDiag ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait');
   debugScene(0);
+  const site = document.getElementById('debugActionWaitScene'), alt = document.getElementById('debugActionWaitLodge');
+  if (site && alt) { site.hidden = !isDiag; alt.textContent = ''; if (!isDiag) alt.appendChild(asbLodge(isSend ? 'send' : 'log')); }
   modal.hidden = false;
   modal.setAttribute('aria-hidden', 'false');
   if (typeof asbRestPoke === 'function') asbRestPoke();
@@ -10231,6 +10290,8 @@ function debugActionWaitClose() {
   if (!modal) return;
   modal.hidden = true;
   modal.setAttribute('aria-hidden', 'true');
+  const alt = document.getElementById('debugActionWaitLodge');
+  if (alt) alt.textContent = '';
 }
 
 function debugFrame() {
@@ -17926,7 +17987,7 @@ const EVOX_BUSY = { stop: ['evox_busy_stop', 'Stopping: the Smart lab returns th
 function evoxBusy(sec, text) {
   const w = evoxEl('div', 'evo-busy'); w.setAttribute('role', 'status'); w.setAttribute('aria-live', 'polite');
   w.appendChild(evoxEl('div', 'evo-busy-t', text));
-  const bar = evoxEl('div', 'evo-busy-bar'); bar.setAttribute('aria-hidden', 'true'); bar.appendChild(evoxEl('span', '')); w.appendChild(bar);
+  w.insertBefore(asbLodge('stairs'), w.firstChild);
   sec.appendChild(w);
 }
 /* After Stop answered, until the fresh read lands: the run is described as stopped, not running. */
@@ -24098,7 +24159,9 @@ async function cfgSet(key, val, ctl) {
     });
   }
   /* Loudness 0 switches the DSP off: its rows say so themselves, one toast is enough. */
-  const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(key, val, cfgCurVal);
+  const _slide = /\bcfg-range\b/.test((ctl && ctl.className) || '');
+  const _dspSlide = _slide && (DSP_CFG_KEYS.indexOf(key) >= 0 || !!_eqKey);
+  const _notes = key === 'dsp_loudness' || _dspSlide ? [] : cfgRequireNotes(key, val, cfgCurVal);
   const _also = _fix.concat(_mirror);
   if (ctl) ctl.classList.add('busy');
   const safeWriter = MD + '/runtime/asb_config_safe.sh';
@@ -24125,7 +24188,6 @@ async function cfgSet(key, val, ctl) {
        shQuote(val) + ' ' + shQuote(snap));
   if (key=='dsp_loudness'&&!_fix.length) runAsync('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)+' >/dev/null 2>&1 &');
   /* A slider can be taken again while its value is written: the write does not hold the page. */
-  const _slide = /\bcfg-range\b/.test((ctl && ctl.className) || '');
   if (_slide) run.wgen = (run.wgen || 0) + 1;
   const r = await (_slide ? runAsync(cmd, { deadline: 60000 }) : run(cmd));
   if (_slide) run.wgen++;
@@ -24622,7 +24684,8 @@ async function cfgSet(key, val, ctl) {
        * question, and the wrong one is the one the user sees after tapping. */'bt_link_stability'];
     var HAPTIC_KEYS = ['haptic_strength','haptic_touch_strength','haptic_ring_strength','haptic_notif_strength','haptic_alarm_strength'];
     if (AUDIO_LIVE_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) {
-      toast(cfgToastText(key, val) + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
+      /* Owner, 30.12: no toast while a DSP slider moves; its row shows the value, a refused write still speaks. */
+      if (!_dspSlide) toast(cfgToastText(key, val) + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
       /* A resolved audio_profile conflict needs the full pass. */
       var _m = ((AUDIO_DSP_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) && !_fix.length) ? ' dsp' : '';
       try { (_slide ? runAsync : run)('sh /data/adb/modules/AutoSystemBoost/runtime/asb_audio_apply.sh' + _m + ' >/dev/null 2>&1 &'); } catch(e) {}
@@ -25245,7 +25308,7 @@ function wlManualTime(sec) {
 function wlManualLoading() {
   const list = _el('wlManualList'); list.textContent = '';
   const e = document.createElement('div'); e.className = 'wl-manual-loading';
-  e.textContent = T('wl_manual_loading', 'Reading wake evidence and actual AppOps…'); list.appendChild(e);
+  e.textContent = T('wl_manual_loading', 'Reading wake evidence and actual AppOps…'); list.appendChild(e); list.insertBefore(asbLodge('apps'), e);
 }
 function wlManualState(a) {
   if (a.other) return T('wl_manual_other_state', 'No wakelock recorded on this phone');
@@ -25571,7 +25634,7 @@ async function wlServiceLoad() {
   _el('wlServiceMeta').textContent = T('wl_manual_readonly', 'Read-only scan · no automatic selection');
   const list = _el('wlServiceList'); list.textContent = '';
   const loading = document.createElement('div'); loading.className = 'wl-manual-loading';
-  loading.textContent = T('wl_component_loading', 'Reading current, declared and job-history Activity/Service evidence…'); list.appendChild(loading);
+  loading.textContent = T('wl_component_loading', 'Reading current, declared and job-history Activity/Service evidence…'); list.appendChild(loading); list.insertBefore(asbLodge('apps'), loading);
   await asbPaintYield();
   if (tok !== _wlService.tok || m.hidden || pkg !== _wlService.pkg) return;
   let r = null;
@@ -25757,6 +25820,7 @@ async function wlComponentsLoad() {
   _el('wlComponentsKind').options[1].text = T('wl_component_service', 'Service');
   _el('wlComponentsKind').setAttribute('aria-label', T('cmp_add_kind', 'Component type'));
   const list = _el('wlComponentsList'); list.textContent = '';
+  list.appendChild(asbLodge('apps'));
   list.appendChild(bfxEl('div', 'wl-manual-loading', T('wl_component_loading', 'Reading current, declared and job-history Activity/Service evidence…')));
   wlComponentsManualPaint();
   const r = await wlComponentsFetch();
@@ -25809,6 +25873,7 @@ async function wlCmpPickOpen() {
   _el('wlCmpPickSearch').value = ''; _wlCmpPick.query = '';
   m.hidden = false; m.setAttribute('aria-hidden', 'false'); navSyncSoon();
   const list = _el('wlCmpPickList'); list.textContent = '';
+  list.appendChild(asbLodge('apps'));
   list.appendChild(bfxEl('div', 'wl-manual-loading', T('cmp_pick_loading', 'Reading installed user apps…')));
   await asbPaintYield();
   let r = null;
@@ -25996,6 +26061,7 @@ async function dozeOpenEditor() {
   ld.className = 'cfg-profile-empty';
   ld.textContent = T('doze_keep_loading', 'Reading the installed apps...');
   list.appendChild(ld);
+  list.insertBefore(asbLodge('apps'), ld);
   m.hidden = false;
   m.setAttribute('aria-hidden', 'false');
   let r = null;
@@ -26357,6 +26423,7 @@ async function nfOpen() {
   ld.className = 'cfg-profile-empty';
   ld.textContent = T('doze_keep_loading', 'Reading the installed apps...');
   list.appendChild(ld);
+  list.insertBefore(asbLodge('apps'), ld);
   m.hidden = false;
   m.setAttribute('aria-hidden', 'false');
   await new Promise(function (res) { setTimeout(res, 60); });
@@ -29912,7 +29979,7 @@ async function thmOpen() {
 }
 async function thmRead(m) {
   if (m._thmBusy) return; m._thmBusy = true;
-  const b = m.querySelector('.thm-body'); asbCosmicLoading(b, { kind: 'profile', titleKey: 'thm_reading', title: 'Reading the sensors…', subKey: 'thm_note', steps: [['thm_c_cpu', 'CPU'], ['thm_c_gpu', 'GPU'], ['thm_c_bat', 'Battery']] });
+  const b = m.querySelector('.thm-body'); asbCosmicLoading(b, { kind: 'profile', scene: 'thermal', titleKey: 'thm_reading', title: 'Reading the sensors…', subKey: 'thm_note', steps: [['thm_c_cpu', 'CPU'], ['thm_c_gpu', 'GPU'], ['thm_c_bat', 'Battery']] });
   let r = null;
   try { r = await runBatch([['thm', THM_CMD]], { spawn: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   m._thmBusy = false;
@@ -32963,6 +33030,52 @@ function closeDevicePage() {
   navSyncSoon();
   asbUiFrame.request(asbFitPages);
 }
+/* The lodge (owner, 30.12): every wait has its own emblem - compasses for the device, the royal arch
+ * for Zygisk, the level for a profile, the ladder for Evolution, three columns for heat, the book for
+ * the report, the temple for the launch, the hive for app lists, the hourglass for a recording, the ark for sending, stairs for a lab run.
+ * d: seconds the first time; after that the scene keeps the pace of the last openings on this phone.
+ * Stones light by CSS delay, so they go on while the root bridge holds the page; the last one breathes
+ * until the answer. A wait twice the usual turns the beacon on. */
+const LDG = {
+ device:[4,[['gold todo','M28 142l92 64 92-64-9-13-83 58-83-58Z'],['todo','M86 78h68v84H86ZM113 156h14M40 168a96 96 0 0 0 160 0']],['M93 86h54v18H93Z','M93 108h54v18H93Z','M93 130h54v18H93Z'],[['leg','M115 36L46 174l5 10 74-146ZM78 112l10 5'],['leg r','M125 36L194 174l-5 10-74-146ZM162 112l-10 5']],[78,-2,84]],
+ zygisk:[3,[['todo','M42 198V114h24v84ZM174 198V114h24v84ZM36 198h36v8H36ZM168 198h36v8h-36ZM50 118v76M58 118v76M182 118v76M190 118v76']],['M174 111.1L196 110.7A76 76 0 0 0 188.3 78.7L168.5 88.3A54 54 0 0 1 174 111.1ZM71.5 88.3L51.7 78.7A76 76 0 0 0 44 110.7L66 111.1A54 54 0 0 1 71.5 88.3Z','M167.7 86.6L187.1 76.3A76 76 0 0 0 165.7 51.3L152.5 68.9A54 54 0 0 1 167.7 86.6ZM87.5 68.9L74.3 51.3A76 76 0 0 0 52.9 76.3L72.3 86.6A54 54 0 0 1 87.5 68.9Z','M151 67.8L163.6 49.7A76 76 0 0 0 134.5 37.4L130.3 59A54 54 0 0 1 151 67.8ZM109.7 59L105.5 37.4A76 76 0 0 0 76.4 49.7L89 67.8A54 54 0 0 1 109.7 59Z'],[['gold eye','M120 118.7l29.4 48.3h-58.8ZM105.3 153.3q14.7-14.7 29.4 0q-14.7 14.7-29.4 0Z'],['pupil','M120 153.3h0'],['gold key','M107 60h26l-6-25h-14Z']],[86,-14,68]],
+ profile:[3,[['todo','M120 46L40 178h20l60-100 60 100h20ZM84 146q36 20 72 0M92 142v7M106 148v7M134 148v7M148 142v7']],['M30 184h56v22H30Z','M92 184h56v22H92Z','M154 184h56v22h-56Z'],[['gold swing','M120 56V146M120 142l9 11-9 20-9-20Z']],[80,-2,80]],
+ evolution:[3,[['todo','M72 206L100 58M168 206L140 58M22 206q0-14 14-14q4-12 18-8q12-10 22 4M218 206q0-14-14-14q-4-12-18-8q-12-10-22 4'],['gold todo','M46 40a20 20 0 1 0 14 34a24 24 0 0 1-14-34Z']],['M78 196H162V189H78Z','M82 176H158V169H82Z','M86 156H154V149H86Z','M90 136H150V129H90Z','M94 116H146V109H94Z','M98 96H142V89H98Z','M102 76H138V69H102Z'],[['gold star','M120 4l8 20 21 1-16 13 5 21-18-12-18 12 5-21L91 25l21-1Z']],[156,96,64]],
+ thermal:[3,[['todo','M28 206h184M36 124h48v-8H36ZM96 124h48v-8H96ZM156 124h48v-8h-48ZM40 200h40M100 200h40M160 200h40']],['M44 198V126h32v72ZM54 132v60M66 132v60','M104 198V126h32v72ZM114 132v60M126 132v60','M164 198V126h32v72ZM174 132v60M186 132v60'],[['gold sun','M120 14V0M120 102v14M76 58H60M180 58h-16M89 27L78 16M151 89l11 11M151 27l11-11M89 89L78 100M103 17l-4-11M137 99l4 11M161 41l11-4M79 75l-11 4M137 17l4-11M103 99l-4 11M161 75l11 4M79 41l-11-4'],['gold disc','M88 58a32 32 0 1 0 64 0a32 32 0 1 0-64 0Z'],['gold eye','M120 37.8l19.6 32.2h-39.2ZM110.2 60.9q9.8-9.8 19.6 0q-9.8 9.8-19.6 0Z'],['pupil','M120 60.9h0']],[8,26,68]],
+ report:[5,[['todo','M120 128Q88 108 30 116v78q58-8 90 10q32-18 90-10v-78q-58-8-90 12v76M24 122v80q60-6 96 8q36-14 96-8v-80']],['M44 132q36-3 62 7','M134 139q26-10 62-7','M44 150q36-3 62 7','M134 157q26-10 62-7','M44 168q36-3 62 7','M134 175q26-10 62-7'],[['ray','M104 48h32l50 84H54Z']],[74,-6,92]],
+ apps:[3,[],['M64 196q-8-10 0-20H176q8 10 0 20Z','M60 174q-8-10 0-20H180q8 10 0 20Z','M66 152q-8-10 0-20H174q8 10 0 20Z','M77 130q-8-10 0-20H163q8 10 0 20Z','M93 108q-8-10 0-20H147q8 10 0 20Z'],[['gold still','M106 196q0-20 14-20t14 20Z'],['fly','<use href="#asbUfoArt" x="0" y="92" width="40" height="30"/>'],['fly b','<use href="#asbUfoArt" x="196" y="52" width="40" height="30"/>']],[90,36,60]],
+ log:[6,[['todo','M66 44h108v8H66ZM66 200h108v8H66ZM78 52q0 50 36 74q-36 24-36 74M162 52q0 50-36 74q36 24 36 74']],['M84 198q4-16 36-16t36 16Z','M90 180q6-20 30-20t30 20Z','M100 158q6-16 20-16t20 16Z'],[['gold wing','M92 104Q46 104 8 60Q14 74 20 78Q24 90 36 94Q60 118 96 116ZM20 78Q52 92 88 98M36 94Q62 104 90 106'],['gold wing r','M148 104Q194 104 232 60Q226 74 220 78Q216 90 204 94Q180 118 144 116ZM220 78Q188 92 152 98M204 94Q178 104 150 106'],['gold sand','M88 64h64q-4 34-32 56q-28-22-32-56Z'],['gold run','M120 122v36']],[82,-14,76]],
+ send:[8,[['todo','M40 144h160v16H40ZM50 160h140v46H50ZM36 176h14M190 176h14M56 144q8-14 18 0M166 144q8-14 18 0']],['M58 166h38v34H58Z','M101 166h38v34h-38Z','M144 166h38v34h-38Z'],[['ray still','M102 48h36l46 96H56Z'],['gold up','M96 108h48v32H96ZM96 108l24 18 24-18']],[70,-8,100]],
+ temple:[2,[['todo','M22 178V70h22v108ZM196 178V70h22v108ZM16 178h34v8H16ZM190 178h34v8h-34ZM18 62h30v8H18ZM192 62h30v8h-30Z'],['todo','M33 60a87 92 0 0 1 174 0M44 62a76 81 0 0 1 152 0']],['M24 156h18v20H24ZM198 156h18v20h-18Z','M24 134h18v20H24ZM198 134h18v20h-18Z','M24 112h18v20H24ZM198 112h18v20h-18Z','M24 90h18v20H24ZM198 90h18v20h-18Z','M33 40a12 12 0 1 0 .1 0ZM207 40a12 12 0 1 0 .1 0Z'],[['gold star top','M120-58l5 13 14 1-11 9 4 14-12-8-12 8 4-14-11-9 14-1Z']],[90,60,60]],
+ stairs:[15,[['todo','M14 206V84h16v122ZM210 206V84h16v122ZM8 76h28v8H8ZM204 76h28v8h-28ZM22 76q98-90 196 0']],['M36 206h168v-15H36Z','M49 190h142v-15H49Z','M62 174h116v-15H62Z','M75 158h90v-15H75Z','M88 142h64v-15H88Z','M104 126V96a16 16 0 0 1 32 0v30Z'],[],[82,8,76]],
+};
+function asbLodge(kind) {
+  const s = LDG[kind], w = document.createElement('div');
+  let mem = {};
+  try { mem = JSON.parse(localStorage.getItem('asb_lodge') || '{}') || {}; } catch (e) { mem = {}; }
+  const d = +mem[kind] > 0 ? +mem[kind] : s[0], n = s[2].length, at = Date.now();
+  const lay = function (c, i, st) {
+    return '<svg class="ldg-l ' + c + '" viewBox="0 0 240 216"' + (st ? ' style="--i:' + st + '"' : '') + '>' + (i[0] === '<' ? i : '<path d="' + i + '"/>') + '</svg>';
+  };
+  w.className = 'ldg ldg-' + kind;
+  w.setAttribute('aria-hidden', 'true');
+  w.setAttribute('style', '--d:' + d + 's');
+  const u = s[4];
+  w.innerHTML = lay('sky', 'M16 30h0M52 12h0M206 20h0M230 92h0M8 104h0M180 2h0') + lay('sky b', 'M30 62h0M84 20h0M166 34h0M216 58h0M204 122h0M34 138h0') +
+    lay('floor', 'M12 218l12-11h18l-9 11ZM55 218l5-11h18l-1 11ZM98 218l-2-11h18l6 11ZM142 218l-10-11h18l14 11ZM185 218l-17-11h18l21 11Z') + s[1].map(function (x) { return lay(x[0], x[1]); }).join('') + lay('todo', s[2].join('')) +
+    s[2].map(function (p, i) { return lay(i === n - 1 ? 'lit last' : 'lit', p, ((i + 1) / (n + 1)).toFixed(2)); }).join('') +
+    s[3].map(function (x) { return lay(x[0], x[1]); }).join('') +
+    lay('late', 'M' + (u[0] - 4) + ' ' + (u[1] + u[2] * .4) + 'h-9m' + (u[2] + 26) + ' 0h-9') +
+    lay('ufo', '<use href="#asbUfoArt" x="' + u[0] + '" y="' + u[1] + '" width="' + u[2] + '" height="' + u[2] * .75 + '"/>');
+  (function seen() {
+    const ms = Date.now() - at;
+    if (w.isConnected || ms < 300) { if (ms < 120000) setTimeout(seen, 300); return; }
+    if (document.hidden) return;
+    mem[kind] = Math.max(.6, Math.min(60, (+mem[kind] > 0 ? (d + ms / 500) / 3 : ms / 1000))).toFixed(1);
+    try { localStorage.setItem('asb_lodge', JSON.stringify(mem)); } catch (e) { /* storage off */ }
+  })();
+  return w;
+}
 function asbCosmicLoading(body, options) {
   body.textContent = '';
   const card = document.createElement('div');
@@ -32972,15 +33085,8 @@ function asbCosmicLoading(body, options) {
   const sky = document.createElement('div'); sky.className = 'asb-cosmic-sky'; sky.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < 6; i++) { const star = document.createElement('span'); star.className = 'asb-cosmic-star'; sky.appendChild(star); }
   const scan = document.createElement('div'); scan.className = 'asb-cosmic-scan'; scan.setAttribute('aria-hidden', 'true'); sky.appendChild(scan);
-  const scene = document.createElement('div'); scene.className = 'asb-cosmic-scene'; scene.setAttribute('aria-hidden', 'true');
-  ['one','two','three'].forEach(function (name) {
-    const ring = document.createElement('div'); ring.className = 'asb-cosmic-ring asb-cosmic-ring-' + name;
-    if (name !== 'three') { const dot = document.createElement('span'); dot.className = 'asb-cosmic-satellite'; ring.appendChild(dot); }
-    scene.appendChild(ring);
-  });
-  const ufo = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  ufo.setAttribute('class', 'asb-cosmic-ufo'); ufo.setAttribute('viewBox', '0 0 96 72'); ufo.setAttribute('focusable', 'false');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use'); use.setAttribute('href', '#asbUfoArt'); ufo.appendChild(use); scene.appendChild(ufo);
+  const scene = asbLodge(options.scene || options.kind);
+  if (options.kind === 'profile' && typeof _selectedProfile !== 'undefined') scene.dataset.p = _selectedProfile;
   const title = document.createElement('div'); title.className = 'dev-loading-title'; title.textContent = T(options.titleKey, options.title);
   const sub = document.createElement('div'); sub.className = 'dev-loading-sub'; sub.textContent = T(options.subKey, options.sub);
   const steps = document.createElement('div'); steps.className = 'dev-loading-steps';
@@ -33232,7 +33338,7 @@ function logReportCacheClear() {
 function logReportLoading(body) {
   body.textContent = '';
   const card = document.createElement('div'); card.className = 'dev-loading'; card.setAttribute('role', 'status');
-  const orbit = document.createElement('div'); orbit.className = 'dev-loading-orbit'; orbit.setAttribute('aria-hidden', 'true');
+  const orbit = asbLodge('report');
   const title = document.createElement('div'); title.className = 'dev-loading-title'; title.textContent = T('lr_loading', 'Reading log data…');
   const sub = document.createElement('div'); sub.className = 'dev-loading-sub';
   sub.textContent = T('lr_loading_sub', 'The report is already open. The read-only digest will replace this card; nothing is being changed.');
@@ -39519,6 +39625,8 @@ async function asbBootIntroStart() {
   overlay.classList.remove('is-leaving');
   overlay.classList.remove('is-ready');
   document.body.setAttribute('aria-busy', 'true');
+  const lodge = _el('asbBootLodge');
+  if (lodge) { lodge.textContent = ''; lodge.appendChild(asbLodge('temple')); }
   if (status) status.textContent = T('boot_intro_warm', 'Preloading ASB metrics…');
   /* Warm only what Home actually displays. Preloading Config, Device, a full log digest
    * and Zygisk in parallel contended for root shells and held the first Home frame behind
@@ -39563,6 +39671,7 @@ async function asbBootIntroStart() {
     overlay.classList.remove('is-leaving');
     overlay.classList.remove('is-ready');
     overlay.classList.remove('asb-boot-warp');
+    if (lodge) lodge.textContent = '';
     document.body.classList.remove('asb-boot-flying');
     try { asbBootFlightRelease(overlay); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     window._asbBootIntroActive = false;

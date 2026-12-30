@@ -10232,11 +10232,23 @@ root=Path(sys.argv[1]); h=(root/'webroot/index.html').read_text(encoding='utf-8'
 def body(start, end='\n}\n'):
     i=h.index(start); return h[i:h.index(end,i)+3]
 b=body('function asbCosmicLoading(body, options) {')
-for token in ("role', 'status'", "aria-live', 'polite'", "aria-busy', 'true'", "aria-hidden', 'true'", "createElementNS", "#asbUfoArt", 'options.steps.forEach'):
+for token in ("role', 'status'", "aria-live', 'polite'", "aria-busy', 'true'", "aria-hidden', 'true'", 'asbLodge(options.scene || options.kind)', 'options.steps.forEach'):
     assert token in b, token
 assert 'innerHTML' not in b and 'setInterval' not in b and 'setTimeout' not in b
-for token in ('.asb-cosmic-loading', '.asb-cosmic-scan', '.asb-cosmic-ring-one', '.asb-cosmic-ring-two', '.asb-cosmic-ring-three', '.asb-cosmic-ufo', '@media (prefers-reduced-motion: reduce)', 'animation: none'):
+for token in ('.asb-cosmic-loading', '.asb-cosmic-scan', '@media (prefers-reduced-motion: reduce)', 'animation: none'):
     assert token in h, token
+# Every wait has an emblem of its own, moved by transform and opacity only; reduced motion holds all of them still.
+import re
+lodge=h[h.index('const LDG = {'):h.index('function asbCosmicLoading(')]
+rows=re.findall(r'^ (\w+):(\[.*\]),$', lodge, re.M)
+assert sorted(k for k,_ in rows)==sorted('device zygisk profile evolution thermal report apps log send temple stairs'.split()), rows
+assert len(set(v for _,v in rows))==len(rows), 'two waits share one emblem'
+for use in ("scene: 'thermal'", "asbLodge('report')", "asbLodge('apps')", "asbLodge('stairs')", "asbLodge('temple')", "asbLodge(isSend ? 'send' : 'log')"):
+    assert use in h, use
+assert 'setInterval' not in lodge and '#asbUfoArt' in lodge and "'aria-hidden', 'true'" in lodge
+for kf in re.findall(r'^@keyframes ldg\w+ \{.*', h, re.M):
+    assert set(re.findall(r'([a-z-]+):', kf)) <= {'transform','opacity'}, kf
+assert '.ldg .ldg-l { animation:none; }' in h
 assert body('function deviceInfoLoading(body) {').count('asbCosmicLoading(body,') == 1
 zy=body('function zygiskPageRender(d, state) {')
 assert "asbCosmicLoading(body, { kind:'zygisk'" in zy and "zy_stage_companion" in zy and "zy_stage_guard" in zy and "zy_stage_apps" in zy
@@ -10262,10 +10274,10 @@ function mk(tag){const e={tagName:tag,className:'',dataset:{},attrs:{},children:
  querySelectorAll(sel){const want=sel[0]==='.'?sel.slice(1):null,out=[];(function walk(n){for(const c of n.children||[]){if(want&&String(c.className).split(/\s+/).includes(want))out.push(c);walk(c);}})(e);return out;}};
  Object.defineProperty(e,'textContent',{get(){return e._text+e.children.map(c=>c.textContent).join('');},set(v){e._text=String(v);e.children=[];}});return e;}
 const document={createElement:mk,createElementNS:(ns,tag)=>mk(tag)};const T=(k,d)=>d;
-eval(grab('asbCosmicLoading'));eval(grab('deviceInfoLoading'));
+eval(h.slice(h.indexOf('const LDG = {'),h.indexOf('function asbLodge(')).replace('const LDG','globalThis.LDG'));eval(grab('asbLodge'));eval(grab('asbCosmicLoading'));eval(grab('deviceInfoLoading'));
 const body=mk('div');deviceInfoLoading(body);const card=body.children[0];
 if(card.attrs.role!=='status'||card.attrs['aria-live']!=='polite'||card.attrs['aria-busy']!=='true'||card.dataset.cosmic!=='device')throw Error('accessible loader semantics');
-if(body.querySelectorAll('.asb-cosmic-star').length!==6||body.querySelectorAll('.asb-cosmic-ring').length!==3)throw Error('cosmic scene incomplete');
+if(body.querySelectorAll('.asb-cosmic-star').length!==6||body.querySelectorAll('.ldg-device').length!==1||(body.querySelectorAll('.ldg-device')[0].innerHTML.match(/ldg-l lit/g)||[]).length!==3)throw Error('cosmic scene incomplete');
 if(!body.querySelectorAll('.asb-cosmic-sky')[0]||body.querySelectorAll('.asb-cosmic-sky')[0].attrs['aria-hidden']!=='true')throw Error('decorative sky exposed');
 let resolveBatch;const events=[],renders=[];const window=globalThis;const MD='/m',ASB_S7L_READ='read';
 let _zygiskOpen=true,_zygiskLoadSeq=0,_zyS7=null,_zyS7L=null,_zyLink=null,_zyLsp=null,_zyGuard=null,_zyAot=null,_zygiskHeaderAt=0;
@@ -10324,7 +10336,7 @@ const ids={};['liveCpu','liveSkin','liveSurface','liveState','liveGpu','liveHead
 const reportBody=mk(),reportStatus=mk(),rpRefresh=mk();const liveMetrics=mk();
 function _el(id){if(id==='reportBody')return reportBody;if(id==='reportStatus')return reportStatus;if(id==='rpRefresh')return rpRefresh;if(id==='liveMetrics')return liveMetrics;return ids[id]||null;}
 const document={createElement:mk,hidden:false};let renders=0,yields=0,runs=0,rawFixture='good1',runGate=null;
-function T(k,d){return d;}function deviceInfoStamp(){return 'time';}function requestAnimationFrame(f){f();}function asbFitPages(){}const asbUiFrame={request:f=>f()};
+function T(k,d){return d;}function asbLodge(){return mk();}function deviceInfoStamp(){return 'time';}function requestAnimationFrame(f){f();}function asbFitPages(){}const asbUiFrame={request:f=>f()};
 let topCalls=0,drainHomes=0;function lvTopSec(smart){chk(smart===true,'wrong Monitor section restored');topCalls++;}function lvDrainHome(b){chk(b===ids.liveSmartBanner,'drain strip not homed to Smart');drainHomes++;}
 function asbPaintYield(){yields++;return Promise.resolve();}
 function run(){runs++;return runGate?new Promise(r=>runGate(r)):Promise.resolve({errno:0,stdout:rawFixture});}function runText(r){return r.stdout||'';}
@@ -10420,7 +10432,7 @@ const OK2 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\t
       return { loading: !!(card && card.dataset.cosmic === 'device' && card.getAttribute('role') === 'status' && card.getAttribute('aria-busy') === 'true'),
         visible: !!(card && card.getBoundingClientRect().height > 40), txt: b.textContent, stale: st.classList.contains('dev-status-old'), dim: b.classList.contains('lv-stale'), saveOff: !!(document.getElementById('devSave') || {}).disabled,
         busy: st.classList.contains('dev-status-busy'), status: st.textContent, btnOff: btn.disabled, reads: __reads.length,
-        imgs: b.querySelectorAll('img').length, anim: card ? getComputedStyle(card.querySelector('.asb-cosmic-ufo')).animationName : '' }; });
+        imgs: b.querySelectorAll('img').length, anim: card ? getComputedStyle(card.querySelector('.ldg .ufo')).animationName : '' }; });
     const answer = async (i, out, errno) => { await p.evaluate(([i, o, e]) => __reads[i]({ errno: e || 0, stdout: o, stderr: '' }), [i, out, errno]); await p.waitForTimeout(120); };
     const tap = async () => { await p.evaluate(() => { const b = _el('devRefresh'); if (!b.disabled) b.click(); }); await p.waitForTimeout(150); };
     const tag = reduced ? 'reduced-motion ' : '';
@@ -14581,7 +14593,7 @@ eval(grab('asbPageJumpClear'));
 eval(grab('asbPageJumpActive'));
 eval(grab('asbPageJumpWatch'));
 eval(grab('asbPageJump'));
-eval(grab('asbCosmicLoading'));
+eval(h.slice(h.indexOf('const LDG = {'),h.indexOf('function asbLodge(')).replace('const LDG','globalThis.LDG'));eval(grab('asbLodge'));eval(grab('asbCosmicLoading'));
 global.asbOwnScroll=function () {};
 eval(grab('asbPageKeep'));
 eval(grab('zygiskPageRender'));
@@ -20758,7 +20770,7 @@ for f in locales:
 # Reusable UFO artwork, including splash/header/Zygisk/dynamic copies, carries the same engraved ASB.
 symbol=h[h.index('<symbol id="asbUfoArt"'):];symbol=symbol[:symbol.index('</symbol>')]
 assert 'id="asbUfoEngravedInitials"' in symbol and symbol.count('href="#asbUfoInitials"')==3
-assert '<text id="asbUfoInitials"' in h and '>ASB</text>' in h and h.count('href="#asbUfoArt"')==8
+assert '<text id="asbUfoInitials"' in h and '>ASB</text>' in h and h.count('href="#asbUfoArt"')==11
 png=(r/'webroot/icon.png').read_bytes()
 assert png[:8]==b'\x89PNG\r\n\x1a\n'
 w,h,depth,colour=struct.unpack('>IIBB',png[16:26]);assert (w,h,depth,colour)==(192,192,8,2)
@@ -20854,8 +20866,8 @@ r=Path(sys.argv[1]);h=(r/'webroot/index.html').read_text(encoding='utf-8')
 assert h.count('id="asbUfoArt"')==1
 assert h.count('id="asbUfoInitials"')==1 and h.count('>ASB</text>')==1
 assert 'asbUfoWordmark' not in h and 'paint-order="stroke fill"' not in h
-assert h.count('href="#asbUfoArt"')==8
-assert "use.setAttribute('href', '#asbUfoArt')" in h
+assert h.count('href="#asbUfoArt"')==11
+assert "lay('ufo', '<use href=\"#asbUfoArt\"" in h
 symbol=h[h.index('<symbol id="asbUfoArt"'):];symbol=symbol[:symbol.index('</symbol>')]
 group=symbol[symbol.index('<g id="asbUfoEngravedInitials">'):]
 group=group[:group.index('</g>')]
@@ -20891,7 +20903,7 @@ for band in ('#9498BC','#E4E3F2','#8C91B0','#555D83'):
 assert '<path d="M14.6 36.2C28.6 31.2 67.4 31 81.4 36" fill="none" stroke="white" stroke-opacity=".7" stroke-width="1.1" stroke-linecap="round"/>' in h
 assert 'M12.2 38.2C24.6 30.9 63.5 28.6 81.7 37.1' not in h
 assert '<text id="asbUfoInitials" x="48" y="42" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing=".5">ASB</text>' in h
-assert h.count('href="#asbUfoArt"')==8 and "use.setAttribute('href', '#asbUfoArt')" in h
+assert h.count('href="#asbUfoArt"')==11 and "lay('ufo', '<use href=\"#asbUfoArt\"" in h
 symbol=h[h.index('<symbol id="asbUfoArt"'):];symbol=symbol[:symbol.index('</symbol>')]
 assert symbol.count('href="#asbUfoInitials"')==3 and 'fill="url(#asbUfoEngraving)"' in symbol
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
@@ -20954,7 +20966,7 @@ assert warm.index('cfgPrimeHub();') < warm.index('asbStartupLater(function () { 
 # The shared artwork and regenerated bitmap carry the darker, larger engraving.
 assert 'font-size="14" font-weight="900" letter-spacing=".5">ASB</text>' in h
 for tone in ('#12B88E','#008C69','#005C46'): assert tone in h,tone
-assert h.count('href="#asbUfoArt"')==8 and h.count('href="#asbUfoInitials"')==3
+assert h.count('href="#asbUfoArt"')==11 and h.count('href="#asbUfoInitials"')==3
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
 assert struct.unpack('>IIBB',png[16:26])==(192,192,8,2)
 # Zygisk: Mode directly follows Connection, both requested paragraphs have no renderer,
@@ -21463,7 +21475,7 @@ a = h.index('html[data-asb-effects="reduced"] .zygisk-header-dot:not(asb-spec-pa
 assert 'animation' not in h[a:h.index('}', a)], 'jank fallback still stops the Zygisk dot'
 assert 'will-change: transform, opacity;\n  animation: zyLivePulse' in h
 assert '.asb-cosmic-loading[data-cosmic="profile"],' in h and 'border:0 !important; border-radius:0;' in h
-assert 'transform:scale(1.14)' in h and 'transform: scale(1.12);' in h
+assert 'transform: scale(1.12);' in h
 assert "cfgRenderDspConsole(list, sectionItems)" in h
 for k in ('dsp_outputs','dsp_ring','dsp_ring_vendor','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_compressor','dsp_headroom','dsp_lookahead','dsp_rumble','dsp_true_peak','dsp_dc_protect'):
     assert "'" + k + "'" in h[h.index('const DSP_CONSOLE_GROUPS'):h.index('function cfgRenderDspConsole(')], k
@@ -21929,7 +21941,7 @@ t_webui_slider_touch_runtime() (
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL slider touch: $*" >&2; exit 1; }
-grep -qF "const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(" "$ROOT/webroot/index.html" || fail 'loudness 0 lists its dependants again'
+grep -qF "const _notes = key === 'dsp_loudness' || _dspSlide ? [] : cfgRequireNotes(" "$ROOT/webroot/index.html" || fail 'loudness 0 lists its dependants again'
 command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP slider touch: no node or playwright'; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 _ui_realpage_js > "$T/rp.js"
@@ -24682,7 +24694,8 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # Raised again from 2.64 MB (owner, 24.12): the Smart pages' new layout with its dock, the larger
 # profile sheet and the category artwork in the app icon's style.
 # Raised by 6 KB (owner, 30.12): the saucer and pyramid scene of the asbdiag card.
-if len(H.encode()) > 2706000: bad.append('index.html is %d bytes (budget 2.706 MB of source)' % len(H.encode()))
+# Raised by 14 KB (owner, 30.12): an emblem of its own for every wait (LDG); the old orbit scene is gone.
+if len(H.encode()) > 2720000: bad.append('index.html is %d bytes (budget 2.72 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)
@@ -26670,7 +26683,7 @@ grep -qF "!(key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 
 grep -qF "/^haptic_\w*strength\$/.test(key)" "$H" || fail "vibration sliders still repaint the list"
 grep -qF ".cfg-range.cfg-live.busy { opacity: 1; }" "$H" || fail "live DSP slider still flashes grey on release"
 grep -qF "if (_lv) wrap.classList.add('cfg-live');" "$H" || fail "live DSP slider not marked"
-grep -qF "toast(cfgToastText(key, val) + T('t_cfg_audio_live'" "$H" || fail "audio toast prints the raw key"
+grep -qF "if (!_dspSlide) toast(cfgToastText(key, val) + T('t_cfg_audio_live'" "$H" || fail "a DSP slider pops a toast, or the toast prints the raw key"
 command -v node >/dev/null 2>&1 || { echo "SKIP dsp slider jump: no node (source checks passed)"; exit 0; }
 node -e '
 const re = /^dsp_eq_\w+_b\d_[fqg]$/, hr = /^haptic_\w*strength$/;
