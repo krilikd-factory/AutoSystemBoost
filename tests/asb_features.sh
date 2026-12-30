@@ -9573,6 +9573,10 @@ printf '%s\n' "$calls" | grep -qx '6 jank_row' && f "tick 6 should be the light 
 loop_run 0
 calls="$(cat "$T/calls")"
 [ "$(printf '%s\n' "$calls" | grep -c ' report$')" = 6 ] && [ "$(printf '%s\n' "$calls" | grep -c ' jank_row$')" = 6 ] || f "report ticks were light: $calls"
+# The long jobs are paced by their own length: a fast phone keeps the usual gap, a slow one waits
+# longer, never past the ceiling; a length that is not a number changes nothing.
+pace="$(sh -c '. "$1/fns.sh"; for c in 700 2500 9000 x; do lk_pace_gap $c 200 1800 5400; printf "%s " "$LK_RV"; done; lk_pace_gap 5300 120 3600 7200; echo "$LK_RV"' sh "$T")"
+[ "$pace" = "1800 5000 5400 1800 6360" ] || f "gaps after a long job: $pace"
 [ "$fail" = 0 ] && echo "PASS logkit recorder cost: timed tick lock with a bare-name fallback, 16x rest with a 150 s screen-on ceiling and early end, light ticks, stage and CPU accounting, empty pairs with recorder_fault, run log tail in the capture"
 exit "$fail"
 )

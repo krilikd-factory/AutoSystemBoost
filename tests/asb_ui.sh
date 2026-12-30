@@ -6104,6 +6104,7 @@ assert 'asbFitPages._tier' in s, "the tier is not remembered between passes"
 assert 'const need = Math.max(56, Math.round(' in s, "a small overflow must keep the look and scroll, not compact"
 assert "if (homeOn && fittable) prof.style.setProperty('--pbtn-h', '0px');" in s and "if (hubOn && fittable) hubHost.style.setProperty('--cfg-tile-h', '0px');" in s and 'let guard = fittable ? 0 : 6;' in s, "the tier is not decided from the page's natural height"
 fit = s[s.index('function asbFitPagesNow('):s.index('\n}\n', s.index('function asbFitPagesNow('))]
+assert s.count('padding-top: max(var(--page-top), calc(var(--window-inset-top) + 32px));') == 3 and 'calc(var(--window-inset-top) + var(--page-top))' not in s, "a host that draws under the status bar pushes the pages down by its height again"
 assert 'root.style.setProperty' not in fit, "a fitted height is written on <html> again: every write restyles the whole document"
 assert "document.documentElement.style.setProperty('--tabbar-space'" not in s and "classList.toggle('asb-bar-hidden', !!hideBar)" in s
 assert ':where(html.asb-bar-hidden) body { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }' in s
@@ -6193,8 +6194,23 @@ function _el(id) { return id === 'configPage' ? page : id === 'reportPage' ? rep
 function asbFitPages() { return asbFitPagesNow(); }
 EOF
   sed -n "/^function asbFitPagesNow(/,/^}/p" "$H"
+  sed -n "/^function asbFitStill(/,/^}/p" "$H"
   cat <<'EOF'
 let bad = 0; function chk(c, m) { if (!c) { console.log('FAIL ' + m); bad++; } }
+/* The empty strip under the last block must not make a page scroll that is clear of the bar. */
+{
+  const css = global.getComputedStyle;
+  global.getComputedStyle = () => ({ paddingBottom: '90px' });
+  const still = function (lastBottom, over) {
+    const strip = { style: {}, previousElementSibling: { getBoundingClientRect: () => ({ bottom: lastBottom }) } };
+    asbFitStill({ lastElementChild: strip, scrollHeight: 900 + over, clientHeight: 900, scrollTop: 0 }, 850, 1);
+    return strip.style.paddingBottom;
+  };
+  chk(still(820, 22) === '67px', 'a page clear of the bar still scrolls: ' + still(820, 22));
+  chk(still(860, 40) === '', 'content under the bar lost its strip: ' + still(860, 40));
+  chk(still(820, 0) === '', 'a page that does not scroll was changed: ' + still(820, 0));
+  global.getComputedStyle = css;
+}
 asbFitPages();
 chk(props['--pbtn-h'] === '104px', 'a tall screen stops at the upper limit: ' + props['--pbtn-h']);
 barTop = 1100; asbFitPages();

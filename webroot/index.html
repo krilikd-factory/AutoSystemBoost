@@ -44,7 +44,9 @@ html[data-asb-theme="light"],html[data-asb-theme="light"] body{background:#f2f4f
 <style>
 :root {
   --window-inset-top: env(safe-area-inset-top, 0px);
-  --page-top: clamp(56px, 9vh, 84px);
+  --page-top: clamp(52px, 8vh, 74px);
+  /* A host that draws the page under the status bar (SukiSU Nova) reports its height here. The
+   * bar lies inside the page's own top gap, it is not added to it. */
   --window-inset-bottom: env(safe-area-inset-bottom, 0px);
   /* Some ColorOS WebViews report a zero top inset while the system status bar still
    * overlaps the last raster rows. This is only the scrim fallback, not page layout. */
@@ -1674,7 +1676,7 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   align-items: center;
   justify-content: flex-start;
   padding: var(--page-top) 20px 22px;
-  padding-top: calc(var(--window-inset-top) + var(--page-top));
+  padding-top: max(var(--page-top), calc(var(--window-inset-top) + 32px));
   padding-bottom: calc(var(--window-inset-bottom) + 22px);
   box-sizing: border-box;
   opacity: 0;
@@ -1746,7 +1748,7 @@ body.live-active .page:not(.live-page) {
   overflow-x: hidden;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  padding-top: calc(var(--window-inset-top) + var(--page-top));
+  padding-top: max(var(--page-top), calc(var(--window-inset-top) + 32px));
   padding-bottom: 0;
   transform-origin: center center;
   transition: opacity var(--page-fade-in) var(--page-fade-ease) var(--page-fade-delay),
@@ -3144,9 +3146,8 @@ html[data-asb-theme="light"] .smart-banner-pill.we { color: #007c63; background:
   .app-name { font-size: 20px; }
   /* Landscape overrides the shared value once, instead of each page separately. */
   :root { --page-top: 32px; }
-  .page { padding-top: var(--page-top); }
   .live-page {
-    padding-top: calc(var(--window-inset-top) + var(--page-top));
+    padding-top: max(var(--page-top), calc(var(--window-inset-top) + 32px));
     overflow-y: auto;
   }
 }
@@ -37242,7 +37243,20 @@ function asbFitPagesNow() {
     if (homeOn && fittable) prof.style.setProperty('--pbtn-h', prevPbtn);
     if (hubOn && fittable) hubHost.style.setProperty('--cfg-tile-h', prevTile);
     sizeCards();
+    asbFitStill(homeOn ? document.querySelector('.page:not(.live-page)') : hubOn ? cfgPageEl : null, barTop, z);
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
+/* Home and the Settings hub end with an empty strip for the floating bar. When everything above
+ * it is already clear of the bar, the strip must not make the page scroll by a few pixels: it
+ * gives them back. A page with content under the bar keeps the whole strip and scrolls. */
+function asbFitStill(page, barTop, z) {
+  const strip = page && page.lastElementChild, last = strip && strip.previousElementSibling;
+  if (!last || !(barTop > 0)) return;
+  strip.style.paddingBottom = '';
+  const extra = page.scrollHeight - page.clientHeight;
+  if (extra <= 0 || page.scrollTop > extra) return;
+  if (last.getBoundingClientRect().bottom + page.scrollTop > barTop - 4 * z) return;
+  strip.style.paddingBottom = Math.max(0, parseFloat(getComputedStyle(strip).paddingBottom) - extra - 1) + 'px';
 }
 /* Each profile card carries what was measured for it (fix168), the same figures the Monitor
  * sheet compares; a profile not measured yet shows nothing rather than a guess.

@@ -1430,7 +1430,8 @@ lk_gfx_pkg_delta() {
 lk_cap_share() {
   _tis="$1/stats/time_in_state"
   [ -r "$_tis" ] || { rm -f "$2"; echo -; return; }
-  _cap="$(cat "$1/scaling_max_freq" 2>/dev/null | tr -dc '0-9')"
+  _cap=""; { read -r _cap < "$1/scaling_max_freq"; } 2>/dev/null
+  case "$_cap" in *[!0-9]*) _cap="" ;; esac
   cat "$_tis" > "$2.now" 2>/dev/null || { echo -; return; }
   if [ -s "$2" ] && [ -n "$_cap" ]; then
     awk -v cap="$_cap" 'NR == FNR { p[$1] = $2; next }
@@ -1452,13 +1453,17 @@ lk_topapp_pkg() {
   _all=""; _adj0=""
   for _p in $_tp; do
     case "$_p" in ''|*[!0-9]*) continue ;; esac
-    _u="$(sed -n 's/^Uid:[[:space:]]*\([0-9]*\).*/\1/p' "$_pr/$_p/status" 2>/dev/null | head -1)"
+    # Read by the shell itself: the top-app group holds dozens of processes, and two programs
+    # started for each of them were a good part of this row's cost.
+    _u=""
+    { while read -r _uk _uv _ur; do case "$_uk" in Uid:) _u="$_uv"; break ;; esac; done < "$_pr/$_p/status"; } 2>/dev/null
     case "$_u" in ''|*[!0-9]*) continue ;; esac
     _a=$(( _u % 100000 )); [ "$_a" -ge 10000 ] && [ "$_a" -le 19999 ] || continue
     _n="$(tr '\0' '\n' < "$_pr/$_p/cmdline" 2>/dev/null | head -1)"; _n="${_n%%:*}"
     case "$_n" in *.*) : ;; *) continue ;; esac
     case " $_all " in *" $_n "*) : ;; *) _all="$_all $_n" ;; esac
-    if [ "$(cat "$_pr/$_p/oom_score_adj" 2>/dev/null)" = 0 ]; then
+    _oa=""; { read -r _oa < "$_pr/$_p/oom_score_adj"; } 2>/dev/null
+    if [ "$_oa" = 0 ]; then
       case " $_adj0 " in *" $_n "*) : ;; *) _adj0="$_adj0 $_n" ;; esac
     fi
   done
@@ -1471,7 +1476,8 @@ lk_topapp_pkg() {
 
 # 1 when the policy's clock sits within 2% of its ceiling, 0 otherwise, "-" when unreadable.
 lk_policy_at_cap() {
-  _pc="$(cat "$1/scaling_cur_freq" 2>/dev/null)"; _pm="$(cat "$1/scaling_max_freq" 2>/dev/null)"
+  _pc=""; { read -r _pc < "$1/scaling_cur_freq"; } 2>/dev/null
+  _pm=""; { read -r _pm < "$1/scaling_max_freq"; } 2>/dev/null
   case "$_pc:$_pm" in *[!0-9:]*|:*|*:) echo "-"; return ;; esac
   [ "$_pm" -gt 0 ] 2>/dev/null || { echo "-"; return; }
   [ $(( _pc * 100 )) -ge $(( _pm * 98 )) ] && echo 1 || echo 0

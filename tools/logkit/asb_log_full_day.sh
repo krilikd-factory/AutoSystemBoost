@@ -89,6 +89,14 @@ LK_SNAPSHOT_S=3600          # full state snapshot every hour
 # while the data for it sat in the same folder.
 LK_REPORT_S=900             # the first interim report after 15 minutes, then every LK_REPORT_LATER_S
 LK_REPORT_LATER_S=1800      # test6: a report took 22 s of a 13R; two an hour instead of four
+# V67-test23: both long jobs are paced by what they cost on this phone. A 13R paid 25 s for each
+# report and 53 s for each hourly snapshot, 953 of the recorder's 3351 s of CPU in 19 h; an OP15
+# paid 7 and 20 s. The next one waits at least so many times its own length: the fast phones keep
+# the 30 and 60 min above, a slow one gets them rarer, up to the ceiling. A stop still writes both.
+LK_REPORT_PACE=200
+LK_REPORT_MAX_S=5400
+LK_SNAPSHOT_PACE=120
+LK_SNAPSHOT_MAX_S=7200
 LK_BSTATS_WINDOW_MIN=$(( LK_SNAPSHOT_S / 60 ))
 export LK_BSTATS_WINDOW_MIN
 LK_BSTATS_RESET="${ASB_LK_BSTATS_RESET:-0}"
@@ -2347,6 +2355,15 @@ lk_zygisk_snapshot() {
   return 0
 }
 
+# The gap after a long job, seconds. $1 its length in centiseconds  $2 times its length
+# $3 the usual gap  $4 the longest one. Result in LK_RV.
+lk_pace_gap() {
+  LK_RV="$3"
+  case "$1" in ''|*[!0-9]*) return 0 ;; esac
+  _pg=$(( $1 * $2 / 100 ))
+  [ "$_pg" -le "$4" ] || _pg="$4"
+  [ "$_pg" -le "$3" ] || LK_RV="$_pg"
+}
 lk_emit_full_day_report() {
   # Eternal log plan C5: the rows of the shared tweak event journal (time, tweak, event, value,
   # result) from this capture's start, copied with each report write - never per tick.
@@ -3640,7 +3657,7 @@ while : ; do
   # wait one tick; on that tick the report yields to it.
   _rep_ok=1
   [ "${LK_SNAP_YIELDED:-0}" = 1 ] && [ "$_heavy_ok" = 1 ] && [ "$_snap_ok" = 1 ] && _rep_ok=0
-  # every 30 min (the first after 15): keep the report current for a folder collected at any moment
+  # every 30 min or slower (lk_pace_gap; the first after 15): keep the report current for a folder collected at any moment
   if [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_rep_ok" = 0 ] && [ "$_heavy_ok" = 1 ]; then
     :
   elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_heavy_ok" = 0 ]; then
@@ -3654,9 +3671,10 @@ while : ; do
     lk_emit_phase_summary 2>/dev/null || true
     lk_emit_full_day_report 2>/dev/null || true
     lk_runlog_tail
-    LK_REPORT_CS=$(( ${LK_REPORT_CS:-0} + $(lk_wl_now_cs) - _lkc0 )); LK_REPORT_N=$(( ${LK_REPORT_N:-0} + 1 ))
+    _lkc0=$(( $(lk_wl_now_cs) - _lkc0 ))
+    LK_REPORT_CS=$(( ${LK_REPORT_CS:-0} + _lkc0 )); LK_REPORT_N=$(( ${LK_REPORT_N:-0} + 1 ))
     _last_report=$_now
-    [ "$LK_REPORT_S" = 900 ] && LK_REPORT_S=$LK_REPORT_LATER_S
+    if [ "$LK_REPORT_S" -ge 900 ]; then lk_pace_gap "$_lkc0" "$LK_REPORT_PACE" "$LK_REPORT_LATER_S" "$LK_REPORT_MAX_S"; LK_REPORT_S="$LK_RV"; fi
     [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && LK_SNAP_YIELDED=1
     _snap_ok=0
   fi
@@ -3690,7 +3708,9 @@ while : ; do
     lk_wl_rearm
     lk_wakelock_batterystats_dump 2>/dev/null || true
     lk_wakelock_batterystats_reset 2>/dev/null || true
-    LK_SNAP_CS=$(( ${LK_SNAP_CS:-0} + $(lk_wl_now_cs) - _lkc1 )); LK_SNAP_N=$(( ${LK_SNAP_N:-0} + 1 ))
+    _lkc1=$(( $(lk_wl_now_cs) - _lkc1 ))
+    LK_SNAP_CS=$(( ${LK_SNAP_CS:-0} + _lkc1 )); LK_SNAP_N=$(( ${LK_SNAP_N:-0} + 1 ))
+    if [ "$LK_SNAPSHOT_S" -ge 3600 ]; then lk_pace_gap "$_lkc1" "$LK_SNAPSHOT_PACE" 3600 "$LK_SNAPSHOT_MAX_S"; LK_SNAPSHOT_S="$LK_RV"; fi
     _last_snapshot=$_now
   fi
   # The night's evidence, half a minute after the screen came on from a long screen-off stretch
