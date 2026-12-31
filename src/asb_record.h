@@ -864,6 +864,28 @@ static void asb_mw_night_end(void) {
     for (int i = 0; i < ASB_MW_SLOTS; i++) w->slot_w[i] *= 0.97f;
     g_rec_dirty = 1;
 }
+/* Drop what was learned outside this user's night: from..to are minutes of the day. A chain that
+ * began in the evening used to stay "night" until ten minutes on screen, so evening and next-day
+ * glances were banked as night checks (a field phone read 42 a night, most often 09:00-09:30) and
+ * every night screen-on then looked like one. The totals shrink by the share that goes. */
+static int asb_mw_prune(int from, int to) {
+    asb_microwake_t *w = &g_rec.mw;
+    if (from < 0 || to < 0 || from == to) return 0;
+    int len = ((to - from) % 1440 + 1440) % 1440;
+    float in = 0.0f, out = 0.0f;
+    for (int i = 0; i < ASB_MW_SLOTS; i++) {
+        int a = ((i * 30 - from) % 1440 + 1440) % 1440;          /* the slot's start, from the bedtime on */
+        if (a < len || a > 1440 - 30) { in += w->slot_w[i]; continue; }
+        out += w->slot_w[i];
+        w->slot_w[i] = 0.0f;
+    }
+    if (out <= 0.0f) return 0;
+    float keep = in / (in + out);
+    w->per_night_ewma *= keep;
+    w->total = (uint32_t)((float)w->total * keep + 0.5f);
+    g_rec_dirty = 1;
+    return 1;
+}
 /* Does a screen-on now look like one of this user's night checks? */
 static int asb_mw_predict(long wall, int night_active, long dark_s) {
     const asb_microwake_t *w = &g_rec.mw;

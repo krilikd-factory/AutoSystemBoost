@@ -166,6 +166,16 @@ static void test_app_hint(void) {
     EXPECT(asb_smart_app_hint_from_pkg("com.unknown.app.xyz") == ASB_APP_MEDIUM, "unknown → medium");
     EXPECT(asb_smart_app_hint_from_pkg("com.openai.chatgpt") == ASB_APP_LIGHT, "ChatGPT → light, never a game");
     EXPECT(asb_smart_app_hint_from_pkg("com.maxmpz.audioplayer") == ASB_APP_LIGHT, "Poweramp → light, never a game");
+    /* Field tables held these as games: a guess from GPU load must not make one of them. */
+    static const char *const plain[] = { "com.exteragram.messenger", "io.github.forkmaintainers.iceraven", "ru.ozon.app.android",
+                                         "ru.oneme.app", "fork.risin42.nagramx", "com.opera.browser", "org.mozilla.firefox", NULL };
+    for (int i = 0; plain[i]; i++) EXPECT(asb_smart_pkg_no_gpu_latch(plain[i]) == 1, plain[i]);
+    static const char *const games[] = { "com.carxtech.carxdr3", "com.ea.game.nfs14_row", "com.games.foundation",
+                                         "com.hnhs.endlesssea.gp", "com.supercell.clashofclans", "com.pixel.wt", NULL };
+    for (int i = 0; games[i]; i++) EXPECT(asb_smart_pkg_no_gpu_latch(games[i]) == 0 && !asb_smart_is_ime_pkg(games[i]), games[i]);
+    EXPECT(asb_smart_app_hint_from_pkg("ru.ozon.app.android") == ASB_APP_MEDIUM, "a shop keeps the ordinary class");
+    EXPECT(asb_smart_is_ime_pkg("com.akshaykadam.pixelboard") && asb_smart_is_ime_pkg("com.instodia.pixelboard"), "Pixelboard is a keyboard");
+    EXPECT(!asb_smart_is_ime_pkg("com.example.dashboard"), "a dashboard is not a keyboard");
     EXPECT(asb_smart_app_hint_from_pkg("") == ASB_APP_IDLE, "empty → idle");
     EXPECT(asb_smart_app_hint_from_pkg(NULL) == ASB_APP_IDLE, "null → idle");
 }
@@ -7254,6 +7264,54 @@ int main(void) {
         "hours that do not cross midnight");
     g_asb_cfg.night_quiet_hour_end = 1;
     CHK(!asb_night_hours_active(at(50, 1, 0)) && !asb_night_hours_active(at(50, 12, 0)), "equal hours are no window");
+    g_asb_cfg.night_quiet_auto = 1; g_asb_cfg.night_quiet_hour_start = 23; g_asb_cfg.night_quiet_hour_end = 6;
+    /* A field morning in pieces (screen times from its recorder): dark 23:42-07:11, then looks of
+     * under ten minutes. It was learned awake at 10:40; the wake is 07:11. */
+    fresh(at(60, 20, 0));
+    run(1, at(60, 23, 42)); run(0, at(61, 7, 11)); run(1, at(61, 7, 12)); run(0, at(61, 7, 15)); run(1, at(61, 7, 23));
+    run(0, at(61, 7, 24)); run(1, at(61, 7, 27));
+    CHK(g_night_samples == 0, "eleven minutes counted before the look that completes them ended");
+    run(0, at(61, 7, 45));
+    CHK(g_night_samples == 1 && g_night_sleep_min == 23 * 60 + 42 && g_night_wake_min == 7 * 60 + 11, "a morning in pieces is not a wake");
+    run(1, at(61, 7, 50)); run(0, at(61, 10, 40)); run(1, at(61, 11, 0));
+    CHK(g_night_samples == 1 && g_night_samples_rejected == 0, "the rest of that morning was learned too");
+    /* Restless at 04:20-04:50, eleven minutes in three looks, asleep again until 08:00: one night. */
+    fresh(at(62, 20, 0));
+    run(1, at(62, 22, 30)); run(0, at(63, 4, 20)); run(1, at(63, 4, 24)); run(0, at(63, 4, 32)); run(1, at(63, 4, 36));
+    run(0, at(63, 4, 44)); run(1, at(63, 4, 47)); run(0, at(63, 8, 0)); run(1, at(63, 8, 20));
+    CHK(g_night_samples == 1 && g_night_sleep_min == 22 * 60 + 30 && g_night_wake_min == 8 * 60, "a restless 04:20 ended the night");
+    /* Looks more than an hour apart do not add up, nor do looks after a short sleep. */
+    fresh(at(64, 20, 0));
+    run(1, at(64, 23, 0)); run(0, at(65, 5, 10)); run(1, at(65, 5, 16)); run(0, at(65, 6, 20)); run(1, at(65, 6, 26));
+    run(0, at(65, 8, 0)); run(1, at(65, 8, 20));
+    CHK(g_night_samples == 1 && g_night_wake_min == 8 * 60, "looks an hour apart ended the night");
+    fresh(at(66, 20, 0));
+    run(1, at(67, 2, 0)); run(0, at(67, 5, 30)); run(1, at(67, 5, 36)); run(0, at(67, 5, 40)); run(1, at(67, 5, 46));
+    run(0, at(67, 9, 0)); run(1, at(67, 9, 20));
+    CHK(g_night_samples == 1 && g_night_wake_min == 9 * 60, "a short sleep was ended by looks");
+    /* More looks than the list holds: the oldest go, nothing is written past it. */
+    fresh(at(68, 20, 0));
+    run(1, at(68, 23, 0)); run(0, at(69, 6, 0));
+    for (int i = 0; i < 40; i++) { run(1, g_t + 30); run(0, g_t + 60); }
+    CHK(g_night_looks_n <= ASB_NIGHT_SPLIT_N, "the list of looks overran");
+    /* Glances of the evening and of the day are not night checks: only the 02:30 one is. */
+    fresh(at(70, 12, 0)); memset(&g_rec.mw, 0, sizeof(g_rec.mw));
+    g_night_sleep_min = 23 * 60 + 30; g_night_wake_min = 7 * 60 + 30; g_night_samples = 9;
+    run(1, at(70, 19, 30)); run(0, at(70, 21, 0)); run(1, at(70, 21, 2)); run(0, at(70, 22, 30)); run(1, at(70, 22, 32));
+    run(0, at(71, 2, 30)); run(1, at(71, 2, 31)); run(0, at(71, 9, 0)); run(1, at(71, 9, 2)); run(0, at(71, 11, 0)); run(1, at(71, 11, 2));
+    CHK(g_rec.mw.total == 1 && g_rec.mw.slot_w[5] == 1.0f, "an evening or a day glance was learned as a night check");
+    /* A table filled by the old rule: the slots outside the night go, the totals with them. */
+    memset(&g_rec.mw, 0, sizeof(g_rec.mw));
+    g_rec.mw.slot_w[5] = 2.0f; g_rec.mw.slot_w[18] = 30.0f; g_rec.mw.slot_w[39] = 8.0f;
+    g_rec.mw.total = 40; g_rec.mw.per_night_ewma = 40.0f;
+    g_night_sleep_min = 23 * 60 + 30; g_night_wake_min = 7 * 60 + 30; g_night_samples = 9;
+    asb_night_checks_prune();
+    CHK(g_rec.mw.slot_w[5] == 2.0f && g_rec.mw.slot_w[18] == 0.0f && g_rec.mw.slot_w[39] == 0.0f &&
+        g_rec.mw.total == 2 && g_rec.mw.per_night_ewma > 1.9f && g_rec.mw.per_night_ewma < 2.1f, "the day's checks stay in the table");
+    g_last_log[0] = 0; asb_night_checks_prune();
+    CHK(g_rec.mw.total == 2 && !g_last_log[0], "a clean table was pruned again");
+    g_rec.mw.slot_w[18] = 5.0f; g_night_samples = 1; asb_night_checks_prune();
+    CHK(g_rec.mw.slot_w[18] == 5.0f, "pruned before the night is known");
     if (!bad) printf("ok\n");
     return bad;
 }

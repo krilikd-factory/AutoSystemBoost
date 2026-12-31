@@ -1598,6 +1598,8 @@ static long   g_night_dark_accum_s = 0;
 static int    g_night_prev_screen = -1;
 static int    g_night_pending_wake_min = -1;
 static time_t g_night_pending_wake_ts = 0;
+static struct { time_t from; long s; } g_night_looks[ASB_NIGHT_SPLIT_N];   /* the last short screen-ons */
+static int    g_night_looks_n = 0;
 
 static int asb_minute_of_day(time_t t) {
     struct tm tmv;
@@ -1743,6 +1745,25 @@ static void asb_night_chain_end(void) {
     g_night_chain_night = 0;
     g_night_pending_wake_min = -1;
     g_night_pending_wake_ts = 0;
+    g_night_looks_n = 0;
+}
+
+/* Can a short screen-on now be a night check: inside the learned night, or, until there is one,
+ * in a chain that began at bedtime and before 07:00. */
+static int asb_night_check_time(time_t t) {
+    if (asb_night_window_ready()) return asb_night_window_active(t);
+    return g_night_chain_night &&
+           asb_min_in_window(asb_minute_of_day(t), ASB_NIGHT_ONSET_WIN_FROM, ASB_NIGHT_CHECK_TO);
+}
+
+/* The night checks learned outside the learned night are dropped once the night is known. */
+static void asb_night_checks_prune(void) {
+    if (!asb_night_window_ready()) return;
+    if (asb_mw_prune((g_night_sleep_min - ASB_NIGHT_MARGIN_PRE_MIN + 1440) % 1440,
+                     (g_night_wake_min - ASB_NIGHT_MARGIN_POST_MIN + 1440) % 1440))
+        asb_log("microwake: checks learned outside %02d:%02d-%02d:%02d dropped, %u left, %.1f a night",
+                g_night_sleep_min / 60, g_night_sleep_min % 60, g_night_wake_min / 60, g_night_wake_min % 60,
+                g_rec.mw.total, g_rec.mw.per_night_ewma);
 }
 
 /* Note what became of the chain, before it is cleared: 0 = learned, else why not. */
@@ -1823,6 +1844,7 @@ static void asb_night_wake_confirm(void) {
     g_night_samples_accepted++;
     asb_night_chain_note(0, wake);
     asb_mw_night_end();   /* fix184: this night's checks, before the chain is cleared */
+    asb_night_checks_prune();
     if (onset >= 0)
         asb_log("night_window: night %02d:%02d-%02d:%02d -> learned %02d:%02d-%02d:%02d (n=%d)",
                 onset / 60, onset % 60, wake / 60, wake % 60,
@@ -1835,6 +1857,34 @@ static void asb_night_wake_confirm(void) {
                 g_night_samples);
     asb_night_chain_end();
     asb_night_window_save();
+}
+
+/* A morning in pieces. Ten minutes in one go is how a wake was told from a look at the clock, and
+ * many people never do that: a field phone, dark until 07:11 and then used in a dozen short looks,
+ * was learned awake at 10:40, the next morning at 09:33, and its learned wake sat two hours late -
+ * the night's levers and the charge to the wake time with it. So the short looks of one hour add
+ * up: ten minutes together, five dark hours behind the first of them and the hour a morning one,
+ * and the first of them is the wake. Called with a screen-on that has just ended. */
+static int asb_night_split_wake(time_t from, long s) {
+    int n = 0;
+    long sum = s;
+    if (from <= 0 || s <= 0 || !g_night_chain_night) return 0;
+    for (int i = 0; i < g_night_looks_n; i++) {
+        if (from + s - g_night_looks[i].from > ASB_NIGHT_SPLIT_SPAN_S) continue;
+        g_night_looks[n++] = g_night_looks[i];
+        sum += g_night_looks[n - 1].s;
+    }
+    if (n == ASB_NIGHT_SPLIT_N) {
+        sum -= g_night_looks[0].s;
+        memmove(&g_night_looks[0], &g_night_looks[1], sizeof(g_night_looks[0]) * (size_t)--n);
+    }
+    g_night_looks[n].from = from;
+    g_night_looks[n++].s = s;
+    g_night_looks_n = n;
+    int m = asb_minute_of_day(g_night_looks[0].from);
+    return sum >= ASB_NIGHT_AWAKE_BREAK_S &&
+           asb_min_in_window(m, ASB_NIGHT_ONSET_WIN_TO,
+                             g_night_chain_night == 2 ? ASB_NIGHT_LATE_WAKE_TO : ASB_NIGHT_WAKE_WIN_TO);
 }
 
 static void asb_night_drops_state(FILE *f) {
@@ -1871,15 +1921,21 @@ static void asb_night_window_step(int screen_on, time_t now) {
             if (g_night_on_since > 0 && now - g_night_on_since >= ASB_NIGHT_AWAKE_BREAK_S) {
                 if (g_night_pending_wake_min >= 0) asb_night_wake_confirm();
                 else asb_night_chain_short();
+            } else if (g_night_dark_accum_s >= ASB_NIGHT_SPLIT_SLEEP_S &&
+                       asb_night_split_wake(g_night_on_since, (long)(now - g_night_on_since))) {
+                g_night_on_since = g_night_pending_wake_ts = g_night_looks[0].from;
+                g_night_pending_wake_min = asb_minute_of_day(g_night_on_since);
+                asb_night_wake_confirm();
             } else {
                 /* mid-night check, not a real wake — keep accumulating */
                 g_night_pending_wake_min = -1;
                 g_night_pending_wake_ts = 0;
                 /* fix184: a check in the middle of a night - an hour of darkness behind it,
-                 * inside this user's learned night or a chain that began at bedtime - is a
-                 * night wake the Smart records learn (time of night, length, how many). */
+                 * inside this user's learned night (asb_night_check_time) - is a night wake the Smart records learn (time of night, length, how
+                 * many). That the chain began at bedtime is not enough: it lasts until ten
+                 * minutes on screen, and the glances of the next day were banked as night ones. */
                 if (g_night_on_since > 0 && g_night_dark_accum_s >= 3600 &&
-                    (g_night_chain_night || asb_night_window_active(g_night_on_since)))
+                    asb_night_check_time(g_night_on_since))
                     asb_mw_note((long)g_night_on_since, (long)(now - g_night_on_since));
             }
             g_night_off_since = now;
@@ -9836,6 +9892,7 @@ int main(int argc, char **argv) {
     }
     asb_active_efficiency_load();
     asb_night_window_load();
+    asb_night_checks_prune();
     {
         int stale_warnings = 0;
         if (g_asb_cfg.heavy_load_enter < 10.0f) {
@@ -12699,7 +12756,11 @@ int main(int argc, char **argv) {
                     _rci.nav = metrics.misc.screen_on && (asb_noexp_pkg_nav(_rp) || g_cp_nav);
                     _rci.multi = metrics.misc.screen_on ? g_cp_kind : 0;          /* Smart V8 (T8) */
                     _rci.multi_pkg = g_cp_demanding;
-                    _rci.camera = metrics.misc.camera_active;
+                    /* Face unlock drives the camera provider too (see _cam_unlock above): the first
+                     * seconds after the screen came on are not a camera session. */
+                    _rci.camera = metrics.misc.camera_active &&
+                                  !(g_cam_scr_on_since > 0 && _rw >= (long)g_cam_scr_on_since &&
+                                    _rw - (long)g_cam_scr_on_since < ASB_CAM_UNLOCK_WINDOW_S);
                     _rci.hint = g_smart_rt.app_hint;
                     _rci.heavy = fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED;
                     _rci.app_hash = g_pkg_detect_ok ? g_smart_rt.app_hash : 0;

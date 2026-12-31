@@ -363,8 +363,35 @@ static int asb_smart_pkg_is_app_store(const char *pkg) {
     return 0;
 }
 
+/* Messengers, browsers and shops the class table leaves at the ordinary class: forks of apps it
+ * names under their own id, and marketplaces. Long feeds and animated banners hold a low GPU step
+ * at 90 % and more, which reads as a game: field tables held a Telegram fork, a Firefox fork and a
+ * marketplace as games, none with a counted session. They keep the ordinary class and its
+ * ceilings; they only never count as a game by a guess. */
+static int asb_smart_pkg_is_plain_app(const char *pkg) {
+    static const char *const P[] = {            /* the start of the id */
+        "ru.oneme.app", "ru.ozon.", "com.wildberries.", "com.avito.", "ru.beru.", "ru.yandex.market",
+        "com.alibaba.", "com.amazon.mShop", "com.einnovation.temu", "com.zzkko", "com.ebay.mobile",
+        "com.taobao.", "com.jingdong.", "com.pinterest", "com.reddit.", "com.termux",
+        "org.mozilla.", "com.vivaldi.", "com.duckduckgo.mobile", "org.chromium.", "org.cromite.", NULL
+    };
+    static const char *const S[] = {            /* anywhere in it, lower case */
+        "messenger", "telegram", "nagram", "ayugram", "exteragram", "browser", "iceraven", "fennec", NULL
+    };
+    if (!pkg || !pkg[0]) return 0;
+    for (int i = 0; P[i]; i++)
+        if (strncmp(pkg, P[i], strlen(P[i])) == 0) return 1;
+    char low[128];
+    size_t n = 0;
+    for (; pkg[n] && n < sizeof(low) - 1; n++) low[n] = (pkg[n] >= 'A' && pkg[n] <= 'Z') ? (char)(pkg[n] + 32) : pkg[n];
+    low[n] = 0;
+    for (int i = 0; S[i]; i++)
+        if (strstr(low, S[i])) return 1;
+    return 0;
+}
+
 static int asb_smart_pkg_no_gpu_latch(const char *pkg) {
-    return asb_smart_pkg_is_root_ui(pkg) || asb_smart_pkg_is_app_store(pkg);
+    return asb_smart_pkg_is_root_ui(pkg) || asb_smart_pkg_is_app_store(pkg) || asb_smart_pkg_is_plain_app(pkg);
 }
 
 /* A deliberately narrow, affirmative media list for the opt-in Smart Media Guard.
@@ -552,7 +579,11 @@ static int asb_fork_probe_take(long now) {
 }
 static int asb_smart_is_ime_pkg(const char *p) {
     static const char *const k[] = { "inputmethod", "keyboard", "swiftkey", "honeyboard",
-                                     "baidu.input", ".ime.", NULL };
+                                     "baidu.input", ".ime.",
+                                     /* keyboards whose id says "board" alone; a bare "board" would
+                                      * also take dashboards and board games */
+                                     "pixelboard", "gboard", "florisboard", "openboard", "heliboard",
+                                     "fleksy", "touchpal", NULL };
     if (!p || !*p) return 0;
     for (int i = 0; k[i]; i++) if (strstr(p, k[i])) return 1;
     size_t n = strlen(p);

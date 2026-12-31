@@ -219,7 +219,7 @@ static int asb_th_system_pkg(const char *pkg) {
     return 0;
 }
 static int asb_th_never_game(const char *pkg) {
-    return pkg && *pkg && (asb_smart_pkg_no_gpu_latch(pkg) || asb_smart_app_hint_from_pkg(pkg) <= ASB_APP_LIGHT ||
+    return pkg && *pkg && (asb_smart_pkg_no_gpu_latch(pkg) || asb_smart_is_ime_pkg(pkg) || asb_smart_app_hint_from_pkg(pkg) <= ASB_APP_LIGHT ||
                            (asb_smart_app_hint_from_pkg(pkg) < ASB_APP_GAMING && asb_th_system_pkg(pkg)));
 }
 /* A slot that taught nothing: no counted session, no session long enough for the habit, no point,

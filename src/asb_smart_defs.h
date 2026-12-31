@@ -271,6 +271,12 @@ typedef enum {
  * inside the onset window; onset = the chain's first screen-off, wake = the
  * screen-on that then stays on for ASB_NIGHT_AWAKE_BREAK_S. */
 #define ASB_NIGHT_AWAKE_BREAK_S    600
+/* A morning in pieces: ten minutes on screen within an hour, in several short looks, also end the
+ * night - after five hours of darkness and from 05:00 on (a restless 04:30 is still the night). */
+#define ASB_NIGHT_SPLIT_SPAN_S     3600
+#define ASB_NIGHT_SPLIT_SLEEP_S    (5L * 3600)
+#define ASB_NIGHT_SPLIT_N          16
+#define ASB_NIGHT_CHECK_TO         (7 * 60)   /* a night check before the window is learned */
 #define ASB_NIGHT_MIN_SLEEP_S      (3 * 3600)
 #define ASB_NIGHT_EWMA_NUM         1
 #define ASB_NIGHT_EWMA_DEN         4
