@@ -51,11 +51,11 @@ CX, CY = 836, 545                 # the centre of the mark and of its rings
 R = 236                           # the outer ring
 MARK = 1.48                       # the mark is 256 units wide, its hexagon 84 units from centre to tip
 # The card covers of the four modules share one grid (KriZygisk docs/banner/build_svg.py repeats it):
-CARD_AXIS = 836                   # the mark and the name share one axis, the middle of the card
-CARD_NAME = (CARD_AXIS - 265, 530)  # x and width of the slot of the name, between the buttons of the card
-CARD_STRETCH, CARD_CAP = 1.15, 92  # the letters are a little taller than in the font, at most this tall
-CARD_BASE, CARD_SUB = 662, (706, 34)  # baseline of the name; baseline and font size of the line under it
-CARD_MARK = (CARD_AXIS, 308, 168 / 173)  # centre and scale of the mark, between the author line and the switch: a hexagon 168 px high
+CARD_AXIS = 864                   # the mark and the name share one axis, a hair right of the middle: the free row starts after two buttons
+CARD_NAME = (CARD_AXIS - 293, 586)  # x and width of the slot of the name, between the buttons of the card
+CARD_STRETCH, CARD_CAP = 1.45, 126  # the letters are taller than in the font, at most this tall
+CARD_BASE, CARD_SUB = 680, (730, 38)  # baseline of the name; baseline and font size of the line under it
+CARD_MARK = (CARD_AXIS, 296, 194 / 173)  # centre and scale of the mark, between the author line and the switch: a hexagon 194 px high
 CARD_ART = 704                    # centre line of the drawing under the description
 LANE = 852                        # centre line of the seals (KRINTEGRITY) and of the traces (KriSUSFS)
 FLOOR = 884
@@ -236,8 +236,9 @@ def card_fit(text, inter, stretch=CARD_STRETCH, spacing=-1, size=100):
     return kx, kx * stretch, width * kx, cap * kx * stretch
 
 
-def card_title(text, sub, inter, stretch=CARD_STRETCH):
-    """The name and the line under it, in the glass lettering of the covers, on the two lines all cards share."""
+def card_title(text, sub, inter, stretch=CARD_STRETCH, up=0):
+    """The name and the line under it, in the glass lettering of the covers. A card with one line of description
+    is lower: there both lines stand `up` px higher."""
     # drawn as outlines; the gradient runs from y 1 to y 0, because the outlines are upside down
     def line(text, kx, ky, w, base, spacing):
         def draw(attrs):
@@ -247,14 +248,14 @@ def card_title(text, sub, inter, stretch=CARD_STRETCH):
                 + draw('fill="url(#glass)" stroke="#fff" stroke-opacity=".6" stroke-width="16"'))
     kx, ky, w, _ = card_fit(text, inter, stretch)
     k = CARD_SUB[1] / 100
-    return line(text, kx, ky, w, CARD_BASE, -1) + line(sub, k, k, inter.run(sub, 100, 6)[1] * k, CARD_SUB[0], 6)
+    return line(text, kx, ky, w, CARD_BASE - up, -1) + line(sub, k, k, inter.run(sub, 100, 6)[1] * k, CARD_SUB[0] - up, 6)
 
 
-def card_box(text, sub, inter, stretch=CARD_STRETCH):
+def card_box(text, sub, inter, stretch=CARD_STRETCH, up=0):
     """The box of both lines, for preview.js."""
     _, _, w, h = card_fit(text, inter, stretch)
     w = max(w, inter.run(sub, 100, 6)[1] * CARD_SUB[1] / 100)
-    return f"{CARD_NAME[0] + (CARD_NAME[1] - w) / 2:.0f},{CARD_BASE - h:.0f},{w:.0f},{CARD_SUB[0] + 10 - CARD_BASE + h:.0f}"
+    return f"{CARD_NAME[0] + (CARD_NAME[1] - w) / 2:.0f},{CARD_BASE - up - h:.0f},{w:.0f},{CARD_SUB[0] + 10 - CARD_BASE + h:.0f}"
 
 
 def card_scene(title, art, centre, mark):
@@ -266,20 +267,24 @@ def card_scene(title, art, centre, mark):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}"><defs>
  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#020b08"/><stop offset=".55" stop-color="#05170f"/><stop offset="1" stop-color="#03100c"/></linearGradient>
  <radialGradient id="under" cx=".5" cy=".8" r=".6"><stop offset="0" stop-color="#0c5a41" stop-opacity=".6"/><stop offset="1" stop-color="#0c5a41" stop-opacity="0"/></radialGradient>
- <radialGradient id="aura"><stop offset="0" stop-color="#2bffc0" stop-opacity=".7"/><stop offset=".5" stop-color="#19e6a8" stop-opacity=".32"/><stop offset="1" stop-color="#19e6a8" stop-opacity="0"/></radialGradient>
- <linearGradient id="glass" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#eafff7"/><stop offset="1" stop-color="#35f0b4"/></linearGradient>
+ <radialGradient id="aura"><stop offset="0" stop-color="#19e6a8" stop-opacity=".1"/><stop offset=".42" stop-color="#19e6a8" stop-opacity=".42"/><stop offset="1" stop-color="#19e6a8" stop-opacity="0"/></radialGradient>
+ <linearGradient id="glass" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#8dffdc"/></linearGradient>
  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffefb8"/><stop offset="1" stop-color="#c8963f"/></linearGradient>
  <linearGradient id="mint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0c2"/><stop offset="1" stop-color="#17a57a"/></linearGradient>
  <linearGradient id="gap" x1="0" y1="0" x2="1" y2="0"><stop offset=".28" stop-color="#fff"/><stop offset=".36" stop-color="#222"/><stop offset=".7" stop-color="#222"/><stop offset=".78" stop-color="#fff"/></linearGradient>
  <mask id="aside" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}"><rect width="{W}" height="{H}" fill="url(#gap)"/></mask>
  <filter id="soft" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+ <!-- the veil of the manager leaves about a fifth of the light: the mark is lit up to stay readable under it -->
+ <filter id="bright" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="1.3"/><feFuncG type="linear" slope="1.3"/><feFuncB type="linear" slope="1.3"/></feComponentTransfer></filter>
+ <radialGradient id="shade"><stop offset="0" stop-color="#010604" stop-opacity=".9"/><stop offset=".6" stop-color="#010604" stop-opacity=".7"/><stop offset="1" stop-color="#010604" stop-opacity="0"/></radialGradient>
  <filter id="lit" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
 </defs>
 <rect width="{W}" height="{H}" fill="url(#bg)"/><rect width="{W}" height="{H}" fill="url(#under)"/>{rays}
 <g mask="url(#aside)"><g filter="url(#soft)" opacity=".5">{art}</g>{art}</g>
-{title}
+<ellipse cx="{mx}" cy="{CARD_BASE - 45}" rx="430" ry="170" fill="url(#shade)"/>
 <circle cx="{mx}" cy="{my}" r="235" fill="url(#aura)"/>
-{mark}
+{title}
+<g filter="url(#bright)">{mark}</g>
 </svg>'''
 
 
