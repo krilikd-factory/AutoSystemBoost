@@ -3857,7 +3857,7 @@ fi
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --early </dev/null >/dev/null 2>&1
     return 0
   }
-  # Where MUSIC is going right now ($1 = a dump of the audio service) -> $_now.
+  # Where MUSIC is going right now, from a dump of the audio service -> $_now.
   #
   # The "Devices:" line inside the STREAM_MUSIC block. This used to take the first "Devices:"
   # line anywhere in the dump. There are dozens - one per stream (voice call, system, ring,
@@ -3866,12 +3866,21 @@ fi
   # with the screen on: with outputs=bt the Bluetooth-only gain then landed on the speaker. The
   # STREAM_MUSIC line is the device AudioService resolved for media, so it is the one that
   # decides. The old scan stays only as a fallback for a dump without that block.
-  _route_of() {
-    _now=""
-    _d="$(printf '%s\n' "$1" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next }
-          m && /^[[:space:]]*- STREAM_/ { exit }
-          m && /Devices:/ { print; exit }')"
-    [ -n "$_d" ] || _d="$(printf '%s\n' "$1" | grep -m1 -iE 'Device[s]?: *(speaker|bt|ble|usb|wired|headset|headphone)')"
+  # V67: the dump goes straight into one awk, which answers both questions (the route and
+  # whether a player is started: $_play_now). It used to be held in a shell variable and piped
+  # again for each of them: with music playing this loop was 22 s of CPU an hour on an OP15.
+  _route_look() {
+    _now=""; _play_now=0
+    _d="$(dumpsys audio 2>/dev/null | awk '
+      /AudioPlaybackConfiguration .*state:started/ { p = 1 }
+      !done && /^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next }
+      m && !done && /^[[:space:]]*- STREAM_/ { done = 1 }
+      m && !done && /Devices:/ { d = $0; done = 1 }
+      fb == "" && /[Dd][Ee][Vv][Ii][Cc][Ee][Ss]?:/ {
+        l = tolower($0); if (l ~ /devices?: *(speaker|bt|ble|usb|wired|headset|headphone)/) fb = $0 }
+      END { print (p ? "1" : "0") "|" (d != "" ? d : fb) }')"
+    case "$_d" in 1\|*) _play_now=1 ;; esac
+    _d="${_d#*\|}"
     case "$_d" in
       # LE Audio first: "ble_headset" would otherwise match *headset* and read as wired.
       # The call link first: bt_sco means a voice channel is open (VoIP call, voice note,
@@ -4026,7 +4035,7 @@ fi
           _all_ev=""
           [ -z "$_all_new" ] && _ev_due && _all_ev=1
           if [ -n "$_all_new" ] || [ -n "$_all_ev" ]; then
-            _route_of "$(dumpsys audio 2>/dev/null)"
+            _route_look
             _ev_sync
             if [ -n "$_all_new" ]; then
               [ -z "$_all_sig" ] && _dsp_start_look "$_now" all
@@ -4117,16 +4126,12 @@ fi
     fi
     if [ -n "${_aa_mode:-}" ]; then _pcm_known=1; else _pcm_known=""; fi
     _since=0
-    _adump="$(dumpsys audio 2>/dev/null)"
+    _route_look
     _ev_sync
-    _route_of "$_adump"
-    [ -n "$_now" ] || { _adump=""; _iv=$(( ${_iv:-5} * 2 )); [ "$_iv" -gt 30 ] && _iv=30; continue; }
+    [ -n "$_now" ] || { _iv=$(( ${_iv:-5} * 2 )); [ "$_iv" -gt 30 ] && _iv=30; continue; }
     # Wake the attacher when playback STARTS, not only on a route change: its idle poll is
     # 30 s, so opening a video otherwise gives up to half a minute of stock volume before
     # the effect lands, which reads as the feature being broken.
-    _play_now=0
-    printf '%s\n' "$_adump" | grep -qE "AudioPlaybackConfiguration .*state:started" && _play_now=1
-    _adump=""
     # DSP plan D1: a start on a selected output gets its journal line (the look before the
     # signal, see _dsp_start_look); the signal itself is unchanged.
     _start=""
@@ -4145,6 +4150,9 @@ fi
       # 15 s ceiling while something plays: a Bluetooth link dropping mid-song moves the
       # sound to the speaker, and the Bluetooth-only gain should not follow it for long.
       _ivmax=30; [ "$_play_now" = 1 ] && _ivmax=15
+      # V67: where the attacher hears the audio policy (port=on), a link that drops moves the event
+      # count and _ev_due asks within 5 s; the timed dump is only a safety net then, once a minute.
+      case "$_evl" in *" port=on "*) _ivmax=60 ;; esac
       _iv=$(( ${_iv:-5} * 2 )); [ "$_iv" -gt "$_ivmax" ] && _iv=$_ivmax
     else
       _iv=5

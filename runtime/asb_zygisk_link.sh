@@ -32,7 +32,7 @@ NAMEOK='
     function ok(p, n) {
       n = length(p)
       if (n < 3 || n > 127 || p !~ /^[A-Za-z0-9_.]+$/ || p !~ /\./ || p ~ /^\./ || p ~ /\.$/ || p ~ /\.\./) return 0
-      if (p ~ /^(system_server|zygote|zygote32|zygote64|com\.android\.systemui|com\.android\.packageinstaller|com\.android\.permissioncontroller|com\.android\.settings|com\.android\.phone|com\.android\.providers\.media|com\.android\.providers\.downloads|me\.weishu\.kernelsu|com\.rifsxd\.ksunext|com\.topjohnwu\.magisk|io\.github\.vvb2060\.magisk|org\.lsposed\.manager|com\.tsng\.hidemyapplist)$/) return 0
+      if (p ~ /^(system_server|zygote|zygote32|zygote64|com\.android\.systemui|com\.android\.packageinstaller|com\.android\.permissioncontroller|com\.android\.settings|com\.android\.phone|com\.android\.providers\.media|com\.android\.providers\.downloads|me\.weishu\.kernelsu|com\.rifsxd\.ksunext|com\.sukisu\.nova|com\.sukisu\.ultra|com\.resukisu\.resukisu|com\.topjohnwu\.magisk|io\.github\.vvb2060\.magisk|org\.lsposed\.manager|com\.tsng\.hidemyapplist)$/) return 0
       if (p ~ /^(android\.|com\.android\.shell|com\.qualcomm\.|com\.qti\.|vendor\.|com\.oplus\.safecenter|com\.coloros\.safecenter|com\.heytap\.safecenter)/) return 0
       return 1
     }'

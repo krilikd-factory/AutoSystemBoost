@@ -11099,6 +11099,14 @@ ch = h[h.index('function cfgRenderCatHero('):h.index('function asbPharmacyCross(
 for x in ("'inf-grid'+cc", 'cfgConsoleActiveCount(x[2])', "querySelectorAll('.asb-console-mname')", 'if(k===sig)return;',
           "rows.length<2?'none':''", 'if(!hero.isConnected){mo.disconnect();return;}', "scrollIntoView({behavior:'smooth',block:'start'})"):
     assert x in ch, 'category hero: ' + x
+# V67: every category page wears the engraved seal, with a motif of its own.
+art = h[h.index('const SEAL_ART = {'):h.index('function sealArt(')]
+motifs = dict(re.findall(r"(\w+): '(M[^']+)'", art))
+groups = re.findall(r"\{\s*id:\s*'(\w+)'", h[h.index('const CFG_GROUPS = ['):h.index('\n];', h.index('const CFG_GROUPS = ['))])
+assert len(groups) >= 9 and not set(groups + ['infirmary', 'smart']) - set(motifs), 'a category without a motif: ' + str(set(groups) - set(motifs))
+assert len(set(motifs.values())) == len(motifs), 'two categories share a motif'
+assert "sealPaint(em,groupId,m.icon||'generic');" in ch and "sealArt('infirmary', asbPharmacyCross('asbInfHeroGrad'))" in h
+assert "sealPaint(em, 'smart', 'smart');" in h and "sealPaint(em, 'zygisk', 'zygisk_observer');" in h
 PY
 command -v node >/dev/null 2>&1 || { echo "SKIP webui infirmary runtime: no node"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -24716,7 +24724,8 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # profile sheet and the category artwork in the app icon's style.
 # Raised by 6 KB (owner, 30.12): the saucer and pyramid scene of the asbdiag card.
 # Raised by 14 KB (owner, 30.12): an emblem of its own for every wait (LDG); the old orbit scene is gone.
-if len(H.encode()) > 2720000: bad.append('index.html is %d bytes (budget 2.72 MB of source)' % len(H.encode()))
+# Raised by 4 KB (owner, 31.12): the engraved seal of every category page.
+if len(H.encode()) > 2724000: bad.append('index.html is %d bytes (budget 2.724 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)

@@ -369,20 +369,29 @@ _lab_nr() {
 # KiB moved over the mobile data interfaces so far (rx + tx, every rmnet_data* - and every
 # ccmni*, MediaTek's name for the same thing (fix122): with rmnet only, a Dimensity phone
 # read 0 kbit/s forever, so the light mode dropped 5G under any download and never gave it
-# back). Summed in awk: the byte counters pass 2^31 within a day, and mksh arithmetic is
-# 32-bit.
-# V67-test14: one awk over the counter files instead of a subshell and a cat per interface. A
-# Qualcomm phone lists a dozen and more rmnet_data* links, and the light-traffic watcher reads
-# this every 10 s while it holds LTE: the owner's report had this script at 30 s of CPU an hour.
-_rmnet_kib() {
-  set --
+# back).
+# V67-test14: one awk over the counter files instead of a subshell and a cat per interface.
+# V67: no process at all. A Qualcomm phone lists a dozen and more rmnet_data* links, and the
+# light-traffic watcher reads this every 10 s while it holds LTE - still 16 s of CPU an hour on an
+# OP15. The byte counters pass 2^31 within a day and mksh arithmetic is 32-bit, so each is split at
+# the million: H million bytes are H * 15625 / 16 KiB, exact and in range up to 2 TB.
+_rmnet_read() {   # -> $_rk, KiB
+  _rh=0; _rlo=0
   for _ri in "${ASB_NET_SYS:-/sys/class/net}"/rmnet_data* "${ASB_NET_SYS:-/sys/class/net}"/ccmni*; do
     [ -r "$_ri/statistics/rx_bytes" ] && [ -r "$_ri/statistics/tx_bytes" ] || continue
-    set -- "$@" "$_ri/statistics/rx_bytes" "$_ri/statistics/tx_bytes"
+    for _rf in rx_bytes tx_bytes; do
+      _rv=""; { IFS= read -r _rv < "$_ri/statistics/$_rf"; } 2>/dev/null
+      case "$_rv" in ''|*[!0-9]*) continue ;; esac
+      case "$_rv" in
+        ???????*) _rm="${_rv%??????}"; _rh=$(( _rh + _rm )); _rlo=$(( _rlo + 1${_rv#"$_rm"} - 1000000 )) ;;
+        *) _rlo=$(( _rlo + _rv )) ;;
+      esac
+    done
   done
-  [ "$#" -gt 0 ] || { printf 0; return 0; }
-  awk '/^[0-9]+$/ { s += $1 } END { printf "%d", s / 1024 }' "$@" 2>/dev/null
+  _rh=$(( _rh + _rlo / 1000000 )); _rlo=$(( _rlo % 1000000 ))
+  _rk=$(( _rh / 16 * 15625 + ( _rh % 16 * 1000000 + _rlo ) / 1024 ))
 }
+_rmnet_kib() { _rmnet_read; printf '%s' "$_rk"; }
 # Whether there is any mobile data interface to count at all.
 _mobile_counters() {
   for _ri in "${ASB_NET_SYS:-/sys/class/net}"/rmnet_data* "${ASB_NET_SYS:-/sys/class/net}"/ccmni*; do
@@ -926,7 +935,7 @@ _light_cfg() {
 do_light_loop() {
   # test65: _mob=1 once a tick has seen mobile data and taken the rmnet baseline. On Wi-Fi the
   # watcher keeps the slow tick and reads no rmnet counters; back on mobile, one tick re-baselines.
-  _prev=0; _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
+  _prev=0; _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0; _rtn=0
   # 1 while an NR leg seen lately stands: no look is taken then.
   _nrS=0; _nr_seen_fresh && _nrS=1
   _lcf=""; _lcE=0
@@ -943,9 +952,14 @@ do_light_loop() {
     # Screen off: the record (if any) simply stays; the tuner's "arm" stops this loop too.
     # The state file only - no dumpsys power every 30 s with the screen on.
     _state_screen; [ "$_sst" = "0" ] && break
-    if ! _on_mobile; then _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; continue; fi
-    if [ "$_mob" != 1 ]; then _mob=1; _prev="$(_rmnet_kib)"; continue; fi
-    _cur="$(_rmnet_kib)"
+    # V67: while LTE is held (10 s ticks) the route is asked every third tick. A Wi-Fi that took over
+    # in between only leaves the mobile counters quiet, and nothing is switched on that.
+    if [ "$_mob" = 1 ] && [ "$_tk" = "$LIGHT_TICK_LTE_S" ] && [ "$_rtn" -gt 0 ]; then
+      _rtn=$(( _rtn - 1 ))
+    elif _on_mobile; then _rtn=2
+    else _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; continue; fi
+    if [ "$_mob" != 1 ]; then _mob=1; _rmnet_read; _prev="$_rk"; continue; fi
+    _rmnet_read; _cur="$_rk"
     case "$_cur" in ''|*[!0-9]*) _cur="$_prev" ;; esac
     _d=$(( _cur - _prev )); _prev="$_cur"
     [ "$_d" -lt 0 ] && _d=0           # an interface went away and its counters with it

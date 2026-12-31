@@ -74,7 +74,7 @@ typedef struct {
     uint32_t norm_days, temp_days;
     /* today so far */
     float off_s, off_pts, rest_s, rest_dc_sum;
-    uint32_t why, held_days, unusual_days, guards;
+    uint32_t why, held_days, unusual_days, guards;   /* the two day counts are packed, see asb_un_count */
 } asb_un_store_t;
 
 typedef struct {
@@ -94,7 +94,6 @@ static int  g_un_npid = 0;
 static char g_un_hog_pkg[64] = "-";
 static int  g_un_prev_soc = -1;
 static long g_un_hot_since = 0, g_un_cool_since = 0;
-static uint32_t g_un_counted = 0;        /* the last day counted as unusual (it can end and return) */
 static int  g_un_hot_dc0 = 0;            /* the battery when the hot window began */
 static int  g_un_today = 0;              /* today is unusual */
 static int  g_un_held = 0;               /* the desk granted holding back today */
@@ -119,6 +118,15 @@ static void asb_un_init(void) {
     memset(&g_un, 0, sizeof(g_un));
     g_un.magic = ASB_UN_MAGIC; g_un.version = ASB_UN_VERSION; g_un.size = sizeof(g_un);
 }
+/* V67: a day is counted once, whatever ends and returns inside it and however often the governor
+ * restarts (an owner's phone showed 178 held days out of 18). The day last counted lives in the
+ * upper half of the counter, so the file keeps its size and the learned norms stay. */
+#define ASB_UN_COUNT(v) ((unsigned)((v) & 0xffffu))
+static void asb_un_count(uint32_t *v, uint32_t day) {
+    if ((*v >> 16) == (day & 0xffffu)) return;
+    uint32_t n = ASB_UN_COUNT(*v);
+    *v = (day << 16) | (n < 0xffffu ? n + 1u : n);
+}
 static int asb_un_load(void) {
     if (g_un_loaded) return 0;
     g_un_loaded = 1;
@@ -127,6 +135,9 @@ static int asb_un_load(void) {
     if (f) {
         asb_un_store_t t;
         if (fread(&t, 1, sizeof(t), f) == sizeof(t) && t.magic == ASB_UN_MAGIC && t.version == ASB_UN_VERSION && t.size == sizeof(t)) { g_un = t; rc = 0; }
+        if (!rc && !(g_un.held_days >> 16) && ASB_UN_COUNT(g_un.held_days) > ASB_UN_COUNT(g_un.unusual_days)) {
+            g_un.held_days = ASB_UN_COUNT(g_un.unusual_days); g_un_dirty = 1;   /* counted by an older build */
+        }
         fclose(f);
     }
     if (rc) { asb_un_init(); g_un_dirty = 1; }
@@ -230,7 +241,7 @@ static void asb_un_read_desk(long wall) {
     }
     if (held != g_un_held) {
         g_un_held = held; g_un_sum_dirty = 1;
-        if (held) { g_un.held_days++; g_un_fr = g_un_jk = 0; g_un_dirty = 1; }
+        if (held) { asb_un_count(&g_un.held_days, g_un.day); g_un_fr = g_un_jk = 0; g_un_dirty = 1; }
     }
 }
 
@@ -302,7 +313,7 @@ static void asb_un_tick(const asb_un_in_t *in) {
         if (hog && !(in->screen_on && in->front_pkg && !strcmp(in->front_pkg, g_un_hog_pkg))) why |= UNW_HOG;
     }
     if (why != g_un.why) {
-        if (!g_un.why && g_un_counted != g_un.day) { g_un.unusual_days++; g_un_counted = g_un.day; }
+        if (!g_un.why) asb_un_count(&g_un.unusual_days, g_un.day);
         g_un.why = why; g_un_dirty = 1; g_un_sum_dirty = 1;
         snprintf(g_un_event, sizeof(g_un_event), "unusual day:%s%s%s%s%s%s", (why & UNW_HOG) ? " an app holds the CPU (" : "",
                  (why & UNW_HOG) ? g_un_hog_pkg : "", (why & UNW_HOG) ? ")" : "",
@@ -334,7 +345,7 @@ static void asb_un_state(FILE *f) {
     char w[48];
     asb_un_why(w, sizeof(w), g_un.why);
     fprintf(f, "unusual_today=%d\nunusual_why=%s\nunusual_held=%d\nunusual_guard=%d\nunusual_days=%u\n",
-            g_un_today, w, asb_un_lean() > 0, g_un_guarded, g_un.unusual_days);
+            g_un_today, w, asb_un_lean() > 0, g_un_guarded, ASB_UN_COUNT(g_un.unusual_days));
 }
 static void asb_un_lines(FILE *f, int cfg) {
     char w[48];
@@ -344,7 +355,7 @@ static void asb_un_lines(FILE *f, int cfg) {
     fprintf(f, "unusual|today=%d|why=%s|hog=%s|offdrain_x100=%d|norm_x100=%d|norm_days=%u|rest_norm_dc=%d|held=%d|guard=%d|days=%u|held_days=%u|level=%d|day=%u\n",
             g_un_today, w, (g_un.why & UNW_HOG) ? g_un_hog_pkg : "-", today, norm, g_un.norm_days,
             g_un.temp_days >= ASB_UN_NORM_DAYS ? (int)(g_un.norm_rest_dc + 0.5f) : -1, asb_un_lean() > 0, g_un_guarded,
-            g_un.unusual_days, g_un.held_days, cfg, g_un.day);
+            ASB_UN_COUNT(g_un.unusual_days), ASB_UN_COUNT(g_un.held_days), cfg, g_un.day);
     if (cfg > 0 && g_un_today && !g_un_guarded) fprintf(f, "want|unusual|%u|%s\n", g_un.day, w);
     if (g_un_guarded) fprintf(f, "guard|unusual|%u|jank\n", g_un.day);
 }

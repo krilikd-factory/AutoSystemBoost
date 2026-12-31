@@ -1887,6 +1887,9 @@ apply() {
   PATH="$T/bin:$PATH" SET="$T/set" WL_LOG="$T/wl.log" MODDIR="$T/mod" ASB_DOZE_STATE_DIR="$T/st" \
     sh "$ROOT/runtime/asb_doze_apply.sh" </dev/null 2>/dev/null
 }
+mkdir -p "$T/st"; echo com.example.chat > "$T/st/zygisk_lsposed_modules"; apply extreme > /dev/null
+grep -qx -- '-com.example.chat' "$T/wl.log" && f "an enabled LSPosed module lost its Doze exemption"
+rm -f "$T/st/zygisk_lsposed_modules"
 apply extreme > "$T/out"
 C="$(cat "$T/set/global.device_idle_constants" 2>/dev/null)"
 [ -n "$C" ] || f "extreme wrote no constants"
@@ -13860,6 +13863,13 @@ cmp -s "$T/buckets" "$T/e/buckets" || fail "the automatic pass acted on the star
 echo '86400.00 1.00' > "$T/e/up"; erun tick
 grep -qx 'com.game.idle 40' "$T/e/buckets" && grep -qx 'com.shop.rare 40' "$T/e/buckets" && grep -qx 10305 "$T/e/deny" && [ -s "$T/e/s7/auto_at" ] \
   || fail "the waiting pass did not run once the uptime was long enough: $(cat "$T/e/buckets" "$T/e/deny")"
+# V67: an enabled LSPosed module is no candidate, and one an earlier pass put in "rare" is given back.
+printf 'com.game.idle\n' > "$T/e/zygisk_lsposed_modules"
+erun status | grep '^cand|budget|com.game.idle|' >/dev/null && fail "an enabled LSPosed module is offered as a budget candidate"
+awk '$1 == "com.game.idle" { exit $2 != 40 }' "$T/e/buckets" || fail "the fixture did not limit com.game.idle first"
+erun tick; awk '$1 == "com.game.idle" { exit $2 != 10 }' "$T/e/buckets" || fail "a limited LSPosed module was not given back: $(cat "$T/e/buckets")"
+awk '$1 == "com.shop.rare" { exit $2 != 40 }' "$T/e/buckets" || fail "an ordinary app was given back with it"
+rm -f "$T/e/zygisk_lsposed_modules"
 grep -qx 'com.boot.twice 10' "$T/e/buckets" || fail "two background starts in a day were budgeted: $(cat "$T/e/buckets")"
 out="$(run apply budget com.game.idle)"; [ "$out" = result=ok ] && grep -qx 'com.game.idle 40' "$T/buckets" || fail "apply budget: $out $(cat "$T/buckets")"
 out="$(run apply data com.feed.data)"; [ "$out" = result=ok ] && grep -qx 10305 "$T/deny" || fail "apply data: $out"
@@ -17238,6 +17248,11 @@ run status | grep '^suggest|' >/dev/null && fail "suggested before 3 days of his
 sed -i "1s/ [0-9]*\$/ $(( $(date +%s) - 4 * 86400 ))/" "$h"; run tick
 out="$(run status)"
 printf '%s\n' "$out" | grep -x 'suggest|com.ghost.app|47|40' >/dev/null || fail "ghost not suggested: $out"
+# V67: an app Smart moved to "rare" within the history window is not suggested on its older starts.
+mkdir -p "$T/d/smart7"; echo "1|$(( $(date +%s) - 3600 ))|auto|budget|com.ghost.app|10301|10|active" > "$T/d/smart7/journal"
+cp "$T/d/zygisk_guard_ghost_cand" "$T/gc"; sed -i '1s/.*/at 0/' "$T/d/zygisk_guard_ghost_cand"; run tick
+run status | grep '^suggest|com.ghost.app' >/dev/null && fail "suggested although Smart limited it an hour ago"
+rm -rf "$T/d/smart7"; mv "$T/gc" "$T/d/zygisk_guard_ghost_cand"
 printf '%s\n' "$out" | grep 'suggest|com.busy.app' >/dev/null && fail "an app Android calls in use was suggested"
 printf '%s\n' "$out" | grep 'suggest|com.whatsapp' >/dev/null && fail "a protected app was suggested"
 printf '%s\n' "$out" | grep 'suggest|com.open.app' >/dev/null && fail "an app with top-app starts was suggested"
@@ -28661,7 +28676,7 @@ for sh in sh bash; do
   printf '1|916481|light\n' > "$T/st/lte_screenoff.saved"
   PATH="$T/bin:$PATH" T="$T" ROUTEF="$T/route" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" \
     ASB_EVN_CFG="$T/none" timeout 20 $sh -c '. "$T/hdr.sh"
-    _rmnet_kib() { echo "$(cat "$T/sleeps" 2>/dev/null | wc -l | tr -d " ")" >> "$T/reads"; echo 0; }
+    _rmnet_read() { echo "$(cat "$T/sleeps" 2>/dev/null | wc -l | tr -d " ")" >> "$T/reads"; _rk=0; }
     _light_tick() { echo tick >> "$T/reads"; }
     sleep() { echo "$1" >> "$T/sleeps"; _n="$(wc -l < "$T/sleeps" | tr -d " ")"
       case "$_n" in 2) echo rmnet_data0 > "$T/route" ;; 3) printf "screen=0\n" > "$T/state" ;; esac; }
@@ -28694,7 +28709,7 @@ if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
 fi
 # A tick with LTE held on mobile data, where a mobile-data day is spent. The record, the switch
 # and the lab word were asked through $(...) - nine forks and five programs every 10 s. The shell
-# reads them itself now: a tick starts the sleep, ip and the awk over the counters, nothing else.
+# reads them itself now, the counters included (V67): a tick starts the sleep, every third one ip.
 cat > "$T/bin/ip" <<'S'
 #!/bin/sh
 echo '1.1.1.1 via 10.0.0.1 dev rmnet_data0 src 10.0.0.2 uid 0'
@@ -28770,14 +28785,14 @@ if command -v strace >/dev/null 2>&1 && strace -f -qq -e trace=execve -o "$T/tr"
     # Ten further ticks, so what the shell starts once (its own setup, the first config read) is left out.
     set -- $(_cost "$sh" 11) $(_cost "$sh" 21)
     _de=$(( $3 - $1 )); _df=$(( $4 - $2 ))
-    [ "$_de" -ge 20 ] || f "$sh: ten LTE-held ticks started only $_de programs - the loop did not tick"
-    [ "$_de" -le 30 ] || f "$sh: ten LTE-held ticks start $_de programs (want at most 3 a tick: sleep, ip, awk)"
+    [ "$_de" -ge 10 ] || f "$sh: ten LTE-held ticks started only $_de programs - the loop did not tick"
+    [ "$_de" -le 15 ] || f "$sh: ten LTE-held ticks start $_de programs (want a sleep a tick and ip every third)"
     # bash forks a second time for the one command inside $(...); sh and mksh run it in place.
-    _fl=40; [ "$sh" = bash ] && _fl=50
+    _fl=15; [ "$sh" = bash ] && _fl=20
     [ "$_df" -le "$_fl" ] || f "$sh: ten LTE-held ticks fork $_df times (want at most $_fl)"
   done
 fi
-[ "$fail" = 0 ] && echo "PASS lte light wifi tick: Wi-Fi keeps the 30 s tick without rmnet reads; back on mobile one tick re-baselines, then 10 s; an LTE-held tick starts sleep, ip and awk only and still sees its switch change at once"
+[ "$fail" = 0 ] && echo "PASS lte light wifi tick: Wi-Fi keeps the 30 s tick without rmnet reads; back on mobile one tick re-baselines, then 10 s; an LTE-held tick starts a sleep, every third one ip, and still sees its switch change at once"
 exit "$fail"
 )
 

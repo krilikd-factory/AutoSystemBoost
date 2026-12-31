@@ -46,6 +46,7 @@ SAFE="${ASB_AU_SAFE:-/dev/.asb/safe_mode}"
 LOGROOT="${ASB_AU_LOGS:-/sdcard/ASB/logs}"
 LOGLOCK="${ASB_AU_LOGLOCK:-/data/adb/asb/logkit/full_day_webui.lock/output_dir}"
 KEEP="${ASB_AU_KEEP:-/data/adb/asb/doze_whitelist_keep}"
+LSPMOD="${ASB_AU_LSPMOD:-${D%/*}/zygisk_lsposed_modules}"
 NFL="${ASB_AU_NOTIF:-/data/adb/asb/notif_fix}"
 S7EVID="${ASB_AU_S7EVID:-/data/adb/asb/smart7/evidence}"
 S5="${ASB_AU_S5:-/dev/.asb/smart_goal.txt}"
@@ -206,6 +207,7 @@ _notouch() { grep -qxF "$1" "$D/notouch" 2>/dev/null; }
 _ws() { grep -qxF "$1" "$WS" 2>/dev/null || grep -q "^$1|" "$WS" 2>/dev/null; }
 _prot() {
   grep -qxF "$1" "$KEEP" 2>/dev/null && return 0
+  grep -qxF "$1" "$LSPMOD" 2>/dev/null && return 0
   [ -s "$NFL" ] && cut -d'|' -f1 "$NFL" 2>/dev/null | grep -qxF "$1" && return 0
   printf '%s\n' "$1" | grep -Eq 'authenticator|\.auth\.|\.otp\.|twofactor|passkey|\.mfa\.|bluetooth|wearable|\.wear\.|watch|fitbit|garmin|amazfit|zepp|huami|health|truecaller|callerid|callblock|vpn|wireguard|\.clock|alarm|maps|navi|waze|^org\.telegram\.|^com\.whatsapp|^org\.thoughtcrime\.securesms|^im\.vector\.|^com\.viber\.|^com\.discord$|^com\.Slack$|^com\.microsoft\.teams|^com\.skype\.|^jp\.naver\.line\.|^com\.facebook\.orca$|^com\.kakao\.talk$|^com\.tencent\.mm$|^com\.wire$|^ch\.threema\.|^com\.google\.android\.gm$|^com\.microsoft\.office\.outlook$|\.mail|\.email|music|player|audio|podcast|audiobook|radio|spotify|deezer|tidal|soundcloud|vlc|aimp|^com\.zoom\.|^us\.zoom\.|launcher|\.home$|inputmethod|keyboard|^com\.android\.|^com\.google\.android\.gms|^com\.oplus\.|^com\.coloros\.|^com\.heytap\.|^com\.oneplus\.'
 }

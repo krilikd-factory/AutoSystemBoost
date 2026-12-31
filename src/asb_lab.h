@@ -501,6 +501,10 @@ static double asb_lab_t2(double mean, double sq_or_m2, unsigned n, int is_m2, do
     double var = m2 > 0.0 ? m2 / (double)(n - 1) : 0.0;
     return var > 0.0 ? mean * mean * (double)n / var : (mean != 0.0 ? 1e9 : 0.0);
 }
+static double asb_harm_t2(double sum, double sq, unsigned n) {
+    double v = n ? asb_lab_t2(sum / (double)n, sq, n, 0, sum) : 0.0;
+    return v > 9999.0 ? 9999.0 : v;
+}
 static double asb_labx_median(const asb_labx_knob_t *x, double *share) {
     float t[ASB_LABX_D];
     int n = x->nd < ASB_LABX_D ? x->nd : ASB_LABX_D, fav = 0;
@@ -2260,6 +2264,13 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
                 n ? kn->pr_press / (double)n : 0.0,
                 kn->jank_pairs ? kn->pr_jank / (double)kn->jank_pairs : 0.0,
                 n ? kn->pr_heat / (double)n : 0.0, g_lab.build);
+        /* V67: how far ceiling, jank and warming are from zero in their own noise (t squared, as
+         * asb_lab_verdict tests them), for the same outside evaluator: without it "warms faster"
+         * was said on a mean of a few scattered pairs the lab itself was still weighing. */
+        const asb_labx_knob_t *hx = &g_labx.k[k];
+        fprintf(f, "kharm|%s|%u|%.2f|%.2f|%.2f\n", g_lab_names[k], n,
+                asb_harm_t2(kn->pr_press, hx->sq_press, n), asb_harm_t2(kn->pr_jank, hx->sq_jank, kn->jank_pairs),
+                asb_harm_t2(kn->pr_heat, hx->sq_heat, n));
     }
     fprintf(f, "mem|%s|voters=%d|active=%d|doms=%d|cap_now=%d|writes=%lu|restores=%lu|yields=%lu|fails=%lu\n",
             g_mem_probe == 1 ? g_mem_kind : (g_mem_probe == 0 ? "unprobed" : "none"), g_mem_nv,

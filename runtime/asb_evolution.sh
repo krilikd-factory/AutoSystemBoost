@@ -312,6 +312,10 @@ $1 == "kstat" && NF == 10 {
       $7 + 0 < -1 || $7 + 0 > 1 || $8 + 0 < -1 || $8 + 0 > 1 || $9 + 0 < -10000 || $9 + 0 > 10000) { bad[$2] = 1; next }
   n[$2] = $3 + 0; m[$2] = $4 + 0; v[$2] = $5 + 0; jp[$2] = $6 + 0; pr[$2] = $7 + 0; jk[$2] = $8 + 0; ht[$2] = $9 + 0; lb[$2] = $10; ks[$2] = 1; next
 }
+# V67: t squared of ceiling, jank and warming from the lab. Harm inside its own noise is no
+# verdict; a lab that does not write the line is read on the means, as before.
+$1 == "kharm" && NF == 6 && numok($4) && numok($5) && numok($6) { hn[$2] = $3 + 0; h2p[$2] = $4 + 0; h2j[$2] = $5 + 0; h2h[$2] = $6 + 0; next }
+function beyond(k, q) { return !(k in hn) || hn[k] != n[k] || q[k] >= t_min * t_min }
 END {
   na = split(allow, al, ",")
   for (q = 1; q <= na; q++) {
@@ -360,14 +364,14 @@ END {
     else if (nb == 0) { verdict = "inconclusive"; why = "unproven_pair_identity" }
     # Early harm first, as the lab stops a trial (src/asb_lab.h asb_lab_verdict): harm outranks
     # a too-small sample.
-    else if (nb >= 3 && mb >= dearer) { verdict = "rejected"; why = "dearer" }
-    else if (jpb >= 2 && jb >= early_jank) { verdict = "rejected"; why = "early_jank" }
-    else if (nb >= 3 && pb >= early_press) { verdict = "rejected"; why = "early_ceiling" }
-    else if (nb >= 3 && heatgate && hb >= early_heat) { verdict = "rejected"; why = "early_heat" }
+    else if (nb >= 3 && mb >= dearer && (vb <= 0 || t <= -t_min)) { verdict = "rejected"; why = "dearer" }
+    else if (jpb >= 2 && jb >= early_jank && beyond(k, h2j)) { verdict = "rejected"; why = "early_jank" }
+    else if (nb >= 3 && pb >= early_press && beyond(k, h2p)) { verdict = "rejected"; why = "early_ceiling" }
+    else if (nb >= 3 && heatgate && hb >= early_heat && beyond(k, h2h)) { verdict = "rejected"; why = "early_heat" }
     else if (nb < min_pairs) { verdict = "inconclusive"; why = "too_few_pairs" }
-    else if (pb > max_press) { verdict = "rejected"; why = "gate_ceiling" }
-    else if (jpb > 0 && jb > max_jank) { verdict = "rejected"; why = "gate_jank" }
-    else if (heatgate && hb > max_heat) { verdict = "rejected"; why = "gate_heat" }
+    else if (pb > max_press) { if (beyond(k, h2p)) { verdict = "rejected"; why = "gate_ceiling" } else why = "within_noise" }
+    else if (jpb > 0 && jb > max_jank) { if (beyond(k, h2j)) { verdict = "rejected"; why = "gate_jank" } else why = "within_noise" }
+    else if (heatgate && hb > max_heat) { if (beyond(k, h2h)) { verdict = "rejected"; why = "gate_heat" } else why = "within_noise" }
     else if (vb <= 0) { verdict = "inconclusive"; why = "no_spread" }
     else if (mb <= -min_gain && t >= t_min) {
       if (quality == "valid") { verdict = "eligible_for_holdout"; why = "cheaper_significant" }

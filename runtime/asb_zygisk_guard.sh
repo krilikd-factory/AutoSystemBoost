@@ -306,6 +306,9 @@ _ghost_scan() {
           _pkgok "$_gp" || continue
           printf '%s\n' "$_gu" | grep -qxF "$_gp" || continue
           grep -q "^$_gp|" "$GHOST" 2>/dev/null && continue
+          # Smart already moved it to "rare": the starts counted here are from before that until
+          # a whole history window has passed, so there is nothing to suggest yet.
+          awk -F'|' -v p="$_gp" -v from="$(( $(_now) - GDAYS * 86400 ))" '$5 == p && $4 == "budget" && $8 == "active" && $2 + 0 > from { f = 1 } END { exit !f }' "$D/smart7/journal" 2>/dev/null && continue
           _protected "$_gp" && continue
           case "$(am get-inactive "$_gp" 2>/dev/null)" in *Idle=true*) ;; *) continue ;; esac
           printf '%s|%s|%s\n' "$_gp" "$_gb" "$_gd"

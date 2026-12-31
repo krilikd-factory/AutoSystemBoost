@@ -6,6 +6,7 @@ RUN="${ASB_ZYGISK_RUN_DIR:-/dev/.asb/zygisk}"
 UPTIME="${ASB_S7_UPTIME:-/proc/uptime}"
 KEEP="${ASB_S7_KEEP:-/data/adb/asb/doze_whitelist_keep}"
 NFL="${ASB_S7_NOTIF:-/data/adb/asb/notif_fix}"
+LSPMOD="${ASB_S7_LSPMOD:-${D%/*}/zygisk_lsposed_modules}"
 PROF="${ASB_S7_PROFILE:-$MODDIR/current_profile}"
 TTL="${ASB_S7_EVID_TTL:-21600}"
 AUTO_EVERY="${ASB_S7_AUTO_S:-86400}"
@@ -118,6 +119,7 @@ _candidates() {
     _ledger | sed 's/^/L|/'
     [ -s "$KEEP" ] && sed 's/^/K|/' "$KEEP"
     [ -s "$NFL" ] && cut -d'|' -f1 "$NFL" | sed 's/^/K|/'
+    [ -s "$LSPMOD" ] && sed 's/^/K|/' "$LSPMOD"
     [ -s "$JOUR" ] && awk -F'|' '$8 == "active" { print "J|" $4 "|" $5 }' "$JOUR"
     _denied 2>/dev/null | sed 's/^/X|/'
   } | awk -v now="$(_now)" -v up="${_cup:-0}" -v bi="$B_IDLE" -v bb="$B_BG" -v si="$B_SOFT_IDLE" -v sb="$B_SOFT_BG" \
@@ -210,6 +212,10 @@ _undo() {
   UNDO_RESULT="$_uo"
   return 0
 }
+_lsp_back() {
+  [ -s "$LSPMOD" ] && [ -s "$JOUR" ] || return 0
+  for _li in $(awk -F'|' 'NR == FNR { m[$1] = 1; next } $8 == "active" && $3 != "user" && ($5 in m) { print $1 }' "$LSPMOD" "$JOUR"); do _undo "$_li"; done
+}
 _auto_pass() {
   _aa="$(cat "$D/auto_at" 2>/dev/null)"
   case "$_aa" in ''|*[!0-9]*) _aa=0 ;; esac
@@ -277,6 +283,7 @@ case "${1:-status}" in
     if [ "$_age" -lt 0 ] || [ "$_age" -ge "$TTL" ]; then
       if [ "${ASB_S7_SYNC:-0}" = 1 ]; then _refresh; else MODDIR="$MODDIR" sh "$0" refresh-now >/dev/null 2>&1 & fi
     fi
+    _lsp_back
     _auto_pass ;;
   restore-all)
     [ -s "$JOUR" ] && for _ri in $(awk -F'|' '$8 == "active" { print $1 }' "$JOUR" | sort -rn); do _undo "$_ri"; done

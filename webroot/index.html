@@ -4453,7 +4453,7 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
 .inf-hero { display: flex; align-items: center; gap: 16px; margin: 2px 0 10px; padding: 14px 16px; border-radius: 20px; border: 1px solid var(--border);
   background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.012)); }
-.inf-hero-emblem { flex: 0 0 auto; width: 78px; height: 100px; display: grid; place-items: center; border-radius: 20px; border: 2px solid rgba(96,242,178,.6);
+.inf-hero-emblem { flex: 0 0 auto; width: 90px; height: 115px; display: grid; place-items: center; border-radius: 20px; border: 2px solid rgba(96,242,178,.6);
   background: radial-gradient(circle at 50% 45%, rgba(110,255,190,.22), rgba(110,255,190,0) 70%); box-shadow: 0 0 22px -8px #2ed68c, inset 0 0 18px -10px #2ed68c; }
 .inf-hero-emblem svg { width: 58px; height: 58px; filter: drop-shadow(0 0 7px rgba(70,240,160,.65)); }
 .inf-hero-text { min-width: 0; }
@@ -7814,6 +7814,16 @@ html:root:root:root:root:root :is(.cfg-tile-ico, .pbtn .pico, .cfg-row.is-on > .
 html:root:root .inf-hero-emblem .inf-stop-a,
 html:root:root .inf-hero-emblem .inf-stop-b { stop-color:var(--plate-ink); }
 html:root:root:root:root:root .inf-hero-emblem svg { filter:none !important; }
+html:root:root:root:root:root .inf-hero-emblem.inf-hero-emblem.inf-hero-emblem.inf-hero-emblem { position:relative; overflow:hidden; box-shadow:inset 0 1px 0 rgba(255,255,255,.4), inset 0 0 0 3px rgba(255,255,255,.1), 0 10px 22px -10px var(--plate) !important; }
+.inf-hero-emblem > svg { grid-area:1/1; position:relative; transform:translateY(-4.600px); }
+html .inf-hero-emblem > .seal { position:absolute; inset:0; width:100%; height:100%; transform:none; fill:none; color:var(--plate-ink) !important; stroke:currentColor; stroke-width:1; stroke-linecap:round; stroke-linejoin:round; }
+html .inf-hero-emblem > svg:not(.seal) { width:40px; height:40px; }
+.s-ray { stroke:#fff; stroke-width:68; stroke-dasharray:1; stroke-linecap:butt; opacity:.09; }
+.s-disc { fill:#fff; fill-opacity:.24; stroke:#fff; stroke-opacity:.5; stroke-width:3.4; }
+.cat-audio .s-disc { fill:#000; fill-opacity:.2; stroke-opacity:.3; }
+.s-ln { opacity:.62; } .s-mot { stroke-width:1.300; opacity:.8; } .s-tick { stroke-width:2; stroke-dasharray:.6 2.400; stroke-linecap:butt; opacity:.55; }
+.s-eye { stroke-width:1.200; } .s-dot { stroke-width:2.400; } .s-floor { fill:currentColor; stroke-width:.8; opacity:.5; }
+.profile-details-sheet .inf-hero-emblem > svg:not(.seal) { width:25px; height:25px; transform:translateY(-2px); }
 /* The light theme (V67-test14, a pixel sweep of every icon in the four looks). An icon nobody
  * gave a colour falls back to the bright mint made for the black page: on white that was pale on
  * pale (the section icons of the Zygisk page, contrast 1.5). The light page's own accent is the
@@ -9187,6 +9197,25 @@ function techIcon(kind) {
   const glyph = TECH_ICON_PATHS[kind] || TECH_ICON_PATHS.generic;
   return '<svg class="tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + glyph + '</svg>';
 }
+/* The seal of a category page (V67): the glyph on an engraved disc under the eye, between two
+ * columns over the chequered floor, with a motif of its own category. One frame, ten motifs, drawn in the plate's ink. */
+const SEAL_ART = {
+  iface: 'M14 70h9M14 66h6M55 66h9M55 70h9M58 74h6', feel: 'M13 70q3-5 6 0t6 0M53 70q3-5 6 0t6 0',
+  net: 'M14 73v-3M17.500 73v-6M21 73v-9M57 73v-9M60.500 73v-6M64 73v-3', camera: 'M14 66v-4h4M25 73h-4M14 69v4h4M64 66v-4h-4M53 73h4M64 69v4h-4',
+  audio: 'M13 71v-3M16.500 73v-7M20 71v-3M23.500 73v-5M54.500 73v-5M58 71v-3M61.500 73v-7M65 71v-3', battery: 'M20 62l-4 6h5l-4 6M61 62l-4 6h5l-4 6',
+  kernel: 'M14 64h4l5 5M14 68h2l5 5M64 64h-4l-5 5M64 68h-2l-5 5', zygisk: 'M13 69l4-4 4 4-4 4ZM57 69l4-4 4 4-4 4Z',
+  ui: 'M14 64h9M17 62v4M14 70h9M21 68v4M55 64h9M61 62v4M55 70h9M57 68v4', infirmary: 'M12 69h3l2-5 3 9 2-4h2M54 69h2l2-5 3 9 2-4h3',
+  smart: 'M14 64l5 4-4 5M19 68h5M64 64l-5 4 4 5M59 68h-5'
+};
+function sealArt(kind, glyph) {
+  const C = '<circle cx="39" cy="46" r="', col = function (x) { return 'M' + x + ' 34h8M' + (x + 1) + ' 36.500h6M' + (x + 2) + ' 38v40M' + (x + 4) + ' 38v40M' + (x + 6) + ' 38v40M' + x + ' 79.500h8'; };
+  return '<svg class="seal" viewBox="0 0 78 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">'
+    + C + '34" class="s-ray" pathLength="48"/>' + C + '25" class="s-disc"/>' + C + '25" class="s-ln"/>' + C + '22.300" class="s-tick" pathLength="180"/>'
+    + '<path class="s-ln" d="M9 32a30 30 0 0 1 60 0' + col(3.5) + col(66.5) + '"/><path class="s-eye" d="M39 4l7.500 12h-15ZM34.800 12.600q4.200-4 8.400 0q-4.200 4-8.400 0Z"/><path class="s-dot" d="M39 12.600h0"/>'
+    + '<path class="s-ln s-mot" transform="translate(0 5.500)" d="' + (SEAL_ART[kind] || SEAL_ART.smart) + '"/>'
+    + '<path class="s-floor" d="M3 83h72M10 83l-6 12h13l3.500-12ZM31 83l-1.500 12h9.500v-12ZM49 83l1.500 12h13l-4-12Z"/></svg>' + glyph;
+}
+function sealPaint(em, kind, icon) { em.innerHTML = sealArt(kind, techIcon(icon)); }
 function renderStaticTechIcons() {
   document.querySelectorAll('[data-tech-icon]').forEach(function(node) {
     node.innerHTML = techIcon(node.getAttribute('data-tech-icon'));
@@ -17012,7 +17041,7 @@ async function batteryFixCancel() {
  * cards already read; the observer repaints only when a chip text, state or visibility changes. */
 function cfgRenderInfirmaryHero(list) {
   const hero = bfxEl('div', 'inf-hero'), em = bfxEl('div', 'inf-hero-emblem'), tx = bfxEl('div', 'inf-hero-text');
-  em.innerHTML = asbPharmacyCross('asbInfHeroGrad');
+  em.innerHTML = sealArt('infirmary', asbPharmacyCross('asbInfHeroGrad'));
   const big = bfxEl('div', 'inf-hero-big', ''), lg = bfxEl('div', 'inf-hero-legend', '');
   const top = bfxEl('div', 'inf-hero-top');
   const ttl = bfxEl('div', 'inf-hero-title'); top.appendChild(big); top.appendChild(ttl);
@@ -17056,7 +17085,7 @@ function cfgRenderInfirmaryHero(list) {
 function cfgRenderCatHero(list,groupId,secs){
 const m=cfgGroupMeta(groupId)||{},cc=' is-cat '+cfgGroupCatClass(groupId),E=bfxEl;
 const hero=E('div','inf-hero'+cc),em=E('div','inf-hero-emblem'),tx=E('div','inf-hero-text'),top=E('div','inf-hero-top'),big=E('div','inf-hero-big',''),ttl=E('div','inf-hero-title'),lg=E('div','inf-hero-legend',''),grid=E('div','inf-grid'+cc);
-em.innerHTML=techIcon(m.icon||'generic');top.appendChild(big);top.appendChild(ttl);
+sealPaint(em,groupId,m.icon||'generic');top.appendChild(big);top.appendChild(ttl);
 tx.appendChild(top);tx.appendChild(E('div','inf-hero-sub',T('cat_hero_sub','Tap a tile to jump to its section.')));tx.appendChild(lg);
 hero.appendChild(em);hero.appendChild(tx);list.appendChild(hero);list.appendChild(grid);
 let sig='',raf=0;const tu=T('cat_lg_tuned','Tuned'),st=T('cat_lg_stock','Stock');
@@ -17401,7 +17430,7 @@ function slHero(root, g) {
   const hero = evoxEl('div', 'inf-hero is-cat'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top'), lg = evoxEl('div', 'inf-hero-legend'), cnt = [0, 0, 0, 0];
   SL_CLASSES.forEach(function (c) { if (!(c[4] === 's6' && !g.cls[c[0]]) && !(c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') && !(c[0] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') && !(c[0] === 'cached' && g.kv.cached_hidden)) cnt[Math.max(0, Math.min(3, (g.cls[c[0]] || {}).eff || 0))]++; });
   const nl = cnt[0] + cnt[1] + cnt[2] + cnt[3];
-  zygiskButtonIcon(em, 'smart'); top.appendChild(evoxEl('div', 'inf-hero-big', nl)); top.appendChild(evoxEl('div', 'inf-hero-title', Tn('sl_levers', 'Smart levers', nl))); tx.appendChild(top); tx.appendChild(lg);
+  sealPaint(em, 'smart', 'smart'); top.appendChild(evoxEl('div', 'inf-hero-big', nl)); top.appendChild(evoxEl('div', 'inf-hero-title', Tn('sl_levers', 'Smart levers', nl))); tx.appendChild(top); tx.appendChild(lg);
   ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
   hero.appendChild(em); hero.appendChild(tx); root.appendChild(hero);
 }
@@ -27692,11 +27721,15 @@ function logReportAudioBase(d) {
  * runaway: an outright spin, or a wakeup that costs too much. 'above_norm' is an ordinary
  * price per wakeup whose hourly total still sits above the range usual for this model - no
  * fault, yet not "cheap" next to a figure the key-figures table marks. A capture without the
- * wake count cannot explain its total that way and keeps the plain rule. */
-function logReportAsbCostState(cost, norm) {
+ * wake count cannot explain its total that way and keeps the plain rule.
+ * The cost follows the screen: the usual range is of ordinary days, so a recording with the
+ * screen on for most of it is judged by its price of a screen-on hour (5-10 s is usual). */
+function logReportAsbCostState(cost, norm, on) {
   const ms = +cost.cpu_msh || 0, wk = +cost.wakes_h || 0;
   const per = wk > 0 ? ms / wk : null;
   if (ms > 10000 || (ms > 2500 && (per === null || per > 8))) return 'problem';
+  const onh = on ? +on.cpu_ms_onh || 0 : 0, win = on ? +on.win_min || 0 : 0;
+  if (onh > 0 && onh <= 10000 && win > 0 && (+on.on_min || 0) >= win * 0.6) return 'ok';
   return norm && per !== null && ms > +norm.hi ? 'above_norm' : 'ok';
 }
 function logReportTips(d, all) {
@@ -27998,7 +28031,7 @@ function logReportTips(d, all) {
        "send the log" case, and an outright spin (10 s of CPU an hour) trips on its own. */
     const ms = logReportT('lr_ms', '{n} ms', { n: String(cost.cpu_msh) });
     const _wk = +cost.wakes_h || 0, _norm = (d.kpinorm || {}).asb_cost;
-    const _cst = logReportAsbCostState(cost, _norm);
+    const _cst = logReportAsbCostState(cost, _norm, s.asbcoston);
     if (_cst === 'problem') tips.push({ ic: 'info', key: 'lr_tip_cost_hi', vars: { ms: ms } });
     /* Above the model's usual range at an ordinary price per wakeup: said plainly, with the
        wake count that explains it. It is an observation, never a "send the log" action. */
@@ -31163,7 +31196,7 @@ function zygiskHero(d) {
   const wrap = E('div', 'zy-hero zy-hero-' + deviceZygiskLinkState(d)), hero = E('div', 'inf-hero is-cat'), em = E('div', 'inf-hero-emblem');
   const tx = E('div', 'inf-hero-text'), top = E('div', 'inf-hero-top'), grid = E('div', 'inf-grid is-cat'), p = num('loaded_processes');
   const on = ZYGISK_EVIDENCE_FLAGS.filter(function (k) { return deviceVal(d, 'zygisk_observer', k) === '1'; }).length;
-  em.innerHTML = techIcon('zygisk_observer');
+  sealPaint(em, 'zygisk', 'zygisk_observer');
   top.appendChild(E('div', 'inf-hero-big', p)); top.appendChild(E('div', 'inf-hero-title', Tn('zy_hero_procs', 'live processes', +p || 0)));
   tx.appendChild(top); tx.appendChild(deviceZygiskLink(d)); hero.appendChild(em); hero.appendChild(tx);
   [['zy_hero_apps', 'selected apps', num('enabled_packages'), 'zy-apps', /^[1-9]/.test(num('enabled_packages')) ? 100 : 28],
@@ -34119,7 +34152,7 @@ function logReportDiagnose(d) {
     const ms = +cost.cpu_msh || 0, wk = +cost.wakes_h || 0;
     const per = wk > 0 ? ms / wk : null;
     const cv = { ms: String(ms), per: per === null ? '—' : per.toFixed(1) };
-    const norm = (d.kpinorm || {}).asb_cost, cst = logReportAsbCostState(cost, norm);
+    const norm = (d.kpinorm || {}).asb_cost, cst = logReportAsbCostState(cost, norm, s.asbcoston);
     const ait = cst === 'problem'
       ? item('asb', 'problem', 'lr_dx_asb_cost', cv, 'asb', 'lr_dx_fix_send', {}, true)
       : cst === 'above_norm'
@@ -34852,7 +34885,7 @@ function logReportDashboard(d) {
   if (cost && (+cost.cpu_msh || 0) > 0) {
     logReportKpi(g, T('lr_kpi_asb', 'ASB regulator'), String(cost.cpu_msh), ' ' + T('unit_ms', 'ms') + '/' + T('unit_h', 'h'),
       logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }),
-      logReportAsbCostState(cost, (d.kpinorm || {}).asb_cost) === 'ok' ? 'good' : 'mid', null, 'asb');
+      logReportAsbCostState(cost, (d.kpinorm || {}).asb_cost, S.asbcoston) === 'ok' ? 'good' : 'mid', null, 'asb');
   }
   const mw = S.mwake || null;
   /* Learned over every night so far, not measured in this recording: the tile says so, and a

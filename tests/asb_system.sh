@@ -1626,9 +1626,26 @@ grep -q 'grep -l RUNNING' "$ROOT/runtime/asb_audio_activity.sh" && f "PCM state 
 grep -q 'AudioOut_\*) _aa_outs=' "$ROOT/runtime/asb_audio_activity.sh" || f "no playback signal on kernels without PCM state"
 printf '%s\n' "$blk" | grep '\[ "$_since" -lt "${_iv:-5}" \]' >/dev/null || f "dump not gated by the interval"
 printf '%s\n' "$blk" | grep '_ivmax=30; \[ "$_play_now" = 1 \] && _ivmax=15' >/dev/null || f "back-off ceilings changed"
+# V67: with the attacher listening to the audio policy the timed dump is a safety net, one a minute.
+printf '%s\n' "$blk" | grep 'case "\$_evl" in \*" port=on "\*) _ivmax=60 ;; esac' >/dev/null || f "timed dumps not stretched while audio-policy events are heard"
 # The dump must come after the gate, never straight after a fixed sleep.
-printf '%s\n' "$blk" | awk '/sleep 5$/ { s = NR } /_adump="\$\(dumpsys audio/ { if (s && NR - s < 3) bad = 1 } END { exit bad }' \
+printf '%s\n' "$blk" | awk '/sleep 5$/ { s = NR } /^ *_route_look$/ { if (s && NR - s < 3) bad = 1 } END { exit bad }' \
   || f "dumpsys audio directly after a fixed sleep"
+# One awk answers the route and the playback state from one dump, in every shape the old two did.
+printf '%s\n' "$blk" | sed -n '/^  _route_look() {$/,/^  }$/p' > "${TMPDIR:-/tmp}/asb_rl.$$"
+[ -s "${TMPDIR:-/tmp}/asb_rl.$$" ] || f "route look not found"
+[ "$(grep -c 'dumpsys audio' "${TMPDIR:-/tmp}/asb_rl.$$")" = 1 ] || f "more than one dump a look"
+look() { sh -c 'dumpsys() { printf "%s\n" "$D"; }; . "$1"; _route_look; echo "$_now/$_play_now"' x "${TMPDIR:-/tmp}/asb_rl.$$"; }
+_nl='
+'
+export D
+D="- STREAM_RING:${_nl}   Devices: speaker${_nl}- STREAM_MUSIC:${_nl}   Devices: bt_a2dp${_nl}- STREAM_ALARM:${_nl}   Devices: speaker${_nl}  AudioPlaybackConfiguration piid:7 state:started attr"
+[ "$(look)" = bt/1 ] || f "music block: $(look)"
+D="- STREAM_MUSIC:${_nl}   Muted: false${_nl}- STREAM_ALARM:${_nl}   Devices: usb_headset${_nl} AudioPlaybackConfiguration piid:7 state:paused"
+[ "$(look)" = wired/0 ] || f "music block without devices falls back: $(look)"
+D="  Device: bt_sco${_nl}  Device: headset"; [ "$(look)" = call/0 ] || f "fallback line: $(look)"
+D="nothing"; [ "$(look)" = /0 ] || f "no route: $(look)"
+rm -f "${TMPDIR:-/tmp}/asb_rl.$$"
 [ "$fail" = 0 ] && echo "PASS dsp route backoff contract"
 exit "$fail"
 
@@ -4786,7 +4803,17 @@ grep -qF 'fix211: the drain carry and reset inside the block above' "$G" || fail
 #    under 8 ms a wake, high only above that, with the absolute figure kept for a
 #    capture that has no wake count.
 grep -qF "if (ms > 10000 || (ms > 2500 && (per === null || per > 8))) return 'problem';" "$H" || fail "the asbcost rule does not judge the per-wake price"
-grep -qF 'const _cst = logReportAsbCostState(cost, _norm);' "$H" || fail "the asbcost tip does not use the per-wake rule"
+grep -qF 'const _cst = logReportAsbCostState(cost, _norm, s.asbcoston);' "$H" || fail "the asbcost tip does not use the per-wake rule"
+# A recording with the screen on for most of it is judged by its price of a screen-on hour.
+if command -v node >/dev/null 2>&1; then
+  { sed -n '/^function logReportAsbCostState(/,/^}/p' "$H"; cat <<'JS'
+const c = { cpu_msh: 5500, wakes_h: 1500 }, n = { hi: 3000 }, on = (o, m, w) => ({ cpu_ms_onh: o, on_min: m, win_min: w });
+const got = [logReportAsbCostState(c, n), logReportAsbCostState(c, n, on(5900, 93, 100)), logReportAsbCostState(c, n, on(5900, 40, 100)),
+  logReportAsbCostState(c, n, on(12000, 93, 100)), logReportAsbCostState({ cpu_msh: 11000, wakes_h: 1500 }, n, on(9000, 93, 100))].join(' ');
+if (got !== 'above_norm ok above_norm above_norm problem') { console.log(got); process.exit(1); }
+JS
+  } | node - || fail "the cost of a screen-on recording"
+fi
 grep -qF 'a busy day at 3 ms a tick reads cheap' "$U" || fail "the per-wake cost tip is not exercised"
 # 4) Noise gates from the same captures: a 5.2 %/h screen-off figure off 11 minutes and
 #    an AOD verdict off 1 of 4 checks read red. The screen-off warn now needs 30+

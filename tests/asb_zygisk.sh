@@ -1991,6 +1991,14 @@ int main(int, char **argv) {
 CPP
     g++ -std=c++17 -Wall -Wextra -Werror -I"$ROOT/src/zygisk" "$T/p.cpp" -o "$T/p" || fail 'parser fixture build'
     [ "$("$T/p" "$C")" = parsed ] || fail 'the native parser refused the generated classes'
+    # V67: one name the native side denies makes the whole file invalid. On the owner's phone the
+    # root manager com.sukisu.nova, opened often, switched every launch class off. Every name of the
+    # native list is refused by the shell too; the names are read from the header itself.
+    _names="$(sed -n '/^inline bool asb_observer_package_denied/,/^}/p' "$ROOT/src/zygisk/asb_observer_protocol.h" | sed -n '/exact\[\]/,/};/p; /prefixes\[\]/,/};/p' | grep -o '"[^"]*"' | tr -d '"')"
+    [ "$(printf '%s\n' "$_names" | wc -l)" -ge 20 ] || fail "native deny list not read: $_names"
+    for _n in $_names; do case "$_n" in *.) _n="${_n}x.app" ;; esac
+      [ -z "$(echo "$_n" | awk "$(sed -n "/^NAMEOK='/,/^'/p" "$S" | sed "1s/^NAMEOK='//; \$d")"' ok($1) { print }')" ] || fail "the shell lets $_n into the classes, the native parser refuses the whole file for it"
+    done
   fi
   m0="$(stat -c %Y.%i "$C")"; chmod 644 "$C"; sleep 1
   out="$(run classes)"; [ "$out" = 'result=unchanged slow=1 fast=2' ] && [ "$(stat -c %Y.%i "$C")" = "$m0" ] || fail "an unchanged pass rewrote the file: $out"

@@ -10697,6 +10697,14 @@ app3 3 0.10 0.0004 3 0.025 0.20 0
 app1 3 0.16 0.0004 2 0.03 0.20 40
 app2 3 -0.05 0.0004 0 0 0.149 29.9
 CASES
+# V67: the lab weighs ceiling, jank and warming in their own noise; the evaluator says no harm
+# either while it is inside it (owner log 31.12: "warms faster" at 5 of 6 pairs of a trial that ran on).
+harm() { lab app3 hx 0 0 0 0 0 0 0; run record >/dev/null; lab app3 hx "$1" -0.01 0.0004 "$1" 0.03 0.20 42; echo "kharm|app3|$1|$2|$2|$2" >> "$T/lab"
+  run evaluate | awk -F'|' '$2 == "app3" { print $14 ":" $15 }'; }
+[ "$(harm 5 1.90)" = inconclusive:too_few_pairs ] || fail "harm inside the noise is a verdict at five pairs: $(harm 5 1.90)"
+[ "$(harm 5 9.00)" = rejected:early_jank ] || fail "harm beyond the noise is no longer seen: $(harm 5 9.00)"
+[ "$(harm 7 1.90)" = inconclusive:within_noise ] || fail "a guard over its limit inside the noise: $(harm 7 1.90)"
+grep -q 'kharm|%s|%u|%.2f|%.2f|%.2f' "$ROOT/src/asb_lab.h" || fail "the lab does not write the noise line"
 echo "PASS evolution harm parity: $c cases below the pair count, the lab's early stops and the evaluator's early harm agree (dearer, jank, ceiling, heat, and none)"
 )
 
@@ -15686,6 +15694,13 @@ static void t_unusual(void) {
     g_un_ext_why = UNW_HEAT; UW += 60; un_tick(0, 0, 90, 300, NULL);
     CHK(g_un_today && (g_un.why & UNW_HEAT), "A7's heat day still makes it unusual");
     g_un_ext_why = 0;
+    /* V67: a day counts once however often it ends and returns, over governor restarts too */
+    { uint32_t a = 0; asb_un_count(&a, 20817); asb_un_count(&a, 20817); CHK(ASB_UN_COUNT(a) == 1, "the same day counts once");
+      asb_un_count(&a, 20818); CHK(ASB_UN_COUNT(a) == 2, "the next day counts");
+      asb_un_store_t keep = g_un; g_un.held_days = 178; g_un.unusual_days = 18; asb_un_save(UW, 1); g_un_loaded = 0; asb_un_load();
+      CHK(ASB_UN_COUNT(g_un.held_days) == 18, "an older build's 178 held days of 18 are read as 18");
+      asb_un_count(&g_un.held_days, 20819); asb_un_save(UW, 1); g_un_loaded = 0; asb_un_load(); asb_un_count(&g_un.held_days, 20819);
+      CHK(ASB_UN_COUNT(g_un.held_days) == 19, "a restart does not count the day again"); g_un = keep; }
     /* off: nothing */
     { asb_un_in_t in; memset(&in, 0, sizeof(in)); in.cfg = 0; in.wall = UW + 60; asb_un_tick(&in); }
     CHK(!g_un_today && asb_un_lean() == 0, "smart_unusual=0: nothing");
@@ -17333,11 +17348,14 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL smart prot players: $*" >&2; exit 1; }
 F="$(awk '/^_prot\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$ROOT/runtime/asb_smart_authority.sh")"
 [ -n "$F" ] || fail "_prot not found"
-KEEP=/nonexistent; NFL=/nonexistent; eval "$F"
+KEEP=/nonexistent; NFL=/nonexistent; LSPMOD=/nonexistent; eval "$F"
 for p in com.example.audioplayer com.example.music org.example.vlc com.example.radio com.example.podcast; do
   _prot "$p" || fail "player $p is not protected"
 done
 _prot com.example.shop && fail "a plain app is protected"
+LSPMOD="$(mktemp)"; echo com.example.shop > "$LSPMOD"
+_prot com.example.shop || { rm -f "$LSPMOD"; fail "an LSPosed module app is not protected"; }
+rm -f "$LSPMOD"
 echo "ok smart prot players"
 )
 

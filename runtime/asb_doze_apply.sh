@@ -328,6 +328,8 @@ esac
 # maintaining an exhaustive list of package names.
 _doze_protected() {
   _doze_rule_protected "$1" && return 0
+  # An enabled LSPosed module works inside other apps: Doze must not cut off its own process.
+  grep -qxF "$1" "${_DZ_DIR}/zygisk_lsposed_modules" 2>/dev/null && return 0
   if [ -f "${_DZ_DIR}/doze_whitelist_keep" ] && \
      grep -qxF "$1" "${_DZ_DIR}/doze_whitelist_keep" 2>/dev/null; then
     return 0
