@@ -21,7 +21,7 @@ valid_package() {
 }
 protected_package() {
   case "$1" in
-    system_server|com.android.systemui|com.android.packageinstaller|com.android.permissioncontroller|com.android.settings|com.android.phone|com.android.providers.media|com.android.providers.downloads|me.weishu.kernelsu|com.rifsxd.ksunext|com.topjohnwu.magisk|io.github.vvb2060.magisk|org.lsposed.manager|com.tsng.hidemyapplist|android.*|com.android.shell*|com.qualcomm.*|com.qti.*|vendor.*|com.oplus.safecenter*|com.coloros.safecenter*|com.heytap.safecenter*) return 0 ;;
+    system_server|com.android.systemui|com.android.packageinstaller|com.android.permissioncontroller|com.android.settings|com.android.phone|com.android.providers.media|com.android.providers.downloads|me.weishu.kernelsu|com.rifsxd.ksunext|com.sukisu.nova|com.sukisu.ultra|com.resukisu.resukisu|com.topjohnwu.magisk|io.github.vvb2060.magisk|org.lsposed.manager|com.tsng.hidemyapplist|android.*|com.android.shell*|com.qualcomm.*|com.qti.*|vendor.*|com.oplus.safecenter*|com.coloros.safecenter*|com.heytap.safecenter*) return 0 ;;
     *) return 1 ;;
   esac
 }

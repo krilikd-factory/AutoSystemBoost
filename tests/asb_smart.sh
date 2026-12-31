@@ -2847,7 +2847,7 @@ int main(void) {
 
     g_asb_cfg.bat_suppress_gaming = 0;
     CHECK(asb_smart_pkg_no_gpu_latch("com.heytap.market") && asb_smart_pkg_no_gpu_latch("com.android.vending") &&
-          asb_smart_pkg_no_gpu_latch("com.rifsxd.ksunext") && !asb_smart_pkg_no_gpu_latch("com.miHoYo.GenshinImpact") &&
+          asb_smart_pkg_no_gpu_latch("com.rifsxd.ksunext") && asb_smart_pkg_no_gpu_latch("com.sukisu.nova") && !asb_smart_pkg_no_gpu_latch("com.miHoYo.GenshinImpact") &&
           !asb_smart_pkg_no_gpu_latch("com.heytap.marketing"), "the app-store and root-UI GPU latch list is wrong");
     profile(PROFILE_SMART);
     g_gpu_bound_need = ASB_GPU_BOUND_TICKS; g_gpu_bound_streak = 0;
@@ -4015,6 +4015,25 @@ out="$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_
 printf '%s\n' "$out" | grep 'crashed inside code of com.luckyzyx.luckytool: libdexkit.so (dexkit::DexKit::BatchFind(int)) - an installed app' >/dev/null || fail "report: failing function: $out"
 printf '%s\n' "$out" | grep 'app/hook code on the stack (nearest first): org.luckypray.dexkit.DexKitBridge.nativeBatchFind <- com.luckyzyx.luckytool.hook.scope.launcher.Layout.onHook' >/dev/null || fail "report: hook classes: $out"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+printf '%s\n' "$out" | grep 'injected native code' >/dev/null && fail "an app's own library called injected native code: $out"
+# V67-test24 (owner log): zygote64 died in libart and nothing said who called it.
+D4="$T/tomb4"; mkdir -p "$D4"
+cat > "$D4/tombstone_00" <<X
+Timestamp: 2026-12-31 04:04:23.123456789+0100
+Cmdline: zygote64
+pid: 4321, tid: 4321, name: main  >>> zygote64 <<<
+signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x0000007b6b9c3b44 (read)
+
+backtrace:
+      #00 pc 00000000009c3b44  /apex/com.android.art/lib64/libart.so (art::Runtime::SetRuntimeDebugState(art::Runtime::RuntimeDebugState)+0) (BuildId: abc)
+      #01 pc 0000000000041234  /memfd:zygisk-module (deleted) (hook_entry+44)
+      #02 pc 0000000000123456  /system/lib64/libandroid_runtime.so (forkCommon+152)
+
+X
+for o in "$(P() { echo "$*"; }; NOTE() { :; }; . "$T/fn.sh"; ASB_TOMBSTONE_DIR="$D4" _asb_tombstones)" \
+         "$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1; LK_START_EPOCH=0 ASB_TOMBSTONE_DIR="$D4" lk_emit_native_crashes) )"; do
+  printf '%s\n' "$o" | grep '^      injected native code on the stack (nearest): /memfd:zygisk-module' >/dev/null || fail "injected native caller not named: $o"
+done
 
 # Full-day report: only tombstones newer than the capture start.
 out="$( (set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$ROOT/tools/logkit/_asb_logkit_common.sh" >/dev/null 2>&1

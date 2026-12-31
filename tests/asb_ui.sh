@@ -10770,6 +10770,9 @@ const originalRoot = parseDeviceInfo('D\troot\tvariant\tKernelSU\nD\troot\tversi
 chk(deviceRootManagerDisplay('ksu', originalRoot) === 'KernelSU 0.9.5', 'original KernelSU requires positive variant evidence');
 const sukiRoot = parseDeviceInfo('D\troot\tvariant\tSukiSU Ultra\nD\troot\tversion\t1.2.3');
 chk(deviceRootManagerDisplay('ksu', sukiRoot) === 'SukiSU Ultra 1.2.3', 'another named KSU fork is preserved');
+const novaRoot = parseDeviceInfo('D\troot\tversion\t3.0.1-4\nD\troot\tvariant\tnot exposed\nD\troot\tmanager_app\tSukiSU Nova');
+chk(/3\.0\.1-4 · .*SukiSU Nova.*a fork is possible/.test(deviceRootManagerDisplay('ksu', novaRoot)), 'the installed manager app stands beside the family');
+chk(logReportKzName('-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸 V5 code=1025') === 'KriZygisk V5 (1025)' && logReportKzName('KriZygisk v4.9.7 code=1010') === 'KriZygisk 4.9.7 (1010)', 'KriZygisk V5 is named like v4.9.7 was');
 const versionOnlyRoot = parseDeviceInfo('D\troot\tvariant\tnot exposed\nD\troot\tversion\t0.9.5');
 chk(deviceRootManagerDisplay('ksu', versionOnlyRoot).includes('0.9.5') && deviceRootManagerDisplay('ksu', versionOnlyRoot).includes('a fork is possible'), 'ksud version alone still cannot identify the variant');
 chk(deviceInfoInsights(d2).some(x => x.text.includes('KernelSU Next and other forks remain possible')) && deviceInfoInsights(nextRoot)[0].text.includes('KernelSU Next'), 'device insights explain uncertainty versus positive evidence');
@@ -12086,6 +12089,8 @@ want root variant_evidence 'ksud --version'; want root version_evidence 'KernelS
 KSUD_MODE=original out="$(run)"; want root variant KernelSU; want root version 0.9.5
 KSUD_MODE=suki out="$(run)"; want root variant 'SukiSU Ultra'; want root version 1.2.3
 KSUD_MODE=generic out="$(run)"; want root variant 'not exposed'; want root version 0.9.5; want root version_evidence 'ksud 0.9.5'
+mkdir -p "$T/appdata/com.sukisu.nova"
+KSUD_MODE=generic out="$(ASB_DEVINFO_APPDATA="$T/appdata" run)"; want root variant 'not exposed'; want root manager_app 'SukiSU Nova'
 KSUD_MODE=malformed out="$(run)"; want root variant 'not exposed'; want root version 'not exposed'; want root version_evidence 'not-a-version'
 KSUD_MODE=empty out="$(run)"; want root variant 'not exposed'; want root version 'not exposed'; want root variant_evidence 'not exposed'
 KSUD_MODE=sanitize out="$(run)"; want root variant 'KernelSU Next'; want root version 1.0.8; want root version_evidence 'KernelSU Next v1.0.8'

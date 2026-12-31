@@ -1863,6 +1863,7 @@
   "dev_root_ksu_family": "Famille compatible KernelSU",
   "dev_root_manager": "Famille d’interface",
   "dev_root_variant": "Variante selon le daemon lui-même",
+  "dev_root_manager_app": "Application de gestion",
   "dev_root_variant_evidence": "Source d’identification de la variante",
   "dev_root_version": "Version de la variante",
   "dev_root_version_evidence": "Réponse de version",

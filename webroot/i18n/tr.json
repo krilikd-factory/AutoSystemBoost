@@ -1863,6 +1863,7 @@
   "dev_root_ksu_family": "KernelSU uyumlu aile",
   "dev_root_manager": "Arayüz ailesi",
   "dev_root_variant": "Daemon'un kendi bildirdiği varyant",
+  "dev_root_manager_app": "Yönetici uygulaması",
   "dev_root_variant_evidence": "Varyant tanımlama kaynağı",
   "dev_root_version": "Varyant sürümü",
   "dev_root_version_evidence": "Sürüm yanıtı",

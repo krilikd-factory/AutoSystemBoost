@@ -131,7 +131,8 @@ inline bool asb_observer_package_denied(const std::string &process_name) {
         "system_server", "com.android.systemui", "com.android.packageinstaller",
         "com.android.permissioncontroller", "com.android.settings", "com.android.phone",
         "com.android.providers.media", "com.android.providers.downloads",
-        "me.weishu.kernelsu", "com.rifsxd.ksunext", "com.topjohnwu.magisk",
+        "me.weishu.kernelsu", "com.rifsxd.ksunext", "com.sukisu.nova", "com.sukisu.ultra",
+        "com.resukisu.resukisu", "com.topjohnwu.magisk",
         "io.github.vvb2060.magisk", "org.lsposed.manager", "com.tsng.hidemyapplist"
     };
     static const char *const prefixes[] = {

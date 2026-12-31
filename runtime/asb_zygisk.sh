@@ -38,7 +38,8 @@ _zygisk_package_invalid() {
     system_server|zygote|zygote32|zygote64|com.android.systemui|com.android.packageinstaller|\
     com.android.permissioncontroller|com.android.settings|com.android.phone|\
     com.android.providers.media|com.android.providers.downloads|com.android.shell*|\
-    me.weishu.kernelsu|com.rifsxd.ksunext|com.topjohnwu.magisk|io.github.vvb2060.magisk|\
+    me.weishu.kernelsu|com.rifsxd.ksunext|com.sukisu.nova|com.sukisu.ultra|\
+    com.resukisu.resukisu|com.topjohnwu.magisk|io.github.vvb2060.magisk|\
     org.lsposed.manager|com.tsng.hidemyapplist|android.*|com.qualcomm.*|com.qti.*|vendor.*|\
     com.oplus.safecenter*|com.coloros.safecenter*|com.heytap.safecenter*) return 1 ;;
   esac

@@ -1863,6 +1863,7 @@
   "dev_root_ksu_family": "KernelSU-համատեղելի ընտանիք",
   "dev_root_manager": "Ինտերֆեյսի ընտանիք",
   "dev_root_variant": "Տարբերակը ըստ daemon-ի ինքնանույնականացման",
+  "dev_root_manager_app": "Կառավարիչ հավելված",
   "dev_root_variant_evidence": "Տարատեսակի նույնականացման աղբյուր",
   "dev_root_version": "Տարատեսակի տարբերակ",
   "dev_root_version_evidence": "Տարբերակի պատասխան",

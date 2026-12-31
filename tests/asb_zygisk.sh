@@ -158,6 +158,7 @@ int main() {
   assert(asb_observer_package_denied("system_server"));
   assert(asb_observer_package_denied("com.android.systemui"));
   assert(asb_observer_package_denied("com.topjohnwu.magisk"));
+  assert(asb_observer_package_denied("com.sukisu.nova"));
   assert(asb_observer_package_denied("com.qualcomm.qti.service"));
   assert(!asb_observer_package_denied("com.example.app:remote"));
   AsbObserverCore c; auto a=frame(10,"com.example.app",1000);

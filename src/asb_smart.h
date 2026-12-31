@@ -338,7 +338,7 @@ static int asb_smart_app_hint_from_pkg(const char *pkg) {
  * captures show the WebUI janking more when the main cores sat at the ceiling. */
 static int asb_smart_pkg_is_root_ui(const char *pkg) {
     static const char *const R[] = {
-        "com.rifsxd.ksunext", "me.weishu.kernelsu", "com.sukisu.ultra", "com.topjohnwu.magisk",
+        "com.rifsxd.ksunext", "me.weishu.kernelsu", "com.sukisu.", "com.resukisu.", "com.topjohnwu.magisk",
         "me.bmax.apatch", "io.github.a13e300.ksuwebui", "scorpion.ksuwebui", "com.dergoogler.mmrl",
         NULL
     };

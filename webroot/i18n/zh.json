@@ -1863,6 +1863,7 @@
   "dev_root_ksu_family": "KernelSU 兼容系列",
   "dev_root_manager": "接口系列",
   "dev_root_variant": "守护进程自报的变体",
+  "dev_root_manager_app": "管理器应用",
   "dev_root_variant_evidence": "变体识别来源",
   "dev_root_version": "变体版本",
   "dev_root_version_evidence": "版本响应",

@@ -1863,6 +1863,7 @@
   "dev_root_ksu_family": "KSU-совместимое семейство",
   "dev_root_manager": "Семейство интерфейса",
   "dev_root_variant": "Вариант по самоидентификации демона",
+  "dev_root_manager_app": "Приложение-менеджер",
   "dev_root_variant_evidence": "Источник определения варианта",
   "dev_root_version": "Версия варианта",
   "dev_root_version_evidence": "Ответ о версии",

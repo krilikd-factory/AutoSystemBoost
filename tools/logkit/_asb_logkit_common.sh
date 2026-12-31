@@ -3669,6 +3669,10 @@ lk_tomb_detail() {
           fn = r; sub(/^[^ ]* */, "", fn)
           if (fn ~ /^\(.*\)$/) fn = substr(fn, 2, length(fn) - 2); else fn = ""
           sub(/\+[0-9]+$/, "", fn)
+          # V67-test24: the nearest frame that is neither the system, an installed app nor compiled
+          # Java - a Zygisk library (memfd, /data/adb) or a page of generated code (a hook).
+          if (nat == "" && path !~ /^(\/apex\/|\/system\/|\/system_ext\/|\/vendor\/|\/product\/|\/odm\/|\/my_[a-z_]*\/|\/data\/app\/|\/data\/dalvik-cache\/|\/data\/misc\/apexdata\/|\/memfd:jit-|\[|\/dev\/ashmem\/dalvik|\[anon:dalvik)/ && path !~ /\.(oat|odex|vdex|jar|apk)$/) {
+            nat = substr(path, 1, 70) (fn != "" ? " (" substr(fn, 1, 70) ")" : "") }
           if (injpkg == "" && path ~ /\/data\/app\//) {
             q = path; sub(/^.*\/data\/app\//, "", q); if (q ~ /^~~/) sub(/^[^\/]*\//, "", q); sub(/[-\/].*$/, "", q)
             if (q != "" && q != proc && q !~ /^com\.(google\.android\.(webview|trichromelibrary)|android\.(webview|chrome)|chrome\.)/) { lib = path; sub(/^.*[!\/]/, "", lib); injpkg = q; injfn = lib (fn != "" ? " (" substr(fn, 1, 70) ")" : "") }
@@ -3681,6 +3685,7 @@ lk_tomb_detail() {
           if (thr != "") print "T|" substr(thr, 1, 40)
           if (cause != "") print "C|" substr(cause, 1, 110)
           if (injpkg != "") print "I|" injpkg "|" injfn
+          if (nat != "" && nat ~ /^[\/<]/) print "N|" nat
           if (j != "") print "J|" j
           if (hook) print "H|1"
         }' "$1" 2>/dev/null
@@ -3719,6 +3724,7 @@ lk_emit_native_crashes() {
       $1 == "T" { print "      crashing thread: " $2 }
       $1 == "C" { print "      cause: " $2 }
       $1 == "I" { print "      crashed inside code of " $2 ": " $3 " - an installed app loaded into this process (a hook module)" }
+      $1 == "N" { print "      injected native code on the stack (nearest): " substr($0, 3) }
       $1 == "J" { print "      app/hook code on the stack (nearest first): " substr($0, 3) }
       $1 == "H" { print "      the stack passes through the hook framework (a hooked method was running)" }'
   done

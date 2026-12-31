@@ -10,6 +10,7 @@ DATA="${ASB_DEVINFO_DATA:-/data/adb}"
 PROP_FILE="${ASB_DEVINFO_PROP_FILE:-}"
 SUSFS_BIN="${ASB_DEVINFO_SUSFS:-/data/adb/ksu/bin/susfs}"
 KSUD_BIN="${ASB_DEVINFO_KSUD:-}"
+APPDATA="${ASB_DEVINFO_APPDATA:-/data/data}"
 TC_BIN="${ASB_DEVINFO_TC:-}"
 STATE_FILE="${ASB_DEVINFO_STATE:-/dev/.asb/state}"
 PROP_STATE_DIR="${ASB_DEVINFO_ASB_STATE:-${ASB_CONFIG_STATE:-/data/adb/asb}}"
@@ -1063,6 +1064,13 @@ if [ "$_root_mgr" = 'ksu' ]; then
     _emit root version 'not exposed'
     _emit root variant_evidence 'not exposed'
   fi
+  # V67-test24: SukiSU Nova's ksud says "ksud 3.0.1-4 (uapi: 7)" and no name. The manager apps
+  # installed are a second fact: they stand beside the family and never replace the variant.
+  _root_apps=''
+  for _ra in com.sukisu.nova:'SukiSU Nova' com.sukisu.ultra:'SukiSU Ultra' com.resukisu.resukisu:ReSukiSU com.rifsxd.ksunext:'KernelSU Next' me.weishu.kernelsu:KernelSU; do
+    [ -d "$APPDATA/${_ra%%:*}" ] && _root_apps="${_root_apps:+$_root_apps, }${_ra#*:}"
+  done
+  [ -n "$_root_apps" ] && _emit root manager_app "$_root_apps"
 fi
 _cam="$(_kv "$_caps" has_odm_camera_dir)"; _aud="$(_kv "$_caps" has_vendor_audio_dir)"
 [ -n "$_cam$_aud" ] && _emit asb_caps overlay "camera=${_cam:-?}; audio=${_aud:-?}"

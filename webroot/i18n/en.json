@@ -1675,6 +1675,7 @@
   "dev_root_ksu_family": "KernelSU-compatible family",
   "dev_root_manager": "Interface family",
   "dev_root_variant": "Daemon variant (self-identification)",
+  "dev_root_manager_app": "Manager app",
   "dev_root_variant_evidence": "Variant evidence source",
   "dev_root_version": "Variant version",
   "dev_root_version_evidence": "Version response",

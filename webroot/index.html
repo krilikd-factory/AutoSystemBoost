@@ -17612,6 +17612,7 @@ function smartLogPaint() {
     const card = evoxEl('div', 'sl-lv' + (open ? ' open' : '')), hd = evoxEl('button', 'sl-lv-h'), tx = evoxEl('span', 'sl-lv-x'); hd.type = 'button';
     card.setAttribute('data-sl-class', c[0]); hd.setAttribute('aria-expanded', open ? 'true' : 'false');
     tx.appendChild(evoxEl('b', '', T(c[2], c[3]))); if (m.length) tx.appendChild(evoxEl('span', '', m.join(' · ')));
+    hd._fileLines = [T(c[2], c[3]) + (m.length ? ': ' + m.join(' · ') : '')];   /* a button: the saved page left the name out */
     hd.appendChild(tx); hd.appendChild(evoxEl('span', 'inf-lg is-' + LK[cf], T(SL_LEVELS[cf][0], SL_LEVELS[cf][1])));
     hd.onclick = function () {
       const o = !card.classList.contains('open');
@@ -29072,7 +29073,7 @@ function logReportKzName(kz) {
   if (t === 'absent') return 'KriZygisk: ' + T('lr_stx_no', 'not detected');
   if (t.normalize) t = t.normalize('NFKC');
   t = t.replace(/[^\x20-\x7e]/g, '').replace(/^[\s-]+/, '').replace(/\s+/g, ' ').trim();
-  const m = /^(.*?)\s+v?(\d[\w.]*)\s+code=(\d+)$/.exec(t);
+  const m = /^(.*?)\s+v?(V?\d[\w.]*)\s+code=(\d+)$/.exec(t);
   return m ? m[1] + ' ' + m[2] + ' (' + m[3] + ')' : t;
 }
 function logReportStamp(dt, year) {
@@ -29827,7 +29828,7 @@ const DEVICE_SECTION_ORDER = [
   ['kernel_runtime', 'dev_sec_kernel_runtime', 'Live kernel facilities', 'kernel'],
   ['kernel_external', 'dev_sec_kernel_external', 'External kernel / UV evidence', 'kernel'],
   ['kernel_config', 'dev_sec_kernel_config', 'Kernel configuration', 'kernel'],
-  ['root', 'dev_sec_root', 'Root implementation', 'root', ['manager', 'stack_classification', 'stack_evidence', 'variant', 'version', 'variant_evidence', 'version_evidence']],
+  ['root', 'dev_sec_root', 'Root implementation', 'root', ['manager', 'manager_app', 'stack_classification', 'stack_evidence', 'variant', 'version', 'variant_evidence', 'version_evidence']],
   ['susfs', 'dev_sec_susfs', 'SuSFS interface', 'root'],
   ['metamodule', 'dev_sec_metamodule', 'Metamodule', 'root'],
   ['companion_modules', 'dev_sec_companion_modules', 'Kernel companion modules', 'root'],
@@ -30161,8 +30162,9 @@ function deviceRootManagerDisplay(value, d) {
   const stack = d ? deviceVal(d, 'root', 'stack_classification') : '—';
   const cls = /^[a-z_]{1,32}$/.test(stack) && stack !== 'unknown' && stack !== 'ambiguous'
     ? ' · ' + deviceFill('dev_root_registry_class', 'registry classification: {stack} (directory layout)', { stack: stack }) : '';
+  const app = d ? deviceVal(d, 'root', 'manager_app') : '—';
   return T('dev_root_ksu_family', 'KernelSU-compatible family') + (hasVersion ? ' ' + version : '') + cls +
-    ' · ' + T('dev_root_fork_possible', 'exact variant not exposed; a fork is possible');
+    (app !== '—' ? ' · ' + T('dev_root_manager_app', 'Manager app') + ': ' + app : '') + ' · ' + T('dev_root_fork_possible', 'exact variant not exposed; a fork is possible');
 }
 function deviceDisplayValue(sec, key, value, d) {
   if ((sec === 'meta' && key === 'generated_epoch' || sec === 'firmware' && key === 'build_date') && /^\d{9,}$/.test(value)) {

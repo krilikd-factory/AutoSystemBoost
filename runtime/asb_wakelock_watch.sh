@@ -1068,7 +1068,7 @@ _wl_cmp_core() {
     com.android.networkstack|com.google.android.networkstack|com.android.networkstack.tethering|\
     com.google.android.networkstack.tethering|com.android.bluetooth|com.android.se|com.android.nfc|\
     com.android.inputdevices|com.android.externalstorage|com.android.wifi.resources|com.google.android.wifi.resources|\
-    me.weishu.kernelsu|com.rifsxd.ksunext|com.topjohnwu.magisk|me.bmax.apatch) return 0 ;;
+    me.weishu.kernelsu|com.rifsxd.ksunext|com.sukisu.nova|com.sukisu.ultra|com.resukisu.resukisu|com.topjohnwu.magisk|me.bmax.apatch) return 0 ;;
   esac
   return 1
 }

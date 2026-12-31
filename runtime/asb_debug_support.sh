@@ -1409,6 +1409,10 @@ bundle_logs() {
     echo "log=${_l##*/}"
     echo "log_kb=${_lb:-0}"
     echo "report=${_r##*/}"
+    # The page was saved while the log still ran: the whole recording is in _full_day_report.txt.
+    if [ -n "$_r" ] && [ -n "$_l" ] && [ -f "$_l/_full_day_report.txt" ] && [ "$_l/_full_day_report.txt" -nt "$_r" ]; then
+      echo 'report_covers=part_of_the_log'
+    fi
     echo "source_fingerprint=${_fp:-unknown}"
     echo "recorder_active=$_active"
     bundle_stack "$_d"
