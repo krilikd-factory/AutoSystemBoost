@@ -1187,7 +1187,7 @@ jobs:
           done
           echo "KZ_VARIANT=$variant" >> "$GITHUB_ENV"
           cd module/build/outputs/release
-          set -- KriZygisk-v*-"$variant".zip
+          set -- KriZygisk-[vV]*-"$variant".zip
           [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one KriZygisk $variant ZIP"; exit 1; }
           sha256sum -c "$1.sha256"
           echo "KZ_ZIP=$PWD/$1" >> "$GITHUB_ENV"
@@ -1199,7 +1199,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: KriZygisk-${{ env.KZ_COMMIT }}-${{ env.KZ_VARIANT }}
-          path: kz/module/build/outputs/release/KriZygisk-v*.zip*
+          path: kz/module/build/outputs/release/KriZygisk-[vV]*.zip*
           if-no-files-found: error
 
       - name: Send KriZygisk privately
@@ -1364,7 +1364,7 @@ jobs:
                   home, home_text = url, "Релиз " + tag + " на GitHub"
                   # Post the release's own ZIP, so the file and SHA-256 match the release page.
                   assets = {a.get("name", ""): a.get("browser_download_url", "") for a in relj.get("assets") or []}
-                  zips = [n for n in assets if n.startswith("KriZygisk-v") and n.endswith("-release.zip") and n + ".sha256" in assets]
+                  zips = [n for n in assets if n.startswith(("KriZygisk-v", "KriZygisk-V")) and n.endswith("-release.zip") and n + ".sha256" in assets]
                   if len(zips) == 1:
                       n = zips[0]
                       d = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "kzrel")
