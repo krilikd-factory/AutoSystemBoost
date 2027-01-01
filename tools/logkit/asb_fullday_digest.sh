@@ -931,6 +931,9 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       zone_pinned|board) _h_sc=11 ;;
       *) [ $(( _h_sbe * 10 )) -ge $(( _h_sbn * 8 )) ] && _h_sc=11 ;;
     esac
+    # Ace 6 (01.01): the surface zone is sys-therm-6, a thermistor on the board; it jumped to 41-49 C
+    # with the CPU while the shell read 33-41, and the report counted the body above 40 C.
+    grep -qhE '^surface_zone_type=sys-therm' "$_DIR/after.txt" "$_DIR"/snapshot_*.txt "$_DIR/before.txt" 2>/dev/null && _h_sc=11
   fi
   _h_trace_peak=""
   [ -s "$_DIR/battery_trace.txt" ] && _h_trace_peak="$(awk -F'|' -v sc="$_h_sc" '
@@ -2260,7 +2263,14 @@ if [ -f "$_RPT" ]; then
         _cwx="$(printf '\tbasis=delta\twin_s=%s\twin_cpu_ms=%s\twin_on_s=%s' "$_cws" "$_cwc" "${_cwo:-0}")"
       fi ;;
     esac
-    printf 'asbcost\tcpu_msh=%s\twrites_h=%s\twakes_h=%s\twakes_on=%s\twakes_off=%s\tnoalarm=%s%s\n' "$_cc" "${_cw:-0}" "${_ck:-0}" "${_cbo:-}" "${_cbf:-}" "$_cbn" "$_cwx"
+    # Under an hour of uptime the rate is the bare total (a one-hour denominator): a recording closed
+    # by a reboot read "239 ms an hour" from 94 s, and the norm of the model took it in.
+    _cwu=""
+    if [ -z "$_cwx" ] && grep -q "^  governor cpu[ ]*: $_cc ms/h ($_cc ms total)" "$_RPT" 2>/dev/null; then
+      _cwu="$(cat "$_DIR/after.txt" "$_DIR"/snapshot_*.txt "$_DIR/before.txt" "$_DIR"/reboot_*.txt 2>/dev/null |
+        awk '/^governor_uptime_s=[0-9]+$/ { u = substr($0, 19) + 0; if (u > m) m = u; n++ } END { if (n) print m }')"
+    fi
+    [ -n "$_cwu" ] && [ "$_cwu" -lt 3000 ] || printf 'asbcost\tcpu_msh=%s\twrites_h=%s\twakes_h=%s\twakes_on=%s\twakes_off=%s\tnoalarm=%s%s\n' "$_cc" "${_cw:-0}" "${_ck:-0}" "${_cbo:-}" "${_cbf:-}" "$_cbn" "$_cwx"
   fi
   # Gauge check (fix220): "governor's gauge check: on screen-on windows current_now
   # integrates to x0.34 of the SOC-derived drain (40 windows) - multiply screen-on mA by

@@ -7399,6 +7399,16 @@ BRD="$T/asb_log_full_day_board"; mkdir -p "$BRD"; cp "$T/asb_log_full_day_pin_zo
 echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c|board_c' > "$BRD/battery_trace.txt"
 _i=0; while [ $_i -lt 12 ]; do echo "$((NOW-6000+_i*60))|-|MODERATE|smart|1|80|400|4000000|300|50|$((34+_i%3))|$((44+_i%5))|$((44+_i%5))" >> "$BRD/battery_trace.txt"; _i=$((_i+1)); done
 printf 'state=MODERATE\nsurface_source=zone\n' > "$BRD/after.txt"
+# V68 (Ace 6 log): a surface zone that is a board thermistor is not the body either
+ST6="$T/asb_log_full_day_st6"; mkdir -p "$ST6"; cp "$T/asb_log_full_day_pin_zone/phase_ledger.tsv" "$T/asb_log_full_day_pin_zone/battery_trace.txt" "$ST6/"
+printf 'surface_source=zone\nsurface_zone_type=sys-therm-6\ngovernor_uptime_s=94\n' > "$ST6/after.txt"
+printf -- '── ASB COST (per hour of uptime) ──\n  governor cpu             : 239 ms/h (239 ms total)\n  timer wakeups            : 47/h\n' > "$ST6/_full_day_report.txt"
+sout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_st6" sh "$D" "$ST6")" || fail "sys-therm digest exit"
+printf '%s\n' "$sout" | grep '^thermal	cpu=50	surf=36$' >/dev/null || fail "a sys-therm surface zone stands for the body: $(printf '%s\n' "$sout" | grep '^thermal')"
+# ... and the cost of 94 s is not a rate per hour; the same figure over a full hour is
+printf '%s\n' "$sout" | grep '^asbcost' >/dev/null && fail "94 s of uptime gave an hourly cost"
+sed -i 's/^governor_uptime_s=94$/governor_uptime_s=3600/' "$ST6/after.txt"
+ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_st6" sh "$D" "$ST6" | grep '^asbcost	cpu_msh=239	' >/dev/null || fail "an hour of uptime lost its cost"
 # V68 (owner log 01.01): with exactly ten readings the peak came from the shell and the minutes
 # from the ledger's board column - "above 40 C: 6 min" beside a 32 C peak.
 TEN="$T/asb_log_full_day_ten"; mkdir -p "$TEN"; cp "$BRD/phase_ledger.tsv" "$BRD/after.txt" "$TEN/"; head -n 11 "$BRD/battery_trace.txt" > "$TEN/battery_trace.txt"
