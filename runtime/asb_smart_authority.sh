@@ -189,7 +189,7 @@ _eff() { _Veff "$1"; echo "$_V"; }
 _limit() { _trust && { echo 10; return 0; }; _dl="$(_cfg smart_daily_changes 2)"; _num "$_dl" || _dl=2; [ "$_dl" -gt 10 ] && _dl=10; echo "$_dl"; }
 
 _journal() {
-  JSEQ=0
+  JSEQ=0; _au_used=""
   mkdir -p "$D" 2>/dev/null
   _jo="$(ASB_EVO_DIR="$D" MODDIR="$MODDIR" ASB_EVO_NOW="${ASB_AU_NOW:-}" sh "$EVO" note "$1" "$2" 2>/dev/null)"
   case "$_jo" in *result=recorded*) ;; *) return 1 ;; esac
@@ -204,21 +204,15 @@ _used() {
 _granted() { ! _line "$D/granted" "$1" "$2" || printf '%s\n' "$_ln"; }
 _is_granted() { _line "$D/granted" "$1" "$2"; }
 _notouch() { grep -qxF "$1" "$D/notouch" 2>/dev/null; }
-_ws() { grep -qxF "$1" "$WS" 2>/dev/null || grep -q "^$1|" "$WS" 2>/dev/null; }
-_prot() {
-  grep -qxF "$1" "$KEEP" 2>/dev/null && return 0
-  grep -qxF "$1" "$LSPMOD" 2>/dev/null && return 0
-  [ -s "$NFL" ] && cut -d'|' -f1 "$NFL" 2>/dev/null | grep -qxF "$1" && return 0
-  printf '%s\n' "$1" | grep -Eq 'authenticator|\.auth\.|\.otp\.|twofactor|passkey|\.mfa\.|bluetooth|wearable|\.wear\.|watch|fitbit|garmin|amazfit|zepp|huami|health|truecaller|callerid|callblock|vpn|wireguard|\.clock|alarm|maps|navi|waze|^org\.telegram\.|^com\.whatsapp|^org\.thoughtcrime\.securesms|^im\.vector\.|^com\.viber\.|^com\.discord$|^com\.Slack$|^com\.microsoft\.teams|^com\.skype\.|^jp\.naver\.line\.|^com\.facebook\.orca$|^com\.kakao\.talk$|^com\.tencent\.mm$|^com\.wire$|^ch\.threema\.|^com\.google\.android\.gm$|^com\.microsoft\.office\.outlook$|\.mail|\.email|music|player|audio|podcast|audiobook|radio|spotify|deezer|tidal|soundcloud|vlc|aimp|^com\.zoom\.|^us\.zoom\.|launcher|\.home$|inputmethod|keyboard|^com\.android\.|^com\.google\.android\.gms|^com\.oplus\.|^com\.coloros\.|^com\.heytap\.|^com\.oneplus\.'
-}
-_userapp() {
-  if [ -s "$S7EVID" ] && grep -q "^i|$1|" "$S7EVID" 2>/dev/null; then return 0; fi
-  _ua="$D/user_apps"
-  _uat="$(head -n 1 "$_ua" 2>/dev/null)"; _num "$_uat" || _uat=0
-  if [ $(( $(_now) - _uat )) -ge 86400 ] || [ $(( $(_now) - _uat )) -lt 0 ]; then
-    { _now; pm list packages -3 2>/dev/null | sed -n 's/^package:\([A-Za-z0-9_.]*\).*/\1/p' | head -n 600; } > "$_ua.t" 2>/dev/null && mv -f "$_ua.t" "$_ua"
-  fi
-  sed 1d "$_ua" 2>/dev/null | grep -qxF "$1"
+# Never restricted, whatever else says so (_r5_pick), beside the lists in KEEP, LSPMOD and NFL.
+PROT_RE='authenticator|\.auth\.|\.otp\.|twofactor|passkey|\.mfa\.|bluetooth|wearable|\.wear\.|watch|fitbit|garmin|amazfit|zepp|huami|health|truecaller|callerid|callblock|vpn|wireguard|\.clock|alarm|maps|navi|waze|^org\.telegram\.|^com\.whatsapp|^org\.thoughtcrime\.securesms|^im\.vector\.|^com\.viber\.|^com\.discord$|^com\.Slack$|^com\.microsoft\.teams|^com\.skype\.|^jp\.naver\.line\.|^com\.facebook\.orca$|^com\.kakao\.talk$|^com\.tencent\.mm$|^com\.wire$|^ch\.threema\.|^com\.google\.android\.gm$|^com\.microsoft\.office\.outlook$|\.mail|\.email|music|player|audio|podcast|audiobook|radio|spotify|deezer|tidal|soundcloud|vlc|aimp|^com\.zoom\.|^us\.zoom\.|launcher|\.home$|inputmethod|keyboard|^com\.android\.|^com\.google\.android\.gms|^com\.oplus\.|^com\.coloros\.|^com\.heytap\.|^com\.oneplus\.'
+# The user's own apps, asked of Package Manager once a day.
+_userapps_fresh() {
+  _ua="$D/user_apps"; _uat=""
+  { read -r _uat < "$_ua"; } 2>/dev/null; _num "$_uat" || _uat=0
+  _Vnow; _uad=$((_V - _uat))
+  [ "$_uad" -lt 0 ] || [ "$_uad" -ge 86400 ] || return 0
+  { _now; pm list packages -3 2>/dev/null | sed -n 's/^package:\([A-Za-z0-9_.]*\).*/\1/p' | head -n 600; } > "$_ua.t" 2>/dev/null && mv -f "$_ua.t" "$_ua"
 }
 _set_line() {
   _sf="$1"; _sk="$2"; _sl="$3"
@@ -313,7 +307,14 @@ _measuring() {
 }
 _auto_ok() {
   [ "${AUTO_DONE:-0}" = 0 ] || return 1
-  [ "$(_used)" -lt "$(_limit)" ] || return 1
+  # One count of the journal and one look at the limit a pass: only a change made in it moves them,
+  # and then AUTO_DONE has already answered.
+  if [ "${_AU_SNAP:-0}" = 1 ]; then
+    [ -n "${_au_used:-}" ] || { _au_used="$(_used)"; _au_lim="$(_limit)"; }
+    [ "$_au_used" -lt "$_au_lim" ] || return 1
+  else
+    [ "$(_used)" -lt "$(_limit)" ] || return 1
+  fi
   _measuring "$1" && return 1
   return 0
 }
@@ -472,15 +473,30 @@ _r5_cands() {
       [ -n "$_wr" ] && awk '/TOP APPS BY HELD WAKELOCK TIME/ { f = 1; next } f && /^-----/ { f = 0 }
         f && $1 ~ /^[0-9]+m$/ && $3 ~ /^[A-Za-z0-9_.]+$/ { m = $1; sub(/m$/, "", m); if (m + 0 >= 5) print $3 "|wakelock_min:" m + 0 }' "$_wr" | head -n 10
     fi
-  } | awk -F'|' '!s[$1]++' | while IFS='|' read -r _cp _cw; do
-    _pkgok "$_cp" || continue
-    _ws "$_cp" && continue
-    _notouch "$_cp" && continue
-    _prot "$_cp" && continue
-    _is_granted background "$_cp" && continue
-    _userapp "$_cp" || continue
-    printf '%s|%s\n' "$_cp" "$_cw"
-  done | head -n 8
+  } > "$D/.cand" 2>/dev/null
+  if [ -s "$D/.cand" ]; then _userapps_fresh; _r5_pick "$D/.cand"; fi
+  rm -f "$D/.cand"
+}
+# V68: the candidates an app lever may have. Each one used to be asked of every list on its own -
+# up to eleven processes an app, 150 and more a pass, the largest part of this desk's CPU. One awk
+# reads the same lists once and applies the same checks in the same order: a package name, not in
+# the working set, not "don't touch", not protected (PROT_RE and the three lists), not granted already, an app of the user.
+_r5_pick() {
+  ASB_PROT_RE="$PROT_RE" awk -F'|' -v ws="$WS" -v nt="$D/notouch" -v kp="$KEEP" -v ls="$LSPMOD" -v nf="$NFL" \
+    -v gr="$D/granted" -v ev="$S7EVID" -v ua="$D/user_apps" '
+    function whole(f, set,   l) { while ((getline l < f) > 0) set[l] = 1; close(f) }
+    function first(f, set,   l, i) { while ((getline l < f) > 0) { i = index(l, "|"); set[i ? substr(l, 1, i - 1) : l] = 1 }; close(f) }
+    BEGIN {
+      re = ENVIRON["ASB_PROT_RE"]
+      first(ws, out); whole(nt, out); whole(kp, out); whole(ls, out); first(nf, out)
+      while ((getline l < gr) > 0) { split(l, a, "|"); if (a[1] == "background") out[a[2]] = 1 }
+      while ((getline l < ev) > 0) if (split(l, a, "|") > 2 && a[1] == "i") own[a[2]] = 1
+      n = 0; while ((getline l < ua) > 0) if (n++) own[l] = 1
+    }
+    seen[$1]++ { next }
+    $1 !~ /^[A-Za-z0-9_.]+$/ || $1 !~ /\./ || $1 ~ /^\./ || $1 ~ /\.$/ || $1 ~ /\.\./ { next }
+    ($1 in out) || !($1 in own) || $1 ~ re { next }
+    { print $1 "|" substr($0, length($1) + 2); if (++k >= 8) exit }' "$1" 2>/dev/null
 }
 _Vbudget() { _Vlast budget; _num "$_V" || _V=4; }
 _budget() { _Vbudget; echo "$_V"; }
@@ -1043,7 +1059,7 @@ _tick() {
     [ -n "$(find "$D/.tick" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 0
   fi
   AUTO_DONE=0
-  _au_now=""; _au_mod=""; _au_now="$(_now)"; _au_mod="$(_mod)"
+  _au_used=""; _au_now=""; _au_mod=""; _au_now="$(_now)"; _au_mod="$(_mod)"
   _rel14
   _snap
   _ladder

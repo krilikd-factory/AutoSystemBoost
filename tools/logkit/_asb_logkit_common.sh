@@ -66,7 +66,8 @@ lk_status_json() {
   # each spawned their own `asb status` before.
   if [ "${LK_TICK_STATUS_OK:-0}" = 1 ]; then printf '%s\n' "${LK_TICK_STATUS_JSON:-}"; return 0; fi
   if [ -x "$MODDIR/bin/asb" ]; then
-    "$MODDIR/bin/asb" status 2>/dev/null | head -1
+    _lsj="$("$MODDIR/bin/asb" status 2>/dev/null)"
+    [ -z "$_lsj" ] || echo "${_lsj%%"$LK_EOL"*}"
     return 0
   fi
   if lk_have asb; then
@@ -89,6 +90,54 @@ lk_status_json() {
 lk_rd() {
   LK_RV=""; IFS= read -r LK_RV 2>/dev/null < "$1" || :
 }
+# What Android's sh (mksh) does without a process and dash does not: rename a file, read a whole
+# one, tell the time. Elsewhere the same calls start mv, cat and date.
+case "${KSH_VERSION:-}" in *MIRBSD*) LK_KSH=1 ;; *) LK_KSH=0 ;; esac
+lk_mv() {   # $1 -> $2, both on one file system
+  [ "$LK_KSH" = 1 ] && rename "$1" "$2" 2>/dev/null && return 0
+  mv -f "$1" "$2"
+}
+# The whole file into LK_RV (no trailing newlines), empty when it cannot be read.
+lk_slurp() {
+  LK_RV=""
+  if [ "$LK_KSH" = 1 ]; then { LK_RV=$(<"$1"); } 2>/dev/null || :
+  else LK_RV="$(cat "$1" 2>/dev/null)"; fi
+}
+# Seconds since 1970 into LK_RV.
+lk_epoch() {
+  LK_RV=""; [ "$LK_KSH" = 1 ] && LK_RV="${EPOCHREALTIME%%[.,]*}"
+  case "$LK_RV" in ''|*[!0-9]*) LK_RV="$(date +%s 2>/dev/null)" ;; esac
+}
+# Removes those of the files named that exist; no process when none does.
+lk_rm() {
+  _rmn=0
+  for _rmf in "$@"; do [ -e "$_rmf" ] && { _rmn=1; break; }; done
+  [ "$_rmn" = 0 ] || rm -f "$@" 2>/dev/null
+}
+LK_TAB='	'
+LK_EOL='
+'
+LK_CR=$(printf '\r')
+# Byte counters pass 2^31 within a day and mksh counts in 32 bits: a counter of up to 18 digits is
+# kept as billions (_n2h) and the rest (_n2l).
+lk_num2() {
+  _n2l="$1"; _n2h=0
+  case "$1" in ??????????*) _n2h="${1%?????????}"; _n2l="${1#"$_n2h"}" ;; esac
+  while :; do case "$_n2l" in 0?*) _n2l="${_n2l#0}" ;; *) break ;; esac; done
+}
+lk_num2_out() {   # billions, rest -> LK_RV
+  LK_RV="$2"; [ "$1" -gt 0 ] || return 0
+  while [ "${#LK_RV}" -lt 9 ]; do LK_RV="0$LK_RV"; done
+  LK_RV="$1$LK_RV"
+}
+lk_num2_sub() {   # $1 - $2, not below 0 -> LK_RV
+  case "$1:$2" in *[!0-9:]*|:*|*:|???????????????????*:*|*:???????????????????*)
+    LK_RV="$(awk -v a="${1:-0}" -v b="${2:-0}" 'BEGIN { d = a - b; printf "%.0f", (d < 0 ? 0 : d) }')"; return 0 ;; esac
+  lk_num2 "$1"; _nsh="$_n2h"; _nsl="$_n2l"; lk_num2 "$2"
+  _nsh=$(( _nsh - _n2h )); _nsl=$(( _nsl - _n2l ))
+  [ "$_nsl" -ge 0 ] || { _nsl=$(( _nsl + 1000000000 )); _nsh=$(( _nsh - 1 )); }
+  if [ "$_nsh" -lt 0 ]; then LK_RV=0; else lk_num2_out "$_nsh" "$_nsl"; fi
+}
 # Only the digits of $1 into LK_RV, what `tr -dc '0-9'` gives.
 lk_digits() {
   LK_RV="$1"
@@ -97,9 +146,55 @@ lk_digits() {
   done
 }
 # One clock read for a row: LK_TS_E = epoch, LK_TS_D = local time in the format of $1.
+# The date command is asked once in two minutes and at each new hour (a clock change or a new time
+# zone is seen then); in between the minutes and seconds are counted on from its answer.
+LK_LT_E=0
 lk_row_time() {
+  case "$LK_KSH:${1:-}" in
+    1:|1:%Y-%m-%dT%H:%M:%S)
+      lk_epoch; LK_TS_E="$LK_RV"; _rts=$(( LK_TS_E - LK_LT_E ))
+      if [ "$_rts" -lt 0 ] || [ "$_rts" -gt 120 ] || [ $(( _rts + LK_LT_S )) -ge 3600 ]; then
+        _rtd="$(date '+%s|%Y-%m-%d %H|%M|%S' 2>/dev/null)"
+        LK_TS_E="${_rtd%%\|*}"; _rtd="${_rtd#*\|}"; LK_LT_H="${_rtd%%\|*}"; _rtd="${_rtd#*\|}"
+        _rtm="${_rtd%%\|*}"; _rtd="${_rtd##*\|}"
+        case "$_rtm:$_rtd" in
+          [0-9][0-9]:[0-9][0-9]) ;;
+          *) lk_epoch; LK_TS_E="$LK_RV"; LK_TS_D=""; LK_LT_E=0; return 0 ;;   # no answer: the row keeps its epoch
+        esac
+        LK_LT_E="$LK_TS_E"; LK_LT_S=$(( ${_rtm#0} * 60 + ${_rtd#0} )); _rts=0
+      fi
+      _rts=$(( _rts + LK_LT_S )); _rtm=$(( _rts / 60 )); _rts=$(( _rts % 60 ))
+      [ "$_rtm" -ge 10 ] || _rtm="0$_rtm"; [ "$_rts" -ge 10 ] || _rts="0$_rts"
+      LK_TS_D="$LK_LT_H:$_rtm:$_rts"
+      [ -z "${1:-}" ] || LK_TS_D="${LK_TS_D%% *}T${LK_TS_D#* }"
+      return 0 ;;
+  esac
   LK_TS_E="$(date "+%s|${1:-%Y-%m-%d %H:%M:%S}" 2>/dev/null)"
   LK_TS_D="${LK_TS_E#*\|}"; LK_TS_E="${LK_TS_E%%\|*}"
+}
+# Several keys of a file of key=value lines: LKV_<key> for every key named, empty when the file
+# has none. The file is read once, whole.
+lk_kv_fields() {
+  _svf="$1"; shift
+  _svp=""
+  for _svk in "$@"; do eval "LKV_$_svk="; _svp="$_svp|$_svk"; done
+  if [ "$LK_KSH" = 1 ]; then
+    lk_slurp "$_svf"; _svl="$LK_RV"; _svp="$_svp|"
+    _sv_ifs="$IFS"; IFS='
+'; set -f; set -- $_svl; set +f; IFS="$_sv_ifs"
+    for _svl in "$@"; do
+      _svk="${_svl%%=*}"
+      case "$_svp" in *"|$_svk|"*) [ "$_svk" = "$_svl" ] || eval "[ -n \"\$LKV_$_svk\" ] || LKV_$_svk=\${_svl#*=}" ;; esac
+    done
+    return 0
+  fi
+  _svl="$(grep -E "^(${_svp#\|})=" "$_svf" 2>/dev/null)"
+  _sv_ifs="$IFS"; IFS='
+'; set -f; set -- $_svl; set +f; IFS="$_sv_ifs"
+  for _svl in "$@"; do
+    _svk="${_svl%%=*}"; eval "[ -n \"\$LKV_$_svk\" ] || LKV_$_svk=\${_svl#*=}"
+  done
+  return 0
 }
 # The fields of the governor's status the rows carry, as LKJ_<key>; a missing key is empty. The
 # JSON is one flat line, so it is split once at its commas and walked once: a `${j#*key}` per
@@ -229,12 +324,12 @@ lk_dsp_live_state() {
   # capture with dsp_outputs=bt and the speaker playing. The AudioFlinger pattern also
   # missed the effect's real name, "ASB Loudness". Route coverage is reported on its own
   # in the audio trace (route_allowed / inactive_reason).
-  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ] || { printf '0'; return 0; }
+  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ] || { echo 0; return 0; }
   if lk_dumpsys media.audio_flinger 2>/dev/null \
        | grep -qiE 'ASB Loudness|AsbLoudness|asbdsp|ASB DSP'; then
-    printf '1'
+    echo 1
   else
-    printf '0'
+    echo 0
   fi
 }
 
@@ -416,6 +511,19 @@ lk_dumpsys() {
   elif [ -x /system/bin/dumpsys ]; then _ld_bin=/system/bin/dumpsys
   else return 1; fi
   _ld_service="${1:-unknown}"
+  if [ -n "${LK_DC_DIR:-}" ] && [ $# = 1 ]; then
+    case "$_ld_service" in
+      audio|power|telephony.registry|bluetooth_manager)
+        _ld_cf="$LK_DC_DIR/dump_$_ld_service"
+        if [ ! -s "$_ld_cf" ]; then
+          ( LK_DC_DIR=""; lk_dumpsys "$_ld_service" ) > "$_ld_cf.t" 2>/dev/null; _ld_rc=$?
+          # A dump that was cut off is given to this caller and asked again by the next.
+          if [ "$_ld_rc" != 0 ]; then cat "$_ld_cf.t" 2>/dev/null; rm -f "$_ld_cf.t"; return "$_ld_rc"; fi
+          lk_mv "$_ld_cf.t" "$_ld_cf"
+        fi
+        cat "$_ld_cf" 2>/dev/null; return 0 ;;
+    esac
+  fi
   case "$_ld_service" in
     *[!A-Za-z0-9_:.-]*) _ld_service="$(printf '%s' "$_ld_service" | tr -d '|\r\n' | cut -c1-60)" ;;
     *) [ "${#_ld_service}" -le 60 ] || _ld_service="$(printf '%s' "$_ld_service" | cut -c1-60)" ;;
@@ -440,6 +548,25 @@ lk_tmp_dir() {
     [ -n "$_ltd" ] && [ -d "$_ltd" ] && [ -w "$_ltd" ] && { echo "$_ltd"; return 0; }
   done
   echo .
+}
+# V68: the hourly snapshot asked Android for the same dump again and again - audio five times,
+# telephony three, power and Bluetooth twice - and each one is a walk of the service in
+# system_server. Between these two calls the first answer is kept (tmpfs, this recorder only) and
+# every section of the snapshot reads that one.
+lk_dc_begin() {
+  lk_dc_end
+  for _dcb in "${ASB_LK_DC_BASE:-/dev/.asb}" "$(lk_tmp_dir)"; do
+    [ -d "$_dcb" ] && [ -w "$_dcb" ] || continue
+    mkdir -m 700 "$_dcb/lk_dumps.$$" 2>/dev/null || [ -d "$_dcb/lk_dumps.$$" ] || continue
+    LK_DC_DIR="$_dcb/lk_dumps.$$"; return 0
+  done
+  return 0
+}
+lk_dc_end() {
+  [ -n "${LK_DC_DIR:-}" ] || return 0
+  for _dcf in audio power telephony.registry bluetooth_manager; do rm -f "$LK_DC_DIR/dump_$_dcf" "$LK_DC_DIR/dump_$_dcf.t" 2>/dev/null; done
+  rmdir "$LK_DC_DIR" 2>/dev/null
+  LK_DC_DIR=""
 }
 lk_dumpsys_file() {
   _ldf="$(lk_tmp_dir)/.dump_${1%% *}.$$"
@@ -1159,11 +1286,11 @@ lk_capture_display_trace_row() {
   case "$_blr:$_blm" in *[!0-9:]*|:*|*:) : ;; *) [ "$_blm" -gt 0 ] 2>/dev/null && _blp=$(( _blr * 100 / _blm )) ;; esac
   _hz=""
   if [ "$_dscr" = 1 ]; then
-    _dd="$(dumpsys display 2>/dev/null | grep -oE 'renderFrameRate[ =]+[0-9.]+|fps=[0-9.]+' \
-      | awk '/^renderFrameRate/ && !r { r = $0 } /^fps=/ && !f { f = $0 } END { if (r) print r; if (f) print f }')"
-    _hz="$(printf '%s\n' "$_dd" | grep -m1 -oE 'renderFrameRate[ =]+[0-9.]+' | grep -oE '[0-9.]+$')"
-    [ -n "$_hz" ] || _hz="$(printf '%s\n' "$_dd" | grep -m1 -oE 'fps=[0-9.]+' | cut -d= -f2)"
-    _dd=""
+    # renderFrameRate where Android prints one, else the first fps=; one pass over the dump.
+    _hz="$(dumpsys display 2>/dev/null | awk '
+      r == "" && match($0, /renderFrameRate[ =]+[0-9.]+/) { r = substr($0, RSTART, RLENGTH); sub(/^renderFrameRate[ =]+/, "", r) }
+      f == "" && match($0, /fps=[0-9.]+/) { f = substr($0, RSTART + 4, RLENGTH - 4) }
+      END { print (r != "" ? r : f) }')"
     case "$_hz" in *.*) _hz="${_hz%%.*}" ;; esac
   fi
   lk_rd /sys/class/power_supply/battery/current_now; _dma="$LK_RV"
@@ -1244,7 +1371,8 @@ lk_energy_model_write() {
 # which run no UI, so every "main cores at the ASB ceiling" line of its captures described
 # the wrong cores - the same mistake fix109 took out of the light-idle escalation.
 lk_cluster_roles() {
-  _crs="$(lk_state_kv slot_policy_ids | tr -dc '0-9,-')"
+  lk_state_fields slot_policy_ids; _crs="$LKV_slot_policy_ids"
+  case "$_crs" in *[!0-9,-]*) _crs="$(printf '%s\n' "$_crs" | tr -dc '0-9,-')" ;; esac
   case "$_crs" in *,*,*) : ;; *) return 0 ;; esac
   _cr0="${_crs%%,*}"; _crr="${_crs#*,}"; _cr1="${_crr%%,*}"; _cr2="${_crr#*,}"
   case "$_cr0" in ''|*[!0-9]*) return 0 ;; esac
@@ -1333,7 +1461,8 @@ lk_gpu_cap_now() {
   _gq=""; { read -r _gq < "$_gk/devfreq/max_freq"; } 2>/dev/null
   case "$_gl" in *[!0-9]*) _gl="" ;; esac
   case "$_gq" in *[!0-9]*) _gq="" ;; esac
-  cat "$_gk/gpu_available_frequencies" 2>/dev/null | awk -v l="$_gl" -v q="$_gq" '
+  _gkf="$_gk/gpu_available_frequencies"; [ -r "$_gkf" ] || _gkf=/dev/null
+  awk -v l="$_gl" -v q="$_gq" '
     { for (i = 1; i <= NF && ++n; i++) f[n] = $i + 0 }
     END {
       if (l != "" && (l + 1) in f) m = f[l + 1]
@@ -1343,7 +1472,7 @@ lk_gpu_cap_now() {
         if (l == "" || (m ? q < m : l + 0 == 0)) { printf "- %d\n", q / 1000000; exit }
       }
       printf "%s %s\n", (l == "" ? "-" : l), (m ? sprintf("%d", m / 1000000) : "-")
-    }'
+    }' "$_gkf"
 }
 
 lk_gfx_detail() {
@@ -1418,37 +1547,63 @@ lk_gfx_detail() {
 lk_gfx_pkg_delta() {
   [ -s "$1" ] && [ -s "$2" ] || { echo -; return 0; }
   awk 'NR == FNR { f[$1] = $2; j[$1] = $3; next }
-    { df = $2 - f[$1]; dj = $3 - j[$1]; if (df >= 0 && dj > 0) print dj, $1, df }' "$1" "$2" 2>/dev/null \
-    | sort -rn | head -4 \
-    | awk '{ printf "%s%s:%d:%d", (NR > 1 ? "," : ""), $2, $1, $3 } END { if (NR == 0) printf "-"; printf "\n" }'
+    { df = $2 - f[$1]; dj = $3 - j[$1]; if (df < 0 || dj <= 0) next
+      # Largest first, equal counts by name and frames backwards, four kept.
+      s = $1 " " df
+      for (k = n; k > 0 && (J[k] < dj || (J[k] == dj && S[k] < s)); k--) { J[k + 1] = J[k]; S[k + 1] = S[k] }
+      J[k + 1] = dj; S[k + 1] = s; if (++n > 4) n = 4 }
+    END {
+      for (k = 1; k <= n; k++) { split(S[k], x, " "); printf "%s%s:%d:%d", (k > 1 ? "," : ""), x[1], J[k], x[2] }
+      if (!n) printf "-"; printf "\n" }' "$1" "$2" 2>/dev/null
 }
 
 # Share of the interval the cluster's clock sat at its ceiling, in percent (fix125), from the
 # kernel's cpufreq time_in_state (cumulative time per frequency). $1 = policy dir, $2 = file
 # holding the previous reading. "-" on the first interval or where the kernel keeps no stats.
 # The end-of-interval at_cap flag above is one instant; this is the whole 47 s.
+# Two clusters ($3, $4 the second pair) in one pass, answers separated by a blank.
 lk_cap_share() {
-  _tis="$1/stats/time_in_state"
-  [ -r "$_tis" ] || { rm -f "$2"; echo -; return; }
-  _cap=""; { read -r _cap < "$1/scaling_max_freq"; } 2>/dev/null
-  case "$_cap" in *[!0-9]*) _cap="" ;; esac
-  cat "$_tis" > "$2.now" 2>/dev/null || { echo -; return; }
-  if [ -s "$2" ] && [ -n "$_cap" ]; then
-    awk -v cap="$_cap" 'NR == FNR { p[$1] = $2; next }
-      { d = $2 - p[$1]; if (d < 0) d = 0; t += d; if ($1 * 100 >= cap * 98) c += d }
-      END { if (t > 0) printf "%d\n", 100 * c / t; else print "-" }' "$2" "$2.now"
-  else
-    echo -
+  _cs_o=""
+  _cs_a=""; _cs_b=""; _cs_ca=""; _cs_cb=""
+  if [ -r "$1/stats/time_in_state" ]; then _cs_a="$1/stats/time_in_state"; { read -r _cs_ca < "$1/scaling_max_freq"; } 2>/dev/null; else lk_rm "$2"; fi
+  if [ -n "${3:-}" ]; then
+    if [ -r "$3/stats/time_in_state" ]; then _cs_b="$3/stats/time_in_state"; { read -r _cs_cb < "$3/scaling_max_freq"; } 2>/dev/null; else lk_rm "$4"; fi
   fi
-  mv -f "$2.now" "$2" 2>/dev/null
+  case "$_cs_ca" in *[!0-9]*) _cs_ca="" ;; esac
+  case "$_cs_cb" in *[!0-9]*) _cs_cb="" ;; esac
+  [ -z "$_cs_a$_cs_b" ] || _cs_o="$(awk -v a="$_cs_a" -v pa="$2" -v ca="$_cs_ca" -v b="$_cs_b" -v pb="${4:-}" -v cb="$_cs_cb" '
+    function share(tis, prev, cap,   ln, x, p, had, d, t, c, n) {
+      if (tis == "") return "-"
+      while ((getline ln < prev) > 0) { split(ln, x, " "); p[x[1]] = x[2]; had = 1 }
+      close(prev)
+      while ((getline ln < tis) > 0) {
+        print ln > (prev ".now"); n++
+        if (!had || cap == "") continue
+        split(ln, x, " "); d = x[2] - p[x[1]]; if (d < 0) d = 0
+        t += d; if (x[1] * 100 >= cap * 98) c += d
+      }
+      close(tis); if (n) close(prev ".now")
+      return t > 0 ? sprintf("%d", 100 * c / t) : "-"
+    }
+    BEGIN { print share(a, pa, ca) " " share(b, pb, cb) }' 2>/dev/null)"
+  [ -z "$_cs_a" ] || lk_mv "$2.now" "$2" 2>/dev/null
+  [ -z "$_cs_b" ] || lk_mv "$4.now" "$4" 2>/dev/null
+  [ -n "$_cs_o" ] || _cs_o="- -"
+  if [ -n "${3:-}" ]; then echo "$_cs_o"; else echo "${_cs_o%% *}"; fi
 }
 
+# The first argument in a /proc/<pid>/cmdline, into LK_RV.
+lk_argv0() {
+  LK_RV=""
+  if [ "$LK_KSH" = 1 ]; then { IFS= read -r -d '' LK_RV < "$1"; } 2>/dev/null || :; LK_RV="${LK_RV%%"$LK_EOL"*}"
+  else LK_RV="$(tr '\0' '\n' < "$1" 2>/dev/null | head -1)"; fi
+}
 # The app in front, read the way the governor reads it since fix124: the top-app cgroup, a
 # regular app uid, the process name up to ':', one package or the one at oom_score_adj 0.
 # "-" when nothing app-like is in front, "multi" for two apps (split screen).
 lk_topapp_pkg() {
-  _tp="$(cat "${ASB_LK_TOPAPP_PROCS:-/dev/cpuset/top-app/cgroup.procs}" 2>/dev/null)"
-  [ -n "$_tp" ] || _tp="$(cat /dev/cpuctl/top-app/cgroup.procs 2>/dev/null)"
+  lk_slurp "${ASB_LK_TOPAPP_PROCS:-/dev/cpuset/top-app/cgroup.procs}"; _tp="$LK_RV"
+  [ -n "$_tp" ] || { lk_slurp /dev/cpuctl/top-app/cgroup.procs; _tp="$LK_RV"; }
   _pr="${ASB_LK_PROC_ROOT:-/proc}"
   _all=""; _adj0=""
   for _p in $_tp; do
@@ -1459,7 +1614,7 @@ lk_topapp_pkg() {
     { while read -r _uk _uv _ur; do case "$_uk" in Uid:) _u="$_uv"; break ;; esac; done < "$_pr/$_p/status"; } 2>/dev/null
     case "$_u" in ''|*[!0-9]*) continue ;; esac
     _a=$(( _u % 100000 )); [ "$_a" -ge 10000 ] && [ "$_a" -le 19999 ] || continue
-    _n="$(tr '\0' '\n' < "$_pr/$_p/cmdline" 2>/dev/null | head -1)"; _n="${_n%%:*}"
+    lk_argv0 "$_pr/$_p/cmdline"; _n="${LK_RV%%:*}"
     case "$_n" in *.*) : ;; *) continue ;; esac
     case " $_all " in *" $_n "*) : ;; *) _all="$_all $_n" ;; esac
     _oa=""; { read -r _oa < "$_pr/$_p/oom_score_adj"; } 2>/dev/null
@@ -1497,13 +1652,13 @@ lk_capture_jank_row() {
   if [ "${2:-0}" != 1 ]; then
     if [ -n "${LK_JANK_PREV:-}" ]; then
       LK_JANK_OFF="$LK_JANK_PREV"; LK_JANK_OFF_TS="${LK_JANK_PREV_TS:-0}"; LK_JANK_OFF_TOUCH="${LK_JANK_PREV_TOUCH:-}"
-      mv -f "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_off" 2>/dev/null || rm -f "$LK_OUT_DIR/.jank_pkg_off" 2>/dev/null
+      lk_mv "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_off" 2>/dev/null || rm -f "$LK_OUT_DIR/.jank_pkg_off" 2>/dev/null
     fi
-    LK_JANK_PREV=""; rm -f "$LK_OUT_DIR/.jank_tis_lo" "$LK_OUT_DIR/.jank_tis_hi" "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkgx_prev" 2>/dev/null; return 0
+    LK_JANK_PREV=""; lk_rm "$LK_OUT_DIR/.jank_tis_lo" "$LK_OUT_DIR/.jank_tis_hi" "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkgx_prev"; return 0
   fi
   _jt="$(lk_gfx_totals "$LK_OUT_DIR/.jank_pkg_now" "$LK_OUT_DIR/.jank_pkgx_now" "$LK_OUT_DIR/.jank_pkgx_prev")"
   if [ -z "$_jt" ]; then LK_JANK_PREV=""; LK_JANK_OFF=""; rm -f "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_off" "$LK_OUT_DIR/.jank_pkgx_prev" "$LK_OUT_DIR/.jank_pkgx_now" 2>/dev/null; return 0; fi
-  _jnow="$(date +%s)"
+  lk_row_time '%Y-%m-%dT%H:%M:%S'; _jnow="$LK_TS_E"; _jiso="$LK_TS_D"
   lk_state_fields state touch_starts
   _jst="${LKV_state:--}"; lk_digits "$LKV_touch_starts"; _jtc="$LK_RV"
   if [ -z "${LK_JANK_PREV:-}" ] && [ -n "${LK_JANK_OFF:-}" ]; then
@@ -1517,10 +1672,9 @@ lk_capture_jank_row() {
         _jto="-"
         [ -n "$_jtc" ] && [ -n "${LK_JANK_OFF_TOUCH:-}" ] && [ "$_jtc" -ge "$LK_JANK_OFF_TOUCH" ] 2>/dev/null && \
           _jto=$(( _jtc - LK_JANK_OFF_TOUCH ))
-        printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-          "$_jnow" "$(date '+%Y-%m-%dT%H:%M:%S')" "$_jph" "$_jst" "$_jwg" \
-          "-" "-" "$_jto" "$_df" "$_dj" "$_dd" "$_du" "$_di" "-" "-" "$(lk_topapp_pkg)" \
-          "$(lk_gfx_pkg_delta "$LK_OUT_DIR/.jank_pkg_off" "$LK_OUT_DIR/.jank_pkg_now")" "wake" >> "$LK_OUT_DIR/jank_trace.tsv"
+        _jpk="$(lk_gfx_pkg_delta "$LK_OUT_DIR/.jank_pkg_off" "$LK_OUT_DIR/.jank_pkg_now")"
+        printf '%s\n' "$_jnow|$_jiso|$_jph|$_jst|$_jwg|-|-|$_jto|$_df|$_dj|$_dd|$_du|$_di|-|-|$(lk_topapp_pkg)|$_jpk|wake" \
+          >> "$LK_OUT_DIR/jank_trace.tsv"
       fi
     fi
     LK_JANK_OFF=""; rm -f "$LK_OUT_DIR/.jank_pkg_off" 2>/dev/null
@@ -1545,8 +1699,11 @@ lk_capture_jank_row() {
   # Time at the ceiling over the interval (fix125); read on every screen-on poll so the next
   # interval has its baseline.
   _jmcs="-"; _jpcs="-"
-  [ -n "$_jlo" ] && _jmcs="$(lk_cap_share "$_jlo" "$LK_OUT_DIR/.jank_tis_lo")"
-  [ -n "$_jhi" ] && [ "$_jhi" != "$_jlo" ] && _jpcs="$(lk_cap_share "$_jhi" "$LK_OUT_DIR/.jank_tis_hi")"
+  if [ -n "$_jlo" ] && [ -n "$_jhi" ] && [ "$_jhi" != "$_jlo" ]; then
+    _jmcs="$(lk_cap_share "$_jlo" "$LK_OUT_DIR/.jank_tis_lo" "$_jhi" "$LK_OUT_DIR/.jank_tis_hi")"
+    _jpcs="${_jmcs#* }"; _jmcs="${_jmcs%% *}"
+  elif [ -n "$_jlo" ]; then _jmcs="$(lk_cap_share "$_jlo" "$LK_OUT_DIR/.jank_tis_lo")"
+  fi
   if [ -n "${LK_JANK_PREV:-}" ] && [ $(( _jnow - ${LK_JANK_PREV_TS:-0} )) -le "${ASB_LK_JANK_MAX_GAP_S:-180}" ]; then
     set -- $LK_JANK_PREV; _pf=$1; _pj=$2; _pd=$3; _pu=$4; _pi=$5
     set -- $_jt;          _cf=$1; _cj=$2; _cd=$3; _cu=$4; _ci=$5
@@ -1562,11 +1719,9 @@ lk_capture_jank_row() {
       [ -n "$_jtc" ] && [ -n "${LK_JANK_PREV_TOUCH:-}" ] && [ "$_jtc" -ge "$LK_JANK_PREV_TOUCH" ] 2>/dev/null && \
         _jto=$(( _jtc - LK_JANK_PREV_TOUCH ))
       _jfb_pkg="$(lk_topapp_pkg)"
-      printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
-        "$_jnow" "$(date '+%Y-%m-%dT%H:%M:%S')" "$_jph" "$_jsa" "$(( _jnow - LK_JANK_PREV_TS ))" \
-        "$_jmc" "$_jpc" "$_jto" "$_df" "$_dj" "$_dd" "$_du" "$_di" \
-        "$_jmcs" "$_jpcs" "$_jfb_pkg" \
-        "$(lk_gfx_pkg_delta "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_now")" >> "$LK_OUT_DIR/jank_trace.tsv"
+      _jpk="$(lk_gfx_pkg_delta "$LK_OUT_DIR/.jank_pkg_prev" "$LK_OUT_DIR/.jank_pkg_now")"
+      printf '%s\n' "$_jnow|$_jiso|$_jph|$_jsa|$(( _jnow - LK_JANK_PREV_TS ))|$_jmc|$_jpc|$_jto|$_df|$_dj|$_dd|$_du|$_di|$_jmcs|$_jpcs|$_jfb_pkg|$_jpk" \
+        >> "$LK_OUT_DIR/jank_trace.tsv"
       [ -f "$LK_OUT_DIR/jank_detail.tsv" ] && \
         lk_gfx_detail "$LK_OUT_DIR/.jank_pkgx_prev" "$LK_OUT_DIR/.jank_pkgx_now" "$_jnow" "$_jsa" "$(lk_gpu_cap_now)" >> "$LK_OUT_DIR/jank_detail.tsv"
       # A hint input only. The native governor takes a fresh probe for its own A/B
@@ -1576,8 +1731,8 @@ lk_capture_jank_row() {
       LK_JANK_FEEDBACK_PKG="$_jfb_pkg"; LK_JANK_FEEDBACK_STATE="$_jsa"; LK_JANK_FEEDBACK_PHASE="$_jph"
     fi
   fi
-  mv -f "$LK_OUT_DIR/.jank_pkg_now" "$LK_OUT_DIR/.jank_pkg_prev" 2>/dev/null
-  mv -f "$LK_OUT_DIR/.jank_pkgx_now" "$LK_OUT_DIR/.jank_pkgx_prev" 2>/dev/null
+  lk_mv "$LK_OUT_DIR/.jank_pkg_now" "$LK_OUT_DIR/.jank_pkg_prev" 2>/dev/null
+  lk_mv "$LK_OUT_DIR/.jank_pkgx_now" "$LK_OUT_DIR/.jank_pkgx_prev" 2>/dev/null
   LK_JANK_PREV="$_jt"; LK_JANK_PREV_TS="$_jnow"; LK_JANK_PREV_STATE="$_jst"; LK_JANK_PREV_TOUCH="$_jtc"
 }
 
@@ -2265,19 +2420,26 @@ lk_capture_perf_trace_row() {
 # capture (OP12, VPN, LTE) showed 41 GB on the battery trace and 16 GB in the phase table
 # for the same six hours. rmnet_ipa*/rmnet_mhi* are the parent transport and carry the same
 # bytes again, so they are left out; the sum of the children is the mobile traffic.
-lk_mobile_bytes() {
-  # Summed in awk: mksh arithmetic is 32-bit and these counters pass 2 GiB within a day. The
-  # counters are read by the shell: with ten links two `cat` and a `printf` each were the most
-  # expensive part of the battery row. "-" keeps an unreadable one from shifting its pair.
-  _mbl=""
+# Into LK_F1 (received) and LK_F2 (sent); no process is started for it.
+lk_mobile_sum() {
+  _mrh=0; _mrl=0; _mth=0; _mtl=0
   for _c in /sys/class/net/rmnet_data* /sys/class/net/ccmni*; do
     [ -d "$_c" ] || continue
-    lk_rd "$_c/statistics/rx_bytes"; _mbl="$_mbl${LK_RV:--} "
-    lk_rd "$_c/statistics/tx_bytes"; _mbl="$_mbl${LK_RV:--}
-"
+    lk_rd "$_c/statistics/rx_bytes"
+    case "$LK_RV" in ''|*[!0-9]*|???????????????????*) ;; *)
+      lk_num2 "$LK_RV"; _mrh=$(( _mrh + _n2h )); _mrl=$(( _mrl + _n2l ))
+      [ "$_mrl" -lt 1000000000 ] || { _mrl=$(( _mrl - 1000000000 )); _mrh=$(( _mrh + 1 )); } ;;
+    esac
+    lk_rd "$_c/statistics/tx_bytes"
+    case "$LK_RV" in ''|*[!0-9]*|???????????????????*) ;; *)
+      lk_num2 "$LK_RV"; _mth=$(( _mth + _n2h )); _mtl=$(( _mtl + _n2l ))
+      [ "$_mtl" -lt 1000000000 ] || { _mtl=$(( _mtl - 1000000000 )); _mth=$(( _mth + 1 )); } ;;
+    esac
   done
-  echo "$_mbl" | awk '{ if ($1 ~ /^[0-9]+$/) r += $1; if ($2 ~ /^[0-9]+$/) t += $2 } END { printf "%.0f %.0f", r + 0, t + 0 }'
+  lk_num2_out "$_mrh" "$_mrl"; LK_F1="$LK_RV"
+  lk_num2_out "$_mth" "$_mtl"; LK_F2="$LK_RV"
 }
+lk_mobile_bytes() { lk_mobile_sum; echo "$LK_F1 $LK_F2"; }
 
 lk_capture_battery_trace_row() {
   lk_row_time; _e="$LK_TS_E"; _d="$LK_TS_D"
@@ -2307,8 +2469,7 @@ lk_capture_battery_trace_row() {
   # V67-test15: no here-document. It needs a temp file, and in the owner's capture of 24.12 the
   # shell stopped getting one: this read kept the counters of 18:18 for two hours. Assigned
   # from the command's output every time, empty when it printed nothing.
-  _rmb="$(lk_mobile_bytes)"
-  _rrx="${_rmb%% *}"; _rtx="${_rmb#* }"; [ "$_rtx" != "$_rmb" ] || _rtx=""
+  lk_mobile_sum; _rrx="$LK_F1"; _rtx="$LK_F2"
   # An empty cell is said where the capture keeps such things (the recorder defines the
   # helper; the short capture scripts have none), so a gap in the counters has a reason.
   if [ -z "$_rrx" ] || [ -z "$_rtx" ]; then
@@ -3410,32 +3571,49 @@ lk_audio_wakelock_package_for_uid() {
 lk_audio_wakelock_live_row() {
   _hold="$1" _epoch="${2:-$(date +%s)}"
   case "$_hold" in *AudioMix*) : ;; *) return 0 ;; esac
-  _iso=$(date '+%Y-%m-%dT%H:%M:%S')
+  lk_row_time '%Y-%m-%dT%H:%M:%S'; _iso="$LK_TS_D"
   # Only the AudioMix lock itself (fix179). $1 is up to three held locks joined with ';', and
   # every WorkSource in the whole string was credited to AudioMix: capture 30423 listed
   # ru.vk.store with 95 "AudioMix" samples and ru.yandex.weatherplugin with 13, from their
   # WorkManager job locks held beside it - the store was never playing anything.
-  _amix=$(printf '%s\n' "$_hold" | tr ';' '\n' | grep 'AudioMix')
+  _amix=""; _ami="$_hold;"
+  while [ -n "$_ami" ]; do
+    case "${_ami%%;*}" in *AudioMix*) _amix="$_amix${_amix:+$LK_EOL}${_ami%%;*}" ;; esac
+    _ami="${_ami#*;}"
+  done
   [ -n "$_amix" ] || return 0
   # Android 16 emits `WorkSource{ chains=WorkChain{(10658), (1041)}}`.
   # The former double-escaped pattern looked for literal backslashes and silently fell
   # back to `-`, even though the voluntary UID→package map already contained the app.
   # Also accept the compact `WorkSource{10658}` representation from older dumpsys builds.
+  # The lock of one playback carries the same work source from tick to tick: its uids and their
+  # packages are looked up once, an unresolved one again.
+  _amk="${_amix#*WorkSource}"
+  case "$_amix" in *"$LK_EOL"*) _amk="" ;; *WorkSource*) ;; *) _amk="" ;; esac
+  if [ -n "$_amk" ] && [ "$_amk" = "${LK_AMIX_KEY:-}" ]; then _uids="$LK_AMIX_UIDS"; else LK_AMIX_KEY=""
   _uids=$(printf '%s\n' "$_amix" | grep -oE 'WorkChain\{\([0-9]+|WorkSource\{[0-9]+' 2>/dev/null \
     | sed -e 's/.*(//' -e 's/.*{//' | sort -u)
+  fi
   [ -n "$_uids" ] || _uids="-"
-  _clean=$(printf '%s' "$_amix" | tr '\n\r|' '   ' | cut -c1-360)
+  case "$_amix" in
+    *"$LK_EOL"*|*'|'*|*"$LK_CR"*) _clean=$(printf '%s' "$_amix" | tr '\n\r|' '   ' | cut -c1-360) ;;
+    *) if [ "${#_amix}" -le 360 ]; then _clean="$_amix"; else _clean=$(printf '%s' "$_amix" | cut -c1-360); fi ;;
+  esac
+  _amp=""; _amu=0
   for _uid in $_uids; do
-    _pkg=$(lk_audio_wakelock_package_for_uid "$_uid")
-    printf '%s|%s|%s|%s|%s\n' "$_epoch" "$_iso" "$_uid" "$_pkg" "$_clean" \
+    if [ -n "${LK_AMIX_KEY:-}" ]; then _pkg="${LK_AMIX_PKGS#*"|$_uid="}"; _pkg="${_pkg%%\|*}"
+    else _pkg=$(lk_audio_wakelock_package_for_uid "$_uid"); fi
+    _amp="$_amp|$_uid=$_pkg"; [ "$_pkg" != unresolved ] || _amu=1
+    printf '%s\n' "$_epoch|$_iso|$_uid|$_pkg|$_clean" \
       >> "$LK_OUT_DIR/audio_wakelock_attribution.tsv" 2>/dev/null || true
   done
+  if [ "$_amu" = 0 ] && [ -n "$_amk" ]; then LK_AMIX_KEY="$_amk"; LK_AMIX_UIDS="$_uids"; LK_AMIX_PKGS="$_amp|"; fi
 }
 
 # Live "what is awake right now" — current partial wakelocks held and the power
 # manager's view. Cheap; safe to call each poll. Appends a compact one-liner.
 lk_wakelock_live_row() {
-  _e=$(date +%s)
+  lk_epoch; _e="$LK_RV"
   # active kernel sources count (excluding ours)
   _ksrc="${LK_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"
   [ -r "$_ksrc" ] || _ksrc=/d/wakeup_sources
@@ -3592,7 +3770,12 @@ lk_restart_cause() {
 
 lk_sysui_watch_row() {
   _sw_f="$LK_OUT_DIR/sysui_restarts.txt"
-  _sw_pid="$(pidof com.android.systemui 2>/dev/null | awk '{print $1}')"
+  # pidof reads the command line of every process there is; the one pid known answers for itself.
+  if [ "$LK_KSH" = 1 ] && [ -n "${LK_SYSUI_PID:-}" ]; then
+    lk_argv0 "${ASB_LK_PROC_ROOT:-/proc}/$LK_SYSUI_PID/cmdline"
+    [ "$LK_RV" != com.android.systemui ] || return 0
+  fi
+  _sw_pid="$(pidof com.android.systemui 2>/dev/null)"; _sw_pid="${_sw_pid%% *}"
   [ -n "$_sw_pid" ] || return 0
   if [ -z "${LK_SYSUI_PID:-}" ]; then
     LK_SYSUI_PID="$_sw_pid"
@@ -3863,15 +4046,7 @@ lk_state_kv() {
 # key named, empty when the file has none. A row calls it itself: the throttle row compares the
 # state with live nodes, so a reading from earlier in the tick would not do.
 lk_state_fields() {
-  _svp=""
-  for _svk in "$@"; do eval "LKV_$_svk="; _svp="$_svp|$_svk"; done
-  _svl="$(grep -E "^(${_svp#\|})=" "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null)"
-  _sv_ifs="$IFS"; IFS='
-'; set -f; set -- $_svl; set +f; IFS="$_sv_ifs"
-  for _svl in "$@"; do
-    _svk="${_svl%%=*}"; eval "[ -n \"\$LKV_$_svk\" ] || LKV_$_svk=\${_svl#*=}"
-  done
-  return 0
+  lk_kv_fields "${ASB_LK_STATE_FILE:-/dev/.asb/state}" "$@"
 }
 
 # Who set a ceiling that sits under ASB's profile rail (fix126).
@@ -4491,13 +4666,19 @@ lk_config_watch_init() {
 
 lk_config_watch_row() {
   [ -n "$LK_CFG_SNAP" ] || return 0
-  for _cw in "$LK_CFG_MOD/config/governor.conf:governor" \
+  # The tick's own stat (lk_epoch_runtime_guard) has both files: inode, size, mtime and ctime of
+  # the last look that found nothing new mean there is nothing to compare.
+  _cwv="${LK_CFG_SIG:-}"
+  [ -z "$_cwv" ] || [ "$_cwv" != "${LK_CFG_SIG_SEEN:-}" ] || _cwv=seen
+  [ "$_cwv" = seen ] || LK_CFG_SIG_SEEN="$_cwv"
+  [ "$_cwv" = seen ] || for _cw in "$LK_CFG_MOD/config/governor.conf:governor" \
              "$LK_CFG_MOD/features.conf:features"; do
     _cwf="${_cw%%:*}"; _cwn="${_cw##*:}"
     [ -f "$_cwf" ] || continue
     _cwp="$LK_CFG_SNAP/$_cwn"
-    if [ ! -f "$_cwp" ]; then cp -f "$_cwf" "$_cwp" 2>/dev/null; continue; fi
+    if [ ! -f "$_cwp" ]; then cp -f "$_cwf" "$_cwp" 2>/dev/null; LK_CFG_SIG_SEEN=""; continue; fi
     cmp -s "$_cwf" "$_cwp" 2>/dev/null && continue
+    LK_CFG_SIG_SEEN=""
     lk_row_time; _cwe="$LK_TS_E"; _cwd="$LK_TS_D"
     # Key-level diff, so the line says what changed rather than that something did.
     # A DNS server is written as "hostname": the time of the change matters, the name identifies.
@@ -4629,7 +4810,7 @@ lk_asb_feature_row() {
   lk_rd /dev/.asb/lpm_mode
   _flpm="$LK_RV"; while :; do case "$_flpm" in *'|'*) _flpm="${_flpm%%\|*},${_flpm#*\|}" ;; *) break ;; esac; done
   _fgain="$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"
-  _fsw="$(cat /proc/sys/vm/swappiness 2>/dev/null)"   # not lk_rd: see there
+  lk_slurp /proc/sys/vm/swappiness; _fsw="$LK_RV"   # not lk_rd: see there
   lk_rd /dev/cpuctl/foreground/cpu.uclamp.max; _fuc="$LK_RV"
   lk_rd /dev/cpuset/foreground/cpus; _fcp="$LK_RV"
   echo "$_fe|$_fd|${LKV_camera_hold%%=*}|$_flpm|$_fdsp|$_fgain|$_fabi|${LKV_smart_thermal_veto%%=*}|${LKV_smart_battery_lean%%=*}|$_fsw|$_fuc|$_fcp" \
@@ -4639,11 +4820,9 @@ lk_asb_feature_row() {
 lk_sample_audio() {
   LK_AUDIO_PLAY=0
   LK_AUDIO_ROUTE="none"
-  # L12: the dump stays in a file (lk_dumpsys_file) - it runs past 128 KB on the OP15 and a
-  # variable printed through toybox printf read as no audio at all.
-  _adf="$(lk_dumpsys_file audio)"
-  if [ -z "$_adf" ]; then export LK_AUDIO_PLAY LK_AUDIO_ROUTE; return 0; fi
-  LK_AUDIO_DUMP_OK=1
+  # The dump goes straight from dumpsys into awk. Not through a variable (L12: past 128 KB on the
+  # OP15 toybox printf fails on it and it read as no audio at all), and no longer through a file:
+  # that was the whole dump written to shared storage and deleted again on every tick.
   # A live player only: "AudioPlaybackConfiguration piid:.. state:started". The event history
   # further down the same dump records past starts ("player piid:63 state:started" on older
   # releases), and matching those labelled phases as audio after playback had stopped.
@@ -4657,7 +4836,10 @@ lk_sample_audio() {
   # "- Mode owner:" (fix178) - both read empty in every snapshot of a CPH2769 capture with 70
   # call-link (SCO) openings, so nothing said which app pulled the headset onto the call link.
   # All four in one pass, a line each: the dump was read seven times over on every tick.
-  _ad4="$(awk '
+  # Without a music route: every "Devices:" line, and without those the lines that name a route.
+  _ad4="$(lk_dumpsys audio 2>/dev/null | awk '
+      !dv { L[NR] = $0 }
+      /^[[:space:]]*[Dd][Ee][Vv][Ii][Cc][Ee][Ss]:/ { dv = 1; ds = ds " " tolower($0) }
       /AudioPlaybackConfiguration .*state:started/ { play = 1 }
       !md && m && /^[[:space:]]*- STREAM_/ && !/- STREAM_MUSIC:/ { md = 1 }
       /^[[:space:]]*- STREAM_MUSIC:/ { m = 1 }
@@ -4665,7 +4847,14 @@ lk_sample_audio() {
       !mo && /Actual mode =|mode \(internal\)|mode \(external\)|mMode/ { mo = 1; if (match($0, /MODE_[A-Z_]+/)) mode = substr($0, RSTART, RLENGTH) }
       !od && /[Mm]ode owner/ { s = $0; sub(/.*[Mm]ode owner:?[ \t]*/, "", s); if (s != "") { o = s; od = 1 }; own = 1; next }
       !od && own && NF { s = $0; sub(/^[ \t]+/, "", s); o = s; od = 1 }
-      END { print play + 0; print rl; print mode; print substr(o, 1, 120) }' "$_adf")"
+      END {
+        if (!NR) exit
+        if (rl == "") rl = ds
+        if (rl == "" && !dv) for (i = 1; i <= NR; i++) { s = tolower(L[i])
+          if (s ~ /bt_sco|bluetooth_sco|ble_headset|ble_speaker|ble_broadcast|le_audio|bt_a2dp|bluetooth_a2dp|usb_headset|usb_device|headset|headphone|wired|speaker|earpiece/) rl = rl " " s }
+        print play + 0; print rl; print mode; print substr(o, 1, 120) }')"
+  if [ -z "$_ad4" ]; then export LK_AUDIO_PLAY LK_AUDIO_ROUTE; return 0; fi
+  LK_AUDIO_DUMP_OK=1
   [ "${_ad4%%[!0-9]*}" = 1 ] && LK_AUDIO_PLAY=1
   _anl='
 '
@@ -4675,8 +4864,6 @@ lk_sample_audio() {
   _rl="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
   LK_AUDIO_MODE="${_ad4%%"$_anl"*}"; _ad4="${_ad4#*"$_anl"}"
   LK_AUDIO_MODE_OWNER="${_ad4%%"$_anl"*}"
-  [ -z "$_rl" ] && _rl=$(grep -iE '^[[:space:]]*Devices:' "$_adf" | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(tr 'A-Z' 'a-z' < "$_adf")
   # bt_sco is the call profile (HFP): an app opened a voice channel (VoIP call, voice note,
   # assistant) and the headset was switched from A2DP to the call link. It printed as
   # route=none, which read like a dropped headset when it was the profile switch that
@@ -4690,7 +4877,6 @@ lk_sample_audio() {
     *speaker*|*earpiece*) LK_AUDIO_ROUTE="speaker" ;;
   esac
   export LK_AUDIO_PLAY LK_AUDIO_ROUTE LK_AUDIO_MODE LK_AUDIO_MODE_OWNER
-  rm -f "$_adf" 2>/dev/null
 }
 
 # The output threads that play something right now, out of `dumpsys media.audio_flinger`, and what

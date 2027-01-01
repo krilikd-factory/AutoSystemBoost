@@ -3966,6 +3966,31 @@ fi
     _idle_looked=1
     return 0
   }
+  # V68: with the screen on this loop waits five seconds at a time, and each wait was a process
+  # (about 700 an hour). The shell waits itself: a timed read on a FIFO nobody writes to. A read cut
+  # short by a child that ended, or a shell that does not wait, is made up by the real sleep, so the
+  # pace is the same. Used only when the shell passes the probe.
+  _nap_up() { _nu=""; { read -r _nu _nux < "${ASB_HK_UPTIME:-/proc/uptime}"; } 2>/dev/null; _nu="${_nu%%.*}"; case "$_nu" in ''|*[!0-9]*) return 1 ;; esac; }
+  _nap_init() {
+    case "$(command -v sleep)" in /*) ;; *) return 1 ;; esac
+    _nap_up || return 1
+    _nf="${ASB_RW_NAP:-/dev/.asb/route_watch.nap}"
+    rm -f "$_nf" 2>/dev/null; mkfifo "$_nf" 2>/dev/null || return 1
+    { command exec 7<> "$_nf"; } 2>/dev/null || { rm -f "$_nf"; return 1; }
+    rm -f "$_nf"
+    echo x >&7; _np=""; read -r -t 1 _np <&7 2>/dev/null
+    [ "$_np" = x ]
+  }
+  if _nap_init; then
+    sleep() {
+      _nap_up || { command sleep "$1"; return; }
+      _n0="$_nu"; read -r -t "$1" _np <&7 2>/dev/null
+      _nap_up || return 0
+      _nl=$(( $1 - (_nu - _n0) ))
+      [ "$_nl" -le 1 ] || command sleep "$_nl"
+      return 0
+    }
+  fi
   # DSP plan D5, once at the start: a boot where the DSP was already on only mirrors its
   # properties (asb_audio_apply.sh never reaches the route there), so offload is turned off
   # ahead of the first track here when the published route is one selected for the DSP.

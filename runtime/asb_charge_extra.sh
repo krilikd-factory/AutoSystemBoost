@@ -41,8 +41,16 @@ SQ="${ASB_CX_SMART:-$STATE/smart_auth/quiet_charge}"
 BN="$PSY/charge_behaviour"
 QN="$PSY/constant_charge_current"
 
-_cfg() { grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'; }
-_rd() { head -n 1 "$1" 2>/dev/null | tr -d '\r'; }
+# V68: a pass did this with four processes a setting and two a node; a setting is one now and a
+# node's first line is the shell's own read.
+_cfg() { awk -v k="$1" '{ l = $0; sub(/^[ \t]+/, "", l) } index(l, k "=") == 1 { sub(/.*=/, "", l); gsub(/[ \r]/, "", l); print l; exit }' "$CONF" 2>/dev/null; }
+_cxcr="$(printf '\r')"
+_rd() {
+  _rdl=""; [ -r "$1" ] || return 0
+  { IFS= read -r _rdl < "$1"; } 2>/dev/null
+  case "$_rdl" in '') return 0 ;; *"$_cxcr"*) _rdl="$(printf '%s\n' "$_rdl" | tr -d '\r')" ;; esac
+  echo "$_rdl"
+}
 _num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
 _abs() { case "$1" in -*) echo "${1#-}" ;; *) echo "$1" ;; esac; }
 _now() { date +%s 2>/dev/null || echo 0; }

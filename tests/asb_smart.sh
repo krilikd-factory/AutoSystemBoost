@@ -8839,6 +8839,7 @@ C
 
 # The REAL shell publisher: two rows, then dedup/reset and owner-only cleanup.
 sed -n '/^LK_SF_FILE=/,/^lk_epoch_prepare_resume$/p' "$F" | sed '$d' > "$T/publisher.sh"
+sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$ROOT/tools/logkit/_asb_logkit_common.sh" | sed '$d' >> "$T/publisher.sh"
 sed -n '/^lk_state_fields() {/,/^}/p' "$ROOT/tools/logkit/_asb_logkit_common.sh" >> "$T/publisher.sh"
 cat > "$T/publisher_test.sh" <<'SH'
 set -eu
@@ -17344,21 +17345,29 @@ echo "PASS smart quiet charge night: window from the learned sleep to the charge
 
 t_smart_prot_players_test64() (
 # test64 (owner log 15.12): the quiet night and the background lever restricted a music player that
-# held a wakelock for playback. _prot() must keep players and audio apps out, and still let a plain
-# app through.
+# held a wakelock for playback. The candidate filter must keep players and audio apps out, and still
+# let a plain app through. V68: one awk checks every candidate against every list.
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL smart prot players: $*" >&2; exit 1; }
-F="$(awk '/^_prot\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$ROOT/runtime/asb_smart_authority.sh")"
-[ -n "$F" ] || fail "_prot not found"
-KEEP=/nonexistent; NFL=/nonexistent; LSPMOD=/nonexistent; eval "$F"
-for p in com.example.audioplayer com.example.music org.example.vlc com.example.radio com.example.podcast; do
-  _prot "$p" || fail "player $p is not protected"
+F="$(sed -n "/^PROT_RE='/p; /^_r5_pick() {/,/^}/p" "$ROOT/runtime/asb_smart_authority.sh")"
+case "$F" in *"PROT_RE="*"_r5_pick() {"*) ;; *) fail "the candidate filter was not found" ;; esac
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+D="$T"; WS="$T/ws"; KEEP="$T/keep"; NFL="$T/nf"; LSPMOD="$T/lsp"; S7EVID="$T/ev"; eval "$F"
+: > "$T/cand"; echo 1700000000 > "$T/user_apps"
+for p in com.example.audioplayer com.example.music org.example.vlc com.example.radio com.example.podcast \
+         com.example.shop com.example.inset com.example.held com.example.lsp com.example.keep com.example.nf \
+         com.example.granted com.example.reader nodots .com.example.bad; do
+  echo "$p|t11:3" >> "$T/cand"; echo "$p" >> "$T/user_apps"
 done
-_prot com.example.shop && fail "a plain app is protected"
-LSPMOD="$(mktemp)"; echo com.example.shop > "$LSPMOD"
-_prot com.example.shop || { rm -f "$LSPMOD"; fail "an LSPosed module app is not protected"; }
-rm -f "$LSPMOD"
+echo "com.example.shop|wakelock_min:9" >> "$T/cand"; echo "com.example.system|t11:3" >> "$T/cand"; echo "com.example.evid|t11:3" >> "$T/cand"
+echo 'com.example.inset|4' > "$WS"; echo com.example.held > "$T/notouch"; echo com.example.lsp > "$LSPMOD"
+echo com.example.keep > "$KEEP"; echo 'com.example.nf|1' > "$NFL"; echo 'i|com.example.evid|1' > "$S7EVID"
+printf 'background|com.example.granted|4|user|1|1\nrefresh|com.example.reader|90|user|1|1\n' > "$T/granted"
+[ "$(_r5_pick "$T/cand" | tr '\n' ' ')" = "com.example.shop|t11:3 com.example.reader|t11:3 com.example.evid|t11:3 " ] || fail "picked: $(_r5_pick "$T/cand")"
+i=0; while [ "$i" -lt 12 ]; do echo "com.example.many$i|t11:1"; i=$((i + 1)); done > "$T/cand"
+sed 's/|.*//' "$T/cand" >> "$T/user_apps"
+[ "$(_r5_pick "$T/cand" | wc -l | tr -d ' ')" = 8 ] || fail "the list is not cut at eight"
 echo "ok smart prot players"
 )
 

@@ -3224,6 +3224,7 @@ need "$COMMON" 'fsm_media_trace.tsv'
 # Android 16 emits a chained WorkSource for AudioMix. Test both that real form and
 # the compact legacy form; raw UID attribution is useless if the recorder prints '-'.
 sed -n '/^lk_audio_wakelock_live_row() {/,/^}/p' "$COMMON" > "$TMP/audio_wakelock_fn.sh"
+sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$COMMON" | sed '$d' >> "$TMP/audio_wakelock_fn.sh"
 [ -s "$TMP/audio_wakelock_fn.sh" ] || { echo 'FAIL debug support: cannot extract AudioMix attribution helper' >&2; exit 1; }
 lk_audio_wakelock_package_for_uid() { printf 'pkg.uid.%s\n' "$1"; }
 LK_OUT_DIR="$TMP/audio_attr"; mkdir -p "$LK_OUT_DIR"
@@ -19824,7 +19825,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL logkit resume: $*" >&2; exit 1; }
 { for fn in lk_fresh lk_resume_mark lk_resume_owned lk_resume_merge lk_on_signal lk_phase_ledger_flush lk_phase_ledger_live; do
     sed -n "/^$fn() {\$/,/^}\$/p" "$FD"
-  done; } > "$T/f.sh"
+  done; sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d' ; } > "$T/f.sh"
 for fn in lk_fresh lk_resume_mark lk_resume_owned lk_resume_merge lk_on_signal lk_phase_ledger_live; do
   grep -q "^$fn() {\$" "$T/f.sh" || fail "$fn not found"
 done

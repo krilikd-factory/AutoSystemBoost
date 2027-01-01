@@ -4096,7 +4096,7 @@ grep -q '^static void asb_smart_night_awake(int screen_on, int daypart, int is_w
 grep -q '^unlock_lift_s=3$' "$ROOT/config/governor.conf" && grep -q '^smart_night_awake=1$' "$ROOT/config/governor.conf" || fail "not shipped on"
 cmp -s "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" || fail "shipped governor.conf differs"
 grep -q 'NF >= 18 && $18 == "wake" {' "$C" || fail "wake rows mixed into the ordinary jank figures"
-grep -q '"wake" >> "$LK_OUT_DIR/jank_trace.tsv"' "$C" || fail "the wake itself is still in no row"
+grep -q '|\$_jpk|wake" \\$' "$C" || fail "the wake itself is still in no row"
 grep -q '_s0n="little"; \[ "$_s1n" = "prime" \] && _s0n="main"' "$D" || fail "asbdiag cap line calls the main cores little"
 grep -q 'waiting_for_wifi_default_route) _f "       $T_N_FB_WAIT" ;;' "$ROOT/action.sh" || fail "action screen prints the watcher's raw token"
 for t in test_unlock_lift_runtime.sh test_smart_night_awake_runtime.sh; do asb_has_test "$t" || fail "$t missing"; done
@@ -4428,7 +4428,7 @@ for t in test_current_corroboration_runtime.sh test_logkit_screenoff_sleep_runti
   asb_has_test "$t" || fail "$t missing"
 done
 grep -q '^static float asb_current_corroboration_bar(float mod_thr, float quiet_floor) {' "$ROOT/src/asb_fsm.h" || fail "the current shortcut to MODERATE ignores the phone's idle load"
-grep -q "grep 'AudioMix')" "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail "AudioMix attribution credits every held lock again"
+grep -qF 'case "${_ami%%;*}" in *AudioMix*)' "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail "AudioMix attribution credits every held lock again"
 grep -q 'if(r>=600){' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "seconds of screen-off time are read as a night again"
 echo "PASS: fix179 contract"
 ) || exit 1
@@ -11387,6 +11387,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 mkdir -p "$T/cap" "$T/bin"
 sed -n '/^lk_run_bounded() {$/,/^lk_have_dumpsys() {/p' "$C" | sed '$d' > "$T/collector.sh"
 sed -n '/^lk_uptime_s() {$/,/^lk_mono_s() {$/p' "$F" | sed '$d' > "$T/heartbeat.sh"
+sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d' >> "$T/heartbeat.sh"
 [ -s "$T/collector.sh" ] && [ -s "$T/heartbeat.sh" ] || fail 'real functions not extracted'
 grep -q '^lk_stage() {' "$T/heartbeat.sh" || fail 'heartbeat function missing'
 ! sed -n '/^lk_stage() {$/,/^}/p' "$T/heartbeat.sh" | grep -E 'sleep|&$|while ' >/dev/null || fail 'heartbeat created a polling worker'
@@ -11527,11 +11528,12 @@ mkdir -p "$T/bin" "$T/out"
 for x in cat awk sed grep tr head cut mv rm printf basename sort; do
   printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' "$x" "$T/count" "$(PATH=/usr/bin:/bin command -v "$x" | grep / || echo "/usr/bin/$x")" > "$T/bin/$x"
 done
-printf '#!/bin/sh\necho date >> "%s"\ncase "$1" in +%%s) echo 1000 ;; *"|"*T*) echo "1000|2026-01-02T03:04:05" ;; *"|"*) echo "1000|2026-01-02 03:04:05" ;; *T*) echo "2026-01-02T03:04:05" ;; *) echo "2026-01-02 03:04:05" ;; esac\n' "$T/count" > "$T/bin/date"
+printf '#!/bin/sh\necho date >> "%s"\ncase "$1" in +%%s) echo 1000 ;; *"|%%M|"*) echo "1000|2026-01-02 03|04|05" ;; *"|"*T*) echo "1000|2026-01-02T03:04:05" ;; *"|"*) echo "1000|2026-01-02 03:04:05" ;; *T*) echo "2026-01-02T03:04:05" ;; *) echo "2026-01-02 03:04:05" ;; esac\n' "$T/count" > "$T/bin/date"
 chmod +x "$T/bin/"*
 cat > "$T/run.sh" <<'X'
 set -u
 LK_SCRIPT_DIR="$2"; . "$1" >/dev/null 2>&1
+lk_epoch() { LK_RV=1000; }   # the same clock as the date above
 LK_OUT_DIR="$T/out"; LK_GPU_NOW=13; LK_NET_WLAN_IF=wlan0; MODDIR="$T/mod"
 TZ_CPU_PRIME=0; TZ_CPU_PERF=1; TZ_CPULLC=2; TZ_SHELL_FRONT=3; TZ_SHELL_FRAME=4; TZ_SHELL_BACK=5
 TZ_SYSTHERM6=6; TZ_BOARD=7; TZ_BATTERY=8; TZ_SOCD=9

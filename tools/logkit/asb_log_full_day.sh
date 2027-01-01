@@ -291,7 +291,7 @@ lk_recorder_overhead_save() {
     "snapshot_cs=${LK_SNAP_CS:-0}" "snapshot_n=${LK_SNAP_N:-0}" \
     "stage_ticks=${LK_STG_TICKS:-0}" "light_ticks=${LK_LIGHT_TICKS:-0}" "cpu_cs=$_ros_cpu" "cpu_since=${LK_CPU_SINCE:-0}" \
     "off_cpu_cs=${LK_OFF_CPU_CS:-0}" "off_dumps=${LK_OFF_DUMPS:-0}" \
-    $_ros_stg; do echo "$_ros_k"; done > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
+    $_ros_stg; do echo "$_ros_k"; done > "$_ros.tmp.$$" 2>/dev/null && lk_mv "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
 }
 lk_wl_put() {
   echo "$1" > "$LK_WAKE_LOCK_NODE" 2>/dev/null
@@ -337,24 +337,22 @@ lk_tick_power_read() {
   LK_NL='
 '
   LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""; LK_TICK_WL_OK=0
-  # L12: through a file, not a shell variable. On the OP15 `dumpsys power` grew past 128 KB by
-  # 21:30 and mksh has no printf builtin, so printing the dump from a variable exec'd toybox with one
+  # L12: not through a shell variable. On the OP15 `dumpsys power` grew past 128 KB by 21:30 and
+  # mksh has no printf builtin, so printing the dump from a variable exec'd toybox with one
   # argument over the kernel's per-argument limit: "Argument list too long" on every tick for
-  # the rest of the night, wakefulness from the property fallback and no live wakelocks.
-  _tpf="$(lk_tmp_dir)/.tick_power.$$"
-  lk_dumpsys power > "$_tpf" 2>/dev/null || :
-  [ -s "$_tpf" ] || { rm -f "$_tpf" 2>/dev/null; return 0; }
+  # the rest of the night, wakefulness from the property fallback and no live wakelocks. It goes
+  # into awk directly; a file in between was the dump written to shared storage on every tick.
   # One pass over the dump: the wakefulness, whether the "Wake Locks:" header is there (L12: a
   # dump without it is unreadable, not "nothing held"), then that section, 400 lines at most.
-  LK_TICK_WAKELOCKS="$(awk '
+  LK_TICK_WAKELOCKS="$(lk_dumpsys power 2>/dev/null | awk '
     !w && /mWakefulness=/ { w = 1; W = $0; sub(/.*mWakefulness=/, "", W); sub(/ .*/, "", W) }
     b || /Wake Locks:/ { h = 1; if (n < 400) L[++n] = $0; b = !(b && $0 == "") }
-    END { print W; print h + 0; for (i = 1; i <= n; i++) print L[i] }' "$_tpf")"
+    END { if (!NR) exit; print W; print h + 0; for (i = 1; i <= n; i++) print L[i] }')"
+  [ -n "$LK_TICK_WAKELOCKS" ] || return 0
   LK_TICK_WAKEFULNESS="${LK_TICK_WAKELOCKS%%"$LK_NL"*}"; LK_TICK_WAKELOCKS="${LK_TICK_WAKELOCKS#*"$LK_NL"}"
   LK_TICK_WL_OK="${LK_TICK_WAKELOCKS%%"$LK_NL"*}"
   case "$LK_TICK_WAKELOCKS" in *"$LK_NL"*) LK_TICK_WAKELOCKS="${LK_TICK_WAKELOCKS#*"$LK_NL"}" ;; *) LK_TICK_WAKELOCKS="" ;; esac
   [ "$LK_TICK_WL_OK" = 1 ] || LK_TICK_WL_OK=0
-  rm -f "$_tpf" 2>/dev/null
   if [ -z "$LK_TICK_WAKEFULNESS" ]; then
     LK_TICK_WAKEFULNESS="$(lk_wake_from_prop)"
     [ -z "$LK_TICK_WAKEFULNESS" ] || LK_WAKE_FALLBACKS=$((LK_WAKE_FALLBACKS + 1))
@@ -446,7 +444,7 @@ lk_sample_gpu_busy() {
   # The ceiling separates them: max_pwrlevel (higher means more restricted) on the phones that
   # are capped through it, devfreq max_freq on the others, where the level stays 0 for good.
   if [ -n "${LK_WAKE_AT:-}" ]; then
-    _wa=$(( $(date +%s 2>/dev/null) - LK_WAKE_AT ))
+    lk_epoch; _wa=$(( LK_RV - LK_WAKE_AT ))
     if [ "$_wa" -ge 0 ] && [ "$_wa" -le 20 ]; then
       lk_wake_gpu_row "$_wa" "$LK_GPU_NOW"
     else
@@ -491,7 +489,7 @@ lk_game_hint_confirmed() {
 lk_detect_phase() {
   _now="$1"
   # charging?
-  _cs=$(cat /sys/class/power_supply/battery/status 2>/dev/null)
+  lk_rd /sys/class/power_supply/battery/status; _cs="$LK_RV"
   # screen state via power manager - this tick's shared read when the loop made one
   if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
     _scr="${LK_TICK_WAKEFULNESS:-}"
@@ -551,8 +549,6 @@ lk_detect_phase() {
   # GPU busy + top-app cpu for gaming detection
   _gb="$LK_GPU_NOW"
   [ -z "$_gb" ] && _gb=0
-  read -r _l1 _rest < /proc/loadavg
-  _l1i=$(echo "$_l1" | tr -dc '0-9')      # e.g. 3.42 -> 342, compared *100
 
   # charging branches - a charger online while battery protection holds the level counts
   # (fix148): the phone is not running on its battery then.
@@ -848,7 +844,7 @@ lk_throttle_row() {
   [ -n "$_p0" ] && [ -n "$_d0" ] && [ "$_p0" -lt "$_d0" ] 2>/dev/null && _capped=1
   [ -n "$_p6" ] && [ -n "$_dp" ] && [ "$_p6" -lt "$_dp" ] 2>/dev/null && _capped=1
   [ "$_capped" = "0" ] && return 0
-  _e=$(date +%s)
+  lk_epoch; _e="$LK_RV"
   lk_status_fields
   _temp="$LKJ_temp"; _surf="$LKJ_surface_hotspot"; _own="$LKJ_cap_owner"
   # Per cluster, who put the ceiling under the rail (fix126). cap_owner is one word for the
@@ -979,7 +975,7 @@ lk_stage() {
   if [ "${LK_CLK_UP:-0}" -gt 0 ] && [ "$_lhs_up" -ge "$LK_CLK_UP" ]; then
     _lhs_ep=$(( LK_CLK_EPOCH + _lhs_up - LK_CLK_UP ))
   else
-    _lhs_ep="$(date +%s 2>/dev/null || echo 0)"
+    lk_epoch; _lhs_ep="${LK_RV:-0}"
   fi
   echo "schema=1
 pid=$$
@@ -989,7 +985,7 @@ tick=${LK_TICK_COUNT:-0}
 poll_s=${LK_SLEEP_S:-${LK_POLL_S:-45}}
 stage=${_lhs_stage:-unknown}
 boot_id=$LK_HB_BOOT_ID${_aw_s:+
-awake=$_aw_s}" > "$_lhs_tmp" 2>/dev/null && mv -f "$_lhs_tmp" "$_lhs_file" 2>/dev/null || rm -f "$_lhs_tmp" 2>/dev/null || true
+awake=$_aw_s}" > "$_lhs_tmp" 2>/dev/null && lk_mv "$_lhs_tmp" "$_lhs_file" 2>/dev/null || rm -f "$_lhs_tmp" 2>/dev/null || true
 }
 
 lk_mono_s() {
@@ -1106,7 +1102,7 @@ LK_BAT_DIR="${ASB_LK_BATTERY_DIR:-/sys/class/power_supply/battery}"
 # neither is in a plausible range for a phone battery.
 lk_battery_full_mah() {
   for _bfn in charge_full charge_full_design; do
-    _bfv="$(cat "$LK_BAT_DIR/$_bfn" 2>/dev/null | tr -dc '0-9')"
+    lk_rd "$LK_BAT_DIR/$_bfn"; lk_digits "$LK_RV"; _bfv="$LK_RV"
     [ -n "$_bfv" ] || continue
     [ "$_bfv" -ge 100000 ] 2>/dev/null && _bfv=$(( _bfv / 1000 ))
     [ "$_bfv" -ge 800 ] 2>/dev/null && [ "$_bfv" -le 15000 ] 2>/dev/null && { echo "$_bfv"; return 0; }
@@ -1119,14 +1115,14 @@ lk_battery_full_mah() {
 # where the level is readable, sit within 25 points of it - a counter that disagrees with the
 # gauge's own percentage by more is not a counter to measure with.
 lk_battery_cc_uah() {
-  _ccr="$(cat "$LK_BAT_DIR/charge_counter" 2>/dev/null)"
+  lk_rd "$LK_BAT_DIR/charge_counter"; _ccr="$LK_RV"
   case "$_ccr" in ''|*[!0-9]*) return 1 ;; esac
   [ "$_ccr" -gt 0 ] 2>/dev/null || return 1
   _ccf="$(lk_battery_full_mah)"
   if [ -n "$_ccf" ]; then
     if [ "$_ccr" -gt $(( _ccf * 2 )) ] 2>/dev/null; then _ccu="$_ccr"; else _ccu=$(( _ccr * 1000 )); fi
     [ "$_ccu" -le $(( _ccf * 1300 )) ] 2>/dev/null || return 1
-    _ccp="$(cat "$LK_BAT_DIR/capacity" 2>/dev/null)"
+    lk_rd "$LK_BAT_DIR/capacity"; _ccp="$LK_RV"
     case "$_ccp" in ''|*[!0-9]*) : ;; *)
       _ccd=$(( _ccu / (_ccf * 10) - _ccp )); [ "$_ccd" -lt 0 ] && _ccd=$(( -_ccd ))
       [ "$_ccd" -le 25 ] || return 1 ;;
@@ -1164,10 +1160,10 @@ lk_phase_drain_ma() {
 
 lk_phase_ledger_row() {
   [ -z "$LK_CUR_PHASE" ] && return 1
-  _endpct=$(cat "$LK_BAT_DIR/capacity" 2>/dev/null)
-  _end=$(date +%s)
+  lk_rd "$LK_BAT_DIR/capacity"; _endpct="$LK_RV"
+  lk_epoch; _end="$LK_RV"
   _upend=$(lk_uptime_s)
-  _monoend=$(lk_mono_s)
+  lk_awake_read sleep; _monoend="${_aw_s:--1}"
   _gavg=0; [ "$LK_PH_GPUCNT" -gt 0 ] && _gavg=$(( LK_PH_GPUSUM / LK_PH_GPUCNT ))
   _elapsed=$(( _upend - LK_PH_START_UP ))
   _awake=-1
@@ -1287,16 +1283,15 @@ lk_phase_ledger_row() {
       _macnt=0
     fi
   [ "$_macnt" -gt 0 ] 2>/dev/null && _maavg=$(( LK_PH_MASUM / _macnt ))
-  lk_pair "$(lk_phase_rmnet_bytes)"; _rmrx="$LK_F1"; _rmtx="$LK_F2"
+  lk_mobile_sum; _rmrx="$LK_F1"; _rmtx="$LK_F2"
   # No counter now or none at the phase's start: no traffic figure for this row (0), and said so.
   if [ -z "$_rmtx" ] || [ -z "${LK_PH_START_RMNET_TX:-}" ]; then
     lk_recorder_fault mobile_bytes
     _rmrx="${LK_PH_START_RMNET_RX:-0}"; _rmtx="${LK_PH_START_RMNET_TX:-0}"
   fi
-  # awk, not $(( )): the byte counters exceed mksh's 32-bit arithmetic.
-  _drx="$(awk -v a="${_rmrx:-0}" -v b="${LK_PH_START_RMNET_RX:-0}" -v c="${_rmtx:-0}" -v e="${LK_PH_START_RMNET_TX:-0}" '
-    BEGIN { d = a - b; t = c - e; printf "%.0f %.0f", (d < 0 ? 0 : d), (t < 0 ? 0 : t) }')"
-  _dtx="${_drx#* }"; _drx="${_drx%% *}"
+  # Not $(( )): the byte counters exceed mksh's 32-bit arithmetic.
+  lk_num2_sub "${_rmrx:-0}" "${LK_PH_START_RMNET_RX:-0}"; _drx="$LK_RV"
+  lk_num2_sub "${_rmtx:-0}" "${LK_PH_START_RMNET_TX:-0}"; _dtx="$LK_RV"
   # Appended, never inserted: consumers index this file by column number, and a new
   # field in the middle would silently shift throttle into wakepeak everywhere.
   # Averages computed BEFORE the printf, not between its arguments.
@@ -1324,11 +1319,10 @@ lk_phase_ledger_row() {
   # Columns 17/18: the phase's drain and where it came from (see lk_phase_drain_ma).
   lk_pair "$(lk_phase_drain_ma "$_endpct" "$_elapsed" "$_maavg")"; _drain_ma="$LK_F1"; _drain_src="$LK_F2"
   [ -n "$_drain_src" ] || { lk_recorder_fault phase_drain; _drain_ma=0; _drain_src=-; }
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$_pl_name" "$LK_PH_START" "$_end" "$LK_PH_START_PCT" "$_endpct" \
-    "$_cavg" "$_savg" "$_p6avg" "$_gavg" \
-    "$LK_PH_THROTTLE" "$LK_PH_WAKEPEAK" "$_awake" "$_maavg" "$_drx" "$_dtx" \
-    "${LK_PH_COOLDOWN:-0}" "${_drain_ma:-0}" "${_drain_src:--}"
+  _plt="$LK_TAB"
+  _plr="$_pl_name$_plt$LK_PH_START$_plt$_end$_plt$LK_PH_START_PCT$_plt$_endpct$_plt$_cavg$_plt$_savg$_plt$_p6avg$_plt$_gavg"
+  _plr="$_plr$_plt$LK_PH_THROTTLE$_plt$LK_PH_WAKEPEAK$_plt$_awake$_plt$_maavg$_plt$_drx$_plt$_dtx"
+  printf '%s\n' "$_plr$_plt${LK_PH_COOLDOWN:-0}$_plt${_drain_ma:-0}$_plt${_drain_src:--}"
   if [ "${LK_PH_SNAPSHOT:-0}" != 1 ]; then
     case "$_pl_name" in active|post_wake)
       case "$LK_PH_START_PCT:$_endpct" in *[!0-9:]*) ;; *)
@@ -1360,7 +1354,7 @@ lk_phase_ledger_live() {
   [ -n "${LK_CUR_PHASE:-}" ] || return 0
   LK_PH_SNAPSHOT=1
   if lk_phase_ledger_row > "$LK_OUT_DIR/.phase_live.tsv.tmp" 2>/dev/null; then
-    mv -f "$LK_OUT_DIR/.phase_live.tsv.tmp" "$LK_OUT_DIR/.phase_live.tsv" 2>/dev/null
+    lk_mv "$LK_OUT_DIR/.phase_live.tsv.tmp" "$LK_OUT_DIR/.phase_live.tsv" 2>/dev/null
   else
     rm -f "$LK_OUT_DIR/.phase_live.tsv.tmp" 2>/dev/null
   fi
@@ -1405,7 +1399,7 @@ lk_phase_ledger_accumulate() {
   lk_digits "$LKJ_temp_read_epoch"; _tre="$LK_RV"
   # No governor reading at all - Stock (fix177): the phase table printed cpuT 0 and surfT -
   # for every phase of a Stock capture. The zones are read here instead, as for a stale one.
-  if { [ -n "$_tre" ] && [ "$_tre" -gt 0 ] 2>/dev/null && [ $(( $(date +%s) - _tre )) -gt 120 ] 2>/dev/null; } \
+  if { [ -n "$_tre" ] && [ "$_tre" -gt 0 ] 2>/dev/null && lk_epoch && [ $(( LK_RV - _tre )) -gt 120 ] 2>/dev/null; } \
      || [ -z "$_temp" ]; then
     _dtp="$(lk_direct_temps "$LKJ_thermal_surface_zone")"
     _temp="${_dtp%%\|*}"; _surf=""
@@ -1499,7 +1493,7 @@ lk_capture_screenoff_class_row() {
   case "$_sc_phase" in sleep|idle|gap|audio_bt|audio_spk|audio_wired|audio|call) : ;; *) return 0 ;; esac
   _sc_file="${ASB_LK_SCREENOFF_CLASS:-/dev/.asb/screenoff_class}"
   [ -r "$_sc_file" ] || return 0
-  _sc_ts="$(sed -n 's/^ts=//p' "$_sc_file" 2>/dev/null | head -n 1 | tr -dc '0-9')"
+  lk_kv_fields "$_sc_file" ts; lk_digits "$LKV_ts"; _sc_ts="$LK_RV"
   [ -n "$_sc_ts" ] || return 0
   if [ -z "${LK_SC_LAST_TS:-}" ]; then
     # A restarted recorder (same boot) must not copy the reading it already has.
@@ -1507,7 +1501,7 @@ lk_capture_screenoff_class_row() {
     [ -n "$LK_SC_LAST_TS" ] || LK_SC_LAST_TS=0
   fi
   [ "$_sc_ts" = "$LK_SC_LAST_TS" ] && return 0
-  _sc_now="$(date +%s)"
+  lk_epoch; _sc_now="$LK_RV"
   _sc_lo="${LK_SCREEN_LAST_ON_TS:-0}"
   [ "${_sc_lo:-0}" -gt 0 ] 2>/dev/null || _sc_lo="${LK_START_EPOCH:-0}"
   [ "$_sc_ts" -gt "${_sc_lo:-0}" ] 2>/dev/null && [ "$_sc_ts" -le "$_sc_now" ] 2>/dev/null || return 0
@@ -3149,9 +3143,21 @@ lk_epoch_runtime_guard() {
   # keeps the times of its archive; ctime cannot be carried over. Taken before the hash, so a
   # change in between is seen next time; without a working stat every tick hashes.
   _erg_mod="${LK_MODDIR:-${MODDIR:-$(lk_resolve_moddir 2>/dev/null)}}"
-  _erg_sig="$(stat -c '%i %s %Y %Z %n' "$_erg_mod/module.prop" "$_erg_mod/runtime/build_manifest.json" \
+  _erg_cfg="${LK_CFG_MOD:-$_erg_mod}"
+  _erg_all="$(stat -c '%i %s %Y %Z %n' "$_erg_mod/module.prop" "$_erg_mod/runtime/build_manifest.json" \
     "$_erg_mod/build_manifest.json" "$_erg_mod/release-manifest.json" "$_erg_mod/bin/asb" \
-    "$_erg_mod/bin/arm64-v8a/asb" "$_erg_mod/service.sh" 2>/dev/null)"
+    "$_erg_mod/bin/arm64-v8a/asb" "$_erg_mod/service.sh" \
+    "$_erg_cfg/config/governor.conf" "$_erg_cfg/features.conf" 2>/dev/null)"
+  # The last two belong to lk_config_watch_row; the identity does not depend on them.
+  _erg_sig=""; LK_CFG_SIG=""
+  _erg_ifs="$IFS"; IFS="$LK_EOL"; set -f
+  for _erg_l in $_erg_all; do
+    case "$_erg_l" in
+      *" $_erg_cfg/config/governor.conf"|*" $_erg_cfg/features.conf") LK_CFG_SIG="$LK_CFG_SIG$_erg_l;" ;;
+      *) _erg_sig="$_erg_sig$_erg_l;" ;;
+    esac
+  done
+  set +f; IFS="$_erg_ifs"
   [ -n "$_erg_sig" ] && [ "$_erg_sig" = "${LK_EPOCH_SIG:-}" ] && return 1
   LK_EPOCH_SIG=""
   _erg_new="$(lk_epoch_identity)"
@@ -3350,6 +3356,7 @@ lk_finalize() {
   [ "${LK_FINALIZED:-0}" = "1" ] && return 0
   LK_FINALIZED=1
   lk_stage finalize
+  lk_dc_end
   lk_finalize_mark begin
   lk_smart_feedback_clear
   lk_wl_release
@@ -3474,7 +3481,7 @@ fi
 lk_phase_ledger_live
 
 while : ; do
-  _now=$(date +%s)
+  lk_epoch; _now="$LK_RV"
   lk_clock_set "$_now"
   _tick_now="$_now"
   _elapsed=$(( _now - LK_START_EPOCH ))
@@ -3686,6 +3693,7 @@ while : ; do
     lk_stage hourly_snapshot
     lk_wl_rearm
     _lkc1="$(lk_wl_now_cs)"
+    lk_dc_begin
     lk_snapshot_state "snapshot_${_now}"
     # Refresh the per-UID counters every hour, not only at the very end.
     #
@@ -3701,6 +3709,7 @@ while : ; do
     lk_wl_rearm
     lk_snapshot_audio "hourly"
     lk_bt_reconnect_snapshot "hourly"
+    lk_dc_end
     lk_verify_caps
     # Android-side wakelock attribution snapshot each hour (works without
     # debugfs). Dumps + refreshes the parsed offenders report, then resets the

@@ -9028,6 +9028,8 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL logkit recorder overhead: $*" >&2; fail=1; }
 mkdir -p "$T/out" "$T/bin" "$T/wk/wakeup0" "$T/wk/wakeup1"
 awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+# The shell helpers every function of the recorder uses, from its common file.
+sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d' >> "$T/fns.sh"
 sed -n '/^while : ; do$/,/^done$/p' "$FD" | sed '1s/.*/for _lk_tick in 1 2 3 4 5; do/' > "$T/loop.sh"
 grep -q 'lk_tick_power_read' "$T/loop.sh" || f "tick loop not found"
 cat > "$T/stubs.sh" <<'EOS'
@@ -9280,6 +9282,8 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL logkit recorder cost: $*" >&2; fail=1; }
 mkdir -p "$T/out" "$T/bin"
 awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+# The shell helpers every function of the recorder uses, from its common file.
+sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$C" | sed '$d' >> "$T/fns.sh"
 grep -qx 'LK_DUTY_REST=16' "$FD" && grep -qx 'LK_HEAVY_GAP_S=150' "$FD" || f "duty rule constants"
 grep -q '^LK_WL_NS="${ASB_LK_WL_NS:-180000000000}"$' "$FD" || f "the tick lock has no timeout"
 for s in sh mksh "busybox sh"; do
@@ -9446,7 +9450,7 @@ done
 row() {
   ( set +u; LK_SCRIPT_DIR="$ROOT/tools/logkit"; . "$C" >/dev/null 2>&1
     lk_status_json() { echo '{}'; }; getprop() { :; }
-    lk_mobile_bytes() { cat "$T/mb" 2>/dev/null; }
+    lk_mobile_sum() { LK_F1=""; LK_F2=""; read -r LK_F1 LK_F2 < "$T/mb" || :; }
     MODDIR="$T" LK_OUT_DIR="$T/out" LK_LAST_SCREEN=Awake lk_capture_battery_trace_row
     tail -n 1 "$T/out/battery_trace.txt" | cut -d'|' -f26,27 )
 }
@@ -9716,7 +9720,9 @@ out="$(PATH="$T/bin:$PATH" FAKE_DIR="$T" LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T
   . "$T/fns.sh"; . "$T/defs.sh"
   lk_uptime_s() { cat "$T/up"; }
   lk_mono_s() { cat "$T/mono"; }
+  lk_awake_read() { _aw_s="$(cat "$T/mono")"; }
   lk_phase_rmnet_bytes() { echo "0 0"; }
+  lk_mobile_sum() { LK_F1=0; LK_F2=0; }
   LK_WAKELOCK_NAME=asb_logkit_123
   # 1. the first screen-off close of the capture: running totals, said so
   bs "4m 59s 837ms" "10s 0ms"; wk 900000 300000 5000
@@ -10270,6 +10276,8 @@ grep -q '>15% = something holds the CPU' "$FD" || f "phase legend bar changed wi
 
 # The recorder's copy: functions as the full-day recorder defines them.
 awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+# The shell helpers every function of the recorder uses, from its common file.
+sed -n '/^lk_rd() {/,/^lk_probe_env() {/p' "$ROOT/tools/logkit/_asb_logkit_common.sh" | sed '$d' >> "$T/fns.sh"
 mkdir -p "$T/out"
 out="$(LK_OUT_DIR="$T/out" ASB_LK_SCREENOFF_CLASS="$T/c" sh -c '
   set -u
@@ -29274,6 +29282,84 @@ done
 for _p in ${pids:-}; do wait "$_p" || bad=1; done
 [ $bad = 0 ] || exit 1
 echo 'PASS keystore fix: four formats, search, undo, re-apply and module change'
+)
+
+t_logkit_tick_shell_helpers_runtime() (
+# V68: an ordinary recorder tick started 109 programs with the screen on and 76 with it off, most
+# of them for one value. What replaced them is checked here with the REAL functions: counters past
+# 2^31 in a 32-bit shell, a row's local time counted on from one date call, mobile traffic without
+# a process, one answer per system dump inside the hourly snapshot (and a cut-off one not kept).
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; FD="$ROOT/tools/logkit/asb_log_full_day.sh"
+fail() { echo "FAIL logkit tick helpers: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/out" "$T/asb" "$T/bin" "$T/net/rmnet_data0/statistics" "$T/net/rmnet_data1/statistics"
+echo 9999999999 > "$T/net/rmnet_data0/statistics/rx_bytes"; echo 3000000001 > "$T/net/rmnet_data1/statistics/rx_bytes"
+echo 0000000007 > "$T/net/rmnet_data0/statistics/tx_bytes"; echo junk > "$T/net/rmnet_data1/statistics/tx_bytes"
+sed "s#/sys/class/net/#$T/net/#g" "$C" > "$T/c.sh"
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+echo "$*" >> "$CALLS"
+echo "dump of $1 $(grep -c "^$1$" "$CALLS")"
+[ "$1" != power ] || exit 3
+X
+chmod +x "$T/bin/dumpsys"
+for s in sh mksh bash "busybox sh"; do
+  command -v "${s%% *}" >/dev/null 2>&1 || continue
+  : > "$T/calls"
+  o="$(T="$T" CALLS="$T/calls" PATH="$T/bin:$PATH" $s -c '
+    LK_OUT_DIR="$T/out"; ASB_LK_DC_BASE="$T/asb"; . "$T/c.sh" >/dev/null 2>&1
+    LK_OUT_DIR="$T/out"
+    lk_num2_sub 9999999999 9999999998; echo "a=$LK_RV"; lk_num2_sub 5000000000 1; echo "b=$LK_RV"
+    lk_num2_sub 1 5000000000; echo "c=$LK_RV"; lk_num2_sub 0000000008 3; echo "d=$LK_RV"; lk_num2_sub 2000000000000 999999999999; echo "e=$LK_RV"
+    lk_mobile_sum; echo "m=$LK_F1|$LK_F2"
+    lk_row_time; x="$LK_TS_E|$LK_TS_D"; lk_row_time; y="$LK_TS_E|$LK_TS_D"
+    [ "$y" = "$(date -d "@${y%%\|*}" "+%s|%Y-%m-%d %H:%M:%S")" ] && echo t=ok || echo "t=$x/$y"
+    lk_row_time %Y-%m-%dT%H:%M:%S; [ "$LK_TS_D" = "$(date -d "@$LK_TS_E" +%Y-%m-%dT%H:%M:%S)" ] && echo u=ok || echo "u=$LK_TS_D"
+    date() { :; }; LK_LT_E=0; LK_TS_E=""; lk_row_time; [ "$LK_KSH:${#LK_TS_E}" = 1:10 ] || [ "$LK_KSH" = 0 ] && echo v=ok || echo "v=$LK_TS_E"; unset -f date
+    lk_dc_begin; for i in 1 2 3; do lk_dumpsys audio; done; lk_dumpsys audio | head -n 1; lk_dumpsys power; echo "rc=$?"; lk_dumpsys power
+    lk_dumpsys wifi; lk_dumpsys wifi; lk_dc_end; lk_dumpsys audio; ls -A "$T/asb"' 2>/dev/null | tr '\n' ' ')"
+  w="a=1 b=4999999999 c=0 d=5 e=1000000000001 m=13000000000|7 t=ok u=ok v=ok dump of audio 1 dump of audio 1 dump of audio 1 dump of audio 1 dump of power 1 rc=3 dump of power 2 dump of wifi 1 dump of wifi 2 dump of audio 2 "
+  [ "$o" = "$w" ] || fail "$s: [$o]"
+done
+# The cache covers the hourly snapshot and is let go of when the capture ends.
+awk '/^    lk_dc_begin$/ { b = NR } /^    lk_snapshot_audio "hourly"$/ { a = NR } /^    lk_dc_end$/ { e = NR } END { exit !(b && b < a && a < e) }' "$FD" || fail "the snapshot does not keep its dumps"
+sed -n '/^lk_finalize() {/,/^}/p' "$FD" | grep -qx '  lk_dc_end' || fail "the end of a capture leaves the kept dumps"
+echo "PASS logkit tick helpers: counters past 2^31, row time, mobile traffic, one answer per dump inside the hourly snapshot"
+)
+
+t_route_watch_builtin_wait_runtime() (
+# V68: the route watcher looked every 5 s with a `sleep` process each time. It now waits with the
+# shell's own timed read on a pipe of its own. The REAL functions, cut out of service.sh: no sleep
+# process per look where the shell can do it, the full time waited even when a child ends in the
+# middle, and the plain sleep kept where the pipe cannot be made or the shell has no timed read.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL route watch wait: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; mkdir -p "$T/bin"
+awk '/^  _nap_up\(\) \{/ { f = 1 } f && /^  while true; do$/ { exit } f { print }' "$ROOT/service.sh" > "$T/nap.sh"
+grep -q '^  if _nap_init; then$' "$T/nap.sh" && grep -q 'command sleep' "$T/nap.sh" || fail "the block is not where it was"
+real="$(command -v sleep)"
+printf '#!/bin/sh\necho "$1" >> "$CALLS"\nexec %s "$@"\n' "$real" > "$T/bin/sleep"; chmod +x "$T/bin/sleep"
+for s in mksh bash dash sh; do
+  command -v "$s" >/dev/null 2>&1 || continue
+  for d in "$T/w.nap" "$T/none/w.nap"; do
+    : > "$T/calls"
+    r="$(CALLS="$T/calls" ASB_RW_NAP="$d" PATH="$T/bin:$PATH" $s -c '
+      . "$1"; read -r a x < /proc/uptime
+      (exec '"$real"' 1) & sleep 3
+      read -r b x < /proc/uptime; echo "${a%%.*} ${b%%.*}"' x "$T/nap.sh" 2>/dev/null)"
+    el=$(( ${r#* } - ${r% *} ))
+    [ "$el" -ge 2 ] && [ "$el" -le 5 ] || fail "$s waited $el s instead of 3 ($d)"
+    [ ! -e "$d" ] || fail "$s left its pipe behind"
+    case "$s:$d" in
+      mksh:"$T/w.nap"|bash:"$T/w.nap") [ "$(grep -cx 3 "$T/calls")" = 0 ] || fail "$s still starts sleep for the whole wait" ;;
+      *none*) [ "$(grep -cx 3 "$T/calls")" = 1 ] || fail "$s without a pipe does not use sleep" ;;
+    esac
+  done
+done
+echo "PASS route watch wait: no sleep process per look, the whole time waited, plain sleep where there is no pipe"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

@@ -2464,23 +2464,41 @@ _wifi_used=1
   s && /^  Wi-Fi is / { if ($0 ~ /^  Wi-Fi is disabled/) off = 1; else on = 1 }
   s && /^  link: / && $0 !~ /^  link: not connected/ { on = 1 }
   END { exit !(off && !on) }' "$_DIR/network_trace.txt" 2>/dev/null && _wifi_used=0
+# Eternal log plan C1/R3: cfgrec is the value DURING the capture, from its settings snapshot (a
+# key absent there had its shipped default). The advice above keeps the current value (cfg); the
+# history fingerprint and "did the advice work" compare the settings the capture ran with.
+# One awk for the whole block: it was up to nine processes for each of the 14 keys. The last
+# line is the fingerprint, "h=key:value,...".
 if [ -f "$_CFG" ]; then
-  for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct cpu_vendor_unlock; do
-    _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
-    [ -n "$_v" ] && printf 'cfg\tkey=%s\tvalue=%s\n' "$_k" "$_v"
-    # Eternal log plan C1/R3: the value DURING the capture, from its settings snapshot (a key
-    # absent there had its shipped default). The advice above keeps the current value; the
-    # history fingerprint and "did the advice work" compare the settings the capture ran with.
-    if [ -s "$_DIR/settings_snapshot.tsv" ]; then
-      _vr="$(awk -F'\t' -v k="$_k" '$1 == "governor" && $2 == k { v = $3 } END { print v }' "$_DIR/settings_snapshot.tsv" 2>/dev/null)"
-      [ -n "$_vr" ] || _vr="$(grep -E "^[[:space:]]*$_k=" "${ASB_CFG_SHIPPED:-$_MD/config/governor.conf.shipped}" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
-      [ -n "$_vr" ] && printf 'cfgrec\tkey=%s\tvalue=%s\n' "$_k" "$_vr"
-      [ -n "$_vr" ] && [ "$_k" = wifi_powersave ] && [ "$_wifi_used" = 0 ] && printf 'cfgna\tkey=%s\treason=no_wifi\n' "$_k"
-      _v="$_vr"
-    fi
-    [ -n "$_v" ] && _h_cfg="${_h_cfg:+$_h_cfg,}$_k:$(printf '%s' "$_v" | tr -d ',:')"
-  done
-  [ "$_wifi_used" = 0 ] && [ -n "$_h_cfg" ] && _h_cfg="$_h_cfg,no_wifi:1"
+  _cf_out="$(awk -v C="$_CFG" -v S="$_DIR/settings_snapshot.tsv" -v D="${ASB_CFG_SHIPPED:-$_MD/config/governor.conf.shipped}" -v W="$_wifi_used" '
+    function conf(f, V,   l, k, v) {
+      while ((getline l < f) > 0) {
+        if (l !~ /^[ \t\r\v\f]*[a-z_]+=/) continue
+        k = l; sub(/=.*/, "", k); gsub(/[ \t\r\v\f]/, "", k)
+        v = l; sub(/^[^=]*=/, "", v); sub(/#.*/, "", v); gsub(/[ \t\r]/, "", v); V[k] = v
+      }
+      close(f)
+    }
+    BEGIN {
+      n = split("wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct cpu_vendor_unlock", K, " ")
+      conf(C, V); conf(D, B)
+      while ((getline l < S) > 0) { rec = 1; split(l, a, "\t"); if (a[1] == "governor") R[a[2]] = a[3] }
+      for (i = 1; i <= n; i++) {
+        k = K[i]; v = V[k]
+        if (v != "") printf "cfg\tkey=%s\tvalue=%s\n", k, v
+        if (rec) {
+          v = R[k]; if (v == "") v = B[k]
+          if (v != "") printf "cfgrec\tkey=%s\tvalue=%s\n", k, v
+          if (v != "" && k == "wifi_powersave" && W == 0) printf "cfgna\tkey=%s\treason=no_wifi\n", k
+        }
+        if (v != "") { gsub(/[,:]/, "", v); h = h (h == "" ? "" : ",") k ":" v }
+      }
+      printf "h=%s\n", h (W == 0 && h != "" ? ",no_wifi:1" : "")
+    }' 2>/dev/null)"
+  _cf_nl='
+'
+  case "$_cf_out" in *"$_cf_nl"*) printf '%s\n' "${_cf_out%"$_cf_nl"*}" ;; esac
+  _h_cfg="${_cf_out##*"$_cf_nl"}"; _h_cfg="${_h_cfg#h=}"
 fi
 
 # ----- capture history + trend (fix213, audit 8.2) --------------------------------

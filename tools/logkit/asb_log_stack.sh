@@ -86,18 +86,27 @@ lks_tsv() { printf '%s' "$1" | tr '\t\n' '  '; }
 # time from /proc/<pid>/stat), not a bare number: read as one number it never matched, and the
 # field report (log 16729) said "helper NOT running" through 9147 s of playback it was serving.
 # A reused pid is caught by the start time, another process by its command line.
-lks_helper_alive() {
+# The answer in LKS_HELPER, without a process.
+lks_helper_read() {
+  LKS_HELPER=0
   _lh=""; _lh_q=""; _lh_r=""; _lh_born=""
-  [ -r "$LKS_BT_PID" ] || { echo 0; return 0; }
-  IFS='|' read -r _lh _lh_q _lh_r _lh_born 2>/dev/null < "$LKS_BT_PID" || [ -n "$_lh" ] || { echo 0; return 0; }
-  case "$_lh" in ''|*[!0-9]*) echo 0; return 0 ;; esac
-  [ -r "$LKS_PROC/$_lh/cmdline" ] || { echo 0; return 0; }
+  [ -r "$LKS_BT_PID" ] || return 0
+  IFS='|' read -r _lh _lh_q _lh_r _lh_born 2>/dev/null < "$LKS_BT_PID" || [ -n "$_lh" ] || return 0
+  case "$_lh" in ''|*[!0-9]*) return 0 ;; esac
+  [ -r "$LKS_PROC/$_lh/cmdline" ] || return 0
   if [ -n "$_lh_born" ]; then
-    _lh_st="$(sed 's/^.*) //' "$LKS_PROC/$_lh/stat" 2>/dev/null | awk '{print $20}')"
-    [ "$_lh_st" = "$_lh_born" ] || { echo 0; return 0; }
+    # Field 22 of stat; the name in field 2 may hold blanks and brackets.
+    _lh_st=""; read -r _lh_st 2>/dev/null < "$LKS_PROC/$_lh/stat" || :
+    _lh_st="${_lh_st##*") "}"; _lh_n=1
+    while [ "$_lh_n" -lt 20 ]; do _lh_st="${_lh_st#* }"; _lh_n=$((_lh_n + 1)); done
+    [ "${_lh_st%% *}" = "$_lh_born" ] || return 0
   fi
-  if tr '\0' ' ' < "$LKS_PROC/$_lh/cmdline" 2>/dev/null | grep -qE 'asb_btcodec|asb\.BtCodec'; then echo 1; else echo 0; fi
+  # The shell drops the NULs between the arguments itself.
+  _lh_st=""; IFS= read -r _lh_st 2>/dev/null < "$LKS_PROC/$_lh/cmdline" || :
+  case "$_lh_st" in *asb_btcodec*|*asb.BtCodec*) LKS_HELPER=1 ;; esac
+  return 0
 }
+lks_helper_alive() { lks_helper_read; echo "$LKS_HELPER"; }
 
 # The stack's own view of the active A2DP codec: "LHDC V5 192000 24". Same reading as asbdiag.
 lks_stack_codec() {
@@ -123,8 +132,8 @@ lk_codec_observe() {  # [now]
   fi
   # Without the helper the recorder's own poll of the audio service says whether something plays.
   case "$_co_pb" in ''|-) case "${LK_AUDIO_PLAY:-}" in 0|1) _co_pb="$LK_AUDIO_PLAY"; _co_src=recorder ;; esac ;; esac
-  _co_want="$(sed -n '/^bt_ldac_rate=/{s///p;q;}' "${ASB_LKS_CONFIG:-/data/adb/asb/config.prop}" 2>/dev/null)"
-  _co_watch="$(lks_helper_alive)"
+  lks_kvs "${ASB_LKS_CONFIG:-/data/adb/asb/config.prop}" bt_ldac_rate; _co_want="$LKV_bt_ldac_rate"
+  lks_helper_read; _co_watch="$LKS_HELPER"
   _co_route="${LK_AUDIO_ROUTE:-unknown}"
   _co_rest="$_co_route|$_co_src|$_co_codec|$_co_q|$_co_rate|$_co_caps|${_co_want:-?}|$_co_out|$_co_rearm|$_co_watch"
   _co_sig="$_co_pb|$_co_rest"
@@ -150,7 +159,12 @@ lk_codec_observe() {  # [now]
       "${_co_want:-?}" "${_co_out:--}" "${_co_rearm:--}" "${_co_rc:--}" "$_co_watch" "${_co_ev:--}" "$(lks_tsv "$_co_stack")" "$_co_src" >> "$_co_f" 2>/dev/null
   fi
   # Ledger lines the capture has not copied yet (the helper keeps only its last 8).
-  if [ -r "$_co_st.ledger" ]; then lks_ledger_copy "$_co_now"; fi
+  # The same eight lines as at the last copy hold nothing new.
+  if [ -r "$_co_st.ledger" ]; then
+    _co_led=""
+    if command -v lk_slurp >/dev/null 2>&1; then lk_slurp "$_co_st.ledger"; _co_led="$LK_RV"; fi
+    [ -n "$_co_led" ] && [ "$_co_led" = "${LKS_LEDGER_SEEN:-}" ] || { lks_ledger_copy "$_co_now" && LKS_LEDGER_SEEN="$_co_led"; }
+  fi
   return 0
 }
 
