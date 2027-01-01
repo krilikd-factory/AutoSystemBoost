@@ -270,6 +270,30 @@ _emit kernel_fair node "$([ "$_fair_access" = not_exposed ] && printf '%s' "$_fa
 _emit kernel_fair write_access "$_fair_access"
 _emit kernel_fair asb_mode "${_fair_mode:-unknown}"
 
+# HMBird II: OnePlus's own scheduler (a sched_ext program) for games and the camera. While it is on
+# the kernel's fair class, BORE and FAIR included, does not place its tasks.
+_scx="$SYS/kernel/sched_ext"
+if [ -r "$_scx/state" ]; then
+  _hb_st="$(_read "$_scx/state")"; _hb_av=''; _hb_gov=''
+  for _hb_p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+    [ -r "$_hb_p/scaling_governor" ] || continue
+    _hb_gov="$_hb_gov${_hb_gov:+, }${_hb_p##*/policy}=$(_read "$_hb_p/scaling_governor")"
+    case " $(_read "$_hb_p/scaling_available_governors") " in *' hmbird '*) _hb_av=1 ;; esac
+  done
+  if [ -d "$SYS/module/oplus_bsp_sched_ext" ] || [ -n "$_hb_av" ]; then _hb_mod='loaded'; else _hb_mod='not found'; fi
+  case "$_hb_st:$_hb_mod" in
+    enabled:*) _hb_say='on now; it places the tasks instead of BORE and FAIR' ;;
+    disabled:loaded) _hb_say='off now; OnePlus starts it for games and the camera' ;;
+    disabled:*) _hb_say='off; the kernel can run it, the OnePlus driver was not found' ;;
+    *) _hb_say="$_hb_st" ;;
+  esac
+  _emit hmbird state "$_hb_say"
+  _emit hmbird driver "$_hb_mod"
+  [ -r "$_scx/root/ops" ] && _emit hmbird program "$(_read "$_scx/root/ops")"
+  _emit hmbird starts "$(_read "$_scx/enable_seq")"
+  _emit hmbird governor "$_hb_gov"
+fi
+
 # One bounded kallsyms pass supplies named evidence to several built-in features.
 # Built-in drivers normally have no /sys/module directory, so config-only/module-only
 # detection produces false "unknown" verdicts. Symbols prove code presence, not that

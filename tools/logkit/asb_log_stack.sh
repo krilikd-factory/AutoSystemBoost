@@ -487,11 +487,36 @@ lk_kstate_tick() {  # now [screen at the last tick: Awake|Asleep|Dozing] [screen
   return 0
 }
 
+# OnePlus's HMBird II (sched_ext) takes games and the camera over from the kernel's own scheduler.
+# Two built-in reads per tick; enable_seq counts the starts, so one shorter than a tick is seen too.
+LKS_SCX="${ASB_SCHED_EXT_DIR:-/sys/kernel/sched_ext}"; LKS_HB_LAST=""
+lks_hmbird_observe() {
+  _hb_s=""; _hb_n=""
+  [ -r "$LKS_SCX/state" ] && read -r _hb_s < "$LKS_SCX/state" 2>/dev/null
+  [ -n "$_hb_s" ] || return 0
+  [ -r "$LKS_SCX/enable_seq" ] && read -r _hb_n < "$LKS_SCX/enable_seq" 2>/dev/null
+  [ "$_hb_s:$_hb_n" = "$LKS_HB_LAST" ] && return 0
+  _hb_f="$LK_OUT_DIR/hmbird_switches.tsv"
+  [ -s "$_hb_f" ] || printf '#epoch\told\tnew\tenable_seq\n' > "$_hb_f" 2>/dev/null
+  _hb_o="${LKS_HB_LAST%%:*}"
+  printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "${_hb_o:--}" "$_hb_s" "${_hb_n:--}" >> "$_hb_f" 2>/dev/null
+  LKS_HB_LAST="$_hb_s:$_hb_n"
+}
+# runs, seconds on (as the ticks saw them), last state. A lower counter is a new boot.
+lks_hmbird_sum() {
+  awk -F'\t' '/^#/ { next }
+    { if (on && $2 != "-") s += $1 - at
+      if ($4 ~ /^[0-9]+$/) { if (seen && $4 + 0 >= q) r += $4 - q; else if (seen) r += $4; q = $4 + 0; seen = 1 }
+      on = ($3 == "enabled"); at = $1; l = $3 }
+    END { if (l != "") printf "%d %d %s\n", r + 0, s + 0, l }' "$1" 2>/dev/null
+}
+
 # With kernel_bore=auto ASB switches BORE itself, on for use and off for rest: many times a
 # day, and each switch used to take a full snapshot (dmesg, logcat, every tombstone). There a
 # switch is one line of bore_switches.tsv; with stock, on or off it is a surprise and still a
 # snapshot. The config is read only when the value moved.
 lk_stack_observe() {
+  lks_hmbird_observe
   _so_sig="$(lks_stack_sig)"
   lks_bore_read; _so_b=0
   if [ "$LKS_BORE_NOW" != "$LKS_BORE_LAST" ]; then
@@ -631,6 +656,11 @@ lk_emit_stack_report() {
   if [ -s "$LK_OUT_DIR/bore_switches.tsv" ]; then
     echo "BORE switched by ASB (kernel_bore=auto): $(grep -vc '^#' "$LK_OUT_DIR/bore_switches.tsv") times (bore_switches.tsv: epoch, old, new)"
   fi
+  if [ -s "$LK_OUT_DIR/hmbird_switches.tsv" ]; then
+    lks_hmbird_sum "$LK_OUT_DIR/hmbird_switches.tsv" | while read -r _sr_r _sr_s _sr_l; do
+      echo "HMBird (OnePlus game and camera scheduler): started $_sr_r times, on for about $_sr_s s, last state $_sr_l (hmbird_switches.tsv; while it is on, BORE and FAIR do not place its tasks)"
+    done
+  fi
   lks_kz_events
   if [ -s "$LK_OUT_DIR/krizygisk_events.tsv" ]; then
     awk -F'\t' '/^#/ { next } { n++; k = $2; sub(/ .*/, "", k); if (k ~ /^(canary_|integrity_|selftest|bisect)/) c[k]++; else if ($2 ~ /did not load/) c["load_failed"]++; else if ($2 ~ /suspend/) c["suspended"]++; else c["other"]++ }
@@ -675,6 +705,9 @@ lks_digest() {  # capture dir
         printf "btcodec\trows=%d\tboots=%d\tbt_s=%d\tlow_s=%d\tlow_eps=%d\tnowatch_s=%d\tmism=%d\tcodec=%s\trate=%s\tcaps=%s\trearm_ok=%d\trearm_wait=%d\trearm_fail=%d\tlow_src=%s\tcodecs=%d\tsrc=%s\n",
           n, nb, bt, low, eps, nw, mism, pc, pr, pk, rr[1] + 0, rr[2] + 0, rr[3] + 0, src, ncodec, ps
       }' "$_dg_d/codec_timeline.tsv" 2>/dev/null
+  fi
+  if [ -s "$_dg_d/hmbird_switches.tsv" ]; then
+    lks_hmbird_sum "$_dg_d/hmbird_switches.tsv" | while read -r _dg_r _dg_s _dg_l; do printf 'hmbird\truns=%s\ton_s=%s\tlast=%s\n' "$_dg_r" "$_dg_s" "$_dg_l"; done
   fi
   if [ -s "$_dg_d/stack_timeline.txt" ]; then
     # The last BORE value: ASB's own switches are not in the snapshots.

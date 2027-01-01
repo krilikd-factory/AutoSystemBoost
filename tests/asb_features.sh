@@ -20477,6 +20477,15 @@ grep -q '^BORE switched by ASB (kernel_bore=auto): 2 times' "$T/bore_rep" || f "
 printf '4000000000\t1\t0\n' >> "$T/bore_auto/bore_switches.tsv"
 lks_digest "$T/bore_auto" | grep -q "$(printf '^stackx\t.*\tbore=0\t')" || f "digest keeps an older BORE value: $(lks_digest "$T/bore_auto")"
 dg="$(lks_digest "$T/out")"
+# HMBird: a baseline row, one per change, a start between two ticks counted by enable_seq, a reboot.
+( LK_OUT_DIR="$T/hb"; LKS_SCX="$T/scx"; LKS_HB_LAST=""; mkdir -p "$T/hb" "$T/scx"
+  lks_hmbird_observe; [ ! -e "$T/hb/hmbird_switches.tsv" ] || f "a kernel without sched_ext got a file"
+  for v in 'disabled 2' 'disabled 2' 'enabled 3' 'disabled 3' 'disabled 5' 'disabled 1'; do
+    echo "${v% *}" > "$T/scx/state"; echo "${v#* }" > "$T/scx/enable_seq"; lks_hmbird_observe; done )
+[ "$(grep -v '^#' "$T/hb/hmbird_switches.tsv" | cut -f2- | tr '\t\n' ' ;')" = '- disabled 2;disabled enabled 3;enabled disabled 3;disabled disabled 5;disabled disabled 1;' ] \
+  || f "hmbird rows: $(cat "$T/hb/hmbird_switches.tsv")"
+printf '#h\n100\t-\tdisabled\t2\n200\tdisabled\tenabled\t3\n500\tenabled\tdisabled\t3\n600\tdisabled\tdisabled\t5\n900\tdisabled\tdisabled\t1\n' > "$T/hb/hmbird_switches.tsv"
+lks_digest "$T/hb" | grep -qx "$(printf 'hmbird\truns=4\ton_s=300\tlast=disabled')" || f "hmbird digest: $(lks_digest "$T/hb")"
 k="$(printf '%s\n' "$dg" | grep '^ksusp')"
 for want in 'src=krilikd' 'susp=18' 'sleep_s=1800' 'ss_ok=18' 'ss_fail=1' 'ss_fsusp=1' 'last_dev=alarmtimer' 'off_susp=18' 'nosusp_s=2460' 'psi_cpu=2.50' 'ss_ok_off=18' 'ss_fail_off=1'; do
   printf '%s\n' "$k" | tr '\t' '\n' | grep -qx "$want" || f "ksusp lacks $want: $k"

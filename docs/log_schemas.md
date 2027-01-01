@@ -878,6 +878,12 @@ the zram algorithm with built-ins, so a change of any of them is snapshotted. Wi
 `bore_switches.tsv` (`epoch`, `old`, `new`) and no snapshot. `stackx bore=` is the newer of the last
 snapshot and the last row.
 
+`hmbird_switches.tsv` (`epoch`, `old`, `new`, `enable_seq`) has a row for every change of
+`/sys/kernel/sched_ext/state` or its start counter, seen at the recorder's ticks; the first row
+(`old` = `-`) is the state at the start. OnePlus's HMBird II uses sched_ext for games and the camera,
+and while it is `enabled` BORE and FAIR do not place those tasks. Absent on kernels without sched_ext.
+Digest row: `hmbird runs on_s last`.
+
 Digest rows (appended; no existing row changes):
 
 - `ksusp rows boots src susp sleep_s awake_s sleep_mah awake_mah svalid_s avalid_s ss_ok ss_fail

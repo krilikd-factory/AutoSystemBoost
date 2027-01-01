@@ -12891,20 +12891,20 @@ cat > "$T/f.c" <<X
 X
 cat >> "$T/f.c" <<'X'
 int main(int argc, char **argv) {
-    int fair = atoi(argv[1]), late_ma = atoi(argv[2]);
-    (void)argc;
+    int fair = atoi(argv[1]), late_ma = atoi(argv[2]), bird = argc > 3 ? atoi(argv[3]) : 0;
     remove(ASB_LAB_FILE); remove(ASB_LAB_X_FILE); remove(ASB_LAB_FAIR_FILE);
     asb_lab_init(); asb_labx_init(0); g_lab_loaded = 1; asb_lab_goal_read();
     asb_lab_in_t in; memset(&in, 0, sizeof(in));
     in.enabled = 1; in.explore = 1; in.screen_on = 1; in.soc = 80; in.bat_temp_dc = 320; in.voltage_uv = 4000000;
-    in.unplug_age_s = 100000; in.lift_cfg_pct = 80; in.fair_ok = fair; in.bright_band = 1;
+    in.unplug_age_s = 100000; in.lift_cfg_pct = 80; in.fair_ok = fair; in.bright_band = 1; in.hmbird = bird == 1;
     int changes = 0, paused_flip = 0; long wall = 1792368000L;
     for (long t = 0; t < 40L * 3600; t += 5) {
         in.wall = wall + t; in.now_ms = 1000 + t * 1000LL;
         in.soc = 80 - (int)(t / 3600);
         in.heavy = (t % 3000) >= 2900;                       /* a heavy minute now and then: the block waits */
+        if (bird == 2) in.hmbird = (t % 2000) >= 1900;       /* HMBird comes and goes: dear seconds no side may keep */
         int before = g_lab_fair_arm;
-        in.ma = (g_lab_fair_arm ? late_ma : 400) + (int)((t * 7919) % 9) - 4;
+        in.ma = in.hmbird ? 2500 : (g_lab_fair_arm ? late_ma : 400) + (int)((t * 7919) % 9) - 4;
         asb_lab_tick(&in);
         if (g_lab_fair_changed) { changes++; g_lab_fair_changed = 0; }
         if (in.heavy && g_lab_on.active && g_lab_on.paused_at && g_lab_fair_arm != before) paused_flip++;
@@ -12924,11 +12924,14 @@ echo "$o" | grep -q '^off file=0$' || fail "the file outlived the lab: $o"
 o="$("$T/f" 1 400)"; echo "$o" | grep -q '^champ=0 blocks=[1-9][0-9]* ' || fail "a wait that changes nothing won: $o"
 o="$("$T/f" 1 440)"; echo "$o" | grep -q '^champ=0 blocks=[1-9][0-9]* ' || fail "a dearer wait won: $o"
 o="$("$T/f" 0 360)"; echo "$o" | grep -q '^champ=0 blocks=0 changed=0 paused_flip=0 state=off$' || fail "tried on a kernel without FAIR: $o"
+o="$("$T/f" 1 360 1)"; echo "$o" | grep -q '^champ=0 blocks=0 ' || fail "measured while HMBird placed the tasks: $o"
+o="$("$T/f" 1 360 2)"; echo "$o" | grep -q '^champ=1 blocks=[1-9]' || fail "HMBird's seconds spoiled the verdict: $o"
+grep -q 'fopen("/sys/kernel/sched_ext/state", "r")' "$ROOT/src/asb_governor.c" || fail "the governor does not look at sched_ext"
 printf 'performance\n' > "$T/goal"
 o="$("$T/f" 1 360)"; echo "$o" | grep -q '^champ=0 .*changed=0 ' || fail "the performance goal tried it: $o"
 grep -q '"runtime/asb_kernel_controls.sh", "lab-fair"' "$ROOT/src/asb_governor.c" && grep -q 'lab-fair) asb_kc_lab_fair' "$ROOT/runtime/asb_kernel_controls.sh" || fail "the governor's call and the script do not meet"
 grep -q 'int fair_run = li.enabled && li.screen_on;' "$ROOT/src/asb_governor.c" || fail "the call could put Smart's cost over another profile's"
-echo "PASS lab FAIR knob: cheaper wins, equal and dearer do not, off without FAIR, not under the performance goal, kept through a pause, the file only on a change"
+echo "PASS lab FAIR knob: cheaper wins, equal and dearer do not, off without FAIR, no block while HMBird runs, not under the performance goal, kept through a pause, the file only on a change"
 )
 
 t_lab_evolution_e17_e20_runtime() (

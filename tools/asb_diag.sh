@@ -647,6 +647,11 @@ _kcaps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
 if [ -r "$_kcaps" ]; then
   P " KRILIKD : contract $(sed -n 's/^contract=//p' "$_kcaps" | head -n 1 | tr -cd '0-9' | cut -c1-4) | $(sed -n 's/^tokens=//p' "$_kcaps" | head -n 1 | tr -cd 'A-Z0-9_ ' | cut -c1-120 | sed 's/^ *//; s/ *$//; s/^$/no components/') | stack $(sed -n 's/^stack_id=//p' "$_kcaps" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
 fi
+# OnePlus's HMBird II (sched_ext) places games and the camera itself while it is on: BORE and FAIR rest.
+_scx="${ASB_SCHED_EXT_DIR:-/sys/kernel/sched_ext}"
+if [ -r "$_scx/state" ]; then
+  P " HMBird  : $(head -n 1 "$_scx/state" 2>/dev/null | tr -cd 'a-z') | started $(head -n 1 "$_scx/enable_seq" 2>/dev/null | tr -cd '0-9') times since boot$([ -r "$_scx/root/ops" ] && printf ' | %s' "$(head -n 1 "$_scx/root/ops" | tr -cd 'A-Za-z0-9_.-' | cut -c1-40)")"
+fi
 # The Zygisk provider next to the kernel: the full record is near the end of a long report,
 # where a reader of the first lines never gets.
 if [ -r "$MODDIR/runtime/asb_zygisk_providers.sh" ]; then

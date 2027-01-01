@@ -268,6 +268,7 @@ typedef struct {
     int       radio_blind;      /* the watcher has not seen an NR leg yet: no trial block starts */
     int       mem_ok;           /* lab memory-bus control allowed (smart_lab_mem=1) */
     int       fair_ok;          /* a KRILIKD FAIR kernel whose balancer Smart owns (kernel_fair=auto) */
+    int       hmbird;           /* OnePlus's sched_ext scheduler runs the tasks now: FAIR places none of them */
     int       rec_on_busy;      /* the records try a setting for this screen-on situation now */
     int       rec_off_busy;     /* ... for this screen-off situation */
     int       bright_band;
@@ -2420,7 +2421,7 @@ static int asb_lab_on_eligible(int k, const asb_lab_in_t *in, int app_slot) {
     if (app_slot >= 0 || in->rec_on_busy) return 0;
     if (k == LAB_RADIO) return in->radio_ok && !in->radio_blind && in->on_mobile;
     if (k == LAB_MEM_ON) return in->mem_ok && g_mem_probe == 1 && asb_mem_active_voters() > 0;
-    if (k == LAB_FAIR) return in->fair_ok;
+    if (k == LAB_FAIR) return in->fair_ok && !in->hmbird;
     return 0;
 }
 

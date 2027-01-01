@@ -10560,7 +10560,7 @@ assert ordered_features == ['susfs','susfs_version','bbg_baseband_guard','rekern
 # fix252: five groups in reading order - hardware, firmware and system, kernel, root, ASB.
 order = re.search(r'const DEVICE_SECTION_ORDER = \[(.*?)\n\];', h, re.S).group(1)
 specs = re.findall(r"\['([a-z_]+)', '(dev_sec_[a-z_]+)', '[^']*', '([a-z]+)'", order)
-assert [x[0] for x in specs] == ['firmware','soc','cpu_policy','gpu','memory','battery','firmware','system','system_load','kernel','kernel_origin','kernel_bore','kernel_fair','adios',
+assert [x[0] for x in specs] == ['firmware','soc','cpu_policy','gpu','memory','battery','firmware','system','system_load','kernel','kernel_origin','kernel_bore','kernel_fair','hmbird','adios',
                                  'kernel_btf','kernel_ebpf','kernel_fuse_bpf','kernel_features','kernel_runtime','kernel_external','kernel_config',
                                  'root','susfs','metamodule','companion_modules','zygisk_provider','zygisk_observer','lsposed_hooks','asb','asb_properties','asb_caps','meta'], specs
 groups = [x[2] for x in specs]
@@ -12271,7 +12271,19 @@ case "$(fair state)" in 'not observed;'*) ;; *) fail "ASB's own write made FAIR:
 printf 'contract=1\ntokens=BORE FAIR ADIOS\n' > "$T/sys/kernel/krilikd/caps"
 [ "$(fair state)" = 'active; announced by the kernel' ] || fail "token: $(fair state)"
 [ "$(cat "$N")" = 0 ] || fail 'the page wrote the node'
-echo "PASS device FAIR: evidence from the default migration cost, ASB's own write never counts, caps token, read only"
+# HMBird: no section without sched_ext, off with the OnePlus driver, on with its program.
+hb() { ASB_DEVINFO_MODDIR="$T/mod" ASB_DEVINFO_SYS="$T/sys" ASB_DEVINFO_PROC="$T/proc" ASB_DEVINFO_DATA="$T/data" \
+  ASB_DEVINFO_PROP_FILE="$T/props" ASB_DEVINFO_DEV="$T/dev" ASB_DEVINFO_ASB_STATE="$T/data/asb" ASB_KERNEL_STATE_DIR="$T/kc" ASB_KC_KERNEL_ID=kernel \
+  sh "$ROOT/tools/asb_device_info.sh" --kernel 2>/dev/null | sed -n "s/^D	hmbird	//p" | tr '\t\n' '=;'; }
+[ -z "$(hb)" ] || fail "HMBird without sched_ext: $(hb)"
+S="$T/sys/kernel/sched_ext"; G="$T/sys/devices/system/cpu/cpufreq/policy6"; mkdir -p "$S" "$G"
+echo disabled > "$S/state"; echo 2 > "$S/enable_seq"; echo walt > "$G/scaling_governor"; echo 'walt performance' > "$G/scaling_available_governors"
+case "$(hb)" in 'state=off; the kernel can run it,'*';driver=not found;starts=2;governor=6=walt;') ;; *) fail "no driver: $(hb)" ;; esac
+echo 'hmbird walt' > "$G/scaling_available_governors"
+case "$(hb)" in 'state=off now;'*';driver=loaded;'*) ;; *) fail "driver: $(hb)" ;; esac
+mkdir -p "$S/root"; echo enabled > "$S/state"; echo hmbird_ops > "$S/root/ops"
+case "$(hb)" in 'state=on now;'*'program=hmbird_ops;'*) ;; *) fail "on: $(hb)" ;; esac
+echo "PASS device FAIR: evidence from the default migration cost, ASB's own write never counts, caps token, read only; HMBird state, driver and program"
 )
 
 t_device_info_krilikd_field_regression() (
@@ -17741,7 +17753,7 @@ for loc in LOC:
  assert all(v.strip() for v in c['descOpt'].values())
  assert c['desc'].count('\n🔋 ')==1 and c['desc'].count('⚡ ')==1 and c['desc'].count('\n✋ ')==1
  assert set(c['descOpt']) <= set(d['optFor']['kernel_bore'])
- for k in ['dev_sec_kernel_fair','dev_guide_kernel_fair']+['dev_kernel_fair_'+x for x in ('state','migration_cost_live','migration_cost_default','pelt_half_life','caps_token','node','write_access','asb_mode')]+['kc_why_kernel_bore','dev_sec_kernel_bore','dev_guide_kernel_bore','dev_kernel_bore_config','dev_kernel_bore_runtime_interface','dev_kernel_bore_state','dev_kernel_bore_write_access','dev_kernel_bore_toggle']:
+ for k in ['dev_sec_hmbird','dev_guide_hmbird']+['dev_hmbird_'+x for x in ('state','driver','program','starts','governor')]+['dev_sec_kernel_fair','dev_guide_kernel_fair']+['dev_kernel_fair_'+x for x in ('state','migration_cost_live','migration_cost_default','pelt_half_life','caps_token','node','write_access','asb_mode')]+['kc_why_kernel_bore','dev_sec_kernel_bore','dev_guide_kernel_bore','dev_kernel_bore_config','dev_kernel_bore_runtime_interface','dev_kernel_bore_state','dev_kernel_bore_write_access','dev_kernel_bore_toggle']:
   assert d.get(k),(loc,k)
 en=json.loads((W/'i18n/en.json').read_text()); ru=json.loads((W/'i18n/ru.json').read_text())
 assert ru['cfg']['kernel_bore']['desc']!=en['cfg']['kernel_bore']['desc']

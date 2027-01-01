@@ -1103,7 +1103,7 @@ static const char *g_pstats_files[3] = {
 #define PERSISTENT_STATS_MAX_SESSIONS 10
 #define BAT_FAST_IDLE_FLOOR  5  /* safety: feedback loops cannot go below 5s */
 
-#define ASB_VERSION "V67"
+#define ASB_VERSION "V68"
 
 static const char *intent_names[] = {"unknown","benchmark","long_game","idle","mixed","sleep_idle","idle_warm"};
 
@@ -2588,6 +2588,12 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
             if (ff) { fair_ok = fgetc(ff) == '1'; fclose(ff); }
         }
         li.fair_ok = li.enabled && fair_ok;
+        /* V68: while OnePlus's HMBird (sched_ext) is on, FAIR's balancer does not place its tasks:
+         * those seconds belong to neither side of the pair, the block waits. */
+        if (li.fair_ok && m->misc.screen_on) {
+            FILE *sx = fopen("/sys/kernel/sched_ext/state", "r");
+            if (sx) { char st[16] = ""; li.hmbird = fgets(st, sizeof(st), sx) && strncmp(st, "enabled", 7) == 0; fclose(sx); }
+        }
     }
     li.rec_on_busy = on_busy;
     li.rec_off_busy = off_busy;
