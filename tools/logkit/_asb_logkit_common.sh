@@ -4941,6 +4941,15 @@ lk_snapshot_kernel() {
       _up="$pol/schedutil/up_rate_limit_us"
       [ -r "$_up" ] && echo "    schedutil.up/down: $(cat "$_up" 2>/dev/null)/$(cat "$pol/schedutil/down_rate_limit_us" 2>/dev/null)"
     done
+    # OnePlus runs some games under its own sched_ext scheduler (HMBird II). While it is enabled the
+    # fair class, so BORE and FAIR too, does not place those tasks. enable_seq counts the starts since boot.
+    echo "# sched_ext (OnePlus HMBird)"
+    _sx="${ASB_SCHED_EXT_DIR:-/sys/kernel/sched_ext}"
+    if [ -d "$_sx" ]; then
+      echo "  state=$(cat "$_sx/state" 2>/dev/null) ops=$(cat "$_sx/root/ops" 2>/dev/null) enable_seq=$(cat "$_sx/enable_seq" 2>/dev/null) switch_all=$(cat "$_sx/switch_all" 2>/dev/null)"
+    else
+      echo "  not in this kernel"
+    fi
     echo "# kernel.sched"
     for k in sched_latency_ns sched_min_granularity_ns sched_wakeup_granularity_ns \
              sched_migration_cost_ns sched_util_clamp_min sched_util_clamp_max \
