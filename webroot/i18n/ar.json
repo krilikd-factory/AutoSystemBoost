@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "أدلة BTF",
   "dev_sec_kernel_config": "إعدادات النواة",
   "dev_sec_kernel_ebpf": "أدلة eBPF",
+  "hb_on": "يعمل الآن",
+  "hb_off": "متوقف الآن",
   "dev_sec_hmbird": "مجدول HMBird",
   "dev_sec_kernel_fair": "مجدول FAIR",
   "dev_sec_kernel_external": "معلومات النواة الخارجية وخفض الجهد",

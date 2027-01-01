@@ -1704,6 +1704,8 @@
   "dev_sec_kernel_btf": "BTF evidence",
   "dev_sec_kernel_config": "Kernel configuration",
   "dev_sec_kernel_ebpf": "eBPF evidence",
+  "hb_on": "On now",
+  "hb_off": "Off now",
   "dev_sec_hmbird": "HMBird scheduler",
   "dev_sec_kernel_fair": "FAIR scheduler",
   "dev_sec_kernel_external": "External kernel / UV evidence",

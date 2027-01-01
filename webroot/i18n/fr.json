@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "Preuves BTF",
   "dev_sec_kernel_config": "Configuration du noyau",
   "dev_sec_kernel_ebpf": "Preuves eBPF",
+  "hb_on": "Actif maintenant",
+  "hb_off": "Inactif maintenant",
   "dev_sec_hmbird": "Ordonnanceur HMBird",
   "dev_sec_kernel_fair": "Ordonnanceur FAIR",
   "dev_sec_kernel_external": "Indices de noyau externe / UV",

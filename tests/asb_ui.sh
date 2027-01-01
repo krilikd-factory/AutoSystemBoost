@@ -17753,7 +17753,7 @@ for loc in LOC:
  assert all(v.strip() for v in c['descOpt'].values())
  assert c['desc'].count('\n🔋 ')==1 and c['desc'].count('⚡ ')==1 and c['desc'].count('\n✋ ')==1
  assert set(c['descOpt']) <= set(d['optFor']['kernel_bore'])
- for k in ['dev_sec_hmbird','dev_guide_hmbird']+['dev_hmbird_'+x for x in ('state','driver','program','starts','governor')]+['dev_sec_kernel_fair','dev_guide_kernel_fair']+['dev_kernel_fair_'+x for x in ('state','migration_cost_live','migration_cost_default','pelt_half_life','caps_token','node','write_access','asb_mode')]+['kc_why_kernel_bore','dev_sec_kernel_bore','dev_guide_kernel_bore','dev_kernel_bore_config','dev_kernel_bore_runtime_interface','dev_kernel_bore_state','dev_kernel_bore_write_access','dev_kernel_bore_toggle']:
+ for k in ['hb_on','hb_off','dev_sec_hmbird','dev_guide_hmbird']+['dev_hmbird_'+x for x in ('state','driver','program','starts','governor')]+['dev_sec_kernel_fair','dev_guide_kernel_fair']+['dev_kernel_fair_'+x for x in ('state','migration_cost_live','migration_cost_default','pelt_half_life','caps_token','node','write_access','asb_mode')]+['kc_why_kernel_bore','dev_sec_kernel_bore','dev_guide_kernel_bore','dev_kernel_bore_config','dev_kernel_bore_runtime_interface','dev_kernel_bore_state','dev_kernel_bore_write_access','dev_kernel_bore_toggle']:
   assert d.get(k),(loc,k)
 en=json.loads((W/'i18n/en.json').read_text()); ru=json.loads((W/'i18n/ru.json').read_text())
 assert ru['cfg']['kernel_bore']['desc']!=en['cfg']['kernel_bore']['desc']

@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "Provas de BTF",
   "dev_sec_kernel_config": "Configuração do kernel",
   "dev_sec_kernel_ebpf": "Provas de eBPF",
+  "hb_on": "Ativo agora",
+  "hb_off": "Inativo agora",
   "dev_sec_hmbird": "Agendador HMBird",
   "dev_sec_kernel_fair": "Agendador FAIR",
   "dev_sec_kernel_external": "Indícios de kernel externo / UV",

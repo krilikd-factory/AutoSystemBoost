@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "BTF ապացույցներ",
   "dev_sec_kernel_config": "Միջուկի կոնֆիգուրացիա",
   "dev_sec_kernel_ebpf": "eBPF ապացույցներ",
+  "hb_on": "Հիմա միացված է",
+  "hb_off": "Հիմա անջատված է",
   "dev_sec_hmbird": "HMBird պլանավորիչ",
   "dev_sec_kernel_fair": "FAIR պլանավորիչ",
   "dev_sec_kernel_external": "Արտաքին միջուկի և UV-ի տվյալներ",

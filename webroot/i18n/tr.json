@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "BTF kanıtları",
   "dev_sec_kernel_config": "Çekirdek yapılandırması",
   "dev_sec_kernel_ebpf": "eBPF kanıtları",
+  "hb_on": "Şu an açık",
+  "hb_off": "Şu an kapalı",
   "dev_sec_hmbird": "HMBird zamanlayıcı",
   "dev_sec_kernel_fair": "FAIR zamanlayıcı",
   "dev_sec_kernel_external": "Harici çekirdek / UV işaretleri",

@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "BTF 证据",
   "dev_sec_kernel_config": "内核配置",
   "dev_sec_kernel_ebpf": "eBPF 证据",
+  "hb_on": "当前开启",
+  "hb_off": "当前关闭",
   "dev_sec_hmbird": "HMBird 调度器",
   "dev_sec_kernel_fair": "FAIR 调度器",
   "dev_sec_kernel_external": "第三方内核与降压信息",

@@ -4841,6 +4841,9 @@ html[data-asb-theme="light"] .junk-cat.is-warn .junk-cat-meta { color:#8a5a00; }
 .bfx-card.cfg-row[class*="cat-"] .bfx-secondary:not(:disabled) { color:var(--cat); border-color:color-mix(in srgb,var(--cat) 48%,var(--border)); background:color-mix(in srgb,var(--cat) 7%,transparent); }
 .bfx-card.cfg-row[class*="cat-"] .bfx-chip.is-ready, .bfx-card.cfg-row[class*="cat-"] .bfx-chip.is-ok { color:var(--cat); background:color-mix(in srgb,var(--cat) 14%,transparent); border-color:color-mix(in srgb,var(--cat) 44%,transparent); }
 html[data-asb-theme="light"] .bfx-card.cfg-row[class*="cat-"] .bfx-primary:not(:disabled) { color:#fff; }
+.kernel-hmbird { padding:10px 0; border:solid var(--border); border-width:1px 0; }
+.kernel-hmbird .kernel-card-title { font-size:12px; }
+.kernel-hmbird .kernel-note { margin-top:5px; }
 .kernel-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
 .kernel-card-title { color:var(--text); font:700 14px/1.3 var(--sans); }
 .kernel-card-sub { margin-top:4px; color:var(--text-secondary); font-size:11.5px; line-height:1.4; }
@@ -20052,6 +20055,7 @@ function cfgRenderGroup(list, groupId) {
         cfgRenderConsole(list, sectionItems, { cat: 'kernel', title: '', groups: KERNEL_CONSOLE_GROUPS, keepStatus: true, decorate: kdeco,
           active: function () { return cfgConsoleNonDefault(sectionItems); }, on: T('console_on_tuned', 'TUNED'), off: T('console_off_stock', 'STOCK') });
       else sectionItems.forEach(it => { cfgRenderRow(list, it, false); kdeco(list.lastChild, it); });
+      if (typeof kernelHmbirdBlock === 'function') kernelHmbirdBlock(list);
       cfgRenderWakeupBlockerCard(list);
     }
     else if (section.id === 'zygisk') cfgRenderZygiskCard(list, sectionItems);
@@ -21116,7 +21120,8 @@ async function kernelPanelLoad(force) {
       ['controls', 'sh ' + shQuote(MD + '/runtime/asb_kernel_controls.sh') + ' status'],
       ['wakeup', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' status'],
       ['impact', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' impact'],
-      ['kcaps', "sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps 2>/dev/null; true"]
+      ['kcaps', "sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps 2>/dev/null; true"],
+      ['hmbird', 'cd /sys/kernel/sched_ext 2>/dev/null && echo "$(cat state)|$(cat enable_seq)|$([ -d /sys/module/oplus_bsp_sched_ext ] || grep -qw hmbird /sys/devices/system/cpu/cpufreq/policy*/scaling_available_governors && echo 1)" 2>/dev/null; true']
     ];
     b = await (typeof asbRunBatchDetached === 'function' ? asbRunBatchDetached('kernel', kParts, 30000) : runBatch(kParts));
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
@@ -21128,6 +21133,7 @@ async function kernelPanelLoad(force) {
   if (!_wbBusy && (_kernelPanel.wakeup && !hadWakeup || force)) _wbDraft = null;
   _kernelPanel.impact = typeof rdLines === 'function' ? rdLines(b && b.impact && b.impact.stdout, 'wakeup_impact') : [];
   _kernelPanel.kcaps = b && b.kcaps ? String(b.kcaps.stdout || '').trim() : '';
+  _kernelPanel.hmbird = b && b.hmbird ? String(b.hmbird.stdout || '').trim() : '';
   _kernelPanel.loaded = true;
   _kernelPanel.loading = false;
   if (b && b.controls && b.controls.errno === 0 && typeof hubExtrasSave === 'function')
@@ -21325,6 +21331,20 @@ function kernelRefreshButton(id) {
   b.type = 'button'; b.id = id; b.disabled = _kernelPanel.loading || _wbBusy;
   b.onclick = kernelRefreshClick;
   return b;
+}
+/* HMBird beside BORE and FAIR: read only, and only where the phone has OnePlus's driver. */
+function kernelHmbirdBlock(card) {
+  const p = String(_kernelPanel.hmbird || '').split('|'), on = p[0] === 'enabled';
+  if (!/^[a-z]+$/.test(p[0]) || !on && p[2] !== '1') return;
+  const at = card && card.querySelector ? card.querySelector('.cfg-row[data-key="kernel_fair"]') : null;
+  if (!at) return;
+  const sec = bfxEl('div', 'kernel-hmbird'), head = bfxEl('div', 'kernel-card-head');
+  head.appendChild(bfxEl('div', 'kernel-card-title', T('dev_sec_hmbird', 'HMBird scheduler')));
+  head.appendChild(bfxEl('span', 'kernel-state' + (on ? ' good' : ''), on ? T('hb_on', 'On now') : T('hb_off', 'Off now')));
+  sec.appendChild(head);
+  if (/^\d+$/.test(p[1])) sec.appendChild(bfxEl('div', 'kernel-card-sub', T('dev_hmbird_starts', 'Starts since boot') + ': ' + p[1]));
+  sec.appendChild(bfxEl('div', 'kernel-note', T('dev_guide_hmbird', DEVICE_SECTION_GUIDES.hmbird[1])));
+  at.insertAdjacentElement('afterend', sec);
 }
 function cfgRenderKernelControlsHelp(list) {
   const card = bfxEl('div', 'cfg-row kernel-card kernel-controls-help cat-kernel'); card.id = 'kernelControlsHelp';

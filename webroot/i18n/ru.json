@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "Доказательства BTF",
   "dev_sec_kernel_config": "Конфигурация ядра",
   "dev_sec_kernel_ebpf": "Доказательства eBPF",
+  "hb_on": "Сейчас включён",
+  "hb_off": "Сейчас выключен",
   "dev_sec_hmbird": "Планировщик HMBird",
   "dev_sec_kernel_fair": "Планировщик FAIR",
   "dev_sec_kernel_external": "Сведения о внешнем ядре и UV",

@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "BTF-Belege",
   "dev_sec_kernel_config": "Kernel-Konfiguration",
   "dev_sec_kernel_ebpf": "eBPF-Belege",
+  "hb_on": "Jetzt an",
+  "hb_off": "Jetzt aus",
   "dev_sec_hmbird": "HMBird-Scheduler",
   "dev_sec_kernel_fair": "FAIR-Scheduler",
   "dev_sec_kernel_external": "Hinweise auf fremden Kernel / UV",

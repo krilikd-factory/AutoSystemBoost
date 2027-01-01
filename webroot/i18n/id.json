@@ -1892,6 +1892,8 @@
   "dev_sec_kernel_btf": "Bukti BTF",
   "dev_sec_kernel_config": "Konfigurasi kernel",
   "dev_sec_kernel_ebpf": "Bukti eBPF",
+  "hb_on": "Aktif sekarang",
+  "hb_off": "Nonaktif sekarang",
   "dev_sec_hmbird": "Penjadwal HMBird",
   "dev_sec_kernel_fair": "Penjadwal FAIR",
   "dev_sec_kernel_external": "Tanda kernel eksternal / UV",
