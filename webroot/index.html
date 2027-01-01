@@ -17500,6 +17500,7 @@ function slMeasured(g, cls, target) {
   }
   if (cls === 'unusual') {
     const u = g.s5.unusual || {};
+    if (String(u.day) !== target) return '';
     return +u.offdrain_x100 >= 0 && +u.norm_x100 > 0
       ? T('sl_m_unusual', 'screen-off drain %1 %/h, usual %2 %/h').replace('%1', (+u.offdrain_x100 / 100).toFixed(1)).replace('%2', (+u.norm_x100 / 100).toFixed(1))
       : T('sl_m_wait', 'needs more data');
@@ -28786,7 +28787,8 @@ function logReportBuilds(d) {
 }
 function logReportCfgName(k) {
   const it = (typeof CFG_ITEMS !== 'undefined' ? CFG_ITEMS : []).filter(function (x) { return x.key === k; })[0];
-  return Tcfg(k, 'name', (it && it.name) || k);
+  const sl = typeof SL_CLASSES === 'undefined' ? null : SL_CLASSES.filter(function (c) { return c[1] === k; })[0];
+  return Tcfg(k, 'name', (it && it.name) || (sl ? 'Smart: ' + T(sl[2], sl[3]) : k));
 }
 function logReportCfgVal(k, v) {
   try { return typeof cfgValLabel === 'function' ? String(cfgValLabel(v, k)) : String(v); } catch (e) { return String(v); }
@@ -32584,7 +32586,7 @@ function zygiskLinkCard() {
   let cls;
   if (kv.launch !== '1' || kv.enabled !== '1') cls = T('zy_link_cls_off', 'off - needs the cold-start lift (Response or Full mode)');
   else if (kv.classes !== 'on') cls = T('zy_link_cls_none', 'no app classed yet - an app needs 3 measured cold starts, or LSPosed modules and one start of a second or more');
-  else cls = T('zy_link_cls_val', '%1 slow · %2 fast · built at %3').replace('%1', kv.classes_slow || '0').replace('%2', kv.classes_fast || '0').replace('%3', clock(parseInt(kv.classes_at, 10) || 0));
+  else cls = T('zy_link_cls_val', '%1 slow · %2 fast · built at %3').replace('%1', kv.classes_slow || '0').replace('%2', kv.classes_fast || '0').replace('%3', clock(+kv.classes_at > 1e9 ? +kv.classes_at : 0));
   card.appendChild(logReportRow(T('zy_link_row_classes', 'Launch classes'), cls, false));
   if (kv.classes === 'on' && kv.comp_state === '1' && kv.comp_supported !== '1')
     card.appendChild(logReportNote(T('zy_link_old_lib', 'The Zygisk library in use is older than launch classes: they apply once the module\'s libraries are rebuilt and the phone restarts. Until then every app gets the usual lift.'), true));
@@ -33889,7 +33891,7 @@ function logReportDxT(key, vars) {
     lr_dx_fix_net_none: "Settings → Network → Data usage shows which apps used the most; limit their downloads to Wi-Fi.",
     lr_dx_lte_idle: "\"{set}\" was on, yet in {n} checks it never switched and its traffic watcher never ran - the switch did nothing. On Battery, Balanced and Performance this was an ASB fault: the switches were only started by Smart.",
     lr_dx_fix_lte_idle: "Install the current ASB build - the switches now run on every profile. If a capture made with it still shows this, send the report.",
-    lr_dx_asb_core: "That is {pct}% of one CPU core's time; it woke {on} times an hour with the screen on and {off} with it off, and none of those wakeups wakes a sleeping phone.",
+    lr_dx_asb_core: "That is {pct}% of one CPU core's time; per hour of uptime {on} of its wakeups fell on the screen being on and {off} on it being off, and none of them wakes a sleeping phone.",
     lr_dx_asb_core2: "That is {pct}% of one CPU core's time.",
     lr_dx_short: "Only {min} recorded - the causes above are early. Let the log run through a night and a day."
   };

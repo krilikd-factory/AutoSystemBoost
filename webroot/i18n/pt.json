@@ -2659,7 +2659,7 @@
   "lr_dx_area_screen": "Bateria com a tela ligada",
   "lr_dx_area_smooth": "Fluidez",
   "lr_dx_area_stab": "Estabilidade",
-  "lr_dx_asb_core": "Isso é {pct}% do tempo de um núcleo da CPU; o ASB acordou {on} vezes por hora com a tela ligada e {off} com ela desligada, e nenhum desses despertares acorda um telefone adormecido.",
+  "lr_dx_asb_core": "Isso é {pct}% do tempo de um núcleo da CPU; por hora de funcionamento, {on} despertares do ASB ocorreram com a tela ligada e {off} com ela desligada, e nenhum deles acorda um telefone adormecido.",
   "lr_dx_asb_core2": "Isso é {pct}% do tempo de um núcleo da CPU.",
   "lr_dx_asb_cost": "O ASB usou {ms} ms de CPU por hora ({per} ms por despertar) - mais que o normal.",
   "lr_dx_asb_crash": "O código do ASB está envolvido em {n} falha(s) nativa(s) durante a captura.",

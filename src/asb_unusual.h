@@ -55,6 +55,7 @@
 #define ASB_UN_OFF_MIN_PTS 4
 #define ASB_UN_NORM_DAYS   5
 #define ASB_UN_X_NORM      2
+#define ASB_UN_OVER_X10    15     /* under 1.5 times the norm again: the drain no longer marks the day */
 #define ASB_UN_HOT_DC      400
 #define ASB_UN_HOT_OVER_DC 80
 #define ASB_UN_HOT_S       1200
@@ -253,16 +254,21 @@ static void asb_un_tick(const asb_un_in_t *in) {
     g_un_tick_wall = wall;
     uint32_t day = asb_un_day(wall);
     if (day != g_un.day) {
-        /* the day that ended joins the norms, unless it was unusual itself */
-        if (g_un.day && !g_un.why) {
+        /* The day that ended joins the norms; a day an app held the CPU does not. An unusual day
+         * joins with a capped figure: one odd day barely moves the norm, a lasting change (season,
+         * new habit, new ROM) becomes the norm in a few weeks. Left out altogether, such days kept
+         * the norm frozen and every next day unusual (owner log 01.01: 19 unusual days beside 17 usual ones). */
+        if (g_un.day && !(g_un.why & UNW_HOG)) {
             if (g_un.off_s >= ASB_UN_OFF_MIN_S) {
                 float r = g_un.off_pts * 3600.0f * 100.0f / g_un.off_s;
+                if (g_un.why && g_un.norm_days && r * 10.0f > ASB_UN_OVER_X10 * g_un.norm_offdrain_x100) r = ASB_UN_OVER_X10 * g_un.norm_offdrain_x100 / 10.0f;
                 g_un.norm_offdrain_x100 = g_un.norm_days ? (g_un.norm_offdrain_x100 * (float)(g_un.norm_days < 14 ? g_un.norm_days : 14) + r) /
                                                            (float)((g_un.norm_days < 14 ? g_un.norm_days : 14) + 1) : r;
                 g_un.norm_days++;
             }
             if (g_un.rest_s >= 1800.0f) {
                 float t = g_un.rest_dc_sum / g_un.rest_s;
+                if (g_un.why && g_un.temp_days && t > g_un.norm_rest_dc + ASB_UN_HOT_OVER_DC / 2) t = g_un.norm_rest_dc + ASB_UN_HOT_OVER_DC / 2;
                 g_un.norm_rest_dc = g_un.temp_days ? (g_un.norm_rest_dc * (float)(g_un.temp_days < 14 ? g_un.temp_days : 14) + t) /
                                                      (float)((g_un.temp_days < 14 ? g_un.temp_days : 14) + 1) : t;
                 g_un.temp_days++;
@@ -289,6 +295,12 @@ static void asb_un_tick(const asb_un_in_t *in) {
     if (g_un.norm_days >= ASB_UN_NORM_DAYS && g_un.norm_offdrain_x100 > 0.0f && g_un.off_s >= ASB_UN_OFF_MIN_S &&
         g_un.off_pts >= ASB_UN_OFF_MIN_PTS && g_un.off_pts * 3600.0f * 100.0f / g_un.off_s >= ASB_UN_X_NORM * g_un.norm_offdrain_x100)
         why |= UNW_OFFDRAIN;
+    /* The rate is the whole day's so far, so one dear stretch early in the day fades as the phone
+     * rests. Without a way back the reason held until midnight: an owner's log read 1.66 %/h on a
+     * norm of 1.16 and "twice the usual", and no experiment ran for seven hours. */
+    else if ((why & UNW_OFFDRAIN) && g_un.off_s >= ASB_UN_OFF_MIN_S &&
+             g_un.off_pts * 3600.0f * 100.0f / g_un.off_s * 10.0f < ASB_UN_OVER_X10 * g_un.norm_offdrain_x100)
+        why &= ~(uint32_t)UNW_OFFDRAIN;
     int hot_lim = ASB_UN_HOT_DC;
     if (g_un.temp_days >= ASB_UN_NORM_DAYS && (int)g_un.norm_rest_dc + ASB_UN_HOT_OVER_DC < hot_lim) hot_lim = (int)g_un.norm_rest_dc + ASB_UN_HOT_OVER_DC;
     if (rest && in->bat_temp_dc >= hot_lim && in->bat_temp_dc < 800) {
@@ -319,7 +331,7 @@ static void asb_un_tick(const asb_un_in_t *in) {
                  (why & UNW_HOG) ? g_un_hog_pkg : "", (why & UNW_HOG) ? ")" : "",
                  (why & UNW_OFFDRAIN) ? " screen-off drain twice its norm" : "", (why & UNW_HOT) ? " hot at rest" : "",
                  (why & UNW_HEAT) ? " hot environment" : "");
-        if (!why) snprintf(g_un_event, sizeof(g_un_event), "unusual day: over, the phone rests cool again");
+        if (!why) snprintf(g_un_event, sizeof(g_un_event), "unusual day: over, the phone rests as usual again");
         g_un_event_new = 1;
     }
     g_un_today = g_un.why != 0;

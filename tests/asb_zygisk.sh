@@ -2111,6 +2111,8 @@ process.exit(bad ? 1 : 0);
 JS
   } > "$T/l.js"
   node "$T/l.js" || fail 'parser/value assertions'
+  # V68: the classes are built before the clock is set; the page said "built at 17:48" of 1970.
+  grep -qF 'clock(+kv.classes_at > 1e9 ? +kv.classes_at : 0)' "$H" || fail 'a build time from before the clock was set is shown as real'
   echo 'PASS zygisk link UI: defensive parse, sanitized module names, per-app value text'
 )
 

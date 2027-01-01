@@ -2659,7 +2659,7 @@
   "lr_dx_area_screen": "Batterie écran allumé",
   "lr_dx_area_smooth": "Fluidité",
   "lr_dx_area_stab": "Stabilité",
-  "lr_dx_asb_core": "Cela fait {pct}% du temps d’un cœur de processeur ; ASB s’est réveillé {on} fois par heure écran allumé et {off} écran éteint, et aucun de ces réveils ne réveille un téléphone endormi.",
+  "lr_dx_asb_core": "Cela fait {pct}% du temps d’un cœur de processeur ; par heure de fonctionnement, {on} réveils d’ASB ont eu lieu écran allumé et {off} écran éteint, et aucun ne réveille un téléphone endormi.",
   "lr_dx_asb_core2": "Cela fait {pct}% du temps d’un cœur de processeur.",
   "lr_dx_asb_cost": "ASB a utilisé {ms} ms de processeur par heure ({per} ms par réveil) - plus que son budget habituel.",
   "lr_dx_asb_crash": "Le code d'ASB est impliqué dans {n} plantage(s) natif(s) pendant la capture.",

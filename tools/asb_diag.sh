@@ -3809,7 +3809,7 @@ else
     _gx="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" status 2>/dev/null | grep -E '^(state|offer|ca_new|a_mean|now_mean)=' | tr '
 ' ' ')"
     P "  GPS XTRA experiment: ${_gx:-no answer}"
-    [ -s /data/adb/asb/gnss_xtra/log ] && P "  GPS XTRA last: $(tail -n 1 /data/adb/asb/gnss_xtra/log 2>/dev/null)"
+    [ -s /data/adb/asb/gnss_xtra/log ] && P "  GPS XTRA last: $(tail -n 1 /data/adb/asb/gnss_xtra/log 2>/dev/null)$([ "$(stat -c %Y /data/adb/asb/gnss_xtra/log 2>/dev/null || echo 0)" -ge 1000000000 ] || echo ' (stamped before the clock was set)')"
   fi
   if [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then
     _aa="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" status 2>/dev/null | grep -E '^(installed|on|car|active|throttle|watch)=' | tr '\n' ' ')"

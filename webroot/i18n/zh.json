@@ -2659,7 +2659,7 @@
   "lr_dx_area_screen": "亮屏耗电",
   "lr_dx_area_smooth": "流畅度",
   "lr_dx_area_stab": "稳定性",
-  "lr_dx_asb_core": "这相当于一个 CPU 核心 {pct}% 的时间；亮屏时 ASB 每小时唤醒 {on} 次，熄屏时 {off} 次，而且这些唤醒都不会唤醒休眠中的手机。",
+  "lr_dx_asb_core": "这相当于一个 CPU 核心 {pct}% 的时间；每运行一小时，ASB 的唤醒有 {on} 次发生在亮屏时，{off} 次发生在熄屏时，而且都不会唤醒休眠中的手机。",
   "lr_dx_asb_core2": "这相当于一个 CPU 核心 {pct}% 的时间。",
   "lr_dx_asb_cost": "ASB 每小时占用 {ms} ms CPU（每次唤醒 {per} ms）——超出平常水平。",
   "lr_dx_asb_crash": "记录期间有 {n} 次原生崩溃涉及 ASB 代码。",

@@ -959,10 +959,10 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
   _h_trace_heat=""
   [ -s "$_DIR/battery_trace.txt" ] && _h_trace_heat="$(awk -F'|' -v sc="$_h_sc" '
     $1 ~ /^[0-9]+$/ {
+      if (($10 + 0) > 0) n++   # the same ten readings as the peak above, or the two lines use different sensors
       if (pe != "") {
         dt = $1 - pe
         if (dt > 0 && dt <= 300) {
-          n++
           if (pc >= 45) {
             w += dt
             if (!warm) { episodes++; run = 0 }

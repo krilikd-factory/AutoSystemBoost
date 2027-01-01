@@ -2659,7 +2659,7 @@
   "lr_dx_area_screen": "Baterai saat layar menyala",
   "lr_dx_area_smooth": "Kelancaran",
   "lr_dx_area_stab": "Stabilitas",
-  "lr_dx_asb_core": "Itu {pct}% waktu satu inti CPU; ASB bangun {on} kali per jam saat layar menyala dan {off} saat mati, dan tidak satu pun dari bangun itu membangunkan ponsel yang tidur.",
+  "lr_dx_asb_core": "Itu {pct}% waktu satu inti CPU; per jam waktu aktif, {on} kali ASB bangun terjadi saat layar menyala dan {off} saat mati, dan tidak satu pun membangunkan ponsel yang tidur.",
   "lr_dx_asb_core2": "Itu {pct}% waktu satu inti CPU.",
   "lr_dx_asb_cost": "ASB memakai {ms} ms CPU per jam ({per} ms per bangun) - lebih dari biasanya.",
   "lr_dx_asb_crash": "Kode ASB terlibat dalam {n} crash native selama perekaman.",

@@ -2471,7 +2471,7 @@
   "lr_dx_area_screen": "Battery with the screen on",
   "lr_dx_area_smooth": "Smoothness",
   "lr_dx_area_stab": "Stability",
-  "lr_dx_asb_core": "That is {pct}% of one CPU core's time; it woke {on} times an hour with the screen on and {off} with it off, and none of those wakeups wakes a sleeping phone.",
+  "lr_dx_asb_core": "That is {pct}% of one CPU core's time; per hour of uptime {on} of its wakeups fell on the screen being on and {off} on it being off, and none of them wakes a sleeping phone.",
   "lr_dx_asb_core2": "That is {pct}% of one CPU core's time.",
   "lr_dx_asb_cost": "ASB used {ms} ms of CPU per hour ({per} ms per wakeup) - more than its usual budget.",
   "lr_dx_asb_crash": "ASB code is involved in {n} native crash(es) during the recording.",

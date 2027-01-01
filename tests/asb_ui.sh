@@ -7399,6 +7399,11 @@ BRD="$T/asb_log_full_day_board"; mkdir -p "$BRD"; cp "$T/asb_log_full_day_pin_zo
 echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c|board_c' > "$BRD/battery_trace.txt"
 _i=0; while [ $_i -lt 12 ]; do echo "$((NOW-6000+_i*60))|-|MODERATE|smart|1|80|400|4000000|300|50|$((34+_i%3))|$((44+_i%5))|$((44+_i%5))" >> "$BRD/battery_trace.txt"; _i=$((_i+1)); done
 printf 'state=MODERATE\nsurface_source=zone\n' > "$BRD/after.txt"
+# V68 (owner log 01.01): with exactly ten readings the peak came from the shell and the minutes
+# from the ledger's board column - "above 40 C: 6 min" beside a 32 C peak.
+TEN="$T/asb_log_full_day_ten"; mkdir -p "$TEN"; cp "$BRD/phase_ledger.tsv" "$BRD/after.txt" "$TEN/"; head -n 11 "$BRD/battery_trace.txt" > "$TEN/battery_trace.txt"
+tout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_ten" sh "$D" "$TEN")" || fail "ten-reading digest exit"
+printf '%s\n' "$tout" | grep '^thermal	cpu=50	surf=36$' >/dev/null && printf '%s\n' "$tout" | grep '^heat	.*	skin_min=0	' >/dev/null || fail "ten readings: peak and minutes use different sensors: $(printf '%s\n' "$tout" | grep -E '^(thermal|heat)')"
 bout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_board" sh "$D" "$BRD")" || fail "board-column digest exit"
 printf '%s\n' "$bout" | grep '^thermal	cpu=50	surf=36$' >/dev/null || fail "L1212: a surface column equal to the board still stands for the body: $(printf '%s\n' "$bout" | grep '^thermal')"
 grep -qF 'function logReportWliveThin(w) { return (+(w && w.n) || 0) > 0 && +w.n < 6; }' "$H" || fail "L1212: the thin screen-off sample guard is gone"
@@ -23779,6 +23784,12 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
     chk(n14.before.join() === 'none,none' && n14.one.join() === 'flex,none' && n14.two.join() === 'none,flex', lang + ': test14 a lever does not open alone: ' + JSON.stringify([n14.before, n14.one, n14.two]));
     chk(n14.pill === 8 && n14.groups >= 4 && n14.help && !n14.green, lang + ': test14 lever rows ' + JSON.stringify(n14));
     chk(n14.dock.length >= 5 && n14.dock.join().indexOf('sl-top,sl-ask,sl-auth,sl-log') === 0, lang + ': test14 dock ' + n14.dock);
+    /* V68: today's drain stood under every unusual day in the journal, past ones too */
+    const un = await p.evaluate(() => { const g = { s5: { unusual: { day: '20454', offdrain_x100: '166', norm_x100: '116' } } };
+      return [slMeasured(g, 'unusual', '20454'), slMeasured(g, 'unusual', '20450')]; });
+    const nm = await p.evaluate(() => [logReportCfgName('smart_radio'), logReportCfgName('no_such_key')]);
+    chk(/^Smart: ./.test(nm[0]) && !/smart_radio|sl_c_/.test(nm[0]) && nm[1] === 'no_such_key', lang + ': raw key in the settings table: ' + nm);
+    chk(/1\.7/.test(un[0]) && /1\.2/.test(un[0]) && un[1] === '', lang + ': an unusual day of the past shows today\'s figure: ' + JSON.stringify(un));
     chk(v.undo.slice().sort().join() === 'undo:3,undo:5', lang + ': undo only for changes in force: ' + v.undo);
     chk(v.nt.indexOf('notouch:com.reader.app:on') >= 0 && v.nt.indexOf('notouch:com.left.alone:off') >= 0 && !v.nt.some(x => /img/.test(x)), lang + ': notouch ' + v.nt);
     chk(v.img === 0 && /<img src=x onerror=alert\(1\)>/.test(v.txt), lang + ': hostile text not inert');

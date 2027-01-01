@@ -15667,6 +15667,25 @@ static void t_unusual(void) {
     CHK(!g_un_today, "ordinary days are usual");
     un_day_off(2, 3);
     CHK(g_un_today && (g_un.why & UNW_OFFDRAIN), "twice the norm with the screen off: unusual (offdrain_x2)");
+    /* V68 (owner log 01.01): the rate falls as the phone rests - it stays at 1.5x the norm, goes under it */
+    { float pts = g_un.off_pts, s = g_un.off_s, nm = g_un.norm_offdrain_x100;
+      g_un.off_s = 36000; g_un.off_pts = nm * 1.6f * 10 / 100; UW += 60; un_tick(0, 0, 90, 300, NULL);
+      CHK(g_un_today && (g_un.why & UNW_OFFDRAIN), "1.6 times the norm keeps the day unusual (no flapping)");
+      g_un.off_pts = nm * 1.43f * 10 / 100; UW += 60; un_tick(0, 0, 90, 300, NULL);
+      CHK(!g_un_today && !(g_un.why & UNW_OFFDRAIN) && strstr(g_un_event, "over"), "1.43 times the norm gives the day back");
+      g_un.off_pts = nm * 1.8f * 10 / 100; UW += 60; un_tick(0, 0, 90, 300, NULL);
+      CHK(!g_un_today, "1.8 times the norm does not mark it again");
+      /* a lasting change becomes the norm, one odd day barely moves it, an app's day never counts */
+      asb_un_store_t k = g_un; int n = 0;
+      #define UN_END(w, p) do { g_un.why = (w); g_un.off_s = 36000; g_un.off_pts = (p); g_un.rest_s = 0; UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL); } while (0)
+      UN_END(UNW_HOG, nm); CHK(g_un.norm_offdrain_x100 == nm, "a day an app held the CPU stays out of the norm");
+      UN_END(UNW_OFFDRAIN, nm); CHK(g_un.norm_offdrain_x100 > nm && g_un.norm_offdrain_x100 < nm * 1.1f, "one day at ten times the norm moves it by under 10 %");
+      g_un.norm_offdrain_x100 = nm; g_un.norm_days = 17;
+      while (n < 60 && g_un.norm_offdrain_x100 * 2 <= nm * 2.5f) { UN_END(UNW_OFFDRAIN, nm * 2.5f * 10 / 100); n++; }
+      CHK(n >= 5 && n <= 21, "a lasting 2.5 times becomes usual within three weeks, not at once");
+      #undef UN_END
+      g_un = k; g_un_today = 0;
+      g_un.off_pts = pts; g_un.off_s = s; }
     /* hot at rest */
     UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
     for (int m = 0; m < 19; m++) { UW += 60; un_tick(0, 0, 90, 410, NULL); }

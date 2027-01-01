@@ -2659,7 +2659,7 @@
   "lr_dx_area_screen": "Ekran açıkken pil",
   "lr_dx_area_smooth": "Akıcılık",
   "lr_dx_area_stab": "Kararlılık",
-  "lr_dx_asb_core": "Bu, tek bir işlemci çekirdeğinin zamanının %{pct} kadarı; ASB ekran açıkken saatte {on}, kapalıyken {off} kez uyandı ve bu uyanmaların hiçbiri uyuyan telefonu uyandırmaz.",
+  "lr_dx_asb_core": "Bu, tek bir işlemci çekirdeğinin zamanının %{pct} kadarı; çalışma saati başına ASB uyanmalarının {on} kadarı ekran açıkken, {off} kadarı kapalıyken oldu ve hiçbiri uyuyan telefonu uyandırmaz.",
   "lr_dx_asb_core2": "Bu, tek bir işlemci çekirdeğinin zamanının %{pct} kadarı.",
   "lr_dx_asb_cost": "ASB saatte {ms} ms işlemci kullandı (uyanma başına {per} ms) - olağandan fazla.",
   "lr_dx_asb_crash": "Kayıt sırasında {n} yerel çökmede ASB kodu var.",
