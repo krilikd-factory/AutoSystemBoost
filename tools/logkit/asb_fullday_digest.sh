@@ -96,6 +96,9 @@
 
 set -u
 
+# ASB_DIGEST_BIN (experimental, blood/README.md): a native program that does three passes of this
+# file. Never set by the module. It prints whole rows or fails, and then the awk here runs as before.
+
 _STATE="${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}"
 _LOCK="${ASB_LK_LOCK:-$_STATE/full_day_webui.lock}"
 
@@ -1034,6 +1037,7 @@ fi
 _rn_f="$_DIR/netstats_uid_end.txt"
 [ -s "$_rn_f" ] && [ ! "$_DIR/netstats_uid_latest.txt" -nt "$_rn_f" ] || _rn_f="$_DIR/netstats_uid_latest.txt"
 if [ -s "$_rn_f" ] && [ -n "${_fs0:-}" ]; then
+  _rn_out="$("${ASB_DIGEST_BIN:-false}" rnet "$_fs0" "$_DIR/uid_map.txt" "$_rn_f" 2>/dev/null)" ||
   _rn_out="$(awk -v A="$_fs0" -v MAP="$_DIR/uid_map.txt" '
       BEGIN { while ((getline ln < MAP) > 0) { split(ln, f, " "); if (f[1] != "") NAME[f[1] + 0] = f[2] } close(MAP) }
       NR == 1 && /epoch=[0-9]+/ { z = $0; sub(/.*epoch=/, "", z); sub(/[^0-9].*/, "", z); Z = z + 0 }
@@ -2464,7 +2468,11 @@ _wifi_used=1
   s && /^  Wi-Fi is / { if ($0 ~ /^  Wi-Fi is disabled/) off = 1; else on = 1 }
   s && /^  link: / && $0 !~ /^  link: not connected/ { on = 1 }
   END { exit !(off && !on) }' "$_DIR/network_trace.txt" 2>/dev/null && _wifi_used=0
-if [ -f "$_CFG" ]; then
+if [ -f "$_CFG" ] && _cf_rows="$("${ASB_DIGEST_BIN:-false}" cfg "$_CFG" "$_DIR/settings_snapshot.tsv" "${ASB_CFG_SHIPPED:-$_MD/config/governor.conf.shipped}" "$_wifi_used" 2>/dev/null)"; then
+  # The last line is "fingerprint<TAB>key:value,...".
+  _h_cfg="${_cf_rows##*fingerprint?}"
+  printf '%s' "${_cf_rows%fingerprint?*}"
+elif [ -f "$_CFG" ]; then
   for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct cpu_vendor_unlock; do
     _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
     [ -n "$_v" ] && printf 'cfg\tkey=%s\tvalue=%s\n' "$_k" "$_v"

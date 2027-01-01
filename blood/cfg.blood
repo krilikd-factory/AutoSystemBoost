@@ -1,0 +1,96 @@
+// The settings rows of the digest: cfg, cfgrec and cfgna, and the history fingerprint.
+namespace asb_digest
+
+const KEYS: [str; 14] = [
+    "wakelock_action", "ltpo_video", "night_modem_idle", "net_screen_off_lte", "wifi_powersave",
+    "gms_freeze", "doze_level", "doze_trim_whitelist", "ltpo_force", "ltpo_idle_speed",
+    "sustained_temp_mode", "sustained_temp_enter", "perf_ceiling_pct", "cpu_vendor_unlock",
+]
+
+// grep's [[:space:]] inside one line.
+fn is_space(b: u8) -> bool { is_blank(b) || b == '\r' || b == 11u8 || b == 12u8 }
+
+/// The last "key=value" line: no comment, no space, tab or CR.
+pub fn conf_value(d: [u8], key: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let at: u64 = 0
+    while at < d.len() {
+        let end = line_end(d, at)
+        let i = at
+        while i < end && is_space(d[i]) { i = i + 1 }
+        let v = i + key.len()
+        if v < end && d[i..v] == key && d[v] == '=' {
+            out.clear()
+            for b in d[v + 1..end] {
+                if b == '#' { break }
+                if b != ' ' && b != '\t' && b != '\r' { out.push(b) }
+            }
+        }
+        at = end + 1
+    }
+    out
+}
+
+/// Column 3 of the last "governor<TAB>key" row.
+pub fn snap_value(d: [u8], key: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let head = b"governor\t"
+    let at: u64 = 0
+    while at < d.len() {
+        let end = line_end(d, at)
+        let l = d[at..end]
+        if starts(l, head) && starts(l[head.len()..], key) {
+            let k = head.len() + key.len()
+            if k == l.len() { out.clear() } else if l[k] == '\t' {
+                out = l[k + 1..find_tab(l, k + 1)].to_vec()
+            }
+        }
+        at = end + 1
+    }
+    out
+}
+
+fn find_tab(l: [u8], at: u64) -> u64 { std.bytes.find_byte(l, at, l.len(), '\t') }
+
+/// `snap` is .None when the capture has no settings snapshot (or an empty one).
+pub fn cfg_rows(conf: [u8], snap: Option<Vec<u8>>, shipped: [u8], wifi_used: bool, mut out: std.bytes.Bytes) fails { Refused } {
+    // grep calls a file with a NUL binary and prints no line of it.
+    if has_nul(conf) || has_nul(shipped) { fail .Unsupported }
+    let print = std.bytes.Bytes.new()
+    for name in KEYS {
+        let key: [u8] = name
+        let v = conf_value(conf, key)
+        if !v.is_empty() { row(mut out, "cfg", key, v) }
+        if snap is .Some(s) {
+            if has_nul(s) { fail .Unsupported }
+            v = snap_value(s, key)
+            if v.is_empty() { v = conf_value(shipped, key) }
+            if !v.is_empty() {
+                row(mut out, "cfgrec", key, v)
+                if name == "wifi_powersave" && !wifi_used { out.push_str("cfgna\tkey=wifi_powersave\treason=no_wifi\n") }
+            }
+        }
+        if !v.is_empty() {
+            if !print.is_empty() { print.push_byte(',') }
+            print.push_bytes(key)
+            print.push_byte(':')
+            for b in v { if b != ',' && b != ':' { print.push_byte(b) } }
+        }
+    }
+    if !wifi_used && !print.is_empty() { print.push_str(",no_wifi:1") }
+    // Always the last line: the shell takes the fingerprint from it and knows the run was complete.
+    out.push_str("fingerprint\t")
+    out.push_bytes(print)
+    out.push_byte('\n')
+}
+
+pub fn has_nul(d: [u8]) -> bool { d.find_byte(0, d.len(), 0u8) < d.len() }
+
+fn row(mut out: std.bytes.Bytes, tag: str, key: [u8], v: [u8]) {
+    out.push_str(tag)
+    out.push_str("\tkey=")
+    out.push_bytes(key)
+    out.push_str("\tvalue=")
+    out.push_bytes(v)
+    out.push_byte('\n')
+}

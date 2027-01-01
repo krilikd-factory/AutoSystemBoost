@@ -1,0 +1,165 @@
+// One row for the whole stack timeline: what the kernel, KriZygisk and the schedulers said.
+namespace asb_digest
+
+struct Stack {
+    snaps: u64 = 0, boots: Set<Vec<u8>> = Set.new<Vec<u8>>(), epoch: u64 = 0
+    marker: Vec<u8> = [], mode: Vec<u8> = [], kz: Vec<u8> = [], sid: Vec<u8> = []
+    tokens: Vec<u8> = [], bore: Vec<u8> = [], io: Vec<u8> = [], zram: Vec<u8> = [], tcp: Vec<u8> = []
+    result: Vec<u8> = []
+    gate: u64 = 0, noinj: u64 = 0, crash: u64 = 0, safe: u64 = 0, susp: u64 = 0
+    ok: u64 = 0, bad: u64 = 0
+    fail_first: Option<u64> = .None, fail_last: u64 = 0
+}
+
+/// `sw` is the last BORE switch ASB made itself: "epoch from to", or empty.
+pub fn stack_rows(sw: [u8], d: [u8], mut out: std.bytes.Bytes) fails { Refused } {
+    if has_nul(d) { fail .Unsupported }
+    let s = Stack {}
+    let schedulers = Set.new<Vec<u8>>()
+    let in_diag = false
+    let at: u64 = 0
+    while at < d.len() {
+        let end = line_end(d, at)
+        let l = d[at..end]
+        at = end + 1
+        if starts(l, b"===== STACK ") { s.snaps = s.snaps + 1; heading(l, mut s)?; continue }
+        if in_diag && starts(l, b"  ") { diag(l[2..], mut s); continue }
+        if starts(l, b"krizygisk_diag:") { in_diag = true; s.ok = 0; s.bad = 0; continue }
+        in_diag = false
+        if l.len() == 0 { continue }
+        fact(l, mut s, mut schedulers)?
+    }
+    if s.snaps == 0 { return }
+    switched(sw, mut s)?
+    print_stack(s, mut out)
+}
+
+fn heading(l: [u8], mut s: Stack) fails { Refused } {
+    let at: u64 = 0
+    while at < l.len() {
+        if is_blank(l[at]) { at = at + 1; continue }
+        let e = word_end(l, at)
+        let w = l[at..e]
+        if starts(w, b"boot=") { let _ = s.boots.insert(w[5..].to_vec()) }
+        if starts(w, b"epoch=") { s.epoch = leading(w[6..])? }
+        at = e
+    }
+}
+
+fn fact(l: [u8], mut s: Stack, mut schedulers: Set<Vec<u8>>) fails { Refused } {
+    if rest(l, b"krilikd_marker=") is .Some(v) { s.marker = v.to_vec() }
+    else if starts(l, b"exec_gate_node=present") { s.gate = s.gate + 1 }
+    else if rest(l, b"monitor_mode=") is .Some(v) { s.mode = v.to_vec() }
+    else if rest(l, b"krizygisk_module=") is .Some(v) { s.kz = swapped(v, b"\t", ' ') }
+    else if starts(l, b"safe_mode=on") { s.safe = s.safe + 1 }
+    else if starts(l, b"zygote_64_status=not_injected") || starts(l, b"zygote_32_status=not_injected") { s.noinj = s.noinj + 1 }
+    else if starts(l, b"daemon_64_status=crashed") || starts(l, b"daemon_32_status=crashed") { s.crash = s.crash + 1 }
+    else if starts(l, b"crash_protection.suspended=") { s.susp = s.susp + 1 }
+    else if rest(l, b"krilikd_stack_id=") is .Some(v) { s.sid = v.to_vec() }
+    else if rest(l, b"krilikd_tokens=") is .Some(v) { s.tokens = swapped(v, b" ", ',') }
+    else if starts(l, b"krilikd_caps=absent") { s.tokens = b"absent".to_vec() }
+    else if rest(l, b"sched_bore=") is .Some(v) { s.bore = v.to_vec() }
+    else if starts(l, b"io_scheduler.") {
+        let eq = l.find_byte(0, l.len(), '=')
+        let v = if eq < l.len() { l[eq + 1..] } else { l }
+        if v.len() > 0 && schedulers.insert(v.to_vec()) {
+            if !s.io.is_empty() { s.io.push(',') }
+            s.io.push_bytes(v)
+        }
+    }
+    else if starts(l, b"zram.") {
+        let eq = l.find_byte(0, l.len(), '=')
+        let v = if eq < l.len() && starts(l[eq + 1..], b"algo=") { l[eq + 6..] } else { l }
+        let e = v.find_byte(0, v.len(), ' ')
+        if e > 0 { s.zram = v[0..e].to_vec() }
+    }
+    else if rest(l, b"tcp_congestion=") is .Some(v) { s.tcp = v.to_vec() }
+    else if rest(l, b"module_load_errors=") is .Some(v) {
+        s.fail_last = leading(v)?
+        if s.fail_first is .None { s.fail_first = .Some(s.fail_last) }
+    }
+}
+
+// One line of KriZygisk's own check: "+ passed", "x failed", "Result ...".
+fn diag(l: [u8], mut s: Stack) {
+    if l.len() > 0 && l[0] == '+' { s.ok = s.ok + 1 }
+    else if l.len() > 0 && (l[0] == 'x' || l[0] == '!') { s.bad = s.bad + 1 }
+    let .Some(at) = after_last(l, b"Result") else { return }
+    while at < l.len() && !(is_alpha(l[at]) || is_digit(l[at])) { at = at + 1 }
+    s.result.clear()
+    let allowed: [u8] = b" ._/()-"
+    for b in l[at..] {
+        if s.result.len() == 40 { break }
+        if is_alpha(b) || is_digit(b) || allowed.find_byte(0, allowed.len(), b) < allowed.len() { s.result.push(b) }
+    }
+}
+
+// A switch later than the last snapshot is the value now.
+fn switched(sw: [u8], mut s: Stack) fails { Refused } {
+    let w = Vec.new<Span>()
+    let at: u64 = 0
+    while at < sw.len() {
+        if is_blank(sw[at]) { at = at + 1; continue }
+        let e = word_end(sw, at)
+        w.push(Span { from: at, to: e })
+        at = e
+    }
+    if w.len() != 3 { return }
+    let when = sw[w[0].from..w[0].to]
+    let to = sw[w[2].from..w[2].to]
+    if digits_end(when, 0) != when.len() || digits_end(to, 0) != to.len() { return }
+    if whole(when)? > s.epoch { s.bore = to.to_vec() }
+}
+
+@derive(Copy)
+struct Span { from: u64, to: u64 }
+
+fn rest(l: [u8], p: [u8]) -> Option<[u8]> { if starts(l, p) { .Some(l[p.len()..]) } else { .None } }
+
+fn swapped(d: [u8], from: [u8], to: u8) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(d.len())
+    push_swapped(mut b, d, from, to)
+    b.into_vec()
+}
+
+fn text(mut out: std.bytes.Bytes, name: str, v: [u8], empty: str) {
+    out.push_byte('\t')
+    out.push_str(name)
+    out.push_byte('=')
+    if v.len() == 0 { out.push_str(empty) } else { out.push_bytes(v) }
+}
+
+fn count(mut out: std.bytes.Bytes, name: str, n: u64) {
+    out.push_byte('\t')
+    out.push_str(name)
+    out.push_byte('=')
+    out.push_u64(n)
+}
+
+fn print_stack(s: Stack, mut out: std.bytes.Bytes) {
+    out.push_str("stackx")
+    count(mut out, "snaps", s.snaps)
+    count(mut out, "boots", s.boots.len())
+    text(mut out, "krilikd", s.marker, "")
+    count(mut out, "gate", s.gate)
+    text(mut out, "mode", s.mode, "unknown")
+    text(mut out, "kz", s.kz, "")
+    count(mut out, "noinj", s.noinj)
+    count(mut out, "crash", s.crash)
+    count(mut out, "safe", s.safe)
+    count(mut out, "susp", s.susp)
+    text(mut out, "sid", s.sid, "-")
+    text(mut out, "tokens", s.tokens, "-")
+    text(mut out, "bore", s.bore, "-")
+    text(mut out, "io", s.io, "-")
+    text(mut out, "zram", s.zram, "-")
+    text(mut out, "tcp", s.tcp, "-")
+    text(mut out, "kzres", s.result, "-")
+    count(mut out, "kzok", s.ok)
+    count(mut out, "kzbad", s.bad)
+    if s.fail_first is .Some(n) {
+        count(mut out, "modfail0", n)
+        count(mut out, "modfail1", s.fail_last)
+    } else { out.push_str("\tmodfail0=-\tmodfail1=-") }
+    out.push_byte('\n')
+}

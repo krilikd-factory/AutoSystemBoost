@@ -1,0 +1,175 @@
+// Traffic by app over the capture, from "dumpsys netstats detail" and the uid map.
+namespace asb_digest
+
+@derive(Copy)
+struct Traffic { uid: u64, bytes: u64 }
+
+const MIB: u64 = 1048576
+const APP_MIN: u64 = 8388608
+
+pub fn rnet_rows(since: u64, map: [u8], stats: [u8], mut out: std.bytes.Bytes) fails { Refused } {
+    if has_nul(map) || has_nul(stats) { fail .Unsupported }
+    let names = Map.new<u64, Vec<u8>>()
+    read_map(map, mut names)?
+    let by = Map.new<u64, u64>()
+    let total: u64 = 0
+    let first: u64 = 0
+    let taken: u64 = 0
+    let section = false
+    let uid: Option<u64> = .None
+    let at: u64 = 0
+    while at < stats.len() {
+        let end = line_end(stats, at)
+        let l = stats[at..end]
+        if at == 0 { taken = taken_at(l)? }
+        at = end + 1
+        read_idents(l, mut names)?
+        if starts(l, b"UID stats:") { section = true; continue }
+        if is_heading(l) { section = false; uid = .None; continue }
+        if !section { continue }
+        if pair_at(l, b"uid=", b"set=") {
+            uid = .None
+            if is_total(l) { uid = .Some(whole(field(l, b"uid=")?)?) }
+            continue
+        }
+        if uid is .Some(u) && pair_at(l, b"st=", b"rb=") {
+            let st_text = field(l, b"st=")?
+            // awk compares these stamps as text: the same answer only at the same length.
+            if st_text.len() != 10 { fail .Unsupported }
+            let st = whole(st_text)?
+            let n = whole(field(l, b"rb=")?)? + whole(field(l, b"tb=")?)?
+            if st + 7200 > since && (taken == 0 || st < taken) {
+                total = total + n
+                if total >= EXACT { fail .Unsupported }
+                by.insert(u, (by.lookup(u) ?? 0) + n)
+                if first == 0 || st < first { first = st }
+            }
+        }
+    }
+    if total < MIB { return }
+    out.push_str("rnet\ttot=")
+    push_mib(mut out, total)
+    out.push_str("\tsince=")
+    out.push_u64(std.num.max(first, since))
+    out.push_byte('\n')
+    top(by, names, mut out)?
+}
+
+fn top(by: Map<u64, u64>, names: Map<u64, Vec<u8>>, mut out: std.bytes.Bytes) fails { Refused } {
+    let rows = Vec.new<Traffic>()
+    for uid in by.keys_view() { rows.push(Traffic { uid, bytes: by.lookup(uid) ?? 0 }) }
+    rows.sort_by { (a: Traffic, b: Traffic) -> std.Ordering => b.bytes.cmp(a.bytes) }
+    for i in 0..std.num.min(rows.len(), 4) {
+        let n = rows[i].bytes
+        if n < APP_MIN { break }
+        // awk keeps whichever of two equals its table gives first: not ours to guess.
+        if i + 1 < rows.len() && rows[i + 1].bytes == n { fail .Unsupported }
+        out.push_str("rapp\tpkg=")
+        if names.get_view(rows[i].uid) is .Some(name) { push_swapped(mut out, name.view_of(), b"\t=", ' ') }
+        else if rows[i].uid < 10000 { out.push_str("system") }
+        else { out.push_str("uid "); out.push_u64(rows[i].uid) }
+        out.push_str("\tmib=")
+        push_mib(mut out, n)
+        out.push_byte('\n')
+    }
+}
+
+// "10123 com.example.app": a later line for the same uid wins.
+fn read_map(d: [u8], mut names: Map<u64, Vec<u8>>) fails { Refused } {
+    let at: u64 = 0
+    while at < d.len() {
+        let end = line_end(d, at)
+        let l = d[at..end]
+        at = end + 1
+        let a = skip_blank(l, 0)
+        if a == l.len() { continue }
+        let b = word_end(l, a)
+        let c = skip_blank(l, b)
+        names.insert(whole(l[a..b])?, l[c..word_end(l, c)].to_vec())
+    }
+}
+
+fn skip_blank(d: [u8], at: u64) -> u64 {
+    let i = at
+    while i < d.len() && is_blank(d[i]) { i = i + 1 }
+    i
+}
+
+// Line 1 carries "epoch=<when the dump was taken>".
+fn taken_at(l: [u8]) -> u64 fails { Refused } {
+    let at: u64 = 0
+    let seen = false
+    while at < l.len() {
+        let p = std.bytes.find(l, at, l.len(), b"epoch=")
+        if p == l.len() { break }
+        at = p + 6
+        if at < l.len() && is_digit(l[at]) { seen = true }
+    }
+    if !seen { return 0 }
+    let .Some(v) = after_last(l, b"epoch=") else { return 0 }
+    let e = digits_end(l, v)
+    if e == v { return 0 }
+    if e - v != 10 { fail .Unsupported }
+    whole(l[v..e])?
+}
+
+// {uid=10123,package=com.example.app}: names a uid the map does not have.
+fn read_idents(l: [u8], mut names: Map<u64, Vec<u8>>) fails { Refused } {
+    let at: u64 = 0
+    while at < l.len() {
+        let p = std.bytes.find(l, at, l.len(), b"{uid=")
+        if p == l.len() { return }
+        at = p + 1
+        let e = digits_end(l, p + 5)
+        if e == p + 5 || !starts(l[e..], b",package=") { continue }
+        let n = e + 9
+        let close = l.find_byte(n, l.len(), '}')
+        if close == l.len() || close == n { continue }
+        // awk cuts at the last "uid=" and "package=" of the match.
+        if has(l[n..close], b"uid=") || has(l[n..close], b"package=") { fail .Unsupported }
+        let uid = whole(l[p + 5..e])?
+        if !names.contains(uid) { names.insert(uid, l[n..close].to_vec()) }
+        at = close + 1
+    }
+}
+
+// /^[A-Za-z][A-Za-z ]*:/
+fn is_heading(l: [u8]) -> bool {
+    if l.len() == 0 || !is_alpha(l[0]) { return false }
+    let i: u64 = 1
+    while i < l.len() && (is_alpha(l[i]) || l[i] == ' ') { i = i + 1 }
+    i < l.len() && l[i] == ':'
+}
+
+// /<a>[0-9]+[ \t]+<b>/
+fn pair_at(l: [u8], a: [u8], b: [u8]) -> bool {
+    let at: u64 = 0
+    while at < l.len() {
+        let p = std.bytes.find(l, at, l.len(), a)
+        if p == l.len() { return false }
+        at = p + 1
+        let e = digits_end(l, p + a.len())
+        let s = skip_blank(l, e)
+        if e > p + a.len() && s > e && starts(l[s..], b) { return true }
+    }
+    false
+}
+
+// The mobile rows (type=0) without a traffic tag.
+fn is_total(l: [u8]) -> bool {
+    if !has(l, b"type=0,") && !has(l, b"type=0}") { return false }
+    let at: u64 = 0
+    while at < l.len() {
+        let p = std.bytes.find(l, at, l.len(), b"tag=0x0")
+        if p == l.len() { return false }
+        at = p + 7
+        if at == l.len() || !(is_digit(l[at]) || (l[at] >= 'a' && l[at] <= 'f')) { return true }
+    }
+    false
+}
+
+// The word after the last <name>.
+fn field(l: [u8], name: [u8]) -> [u8] fails { Refused } {
+    let .Some(v) = after_last(l, name) else { fail .Unsupported }
+    l[v..word_end(l, v)]
+}

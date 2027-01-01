@@ -560,6 +560,7 @@ jobs:
             --exclude '__pycache__'                   \
             --exclude '*.pyc'                         \
             --exclude 'src'                           \
+            --exclude '/blood'                        \
             --exclude 'bin/arm64-v8a'                 \
             --exclude 'bin/armeabi-v7a'               \
             --exclude 'banner.png'                    \

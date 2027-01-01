@@ -712,6 +712,9 @@ lks_digest() {  # capture dir
   if [ -s "$_dg_d/stack_timeline.txt" ]; then
     # The last BORE value: ASB's own switches are not in the snapshots.
     _dg_b=""; [ -s "$_dg_d/bore_switches.tsv" ] && _dg_b="$(tail -n 1 "$_dg_d/bore_switches.tsv" 2>/dev/null | tr '\t' ' ')"
+    if _dg_sx="$("${ASB_DIGEST_BIN:-false}" stack "$_dg_b" "$_dg_d/stack_timeline.txt" 2>/dev/null)"; then
+      [ -z "$_dg_sx" ] || printf '%s\n' "$_dg_sx"
+    else
     awk -v sw="$_dg_b" '/^===== STACK / { n++; for (i = 1; i <= NF; i++) { if ($i ~ /^boot=/) b[substr($i, 6)] = 1; if ($i ~ /^epoch=/) se = substr($i, 7) + 0 } next }
       /^krilikd_marker=/ { km = substr($0, 16) } /^exec_gate_node=present/ { g++ } /^monitor_mode=/ { mm = substr($0, 14) }
       /^krizygisk_module=/ { kz = substr($0, 18); gsub(/\t/, " ", kz) } /^safe_mode=on/ { safe++ }
@@ -730,6 +733,7 @@ lks_digest() {  # capture dir
         if (split(sw, w, " ") == 3 && w[1] ~ /^[0-9]+$/ && w[1] + 0 > se && w[3] ~ /^[0-9]+$/) bore = w[3]
         printf "stackx\tsnaps=%d\tboots=%d\tkrilikd=%s\tgate=%d\tmode=%s\tkz=%s\tnoinj=%d\tcrash=%d\tsafe=%d\tsusp=%d\tsid=%s", n, nb, km, g + 0, (mm == "" ? "unknown" : mm), kz, noinj + 0, crash + 0, safe + 0, susp + 0, (sid == "" ? "-" : sid)
         printf "\ttokens=%s\tbore=%s\tio=%s\tzram=%s\ttcp=%s\tkzres=%s\tkzok=%d\tkzbad=%d\tmodfail0=%s\tmodfail1=%s\n", (tok == "" ? "-" : tok), (bore == "" ? "-" : bore), (io == "" ? "-" : io), (zr == "" ? "-" : zr), (tcp == "" ? "-" : tcp), (res == "" ? "-" : res), dok + 0, dbad + 0, (m0 == "" ? "-" : m0), (m1 == "" ? "-" : m1) }' "$_dg_d/stack_timeline.txt" 2>/dev/null
+    fi
   fi
   # Kernel sleep: counter deltas inside each boot (a reboot restarts them), the longest stretch
   # with the screen off and no suspend, and the PSI peaks. Energy columns count only when the

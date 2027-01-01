@@ -1,0 +1,92 @@
+name: Blood experiment
+# The native digest helper in blood/: checked, built and compared with the awk it stands in for.
+# Nothing here is packed into the module or published.
+on:
+  push:
+    branches: [experimental/blood]
+    paths:
+      - 'blood/**'
+      - tools/logkit/asb_fullday_digest.sh
+      - tools/logkit/asb_log_stack.sh
+      - .github/workflows/blood-experimental.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: 0.0.30
+  BLOOD_SHA256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
+
+jobs:
+  blood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Blood, pinned by version and checksum
+        run: |
+          f="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$f" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$f"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/blood"
+          bin="$(find "$RUNNER_TEMP/blood" -name blood -type f -perm -u+x | head -n 1)"
+          [ -n "$bin" ] || { echo "no blood program in the archive"; exit 1; }
+          dirname "$bin" >> "$GITHUB_PATH"
+      - name: The awks of Android and of the runner
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq original-awk mawk gawk
+      - name: Check, lint and unit tests
+        working-directory: blood
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+      - name: Build for the host
+        working-directory: blood
+        run: mkdir -p out && BLOOD_CPU=generic blood build asb_digest.main --release -o out/asb-digest-linux-x64
+      - name: Same output as the original, or a refusal
+        run: |
+          for a in original-awk mawk gawk; do
+            echo "== $a"
+            python3 -I blood/tests/equivalence.py blood/out/asb-digest-linux-x64 --awk "$a" --cases 1500
+          done
+      - name: The digest survives a missing or broken program
+        run: sh blood/tests/fallback.sh blood/out/asb-digest-linux-x64
+      - name: Benchmark
+        run: |
+          for a in original-awk mawk; do
+            echo "== $a"
+            python3 -I blood/bench/bench.py blood/out/asb-digest-linux-x64 --awk "$a"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cache Android NDK
+        id: ndk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: android-ndk-r28c
+          key: ${{ runner.os }}-android-ndk-r28c-linux-v1
+      - name: Download Android NDK
+        if: steps.ndk.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip && rm ndk.zip
+      - name: Build for Android arm64, twice
+        working-directory: blood
+        env:
+          ANDROID_NDK_HOME: ${{ github.workspace }}/android-ndk-r28c
+          BLOOD_OBJ_CACHE: '0'
+        run: |
+          blood build asb_digest.main --release --target android-arm64 -o out/asb-digest
+          a="$(sha256sum < out/asb-digest)"
+          rm -rf .blood
+          blood build asb_digest.main --release --target android-arm64 -o out/asb-digest
+          [ "$a" = "$(sha256sum < out/asb-digest)" ] || { echo "two builds differ"; exit 1; }
+          ls -l out; echo "$a"
+          re="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$re" -l out/asb-digest | grep -q '/system/bin/linker64'
+          # Bionic only, and segments that load on phones with 16 KiB pages.
+          [ "$("$re" -d out/asb-digest | grep -o 'lib[a-z+]*\.so' | sort | tr '\n' ' ')" = "libc.so libdl.so " ]
+          ! "$re" -lW out/asb-digest | awk '$1 == "LOAD" { print $NF }' | grep -qv '^0x4000$'

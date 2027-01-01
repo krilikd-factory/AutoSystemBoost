@@ -1,0 +1,48 @@
+namespace asb_digest
+
+fn text_of(move b: std.bytes.Bytes) -> str fails { std.Malformed } { b.to_str()? }
+
+test "the last setting wins and its comment is cut" {
+    assert conf_value(b"doze_level=1\n  doze_level= 2 # two\r\n#doze_level=3\n", b"doze_level") == b"2".to_vec()
+    assert conf_value(b"my_doze_level=1\n", b"doze_level").is_empty()
+}
+
+test "the capture's own settings beat the shipped ones" {
+    let out = std.bytes.Bytes.new()
+    cfg_rows(b"doze_level=1\nwifi_powersave=live\n", .Some(b"governor\tdoze_level\t2\t1\n".to_vec()), b"wifi_powersave=a:b\n", false, mut out)?
+    assert text_of(move out)? == "cfg\tkey=wifi_powersave\tvalue=live\ncfgrec\tkey=wifi_powersave\tvalue=a:b\ncfgna\tkey=wifi_powersave\treason=no_wifi\ncfg\tkey=doze_level\tvalue=1\ncfgrec\tkey=doze_level\tvalue=2\nfingerprint\twifi_powersave:ab,doze_level:2,no_wifi:1\n"
+}
+
+test "traffic counts only untagged mobile rows inside the capture" {
+    let out = std.bytes.Bytes.new()
+    let stats = b"=== epoch=1790090000\nUID stats:\n  ident=[{type=0, a}] uid=10123 set=DEFAULT tag=0x0\n      st=1790007200 rb=10485760 rp=1 tb=0 tp=1\n      st=1789000000 rb=99999999 rp=1 tb=0 tp=1\n  ident=[{type=0, a}] uid=10123 set=DEFAULT tag=0x1a\n      st=1790007200 rb=10485760 rp=1 tb=0 tp=1\n  ident=[{type=1, a}] uid=10123 set=DEFAULT tag=0x0\n      st=1790007200 rb=10485760 rp=1 tb=0 tp=1\n"
+    rnet_rows(1790000000, b"10123 com.example.app\n", stats, mut out)?
+    assert text_of(move out)? == "rnet\ttot=10.0\tsince=1790007200\nrapp\tpkg=com.example.app\tmib=10.0\n"
+}
+
+test "a number awk would read differently is refused" {
+    assert (try leading(b"0x1f")) is .Err(_)
+    assert (try leading(b"1e5")) is .Err(_)
+    assert (try whole(b"1234567890123456")) is .Err(_)
+    assert leading(b"12 apples")? == 12
+}
+
+test "halves round to even as in the C library" {
+    let out = std.bytes.Bytes.new()
+    push_mib(mut out, 262144)
+    out.push_byte(' ')
+    push_mib(mut out, 786432)
+    assert text_of(move out)? == "0.2 0.8"
+}
+
+test "a timeline without a snapshot prints nothing" {
+    let out = std.bytes.Bytes.new()
+    stack_rows("", b"sched_bore=1\n", mut out)?
+    assert out.is_empty()
+}
+
+test "a later switch replaces the snapshot's value" {
+    let out = std.bytes.Bytes.new()
+    stack_rows("1790000500 1 0", b"===== STACK a boot=x epoch=1790000000\nsched_bore=1\n", mut out)?
+    assert text_of(move out)?.contains("\tbore=0\t")
+}

@@ -1,0 +1,83 @@
+// Byte helpers that copy awk's behaviour on the recorder's files. Anything awk would read in a way
+// these helpers do not copy is refused as Unsupported: the caller then runs the awk original.
+namespace asb_digest
+
+@derive(Copy, Eq, Show)
+pub enum Refused { Unsupported }
+
+/// 2^53: awk counts in doubles, whole numbers above this are no longer exact there.
+pub const EXACT: u64 = 9007199254740992u64
+
+/// The next line from `at`, without its LF. A CR stays, as in awk.
+pub fn line_end(d: [u8], at: u64) -> u64 { std.bytes.find_byte(d, at, d.len(), '\n') }
+
+pub fn starts(d: [u8], p: [u8]) -> bool { d.len() >= p.len() && d[0..p.len()] == p }
+
+pub fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+pub fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' }
+
+pub fn is_alpha(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// The offset after the last `p` in `d` (awk: sub(/.*p/, "")).
+pub fn after_last(d: [u8], p: [u8]) -> Option<u64> {
+    if p.len() > d.len() { return .None }
+    let at = d.len() - p.len() + 1
+    while at > 0 {
+        at = at - 1
+        if d[at..at + p.len()] == p { return .Some(at + p.len()) }
+    }
+    .None
+}
+
+pub fn has(d: [u8], p: [u8]) -> bool { std.bytes.find(d, 0, d.len(), p) < d.len() }
+
+/// The run of digits at `at`.
+pub fn digits_end(d: [u8], at: u64) -> u64 {
+    let i = at
+    while i < d.len() && is_digit(d[i]) { i = i + 1 }
+    i
+}
+
+/// A whole number of 1 to 15 digits and nothing else.
+pub fn whole(d: [u8]) -> u64 fails { Refused } {
+    if d.len() == 0 || d.len() > 15 || digits_end(d, 0) != d.len() { fail .Unsupported }
+    let n: u64 = 0
+    for b in d { n = n * 10 + (b - '0').to_u64() }
+    n
+}
+
+/// awk's text + 0 for text that is empty or begins with a plain whole number.
+pub fn leading(d: [u8]) -> u64 fails { Refused } {
+    if d.len() == 0 { return 0 }
+    let e = digits_end(d, 0)
+    if e == 0 {
+        if is_blank(d[0]) || d[0] == '+' || d[0] == '-' || d[0] == '.' || is_alpha(d[0]) { fail .Unsupported }
+        return 0
+    }
+    if e < d.len() && (d[e] == '.' || d[e] == 'e' || d[e] == 'E' || d[e] == 'x' || d[e] == 'X') { fail .Unsupported }
+    whole(d[0..e])?
+}
+
+/// The word at `at`: up to the first space or tab.
+pub fn word_end(d: [u8], at: u64) -> u64 {
+    let i = at
+    while i < d.len() && !is_blank(d[i]) { i = i + 1 }
+    i
+}
+
+/// printf "%.1f" of bytes / 1048576, half to even on the exact value as the C library rounds it.
+pub fn push_mib(mut out: std.bytes.Bytes, n: u64) {
+    let t = n * 10
+    let q = t / 1048576
+    let r = t % 1048576
+    if r > 524288 || (r == 524288 && q % 2 == 1) { q = q + 1 }
+    out.push_u64(q / 10)
+    out.push_byte('.')
+    out.push_u64(q % 10)
+}
+
+/// Bytes with every `from` written as `to`.
+pub fn push_swapped(mut out: std.bytes.Bytes, d: [u8], from: [u8], to: u8) {
+    for b in d { out.push_byte(if from.find_byte(0, from.len(), b) < from.len() { to } else { b }) }
+}

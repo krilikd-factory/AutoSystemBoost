@@ -1,0 +1,44 @@
+// asb-digest: three passes of tools/logkit/asb_fullday_digest.sh in one native program.
+// Exit 0: the rows are on stdout, whole. Anything else: nothing was printed, run the original.
+namespace asb_digest
+
+/// Files larger than this are left to the original.
+const MAX_FILE: u64 = 67108864
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let out = std.bytes.Bytes.new()
+        try {
+            run(args, mut out)?
+            std.sys.Stdio.write_out(out)?
+            0
+        } catch {
+            Refused.Unsupported => 3
+            std.sys.IoError { .. } => 4
+        }
+    }
+}
+
+fn run(args: Vec<str>, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    if args.len() == 5 && args[0] == "cfg" {
+        let conf = load(args[1])?
+        let snap = load_or_empty(args[2])?
+        let shipped = load_or_empty(args[3])?
+        cfg_rows(conf, if snap.is_empty() { .None } else { .Some(snap) }, shipped, args[4] == "1", mut out)?
+    } else if args.len() == 4 && args[0] == "rnet" {
+        rnet_rows(whole(args[1])?, load_or_empty(args[2])?, load(args[3])?, mut out)?
+    } else if args.len() == 3 && args[0] == "stack" {
+        stack_rows(args[1], load(args[2])?, mut out)?
+    } else if args.len() == 1 && args[0] == "version" {
+        out.push_str("asb-digest 1\n")
+    } else { fail Refused.Unsupported }
+}
+
+fn load(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec()
+}
+
+fn load_or_empty(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { load(path)? } else { [] }
+}
