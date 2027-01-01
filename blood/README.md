@@ -38,8 +38,8 @@ sh blood/tests/fallback.sh blood/out/asb-digest-linux-x64
 python3 -I blood/bench/bench.py blood/out/asb-digest-linux-x64 --awk original-awk
 ```
 
-`original-awk` is the awk Android ships; the awk of a PC is several times faster and hides the
-difference. `.github/workflows/blood-experimental.yml` does all of this on the `experimental/blood` branch.
+`original-awk` is the family of Android's awk, not the same build, and its speed differs several times
+between builds; `mawk` and `gawk` are faster still. Only a phone gives the real difference. `.github/workflows/blood-experimental.yml` does all of this on the `experimental/blood` branch.
 
 ## On a phone
 
