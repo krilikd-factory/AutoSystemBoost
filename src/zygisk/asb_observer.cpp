@@ -42,7 +42,15 @@
 #ifndef ASB_SCREENSHOT_ZYGISK_DISABLE
 #define ASB_SCREENSHOT_ZYGISK_DISABLE "/data/adb/asb/zygisk_observer/disable"
 #endif
+#ifndef ASB_WIFI_VIEW_POLICY_ABS
+#define ASB_WIFI_VIEW_POLICY_ABS "/data/adb/modules/AutoSystemBoost/zygisk/wifi_view.policy"
+#endif
+#ifndef ASB_WIFI_VIEW_DEX_ABS
+#define ASB_WIFI_VIEW_DEX_ABS "/data/adb/modules/AutoSystemBoost/zygisk/wifi_view.dex"
+#endif
+#define ASB_WIFI_VIEW_DEX_MAX (256u * 1024u)
 extern bool asb_screenshot_install(zygisk::Api *, JNIEnv *) __attribute__((weak));
+extern bool asb_wifi_view_install(JNIEnv *, const std::string &) __attribute__((weak));
 #ifndef __NR_pidfd_open
 #define __NR_pidfd_open 434
 #endif
@@ -836,11 +844,14 @@ public:
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
-        screenshot_selected_ = false;
+        screenshot_selected_ = false; wifi_dex_.clear();
         if (!args || (args->is_child_zygote && *args->is_child_zygote) ||
             !asb_observer_regular_app_uid(args->uid)) return skip();
         ModuleDir dir(api_);
-        screenshot_selected_ = screenshot_match(args, dir);
+        screenshot_selected_ = asb_screenshot_install && app_match(args, dir, ASB_SCREENSHOT_POLICY_ABS,
+                                                                   "zygisk/screenshot.policy", asb_screenshot::kHeader);
+        if (asb_wifi_view_install && app_match(args, dir, ASB_WIFI_VIEW_POLICY_ABS,
+                                               "zygisk/wifi_view.policy", asb_screenshot::kWifiViewHeader)) read_wifi_dex(dir);
         AsbObserverPolicy policy;
         if (!read_policy(policy, dir) || !policy.active()) return skip();
         const bool top = args->is_top_app && *args->is_top_app;
@@ -892,8 +903,11 @@ public:
     }
 
     void postAppSpecialize(const zygisk::AppSpecializeArgs *) override {
-        if (!screenshot_selected_) return;
-        if (!asb_screenshot_install || !asb_screenshot_install(api_, env_)) {
+        if (!screenshot_selected_ && wifi_dex_.empty()) return;
+        // Java code only: once it is in place this library is not needed for it.
+        if (!wifi_dex_.empty() && asb_wifi_view_install) asb_wifi_view_install(env_, wifi_dex_);
+        std::string().swap(wifi_dex_);
+        if (!screenshot_selected_ || !asb_screenshot_install || !asb_screenshot_install(api_, env_)) {
             screenshot_selected_ = false;
             api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
         }
@@ -924,12 +938,13 @@ private:
         bool asked_ = false;
     };
 
-    bool screenshot_match(zygisk::AppSpecializeArgs *args, ModuleDir &dir) {
-        if (!args || !args->nice_name || !asb_screenshot_install) return false;
-        int fd = open(ASB_SCREENSHOT_POLICY_ABS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    /* Is this app on the owner's list of one feature (screenshot fix, Wi-Fi for chosen apps)? */
+    bool app_match(zygisk::AppSpecializeArgs *args, ModuleDir &dir, const char *abs, const char *rel, const char *header) {
+        if (!args || !args->nice_name) return false;
+        int fd = open(abs, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
         if (fd < 0 && errno == ENOENT) return false;
         if (fd < 0) {
-            fd = dir.open_file("zygisk/screenshot.policy", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+            fd = dir.open_file(rel, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
             if (fd < 0) return false;
         }
         if (env_->ExceptionCheck()) { close(fd); return false; }
@@ -952,8 +967,15 @@ private:
             // Hooks in a child zygote would be inherited by every process it forks.
             if (app_zygote) return false;
             if (!asb_observer_package_valid(base) || asb_observer_package_denied(base)) return false;
-            return asb_screenshot::selected(text, len, args->uid, base.c_str());
+            return asb_screenshot::selected(text, len, args->uid, base.c_str(), header);
         });
+    }
+    /* Read before the process loses the right to see the module folder; used after. */
+    void read_wifi_dex(ModuleDir &dir) {
+        int fd = open(ASB_WIFI_VIEW_DEX_ABS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (fd < 0) fd = dir.open_file("zygisk/wifi_view.dex", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (fd < 0) return;
+        parse_file<ASB_WIFI_VIEW_DEX_MAX>(fd, [&](const char *data, size_t len) { wifi_dex_.assign(data, len); return true; });
     }
     /* Absent policy = dormant: one failed open, nothing parsed, no IPC. Called from
      * preAppSpecialize, which runs in the freshly forked app process, so anything stored here
@@ -976,11 +998,12 @@ private:
         return false;
     }
 
-    void skip() { if (!screenshot_selected_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY); }
+    void skip() { if (!screenshot_selected_ && wifi_dex_.empty()) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY); }
     zygisk::Api *api_ = nullptr;
     JNIEnv *env_ = nullptr;
     bool abs_path_ = true;
     bool screenshot_selected_ = false;
+    std::string wifi_dex_;
 };
 
 void companion_handler(int client) { Broker::instance().handle(client); }

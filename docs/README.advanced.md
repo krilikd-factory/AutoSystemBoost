@@ -1233,6 +1233,14 @@ With `edit` and `gen`, Tricky Store OSS, TEESimulator-RS and AlwaysStrong also g
 
 The keybox is never opened. Limits: the fix does not hide root and does not repair a revoked keybox; the app may ask to sign in again, because keys made in one mode are not always usable in another. The formats are covered by host fixtures; on a phone the `?` setting with the phone's own dates is confirmed for one banking app with Tricky Store OSS on Android 17, the other modules are not confirmed yet.
 
+### 📲 11.22. Network: Wi-Fi for chosen apps
+
+**Settings → Network → Wi-Fi.** Experimental; Android 15–17 and ASB Zygisk. Some apps download only over Wi-Fi. In the apps you choose, while the phone is on mobile data with internet, the network answers of Android read as a connected, validated, unmetered Wi-Fi: `ConnectivityManager`, `WifiManager` and the network conditions of the app's own scheduled jobs. Requests for a Wi-Fi network are answered with the mobile one. On a real Wi-Fi or Ethernet the answers are not changed; only waiting for an unmetered network may then also end on a metered hotspot.
+
+The list is `/data/adb/asb/wifi_view/selection.policy`; `runtime/asb_wifi_view.sh` publishes it as `zygisk/wifi_view.policy`. When a chosen app starts, the Zygisk library loads `zygisk/wifi_view.dex` into it and unloads itself: no native hook stays. If a framework member the helper needs is missing, the app is left untouched.
+
+Limits: the traffic goes over the SIM and counts there; access to a home network and Wi-Fi scanning still need a real Wi-Fi; downloads handed to the system Download Manager follow its own rule; a helper app or plugin that does the download has to be chosen too.
+
 ## 🔐 12. Device information, privacy and evidence quality
 
 ### 🕵️ 12.1. Read-only, on-demand collection

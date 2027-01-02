@@ -1272,9 +1272,9 @@ t_zygisk_dormant_marker_runtime() (
   fail() { echo "FAIL zygisk dormant marker: $*" >&2; exit 1; }
   T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/mod/config" "$T/mod/zygisk" "$T/mod/runtime" "$T/state" "$T/other/zygisk"
-  cp "$ROOT/runtime/asb_screenshot_policy.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+  cp "$ROOT/runtime/asb_screenshot_policy.sh" "$ROOT/runtime/asb_wifi_view.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
   printf 'zygisk_enabled=0\nzygisk_mode=observer\nzygisk_hints=0\nzygisk_launch=0\nzygisk_ledger=0\n' > "$T/mod/config/governor.conf"
-  export ASB_SCREENSHOT_STATE_DIR="$T/shot" ASB_SCREENSHOT_SAFE_MODE="$T/safe" ASB_SCREENSHOT_ZYGISK_DISABLE="$T/state/disable"
+  export ASB_SCREENSHOT_STATE_DIR="$T/shot" ASB_WIFI_VIEW_STATE_DIR="$T/wifi" ASB_SCREENSHOT_SAFE_MODE="$T/safe" ASB_SCREENSHOT_ZYGISK_DISABLE="$T/state/disable"
   run() { ASB_ZYGISK_MODDIR="$T/mod" ASB_ZYGISK_DIR="$T/state" ASB_ZYGISK_RUN_DIR="$T/run" sh "$ROOT/runtime/asb_zygisk.sh" "$@"; }
   Z="$T/mod/zygisk"; D="$Z/dormant"
   run sync | grep -qx 'policy=absent' || fail 'default sync'
@@ -1307,6 +1307,14 @@ t_zygisk_dormant_marker_runtime() (
   sed -i 's/^zygisk_launch=0/zygisk_launch=1/' "$T/mod/config/governor.conf"; run sync >/dev/null
   printf 'ASB_SCREENSHOT_V1\nEND=0\n' > "$T/shot/selection.policy"; S publish >/dev/null
   [ -s "$Z/policy" ] && [ ! -e "$D" ] || fail 'screenshot helper slept an active policy'
+  # The Wi-Fi list is a third reason to stay awake, in both directions.
+  sed -i 's/^zygisk_launch=1/zygisk_launch=0/' "$T/mod/config/governor.conf"; run sync >/dev/null; [ -f "$D" ] || fail 'nothing selected again'
+  mkdir -p "$T/wifi"; printf 'ASB_WIFI_VIEW_V1\n0|org.example.one\nEND=1\n' > "$T/wifi/selection.policy"
+  run sync | grep -qx 'policy=absent' || fail 'Wi-Fi list sync'
+  [ -s "$Z/wifi_view.policy" ] && [ ! -e "$D" ] || fail 'Wi-Fi list left the library asleep'
+  S publish >/dev/null; [ ! -e "$D" ] || fail 'an empty screenshot list slept the Wi-Fi list'
+  printf 'ASB_WIFI_VIEW_V1\nEND=0\n' > "$T/wifi/selection.policy"; run sync >/dev/null
+  [ ! -e "$Z/wifi_view.policy" ] && [ -f "$D" ] || fail 'empty Wi-Fi list did not sleep'
   echo 'PASS zygisk dormant marker: created only with no policy and no screenshot selection, removed before every activation, own module only'
 )
 
@@ -2211,8 +2219,10 @@ struct JNIEnv { const char* GetStringUTFChars(jstring,void*) {return g_package.c
 JNI
 cat > "$T/test.cpp" <<'CPP'
 #include <string>
-std::string g_package, screen_path, safe_path, disable_path, observer_path;
+std::string g_package, wifi_path, dex_path, screen_path, safe_path, disable_path, observer_path;
 #define ASB_SCREENSHOT_POLICY_ABS (screen_path.c_str())
+#define ASB_WIFI_VIEW_POLICY_ABS (wifi_path.c_str())
+#define ASB_WIFI_VIEW_DEX_ABS (dex_path.c_str())
 #define ASB_SCREENSHOT_SAFE_MODE (safe_path.c_str())
 #define ASB_SCREENSHOT_ZYGISK_DISABLE (disable_path.c_str())
 #define ASB_ZYGISK_POLICY_ABS (observer_path.c_str())
@@ -2244,6 +2254,8 @@ static int t_open(const char *p,int f,int m=0){ return denied(p) ? -1 : open(p,f
 #include <fstream>
 static int unloads=0, installs=0; static bool install_ok=true;
 bool asb_screenshot_install(zygisk::Api *,JNIEnv *) { ++installs; return install_ok; }
+static int views=0; static std::string g_dex;
+bool asb_wifi_view_install(JNIEnv *, const std::string &dex) { ++views; g_dex=dex; return true; }
 static zygisk::internal::module_abi *abi=nullptr;
 static bool reg(zygisk::internal::api_table *,zygisk::internal::module_abi *a){abi=a;return true;}
 static void option(void *,zygisk::Option o){ if(o==zygisk::DLCLOSE_MODULE_LIBRARY) ++unloads; }
@@ -2252,7 +2264,7 @@ static long syscr(){ char b[512]; const int fd=open("/proc/self/io",O_RDONLY|O_C
   const ssize_t n=read(fd,b,sizeof(b)-1); close(fd); if(n<=0) return -1; b[n]=0;
   const char *p=std::strstr(b,"syscr: "); return p?std::strtol(p+7,nullptr,10):-1; }
 int main(int argc,char **argv) {
-  assert(argc==2); const std::string d=argv[1]; screen_path=d+"/screen"; safe_path=d+"/safe"; disable_path=d+"/disabled"; observer_path=d+"/observer";
+  assert(argc==2); const std::string d=argv[1]; screen_path=d+"/screen"; wifi_path=d+"/wifi"; dex_path=d+"/dex"; safe_path=d+"/safe"; disable_path=d+"/disabled"; observer_path=d+"/observer";
   zygisk::internal::api_table host{};host.registerModule=reg;host.setOption=option;host.getModuleDir=moddir;
   JNIEnv env;zygisk_module_entry(&host,&env);assert(abi);
   jint uid=10123,gid=10123,flags=0,mount=0;jintArray gids=nullptr;jobjectArray rlimits=nullptr;
@@ -2291,14 +2303,58 @@ int main(int argc,char **argv) {
   {std::ofstream f(screen_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=2\n";} pre();post();assert(unloads==5 && installs==2);
   {std::ofstream f(screen_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n";}
   install_ok=false;pre();post();assert(unloads==6 && installs==3);
+  // Wi-Fi for chosen apps: its own list. The helper goes in once and the library is unloaded.
+  assert(views==0); unlink(screen_path.c_str()); install_ok=true;
+  {std::ofstream f(wifi_path);f<<"ASB_WIFI_VIEW_V1\n0|org.example.one\nEND=1\n";}
+  pre();assert(unloads==7);post();assert(views==0 && installs==3);   // no helper in this build
+  {std::ofstream f(dex_path);f<<"dex-bytes";}
+  pre();assert(unloads==7);post();assert(views==1 && g_dex=="dex-bytes" && unloads==8 && installs==3);
+  g_package="org.example.two";pre();post();assert(views==1 && unloads==9);g_package="org.example.one";
+  {std::ofstream f(safe_path);f<<"1";} pre();post();assert(views==1 && unloads==10);unlink(safe_path.c_str());
+  {std::ofstream f(wifi_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n";} pre();post();assert(views==1 && unloads==11);
+  {std::ofstream f(wifi_path);f<<"ASB_WIFI_VIEW_V1\n0|org.example.one\nEND=1\n";}
+  {std::ofstream f(screen_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n";}
+  pre();post();assert(views==2 && installs==4 && unloads==11);       // both: the screenshot hook stays loaded
+  { const std::string big(300*1024,'x'); std::ofstream f(dex_path);f<<big; } unlink(screen_path.c_str());
+  pre();post();assert(views==2 && unloads==12);                       // an oversized helper is not used
 }
 CPP
 mkdir -p "$T/mod/zygisk"; printf 'ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n' > "$T/mod/zygisk/screenshot.policy"
 g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -pthread -I"$T/inc" -I"$ROOT/src/zygisk" "$T/test.cpp" -o "$T/test"
 "$T/test" "$T"
-echo 'PASS screenshot observer: policy mapped (no counted read), opt-in app/user, safe mode, global disable switch (present or unreadable), malformed policy and failed hook'
+echo 'PASS screenshot observer: policy mapped (no counted read), opt-in app/user, safe mode, global disable switch (present or unreadable), malformed policy and failed hook; the Wi-Fi list installs its helper and unloads the library'
 )
 
+t_wifi_view_runtime() (
+# Wi-Fi for chosen apps, on the real helper class with stand-in framework classes: what an app on
+# mobile data sees, what a real Wi-Fi leaves alone, and that a missing member changes nothing.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v javac >/dev/null 2>&1 && command -v g++ >/dev/null 2>&1 || { echo 'SKIP Wi-Fi view: no javac or C++ compiler'; return 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+F="$ROOT/tests/fixtures/wifi_view"; J="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+[ -f "$J/include/jni.h" ] || { echo 'SKIP Wi-Fi view: no jni.h'; return 0; }
+sh "$F/android_stubs.sh" "$T/src"; mkdir -p "$T/src/asb" "$T/c"
+cp "$ROOT/src/wifi_view/asb/WifiView.java" "$F"/*.java "$T/src/asb/"
+find "$T/src" -name '*.java' > "$T/list"; javac -nowarn -d "$T/c" @"$T/list" 2> "$T/log" || { cat "$T/log"; echo 'FAIL Wi-Fi view: helper does not compile'; exit 1; }
+cat > "$T/j.cpp" <<'CPP'
+#include "asb_wifi_view.h"
+extern "C" JNIEXPORT jboolean JNICALL Java_asb_Sim_start(JNIEnv *e, jclass, jclass h) { return asb_wifi_view::start(e, h); }
+CPP
+g++ -std=c++17 -shared -fPIC -Wall -Wextra -Werror -I"$J/include" -I"$J/include/linux" -I"$ROOT/src/zygisk" "$T/j.cpp" -o "$T/l.so"
+java -Xcheck:jni -cp "$T/c" asb.Sim "$T/l.so" > "$T/out" 2>&1 || { cat "$T/out"; echo 'FAIL Wi-Fi view'; exit 1; }
+java -Xcheck:jni -cp "$T/c" asb.Sim "$T/l.so" broken > "$T/out" 2>&1 || { cat "$T/out"; echo 'FAIL Wi-Fi view: missing member'; exit 1; }
+# Its own list: same writer, separate header and files, and the build tells whether the helper is in it.
+mkdir -p "$T/bin" "$T/z"; printf '#!/bin/sh\necho package:/data/app/x/base.apk\n' > "$T/bin/cmd"; chmod +x "$T/bin/cmd"; printf 'zygisk_enabled=1\n' > "$T/conf"
+W() { PATH="$T/bin:$PATH" MODDIR="$ROOT" ASB_WIFI_VIEW_STATE_DIR="$T/wv" ASB_SCREENSHOT_STATE_DIR="$T/shot" ASB_SCREENSHOT_ZYGISK_DIR="$T/z" ASB_SCREENSHOT_CONF="$T/conf" \
+  ASB_SCREENSHOT_SAFE_MODE="$T/safe" ASB_SCREENSHOT_ZYGISK_DISABLE="$T/off" sh "$ROOT/runtime/asb_wifi_view.sh" "$@"; }
+W add 0 org.example.one | grep -q '^status=saved' || { echo 'FAIL Wi-Fi list save'; exit 1; }
+[ "$(head -n 1 "$T/z/wifi_view.policy")" = ASB_WIFI_VIEW_V1 ] && [ ! -e "$T/shot" ] && [ ! -e "$T/z/screenshot.policy" ] || { echo 'FAIL Wi-Fi list mixed with the screenshot list'; exit 1; }
+W status | grep -qx 'helper=0' || { echo 'FAIL missing helper not reported'; exit 1; }
+echo x > "$T/z/wifi_view.dex"; W status | grep -qx 'helper=1' || { echo 'FAIL helper not reported'; exit 1; }
+W remove 0 org.example.one >/dev/null; [ ! -e "$T/z/wifi_view.policy" ] || { echo 'FAIL empty Wi-Fi list left a live policy'; exit 1; }
+echo 'PASS Wi-Fi view: mobile data reads as unmetered Wi-Fi in the chosen app, real Wi-Fi untouched, missing member = no change, separate list'
+)
 t_screenshot_parcel_hook_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

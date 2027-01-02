@@ -87,6 +87,7 @@ jobs:
             runtime/asb_pressure_snapshot.sh \
             runtime/asb_soter_fix.sh \
             runtime/asb_screenshot_policy.sh \
+            runtime/asb_wifi_view.sh \
             runtime/asb_keystore_fix.sh \
             runtime/asb_camera_tools.sh \
             runtime/asb_module_desc.sh \
@@ -267,6 +268,7 @@ jobs:
             "runtime/asb_pressure_snapshot.sh" \
             "runtime/asb_soter_fix.sh" \
             "runtime/asb_screenshot_policy.sh" \
+            "runtime/asb_wifi_view.sh" \
             "runtime/asb_keystore_fix.sh" \
             "runtime/asb_camera_tools.sh" \
             "runtime/asb_module_desc.sh" \
@@ -276,6 +278,9 @@ jobs:
             src/zygisk/asb_screenshot_policy.h \
             src/zygisk/asb_screenshot_filter.h \
             src/zygisk/asb_screenshot_hook.cpp \
+            src/zygisk/asb_wifi_view.h \
+            src/zygisk/asb_wifi_view.cpp \
+            src/wifi_view/asb/WifiView.java \
             src/zygisk/asb_observer.cpp; do
             if [ ! -f "$f" ]; then
               echo "ERROR: required file missing: $f"
@@ -416,6 +421,14 @@ jobs:
             test -s bin/asb_btcodec.dex
           else
             echo "::warning::asb_btcodec.dex was not built - the LDAC quality card will report the helper as missing"
+          fi
+
+      - name: Build the helper of "Wi-Fi for chosen apps" (dex)
+        run: |
+          if sh src/wifi_view/build.sh; then
+            test -s zygisk/wifi_view.dex
+          else
+            echo "::warning::wifi_view.dex was not built - the card in Network will report the helper as missing"
           fi
 
       - name: Build RELEASE binary (unified diagnostics)
@@ -594,6 +607,11 @@ jobs:
           if [ -s bin/asb_btcodec.dex ]; then
             install -m 0444 bin/asb_btcodec.dex "${PKG_REL}/bin/asb_btcodec.dex"
             echo "  + bin/asb_btcodec.dex"
+          fi
+          if [ -s zygisk/wifi_view.dex ]; then
+            mkdir -p "${PKG_REL}/zygisk"
+            install -m 0444 zygisk/wifi_view.dex "${PKG_REL}/zygisk/wifi_view.dex"
+            echo "  + zygisk/wifi_view.dex"
           fi
           if [ -f bin/armeabi-v7a/libasbdsp.so ]; then
             if ls src/DSP_AIDL/prebuilt/armeabi-v7a/libasbdsp_v*.so >/dev/null 2>&1; then

@@ -134,15 +134,15 @@ _zygisk_sync_done() {
 }
 
 # Contract C-A (KriZygisk v4.1): while ASB's own zygisk/dormant exists, KriZygisk does not load
-# ASB's library into apps; other providers ignore the file. Only with no policy and no
-# screenshot selection; every active write removes it before and after, so a feature never stays asleep.
+# ASB's library into apps; other providers ignore the file. Only with no policy and no app
+# chosen for the screenshot fix or for "Wi-Fi for chosen apps"; every active write removes it before and after, so a feature never stays asleep.
 # No shared lock with the screenshot helper (it runs under its own): the sleeper re-checks after
 # creating and the writer removes again after its write, so either order of the two ends awake.
 _zygisk_dormant() {
   if [ "$1" = 0 ]; then rm -f "$ZMOD/dormant" 2>/dev/null
-  elif [ -d "$ZMOD" ] && [ ! -e "$ZMOD/screenshot.policy" ] && [ ! -e "$ZMOD/dormant" ]; then
+  elif [ -d "$ZMOD" ] && [ ! -e "$ZMOD/screenshot.policy" ] && [ ! -e "$ZMOD/wifi_view.policy" ] && [ ! -e "$ZMOD/dormant" ]; then
     true 2>/dev/null > "$ZMOD/dormant"
-    [ -e "$ZMOD/screenshot.policy" ] && rm -f "$ZMOD/dormant" 2>/dev/null
+    { [ -e "$ZMOD/screenshot.policy" ] || [ -e "$ZMOD/wifi_view.policy" ]; } && rm -f "$ZMOD/dormant" 2>/dev/null
   fi
   return 0
 }
@@ -155,6 +155,12 @@ _zygisk_sync() {
     if ! MODDIR="$MODDIR" ASB_SCREENSHOT_ZYGISK_DIR="$ZMOD" sh "$MODDIR/runtime/asb_screenshot_policy.sh" publish >/dev/null 2>&1; then
       rm -f "$ZMOD/screenshot.policy" 2>/dev/null
       echo 'policy=screenshot_sync_failed'; return 1
+    fi
+  fi
+  if [ -f "$MODDIR/runtime/asb_wifi_view.sh" ] && [ -f "${ASB_WIFI_VIEW_STATE_DIR:-/data/adb/asb/wifi_view}/selection.policy" ]; then
+    if ! MODDIR="$MODDIR" ASB_SCREENSHOT_ZYGISK_DIR="$ZMOD" sh "$MODDIR/runtime/asb_wifi_view.sh" publish >/dev/null 2>&1; then
+      rm -f "$ZMOD/wifi_view.policy" 2>/dev/null
+      echo 'policy=wifi_view_sync_failed'; return 1
     fi
   fi
   _s_mode="$(_zygisk_cfg zygisk_mode)"

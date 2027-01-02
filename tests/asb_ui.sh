@@ -14911,7 +14911,7 @@ global.cfgRenderWakeupBlockerCard=list=>list.appendChild(E('section','kernel-car
 global.cfgRenderKernelControlsHelp=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderCameraToolsCards=list=>list.appendChild(E('section','camtools-card'));
  global.zbCard=list=>list.appendChild(E('section','camtools-card'));  /* Zygisk provider tester */
-global.cfgRenderCatHero=()=>{};global.cfgRenderWebUiFxCard=list=>list.appendChild(E('section','asb-fx-card'));  /* webui-perf P6: the look switch section */
+global.cfgRenderCatHero=()=>{};global.cfgRenderWifiViewCard=()=>{};global.cfgRenderWebUiFxCard=list=>list.appendChild(E('section','asb-fx-card'));  /* webui-perf P6: the look switch section */
 eval(between('const CFG_GROUP_OF = {','function cfgGroupOf').replace(/^const /gm,'var '));
 eval(grab('cfgGroupOf'));eval(between('const CFG_ITEMS = [','// Icon + status hints').replace(/^const /gm,'var '));
 eval(between('const CFG_CAT = {','function cfgGroupOf').replace(/^const /gm,'var '));
@@ -22169,6 +22169,45 @@ JS
 } | node - "$ROOT/webroot"
 )
 
+t_webui_wifi_view_runtime() (
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+node - "$ROOT/webroot/index.html" "$ROOT/webroot/i18n" <<'JS'
+const fs=require('fs'),vm=require('vm'),h=fs.readFileSync(process.argv[2],'utf8'),dir=process.argv[3];
+function extract(name){const m=new RegExp('(?:async )?function '+name+'\\(').exec(h);if(!m)throw Error(name);return h.slice(m.index,h.indexOf('\n}',m.index)+2)}
+const nodes={};
+function el(tag){const n={tag,children:[],disabled:false,hidden:false,className:'',_t:'',setAttribute(){},appendChild(x){this.children.push(x);if(x.id)nodes[x.id]=x;},
+  set textContent(v){this._t=String(v);this.children=[];},get textContent(){return this._t+this.children.map(c=>c.textContent).join('');}};return n;}
+let calls=[],toasts=[],sdk='36',zy='1',helper='1',live='1',list=['org.example.one'],stop=0;
+const ctx={console,MD:'/mod',_el:id=>nodes[id]||null,T:(k,d)=>d,bfxEl:(t,c,x)=>{const e=el(t);e.className=c||'';if(x!=null)e.textContent=x;return e;},cfgCardTint(){},techIcon:()=>'',
+  cfgAfterEnter(){},asbPaintYield:async()=>{},shQuote:s=>"'"+s+"'",uiSound(){},appPickPaint(){},appPickOpen:o=>{ctx.sheet=o},appPickIcon:()=>el('i'),
+  appPickCardRow:(p,n,s,d)=>{const x=el('div');x.textContent=n+'|'+s;x.drop=d;return x;},dozePkgOk:p=>/^[A-Za-z0-9_.]+$/.test(p),dozeKeepLabels:()=>({}),toast:(m,t)=>toasts.push(t),
+  run:async c=>{calls.push(c);
+    if(c.includes(' status;'))return {errno:0,stdout:`backend=experimental selected=1 policy=ok zygisk_enabled=${zy} policy_published=${live}\nhelper=${helper}\n__ASB_LIST__\n${list.map(p=>'entry|0|'+p).join('\n')}\n__ASB_USER__\n0\n__ASB_SDK__\n${sdk}\n`};
+    if(c.startsWith('pm list'))return {errno:0,stdout:'package:org.example.one\npackage:org.example.two\n'};
+    return {errno:stop,stdout:'status=saved backend=experimental selected=1\n'};}};
+vm.createContext(ctx);
+const src=h.slice(h.indexOf('const WIFI_VIEW_SCRIPT'),h.indexOf('function cfgRenderWifiViewCard'));
+vm.runInContext(src+['bfxParse','cfgRenderWifiViewCard','wifiViewPaint','wifiViewLoad','wifiViewPick','wifiViewChange'].map(extract).join('\n')+'\nglobalThis.wv=_wv;',ctx);
+const ok=(c,m)=>{if(!c)throw Error(m)};
+(async()=>{const host=el('div');ctx.cfgRenderWifiViewCard(host);await ctx.wifiViewLoad();
+  ok(!nodes.wifiViewOpen.disabled&&nodes.wifiViewSelected.children.length===1&&nodes.wifiViewStatus.hidden,'ready card');
+  live='0';await ctx.wifiViewLoad();ok(!nodes.wifiViewStatus.hidden,'an unpublished list is named');live='1';
+  for(const [k,v] of [['sdk','34'],['zy','0'],['helper','0']]){const was=[sdk,zy,helper];if(k==='sdk')sdk=v;if(k==='zy')zy=v;if(k==='helper')helper=v;
+    await ctx.wifiViewLoad();ok(nodes.wifiViewOpen.disabled&&nodes.wifiViewSelected.children.length===1,'not offered: '+k);[sdk,zy,helper]=was;}
+  await ctx.wifiViewLoad();ctx.wifiViewPick();ctx.sheet.pick('org.example.two');ok(ctx.sheet.on('org.example.two'),'a tap shows at once');
+  await ctx.wv.queue;const c=calls.find(x=>/ add '0' 'org.example.two'/.test(x));
+  ok(c&&c.endsWith("&& am force-stop --user '0' 'org.example.two'")&&toasts.pop()==='asb','save closes the app');
+  const n=calls.length;await ctx.wifiViewChange('add','a b;c');ok(calls.length===n,'unsafe input');
+  list=['a.a','b.b','c.c','d.d'];await ctx.wifiViewLoad();ok(nodes.wifiViewSelected.children.length===1,'a long list is one strip');
+  ok(/groupId === 'net' && section\.id === 'wifi'\) cfgRenderWifiViewCard/.test(h)&&/id:'wifiViewCard', group:'net'/.test(h),'in Network and in search');
+  const en=JSON.parse(fs.readFileSync(dir+'/en.json'));
+  for(const f of fs.readdirSync(dir).filter(f=>/^[a-z]+\.json$/.test(f))){const j=JSON.parse(fs.readFileSync(dir+'/'+f));
+    for(const k of Object.keys(en).filter(k=>k.startsWith('wifi_view_')))ok(j[k]&&(f==='en.json'||j[k]!==en[k]),f+' '+k);}
+})().catch(e=>{console.error('FAIL Wi-Fi card: '+e.message);process.exitCode=1});
+JS
+echo 'PASS Wi-Fi card: capability gate, own list, a saved app is closed, 13 languages'
+)
 t_webui_screenshot_fix_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -24759,7 +24798,8 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # Raised by 6 KB (owner, 30.12): the saucer and pyramid scene of the asbdiag card.
 # Raised by 14 KB (owner, 30.12): an emblem of its own for every wait (LDG); the old orbit scene is gone.
 # Raised by 4 KB (owner, 31.12): the engraved seal of every category page.
-if len(H.encode()) > 2724000: bad.append('index.html is %d bytes (budget 2.724 MB of source)' % len(H.encode()))
+# Raised by 8 KB (02.01): the card of "Wi-Fi for chosen apps" the owner asked for.
+if len(H.encode()) > 2732000: bad.append('index.html is %d bytes (budget 2.732 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)

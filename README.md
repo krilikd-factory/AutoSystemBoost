@@ -181,6 +181,7 @@ Strong processing can reveal halos, banding, harsh edges or unnatural colour. Ch
 | 🗄 **Buffers & recovery** | Conservative or aggressive buffers, packet distribution across cores and optional TCP MTU recovery. |
 | 🔒 **Private DNS** | Your own Private DNS rule, with plain DNS kept on Wi-Fi networks you choose. |
 | 📶 **Wi-Fi** | Scan-rate restraint, power saving, region selection and optional fallback away from weak Wi-Fi. |
+| 📲 **Wi-Fi for chosen apps** (experimental) | On mobile data the apps you choose see a connected Wi-Fi with no data limit, for apps that download updates only over Wi-Fi. The traffic still goes over the SIM. |
 | 📱 **Mobile network** | 5G only when needed, screen-off LTE only while data moves, quiet night radio and **Calls Without 3G** for SIMs where a call cannot fall back. |
 
 Automatic modes leave the decision to the firmware. ASB checks for a real interface and a supported value before changing it; submitting a command is not treated as proof of success. Results still depend on the kernel, carrier, signal, router and remote server.
@@ -219,7 +220,7 @@ ASB works fully without Zygisk. With **KriZygisk**, Magisk's built-in Zygisk or 
 - **Background guard.** A dry-run proposal first; it acts only after matching evidence in two screen sessions and your confirmation for each app. The evidence is kept for a week and survives reboots. Lifecycle requests are rate-limited and send no package name or frequency target.
 - **LSPosed card.** Shows each module's reach and cost; **Lighten** takes its scope off listed apps, **Switch off** disables it (second tap needed), with **Undo** and an opt-in daily automatic mode. Uninstalling ASB undoes every change.
 - **Provider tester** measures the provider's memory and CPU and a cold Settings start, one run per tap.
-- **Boundaries.** The observer installs no hooks. Only the opt-in Screenshot fix hooks framework methods, and only in apps you select.
+- **Boundaries.** The observer installs no hooks. Only the opt-in Screenshot fix hooks framework methods, and Wi-Fi for chosen apps replaces the network answers; both work only in apps you select.
 
 ## 🧾 Infinite Log: reports that do not jump to conclusions
 
@@ -247,7 +248,7 @@ Reports save as text or HTML, and **No app names** replaces app names with “Ap
 | 🧪 **Reference device** | OnePlus 15 (SM8850) on ColorOS 17 / Android 17: development, measurements and diagnostics are done here first. |
 | 👑 **Root** | Magisk, KernelSU, KernelSU-Next, SukiSU Nova, APatch and compatible derivatives. |
 | 🐧 **Kernel** | Stock or custom. Kernel controls appear only when the running kernel exposes the interface. |
-| 🧩 **Zygisk** | Optional. Needed only for the Zygisk page and the Screenshot fix. |
+| 🧩 **Zygisk** | Optional. Needed only for the Zygisk page, the Screenshot fix and Wi-Fi for chosen apps. |
 
 If evidence is not exposed, ASB says **unknown**, **not exposed** or **not runtime-discoverable**. That is not proof that the hardware is unsupported.
 

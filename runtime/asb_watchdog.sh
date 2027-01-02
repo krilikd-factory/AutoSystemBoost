@@ -103,6 +103,9 @@ asb_recovery_level3_safe_mode() {
   if [ -f "$MODDIR/runtime/asb_screenshot_policy.sh" ] && [ -f /data/adb/asb/screenshot_fix/selection.policy ]; then
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_screenshot_policy.sh" publish >/dev/null 2>&1 || true
   fi
+  if [ -f "$MODDIR/runtime/asb_wifi_view.sh" ] && [ -f /data/adb/asb/wifi_view/selection.policy ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_view.sh" publish >/dev/null 2>&1 || true
+  fi
   # Plan S1/B2/B6: own Settings tweaks go back first and stay off; a charging pause or a lowered
   # charge current is released.
   if [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ]; then

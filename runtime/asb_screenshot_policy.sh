@@ -1,15 +1,20 @@
 #!/system/bin/sh
-# Transactional per-user selection for ASB's experimental screenshot fix.
+# Transactional per-user selection for ASB's experimental screenshot fix and, with
+# ASB_APP_POLICY=wifi_view (runtime/asb_wifi_view.sh), for "Wi-Fi for chosen apps": same file
+# format and rules, separate lists.
 # This script does not install hooks or modify any app. Missing policy = off.
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_SCREENSHOT_CONF:-$MODDIR/config/governor.conf}"
-STATE_DIR="${ASB_SCREENSHOT_STATE_DIR:-/data/adb/asb/screenshot_fix}"
+case "${ASB_APP_POLICY:-screenshot}" in
+  wifi_view) KIND=wifi_view; HEADER=ASB_WIFI_VIEW_V1; OTHER=screenshot; STATE_DIR="${ASB_WIFI_VIEW_STATE_DIR:-/data/adb/asb/wifi_view}" ;;
+  *) KIND=screenshot; HEADER=ASB_SCREENSHOT_V1; OTHER=wifi_view; STATE_DIR="${ASB_SCREENSHOT_STATE_DIR:-/data/adb/asb/screenshot_fix}" ;;
+esac
 ZDIR="${ASB_SCREENSHOT_ZYGISK_DIR:-$MODDIR/zygisk}"
 if [ -z "${ASB_SCREENSHOT_ZYGISK_DIR:-}" ] && [ ! -d "$ZDIR" ] && [ -d "$MODDIR/zygisk.off" ]; then
   ZDIR="$MODDIR/zygisk.off"
 fi
 STATE="$STATE_DIR/selection.policy"
-LIVE="$ZDIR/screenshot.policy"
+LIVE="$ZDIR/$KIND.policy"
 ASB_LTPO_LOCK_DIR="$STATE_DIR/selection.lock"
 [ -r "$MODDIR/runtime/asb_ltpo_lock.sh" ] || { echo 'error=lock_helper_missing'; exit 1; }
 . "$MODDIR/runtime/asb_ltpo_lock.sh"
@@ -29,8 +34,8 @@ valid_policy() {
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
   [ "$(wc -c < "$1" 2>/dev/null)" -le 8192 ] 2>/dev/null || return 1
   # END and an exact count detect partial writes. Reject unknown lines.
-  awk '
-    NR==1 { if ($0 != "ASB_SCREENSHOT_V1") exit 1; next }
+  awk -v h="$HEADER" '
+    NR==1 { if ($0 != h) exit 1; next }
     /^END=/ { if (done || $0 !~ /^END=[0-9]+$/ || (length(substr($0,5)) > 1 && substr($0,5,1) == "0") || substr($0,5)+0 != n || n > 64) exit 1; done=1; next }
     { if (done || split($0,a,"|") != 2 || a[1] !~ /^[0-9]+$/ || length(a[1]) > 3 || (length(a[1]) > 1 && substr(a[1],1,1) == "0") || a[1]+0 > 999 ||
           length(a[2]) > 127 || a[2] !~ /^[A-Za-z_][A-Za-z_0-9]*(\.[A-Za-z_][A-Za-z_0-9]*)+$/ || seen[$0]++) exit 1; n++ }
@@ -64,9 +69,9 @@ publish() {
   # removed before and after a write.
   if ! enabled || [ "$(tail -n 1 "$STATE" 2>/dev/null)" = 'END=0' ]; then
     rm -f -- "$LIVE" 2>/dev/null || { echo 'error=publish_failed'; return 1; }
-    if [ ! -s "$ZDIR/policy" ] && [ ! -e "$ZDIR/dormant" ]; then
+    if [ ! -s "$ZDIR/policy" ] && [ ! -e "$ZDIR/$OTHER.policy" ] && [ ! -e "$ZDIR/dormant" ]; then
       true 2>/dev/null > "$ZDIR/dormant"
-      [ -s "$ZDIR/policy" ] && rm -f -- "$ZDIR/dormant" 2>/dev/null
+      { [ -s "$ZDIR/policy" ] || [ -e "$ZDIR/$OTHER.policy" ]; } && rm -f -- "$ZDIR/dormant" 2>/dev/null
     fi
     return 0
   fi
@@ -76,7 +81,7 @@ publish() {
     chmod 0600 "$LIVE" 2>/dev/null && return 0
     rm -f -- "$LIVE" 2>/dev/null; echo 'error=publish_failed'; return 1
   fi
-  _live_tmp="$(mktemp "$ZDIR/.screenshot-policy.XXXXXX")" || {
+  _live_tmp="$(mktemp "$ZDIR/.$KIND-policy.XXXXXX")" || {
     rm -f -- "$LIVE" 2>/dev/null
     echo 'error=publish_failed'; return 1
   }
@@ -102,7 +107,9 @@ case "${1:-}" in
     active=0; enabled && active=1
     published=0
     if [ "$active" = 1 ] && valid_policy "$STATE" && valid_policy "$LIVE" && cmp -s "$STATE" "$LIVE"; then published=1; fi
-    printf 'backend=experimental selected=%s policy=%s zygisk_enabled=%s policy_published=%s\n' "$n" "$s" "$active" "$published" ;;
+    printf 'backend=experimental selected=%s policy=%s zygisk_enabled=%s policy_published=%s\n' "$n" "$s" "$active" "$published"
+    # The helper the Zygisk library loads; a build without it cannot do anything.
+    if [ "$KIND" = wifi_view ]; then [ -s "$ZDIR/wifi_view.dex" ] && echo 'helper=1' || echo 'helper=0'; fi ;;
   list)
     [ -e "$STATE" ] || exit 0
     valid_policy "$STATE" || { echo 'error=invalid_saved_policy'; exit 1; }
@@ -139,7 +146,7 @@ case "${1:-}" in
     count="$(wc -l < "$_entries" | tr -d ' ')"
     [ "$count" -le 64 ] || { echo 'error=selection_limit'; exit 1; }
     _new="$(mktemp "$STATE_DIR/.policy.XXXXXX")" || exit 1
-    { printf 'ASB_SCREENSHOT_V1\n'; cat "$_entries"; printf 'END=%s\n' "$count"; } > "$_new" || exit 1
+    { printf '%s\n' "$HEADER"; cat "$_entries"; printf 'END=%s\n' "$count"; } > "$_new" || exit 1
     valid_policy "$_new" || { rm -f -- "$_new"; echo 'error=policy_validation'; exit 1; }
     mv -f "$_new" "$STATE" || exit 1
     _new=''

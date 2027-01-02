@@ -9043,7 +9043,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-_helpers='runtime/asb_io_scheduler.sh runtime/asb_active_efficiency_envelope.sh runtime/asb_boot_timeline.sh runtime/asb_debug_support.sh runtime/asb_page_export.sh runtime/asb_kernel_controls.sh runtime/asb_wakeup_blocker.sh runtime/asb_stock_policy.sh runtime/asb_overlay_guard.sh runtime/asb_wifi_fallback.sh runtime/asb_probe.sh runtime/asb_battery_saver.sh runtime/asb_maintenance.sh runtime/asb_private_dns.sh runtime/asb_ui_scale.sh runtime/asb_readouts.sh runtime/asb_net_tune.sh runtime/asb_app_card.sh runtime/asb_charge_extra.sh runtime/asb_goal_presets.sh runtime/asb_own_tweaks.sh runtime/asb_wifi_ps.sh runtime/asb_package_state.sh runtime/asb_heytap_mcs.sh runtime/asb_art_compile.sh runtime/asb_documentsui_fix.sh runtime/asb_junk_cleanup.sh runtime/asb_pressure_snapshot.sh runtime/asb_soter_fix.sh runtime/asb_screenshot_policy.sh runtime/asb_keystore_fix.sh runtime/asb_camera_tools.sh runtime/asb_module_desc.sh tools/asb_kernel_uv_coexist.sh tools/asb_device_info.sh'
+_helpers='runtime/asb_io_scheduler.sh runtime/asb_active_efficiency_envelope.sh runtime/asb_boot_timeline.sh runtime/asb_debug_support.sh runtime/asb_page_export.sh runtime/asb_kernel_controls.sh runtime/asb_wakeup_blocker.sh runtime/asb_stock_policy.sh runtime/asb_overlay_guard.sh runtime/asb_wifi_fallback.sh runtime/asb_probe.sh runtime/asb_battery_saver.sh runtime/asb_maintenance.sh runtime/asb_private_dns.sh runtime/asb_ui_scale.sh runtime/asb_readouts.sh runtime/asb_net_tune.sh runtime/asb_app_card.sh runtime/asb_charge_extra.sh runtime/asb_goal_presets.sh runtime/asb_own_tweaks.sh runtime/asb_wifi_ps.sh runtime/asb_package_state.sh runtime/asb_heytap_mcs.sh runtime/asb_art_compile.sh runtime/asb_documentsui_fix.sh runtime/asb_junk_cleanup.sh runtime/asb_pressure_snapshot.sh runtime/asb_soter_fix.sh runtime/asb_screenshot_policy.sh runtime/asb_wifi_view.sh runtime/asb_keystore_fix.sh runtime/asb_camera_tools.sh runtime/asb_module_desc.sh tools/asb_kernel_uv_coexist.sh tools/asb_device_info.sh'
 fail() { echo "FAIL workflow executable modes: $*" >&2; exit 1; }
 
 for WF in "$ROOT/.github/workflows/build-test.yml" "$ROOT/.github/workflows/build-release.yml"; do
@@ -14285,7 +14285,7 @@ for SH in sh bash mksh; do
   echo wrap > "$T/new/system/bin/asb"
   case "$(c)" in *"class=live "*) ;; *) fail "$SH back to live: $(c)" ;; esac
   # Runtime-written Zygisk state (asb_zygisk.sh, screenshot helper) lives only in the old dir.
-  for f in dormant policy classes screenshot.policy policy.tmp classes.rollback.tmp .screenshot-policy.Ab12; do echo x > "$T/old/zygisk/$f"; done
+  for f in dormant policy classes screenshot.policy wifi_view.policy policy.tmp classes.rollback.tmp .screenshot-policy.Ab12 .wifi_view-policy.Ab12; do echo x > "$T/old/zygisk/$f"; done
   case "$(c)" in *"class=live "*) ;; *) fail "$SH runtime zygisk state forced a reboot: $(c)" ;; esac
   echo x > "$T/new/zygisk/policy2"
   case "$(c)" in *"class=reboot reason=zygisk_or_init_changed detail=zygisk/policy2 "*) ;; *) fail "$SH runtime filter matched a shipped name: $(c)" ;; esac

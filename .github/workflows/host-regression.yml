@@ -63,6 +63,7 @@ jobs:
             runtime/asb_pressure_snapshot.sh \
             runtime/asb_soter_fix.sh \
             runtime/asb_screenshot_policy.sh \
+            runtime/asb_wifi_view.sh \
             runtime/asb_keystore_fix.sh \
             runtime/asb_camera_tools.sh \
             runtime/asb_module_desc.sh \

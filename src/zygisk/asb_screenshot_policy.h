@@ -38,15 +38,18 @@ inline bool decimal(const char *s, size_t n, unsigned max, unsigned &v) {
     return true;
 }
 
-inline bool selected(const char *data, size_t length, int32_t uid, const char *pkg) {
-    static constexpr char header[] = "ASB_SCREENSHOT_V1\n";
-    if (!data || !pkg || length > kMaxBytes || length < sizeof(header) ||
-        std::memcmp(data, header, sizeof(header)-1) != 0 || data[length-1] != '\n') return false;
+// `header` names the feature: the same document format selects apps for "Wi-Fi for chosen apps"
+// (ASB_WIFI_VIEW_V1), and one feature never reads the other's list.
+constexpr char kHeader[] = "ASB_SCREENSHOT_V1\n", kWifiViewHeader[] = "ASB_WIFI_VIEW_V1\n";
+inline bool selected(const char *data, size_t length, int32_t uid, const char *pkg, const char *header = kHeader) {
+    const size_t head = header ? std::strlen(header) : 0;
+    if (!data || !pkg || head == 0 || length > kMaxBytes || length <= head ||
+        std::memcmp(data, header, head) != 0 || data[length-1] != '\n') return false;
     const size_t pkg_len = std::strlen(pkg);
     if (!package_valid(pkg, pkg_len) || uid < 0) return false;
     const unsigned app_id = unsigned(uid) % 100000u, user = unsigned(uid) / 100000u;
     if (app_id < 10000u || app_id > 19999u || user > 999u) return false;
-    size_t pos = sizeof(header)-1, entries[kMaxEntries]{}, sizes[kMaxEntries]{};
+    size_t pos = head, entries[kMaxEntries]{}, sizes[kMaxEntries]{};
     unsigned count = 0; bool match = false, ended = false;
     while (pos < length) {
         size_t end = pos;
