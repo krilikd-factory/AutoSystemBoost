@@ -75,16 +75,16 @@ for i in krizygisk zygisksu rezygisk onyxzygisk yukizygisk; do
   n=$((n + 1)); [ "$i" != "$kz" ] || i=krizygisk
   z="$z${z:+ }$i"
 done
-# Magisk's own Zygisk is a setting in its database, which this reader does not open.
+# Magisk's own Zygisk is a setting in its database, not read here.
 [ -n "$z" ] || { z=none; [ ! -d "$A/magisk" ] || z=unknown; }
 echo "zygisk=$z"
 [ "$n" -le 1 ] || note two_zygisk
 [ "$ki$z" != enablednone ] || note no_zygisk
 [ "$su$susfs" != enablednone ] || note no_susfs
 
-# One owner per surface, the rules the modules themselves follow.
+# One owner per surface, by the modules' own rules.
 pr=; o=none; [ "$su" != enabled ] || o=krisusfs
-for i in playintegrityfork specter krintegrity; do [ -d "$M/$i" ] && [ ! -f "$M/$i/disable" ] && pr="$i"; done
+for i in playintegrityfork specter krintegrity; do st "$i"; [ "$T" != enabled ] || pr="$i"; done
 echo "owner.props=${pr:-$o}"
 um="$o"
 # kernel_umount as a whole word of managedFeatures, as KriSUSFS feature_owner() reads it.
