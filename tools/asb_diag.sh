@@ -679,6 +679,12 @@ for _stk_i in krisusfs:KriSUSFS krisufs:KriSUSFS krintegrity:KRINTEGRITY teesim:
   _stk_l="${_stk_l:+$_stk_l | }${_stk_i#*:} ${_stk_v:-?} [${_stk_c:-?}]$_stk_s"
 done
 P " stack   : ${_stk_l:-KriSUSFS, KRINTEGRITY and keystore modules not installed}"
+# Who owns the settings several modules could write, and conflicts between them, by the shared
+# reader of the stack (KRILIKD-KERNEL docs/stack/STACK.md). Without it the line is left out.
+_stk_r="$(KS_ADB="${_stk_mods%/modules}" sh "$MODDIR/runtime/krilikd_stack.sh" 2>/dev/null)"
+case "$_stk_r" in contract=1*) P "$(printf '%s\n' "$_stk_r" | awk -F= '
+  /^owner\./ { o = o (o ? " " : "") substr($1, 7) "=" $2 } $1 == "zygisk" { z = $2 } $1 == "notes" { n = $2 } $1 == "reboot" { r = $2 }
+  END { print " owners  : " o " | zygisk: " z (n ? " | notes: " n : "") (r == 1 ? " | reboot pending" : "") }')" ;; esac
 P " module  : ${MODDIR:-NOT FOUND}"
 [ -n "$MODDIR" ] && P " version : $(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)  ($(grep '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2))"
 if [ -r "$MODDIR/release-manifest.json" ]; then

@@ -8,6 +8,8 @@
   `ASB_REGRESSION_SUITES="features" bash tools/asb_source_regression.sh`
   (наборы: `features`, `system smart`, `ui zygisk package_tweaks`; UI-тестам нужен Playwright).
 - Контракт с ядром: `bash tests/asb_features.sh krilikd_contract_fixtures`.
+- Контракт стека: `runtime/krilikd_stack.sh` — копия эталона из KRILIKD-KERNEL `docs/stack`: правь
+  сначала эталон, потом копии (CI `krilikd-stack.yml`).
 - Документация релиза: `tools/check_release_docs.sh`.
 - Запускай наборы, которые относятся к правке; в отчёте укажи, что прогнал и с каким итогом.
 

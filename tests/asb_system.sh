@@ -2113,6 +2113,12 @@ cp "$T/other" "$T/m/plain/system.prop"; ov | grep -q '^NOTE plain: sets 2 .*1 to
 # a phone that still has the module under its former id
 mkdir -p "$T/m0/krisufs"; printf 'id=krisufs\nversion=v0.1.3\nversionCode=103\n' > "$T/m0/krisufs/module.prop"
 [ "$(ASB_DIAG_MODULES="$T/m0" sh "$T/st.sh")" = ' stack   : KriSUSFS v0.1.3 [103]' ] || f "stack line, former id: $(ASB_DIAG_MODULES="$T/m0" sh "$T/st.sh")"
+# Owners and conflicts come from the shared reader; without the reader the line is left out.
+{ echo 'P() { echo "$1"; }; _stk_mods="$T/stk/modules"'; sed -n '/^_stk_r=/,/esac$/p' "$D"; } > "$T/ow.sh"
+mkdir -p "$T/stk/modules" "$T/rd/runtime"; cp "$ROOT/runtime/krilikd_stack.sh" "$T/rd/runtime/"
+for m in krisusfs krintegrity AutoSystemBoost; do mkdir -p "$T/stk/modules/$m"; echo "id=$m" > "$T/stk/modules/$m/module.prop"; done
+[ "$(T="$T" MODDIR="$T/rd" sh "$T/ow.sh")" = ' owners  : props=krintegrity unmount=krisusfs phantom_limit=asb | zygisk: none | notes: no_zygisk' ] || f "owners line: $(T="$T" MODDIR="$T/rd" sh "$T/ow.sh")"
+[ -z "$(T="$T" MODDIR="$T/none" sh "$T/ow.sh" 2>&1)" ] || f 'owners line without the reader'
 echo 'Linux version 6.12.1-real (b@h) (clang) #1 SMP' > "$T/version"
 kr() { PATH="$T/bin:$PATH" ASB_DIAG_PROC_VERSION="$T/version" sh "$T/kr.sh"; }
 [ "$(kr)" = ' kernel  : 6.12.1-spoof
