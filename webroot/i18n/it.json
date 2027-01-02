@@ -6561,6 +6561,7 @@
   "y2_awl": "Regole di risveglio per nome esatto",
   "y2_energy": "Contatore di energia del kernel per Smart ed Evoluzione",
   "y2_fair": "Scheduler FAIR (costo di migrazione)",
+  "y2_arb": "Protezione dalla bruciatura del fusibile anti-rollback (kernel 6.1, 6.6, 6.12)",
   "y2_link": "Versioni del kernel KRILIKD",
   "grp_goals": "Obiettivi",
   "x1_menu": "Obiettivi",

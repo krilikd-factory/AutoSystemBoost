@@ -6561,6 +6561,7 @@
   "y2_awl": "Wakeup-Regeln nach exaktem Namen",
   "y2_energy": "Kernel-Energiezähler für Smart und Evolution",
   "y2_fair": "FAIR-Scheduler (Migrationskosten)",
+  "y2_arb": "Schutz vor dem Brennen der Anti-Rollback-Sicherung (Kernel 6.1, 6.6, 6.12)",
   "y2_link": "KRILIKD-Kernel-Releases",
   "grp_goals": "Ziel-Presets",
   "x1_menu": "Ziel-Presets",

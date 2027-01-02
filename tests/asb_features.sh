@@ -24484,7 +24484,7 @@ for e in idx["caps"]:
     contract, tokens, stack = m.groups()
     if e["valid"]:
         shown = [] if tokens == "no components" else tokens.split()
-        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY", "FAIR")
+        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY", "FAIR", "ARB")
         if contract != "1" or stack != e["stack_id"] or [t for t in shown if t in known] != e["tokens"]:
             print("  caps", e["file"], "want", e, "shown", out); bad = 1
     elif contract == "1" and re.fullmatch(r"k-[0-9a-f]{12}|unknown", stack):
@@ -26080,13 +26080,13 @@ ok(api.x2Verdict('ltpo_force')[0] === 'none', 'a short day and a mixed day must 
 I._cfgVals.net_congestion_wifi = 'bbr'; I._cfgVals.ltpo_force = '0'; I._cfgVals.wifi_powersave = '1'; I._cfgVals.anim_speed = '6';
 ok(api.x3Items().map(x => x.key).join() === 'net_congestion_wifi,wifi_powersave', 'X3 list: ' + api.x3Items().map(x => x.key).join());
 I._kernelPanel.controls = { kernel_bore: { state:'not_exposed' } }; I._kernelPanel.wakeup = { node:'not_exposed' }; I._kernelPanel.kcaps = '';
-ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY,FAIR', 'stock kernel: ' + api.y2Missing().join());
-I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY FAIR';
+ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY,FAIR,ARB', 'stock kernel: ' + api.y2Missing().join());
+I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY FAIR ARB';
 ok(api.y2Missing().length === 0, 'KRILIKD kernel lists nothing');
 I._kernelPanel.kcaps = ''; I._kernelPanel.controls = { kernel_bore: { state:'available' } }; I.ASB_IO_SCHEDULERS.push('adios');
-ok(api.y2Missing().join() === 'AWL,ENERGY,FAIR', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
+ok(api.y2Missing().join() === 'AWL,ENERGY,FAIR,ARB', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
 I._kernelPanel.controls = { kernel_bore: { state:'available' }, kernel_fair: { state:'available' } };
-ok(api.y2Missing().join() === 'AWL,ENERGY', 'FAIR present via its runtime control: ' + api.y2Missing().join());
+ok(api.y2Missing().join() === 'AWL,ENERGY,ARB', 'FAIR present via its runtime control: ' + api.y2Missing().join());
 process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'X2/X3/Y2 logic'

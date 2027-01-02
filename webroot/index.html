@@ -15430,7 +15430,7 @@ function y1Block(card, wb) {
 }
 /* Y2: what the KRILIKD kernel would add here. The tokens are the ones its caps file announces
  * (tests/fixtures/krilikd/caps/current.txt); a feature this kernel already has is not listed. */
-const KRILIKD_FEATS = ['BORE', 'ADIOS', 'AWL', 'ENERGY', 'FAIR'];
+const KRILIKD_FEATS = ['BORE', 'ADIOS', 'AWL', 'ENERGY', 'FAIR', 'ARB'];
 function y2Missing() {
   const k = _kernelPanel, tok = String(k.kcaps || '').split(/\s+/), c = k.controls && k.controls.kernel_bore, kf = k.controls && k.controls.kernel_fair;
   return KRILIKD_FEATS.filter(function (t) {

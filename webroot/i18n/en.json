@@ -6372,6 +6372,7 @@
   "y2_awl": "Wakeup rules by exact name",
   "y2_energy": "Kernel energy counter for Smart and Evolution",
   "y2_fair": "FAIR scheduler migration cost",
+  "y2_arb": "Guard against burning the anti-rollback fuse (kernels 6.1, 6.6, 6.12)",
   "y2_link": "KRILIKD kernel releases",
   "grp_goals": "Goal presets",
   "x1_menu": "Goal presets",

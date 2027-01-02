@@ -6561,6 +6561,7 @@
   "y2_awl": "Aturan wakeup berdasarkan nama persis",
   "y2_energy": "Penghitung energi kernel untuk Smart dan Evolusi",
   "y2_fair": "Penjadwal FAIR (biaya migrasi)",
+  "y2_arb": "Perlindungan dari pembakaran fuse anti-rollback (kernel 6.1, 6.6, 6.12)",
   "y2_link": "Rilis kernel KRILIKD",
   "grp_goals": "Preset tujuan",
   "x1_menu": "Preset tujuan",

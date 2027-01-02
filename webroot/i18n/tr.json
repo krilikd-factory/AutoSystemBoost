@@ -6561,6 +6561,7 @@
   "y2_awl": "Tam ada göre uyanma kuralları",
   "y2_energy": "Smart ve Evrim için çekirdek enerji sayacı",
   "y2_fair": "FAIR zamanlayıcısı (geçiş maliyeti)",
+  "y2_arb": "Sürüm düşürme engeli sigortasının yakılmasına karşı koruma (çekirdek 6.1, 6.6, 6.12)",
   "y2_link": "KRILIKD çekirdek sürümleri",
   "grp_goals": "Hedef ön ayarları",
   "x1_menu": "Hedef ön ayarları",

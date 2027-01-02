@@ -6561,6 +6561,7 @@
   "y2_awl": "Règles de réveil par nom exact",
   "y2_energy": "Compteur d’énergie du noyau pour Smart et Évolution",
   "y2_fair": "Ordonnanceur FAIR (coût de migration)",
+  "y2_arb": "Protection contre le grillage du fusible anti-retour (noyaux 6.1, 6.6, 6.12)",
   "y2_link": "Versions du noyau KRILIKD",
   "grp_goals": "Objectifs",
   "x1_menu": "Objectifs",

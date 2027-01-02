@@ -2,7 +2,7 @@
   "schema": 1,
   "about": "Shared samples of /sys/kernel/krilikd/caps and /energy (plan S4). Readers (ASB, KriZygisk) run their parsers over every file and must reach the expected result. current.txt follows the driver byte for byte; the kernel's tests fail when the driver's output changes and these files do not.",
   "caps": [
-    {"file": "caps/current.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY", "FAIR"], "stack_id": "k-0123456789ab"},
+    {"file": "caps/current.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY", "FAIR", "ARB"], "stack_id": "k-0123456789ab"},
     {"file": "caps/older.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "AWL", "SUSFS"], "stack_id": "k-5d0a7c3e91f2"},
     {"file": "caps/empty.txt", "valid": true, "contract": 1, "tokens": [], "stack_id": "unknown"},
     {"file": "caps/unknown_keys.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "ENERGY"], "stack_id": "k-0123456789ab"},
