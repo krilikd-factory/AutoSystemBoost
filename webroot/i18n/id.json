@@ -556,7 +556,7 @@
       "descOpt": {
         "off": "Metode pembersihan lama. Hanya untuk perbandingan, atau jika sesuatu bermasalah dengan MGLRU.",
         "on": "MGLRU dengan semua bagiannya (7). Paling konsisten menyimpan aplikasi di memori.",
-        "smart": "ASB berganti antara varian ringan (5) dan penuh (7) sesuai beban. Beberapa kernel hanya menerima mode dasar (1); maka On dan Smart bekerja sama.",
+        "smart": "ASB memakai varian penuh (7) dan mengembalikannya jika diubah oleh hal lain. Beberapa kernel hanya menerima mode dasar (1); maka On dan Smart bekerja sama.",
         "stock": "Membiarkan pengaturan kernel sendiri."
       },
       "name": "Mode MGLRU"
@@ -2343,7 +2343,7 @@
   "kc_live": "di kernel: {v}",
   "kc_lpm_default_off": "Kernel ini bawaannya prediksi mati: On, dan Otomatis di profil «Baterai», menyalakannya.",
   "kc_lpm_default_on": "Kernel ini bawaannya prediksi aktif: Stock, Otomatis, dan On di sini hasilnya sama; hanya Off yang mengubah sesuatu.",
-  "kc_mglru_no_nonleaf": "Kernel ini membuang flag 0x0004 yang tidak didukung (non-leaf young): setelah Aktif (7) terbaca 0x0003, setelah langkah ringan Smart (5) 0x0001. Bukan penulisan yang gagal.",
+  "kc_mglru_no_nonleaf": "Kernel ini membuang flag 0x0004 yang tidak didukung (non-leaf young): setelah Aktif (7) terbaca 0x0003. Bukan penulisan yang gagal.",
   "kc_verdict_applied": "diterapkan",
   "kc_verdict_auto_kernel": "Otomatis: nilai kernel sendiri untuk profil ini",
   "kc_verdict_baseline_failed": "nilai asli tidak dapat disimpan; tidak ada yang ditulis",

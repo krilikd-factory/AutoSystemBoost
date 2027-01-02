@@ -1072,7 +1072,17 @@ static void asb_lab_sample(int k, int slot, int arm, const asb_lab_last_t *s, lo
     if (d > ASB_LAB_WINSOR) d = ASB_LAB_WINSOR;
     if (d < -ASB_LAB_WINSOR) d = -ASB_LAB_WINSOR;
     asb_labx_knob_t *x = &g_labx.k[k];
-    if (x->nd != kn->pairs) x->nd = ASB_LABX_D + 1;      /* this trial began before the second store: no median for it */
+    asb_lab_last_t av = *a, bv = *b;                     /* the reset below clears kn->last */
+    a = &av; b = &bv;
+    if (x->nd != kn->pairs && !x->watch) {
+        /* V68 (field logs: 15-35 pairs, favour -1): pairs without their list have no median, so they
+         * could never win, only run to the limit. The trial counts afresh from this pair. */
+        uint8_t alt = kn->alt;
+        x->stage = 0;
+        asb_lab_trial_reset(kn);
+        kn->alt = alt;
+    }
+    if (x->nd != kn->pairs) x->nd = ASB_LABX_D + 1;      /* a canary or a re-check: it needs no median */
     else if (x->nd < ASB_LABX_D) x->d[x->nd++] = (float)d;
     kn->pairs++;
     double delta = d - kn->pr_mean;
@@ -2132,7 +2142,7 @@ static int asb_lab_load(void) {
     }
     g_lab = tmp;
     /* The second store: kept only when it is the same layout and the same build as the first;
-     * a trial that ran on without it (the pair count differs) keeps no median, its pairs stand. */
+     * a trial that ran on without it (the pair count differs) is marked here and starts its pairs again at the next one. */
     asb_labx_init(g_lab.build);
     FILE *xf = fopen(ASB_LAB_X_FILE, "rb");
     if (xf) {

@@ -2637,6 +2637,7 @@ asb_prune_non_op15_vendor_overlays() {
 # live path cannot give them back while a bind is in front of it.
 asb_reset_odm_binds() {
   _rb_root="${ASB_ODM_PATCHED:-/data/adb/asb/odm_patched}"
+  asb_odm_rules_drop
   rm -f "${ASB_ODM_MAN:-/data/adb/asb/odm_bind_manifest.txt}" 2>/dev/null
   [ -d "$_rb_root" ] || return 0
   find "$_rb_root" -type f ! -name '*.stock' ! -name '.base_fp' -delete 2>/dev/null
@@ -2647,6 +2648,30 @@ asb_reset_odm_binds() {
     find "$_rb_root" -type f -name 'audio_effects*.xml.stock' -delete 2>/dev/null
   fi
   find "$_rb_root" -type d -empty -delete 2>/dev/null || true
+}
+
+# NoMount rules of the previous install (asb_odm_rebind.sh: uids below 10000 read the payload).
+# The installer is uid 0, so with the payload deleted under its rule the live path reads as a
+# missing file: nothing was queued again and the DSP, the mixer and the media profiles stayed
+# stock until the next install (Ace 6, every play start failed after an update). mountinfo cannot
+# show such a rule. The fixed names cover a phone whose manifest is already lost; the lines under
+# /vendor/etc/audio are the overlay's own and stay.
+asb_odm_rules_drop() {
+  [ "${ASB_ODM_NM:-1}" != 0 ] || return 0
+  _rd_nm=""
+  for _rd_c in "${ASB_NM:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/nm" "${ASB_ADB_DIR:-/data/adb}/ap/bin/nm"; do
+    [ -n "$_rd_c" ] && [ -x "$_rd_c" ] && "$_rd_c" version >/dev/null 2>&1 && { _rd_nm="$_rd_c"; break; }
+  done
+  [ -n "$_rd_nm" ] || return 0
+  { awk -F'|' '$1 ~ /^\/(vendor\/)?odm\// || $2 ~ /\/odm_patched\/dac\// { print $1 }' \
+      "${ASB_ODM_MAN:-/data/adb/asb/odm_bind_manifest.txt}" 2>/dev/null
+    for _rd_t in audio/audio_policy_configuration.xml mixer_paths.xml media_profiles_V1_0.xml \
+                 audio_effects_config.xml audio_effects.xml; do printf '/odm/etc/%s\n' "$_rd_t"; done
+    printf '/vendor/odm/etc/%s\n' audio_effects_config.xml audio_effects.xml
+  } | grep -v '/camera/' | sort -u | while IFS= read -r _rd_t; do
+    "$_rd_nm" rule del --uid-range 0-9999 "$_rd_t" </dev/null >/dev/null 2>&1
+  done
+  return 0
 }
 
 # The /odm build the snapshots belong to.

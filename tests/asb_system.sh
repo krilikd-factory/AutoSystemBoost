@@ -1563,6 +1563,23 @@ gcc -Wall -Werror -o "$T/t" "$T/t.c" || { echo "FAIL current scale: compile" >&2
 set -- $("$T/t" 0.5); [ "$1" -ge 42 ] && [ "$1" -le 58 ] && [ "$2" -ge 2 ] || f "half-reading gauge measured as $1 ($2 windows)"
 rm -f "$T/cs"
 set -- $("$T/t" 1.0); [ "$1" -ge 88 ] && [ "$1" -le 112 ] || f "true gauge measured as $1"
+# V68: the screen seen off late must not charge the percent lost meanwhile to the gauge, and a settled factor stays calm.
+python3 - "$T" <<'PY'
+import sys
+t=sys.argv[1]; s=open(t+'/t.c').read(); a=s.index('int main(')
+open(t+'/l.c','w').write(s[:a]+r"""
+int main(int argc,char**argv){ int late=atoi(argv[1]); long t=0,sum=0; double used=0; int i,mn=999,mx=0,cnt=0; (void)argc;
+ for(i=0;i<1500;i++){ long on=240+(i*131)%480, k;
+  for(k=0;k<on+1200;k+=5){ t+=5; g_now=t*1000L; int scr=k<on; used+=(scr?700.0:60.0)*5/3600.0; if(used>7000)used-=7000;
+   int pct=99-(int)(used*100/7300);
+   if(scr) asb_curscale_track(1,pct,0,700); else if(k>=on+late) asb_curscale_track(0,pct,0,60); }
+  if(g_curscale_n>20){ sum+=g_curscale_x100; cnt++; if(g_curscale_x100<mn)mn=g_curscale_x100; if(g_curscale_x100>mx)mx=g_curscale_x100; } }
+ printf("%ld %d\n",cnt?sum/cnt:0,mx-mn); return 0;}
+""")
+PY
+gcc -o "$T/l" "$T/l.c" || f "late screen-off fixture"
+for late in 0 300 1195; do rm -f "$T/cs"; set -- $("$T/l" $late)
+  [ "$1" -ge 94 ] && [ "$1" -le 105 ] && [ "$2" -le 22 ] || f "screen-off seen $late s late: mean $1, range $2"; done
 [ "$fail" = 0 ] && echo "PASS current scale"
 exit "$fail"
 
@@ -4055,7 +4072,7 @@ grep -q '^lk_cluster_roles() {' "$C" || fail "jank trace still guesses main/prim
 grep -q 'wn += within(topj, "most janky frames")' "$C" || fail "no table for the app with the most janky frames"
 grep -q 'the little cluster (%s) runs no UI' "$C" || fail "report does not name the clusters on a 4-cluster part"
 grep -q '_tier="little"; \[ "$_npol" -eq 2 \] && _tier="main"' "$D" || fail "asbdiag calls the six main cores little"
-grep -q 'no ASB entry and no runtime bind queued - check the active SKU' "$D" || fail "asbdiag does not explain a stock /odm effects config"
+grep -q 'no ASB entry and no runtime bind queued - the last install did not queue this file' "$D" || fail "asbdiag does not explain a stock /odm effects config"
 for t in test_cluster_roles_runtime.sh test_odm_bind_reinstall_runtime.sh; do
   asb_has_test "$t" || fail "$t missing"
 done
@@ -9905,6 +9922,49 @@ if grep -n 'pgrep -f "asb_net_routes.sh watch"' "$ROOT/service.sh" "$ROOT/tools/
 echo "PASS net route watcher single: two starts at once leave one monitor, a stale lock is taken over, callers ask the lock"
 )
 
+t_net_route_watch_late_runtime() (
+# V68: a default route that came while the watcher was re-applying was part of the set it stored
+# afterwards, so its own event looked handled and it never got its window.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+R="$ROOT/runtime/asb_net_routes.sh"
+fail() { echo "FAIL net route watcher late route: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime"
+printf 'net_route_tune=off\n' > "$T/mod/config/governor.conf"
+# The first re-apply takes a moment; the second network comes up inside it.
+cat > "$T/mod/runtime/asb_net_apply.sh" <<'X'
+#!/bin/sh
+D="$ASB_NET_STATE_DIR"
+[ -e "$D/late" ] && { [ -s "$D/reapply" ] || echo 'default via 10.0.0.1 dev rmnet_data2 table rmnet_data2 proto static' >> "$D/r4"; }
+echo "$*" >> "$D/reapply"
+X
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+D="$ASB_NET_STATE_DIR"
+case "$*" in
+  *"monitor route"*)
+    sleep 0.3; echo 'default via 192.0.2.9 dev wlan0 table wlan0 proto static' > "$D/r4"
+    for n in 1 2 3 4; do echo 'default via 192.0.2.9 dev wlan0 table wlan0'; done ;;
+  *"-6 route show"*) : ;;
+  *"route show table all"*) cat "$D/r4" ;;
+esac
+X
+printf '#!/bin/sh\ncase "$1" in 60) exit 0 ;; 2) exec /bin/sleep 0.1 ;; esac\nexec /bin/sleep "$1"\n' > "$T/bin/sleep"; chmod +x "$T/bin/"*
+export ASB_IP="$T/bin/ip" MODDIR="$T/mod" PATH="$T/bin:$PATH"
+for SH in sh $(command -v mksh || true); do
+  for kind in late single; do
+    D="$T/$kind.${SH##*/}"; mkdir -p "$D"; echo 'default via 192.0.2.1 dev wlan0 table wlan0 proto static' > "$D/r4"
+    [ "$kind" = single ] || : > "$D/late"
+    ASB_NET_STATE_DIR="$D" timeout 60 "$SH" "$R" watch >/dev/null 2>&1 || true
+    want=1; [ "$kind" = single ] || want=2
+    [ "$(grep -c routes "$D/reapply")" = "$want" ] || fail "$SH, $kind: $(grep -c routes "$D/reapply") re-applies, want $want"
+    [ "$(cut -d' ' -f1 "$D/net_routes_watch.count")" = "$want" ] || fail "$SH, $kind: count file: $(cat "$D/net_routes_watch.count")"
+  done
+done
+echo 'PASS net route watcher late route: a route that comes during a re-apply gets its own, a single change still gives one'
+)
+
 t_net_route_watch_expires_runtime() (
 # An IPv6 default route announced by a router carries a lifetime that counts down. The watcher
 # compared it too, so each announcement looked like another network and re-applied everything.
@@ -12623,6 +12683,28 @@ expect_smart 4 0 kyber
 printf '[adios] bfq\n' > "$T/block/sda/queue/scheduler"
 printf '[adios] bfq\n' > "$T/block/mmcblk0/queue/scheduler"
 expect_smart 4 0 adios
+# V68 (13R log): kernel 6.1 lists 123 mapped volumes that answer a bare "none". They are not a
+# choice: the settled answer holds, status is one scheduler, an explicit choice applies.
+new_fixture
+mkdir -p "$T/mod/runtime"; cp "$ROOT/runtime/asb_kernel_id.sh" "$T/mod/runtime/"
+i=0; while [ "$i" -lt 123 ]; do mkdir -p "$T/block/dm-$i/queue"; echo none > "$T/block/dm-$i/queue/scheduler"; echo 0 > "$T/block/dm-$i/queue/rotational"; i=$((i + 1)); done
+expect_smart 2 1 kyber
+ls "$T/state" | grep -q '^dm-' && fail 'a volume without a scheduler got a baseline'
+printf 'kyber\n' > "$T/state/dm-3.prev"   # an older build's file must not read as mixed
+touch -d '2001-01-01' "$T/state/sda.prev" "$T/state/smart.plan"
+out="$(run_io smart 2 1)" || fail "settled with mapped volumes: $out"
+case "$out" in 'io_scheduler|applied|auto|kyber|'*) : ;; *) fail "mapped volumes read mixed: $out" ;; esac
+[ "$(stat -c %Y "$T/state/smart.plan")" -lt 1000000000 ] && [ ! -e "$T/block/dm-0/queue/x" ] || fail 'the settled pass rewrote its plan'
+sh -c 'sed "/^_ios_smart_settled() {/,/^}/!d" "$1" | grep -q _ios_fixed' x "$IOS" || fail 'the settled pass does not skip them'
+printf 'io_scheduler=adios\n' > "$T/conf"
+out="$(run_io apply)" || fail "explicit choice beside mapped volumes: $out"
+printf '%s\n' "$out" | grep -Fq 'io_scheduler|applied|adios|adios|' || fail "explicit choice verdict: $out"
+expect_both adios
+[ "$(cat "$T/block/dm-7/queue/scheduler")" = none ] || fail 'a mapped volume was written'
+printf 'io_scheduler=auto\n' > "$T/conf"; expose_both adios
+printf 'adios [none]\n' > "$T/block/dm-0/queue/scheduler"
+run_io smart 4 1 > "$T/out" 2>&1 || fail "dm with a choice: $(cat "$T/out")"
+[ "$(active "$T/block/dm-0/queue/scheduler")" = adios ] || fail 'a mapped volume with a choice was skipped'
 echo 'PASS Smart I/O scheduler scenarios: gaming/heavy ADIOS, daily Kyber, calm keeps the live one, screen-off keeps the live scheduler with discovered fallbacks, Battery none, Balanced mq-deadline, manual-only BFQ and exact Stock restore'
 )
 
@@ -13515,6 +13597,8 @@ export LK_MODDIR="$T/mod"
 printf '%s\n' 'none [mq-deadline] kyber' > "$T/block/nvme0n1/queue/scheduler"
 printf '%s\n' '[bfq]' > "$T/block/mmcblk0/queue/scheduler"
 printf '%s\n' '[none]' > "$T/block/loop0/queue/scheduler"
+mkdir -p "$T/block/dm-0/queue" "$T/block/dm-1/queue"
+echo none > "$T/block/dm-0/queue/scheduler"; echo 'adios [none]' > "$T/block/dm-1/queue/scheduler"
 printf '%s\n' '3 1' > "$T/plan"
 export ASB_LK_IO_BLOCK_ROOT="$T/block" ASB_LK_IO_PLAN="$T/plan"
 . "$ROOT/tools/logkit/_asb_logkit_common.sh"
@@ -13529,6 +13613,7 @@ F="$T/out/io_scheduler_trace.tsv"
 [ "$(wc -l < "$F" | tr -d ' ')" = 4 ] || { echo 'FAIL scheduler trace dedup'; exit 1; }
 grep -Fq '10|active|smart|auto|3,1|' "$F" && grep -Fq '12|gaming|smart|auto|3,1|' "$F" && grep -Fq '13|sleep|smart|auto|0,0|' "$F" || { echo 'FAIL scheduler trace phases'; exit 1; }
 grep -Fq 'nvme0n1=none [mq-deadline] kyber;' "$F" && grep -Fq 'mmcblk0=[bfq];' "$F" || { echo 'FAIL scheduler trace queues'; exit 1; }
+if grep -q 'dm-0=' "$F" || ! grep -Fq 'dm-1=adios [none];' "$F"; then echo 'FAIL mapped volumes in the trace'; exit 1; fi
 if grep -q 'loop0=' "$F"; then echo 'FAIL unrelated queue'; exit 1; fi
 printf 'invalid\n' > "$T/plan"; lk_io_scheduler_capture 14 active
 grep -Fq '14|active|smart|auto|unknown|' "$F" || { echo 'FAIL malformed plan'; exit 1; }
@@ -15378,6 +15463,19 @@ o="$(run)"
 printf '%s\n' "$o" | grep -q '(i)   wake events per source since boot: fastrpc-non_secure (181900x), IPA_WS (69674x), hbp_ws (34391x)$' || fail "implausible list: $o"
 printf '%s\n' "$o" | grep -q 'likely culprit: not named - the top source counts 181900 events against 245 failed suspends' || fail "implausible counts still name a culprit: $o"
 printf '%s\n' "$o" | grep -q -- '  -> \|likely culprit (' && fail "a hint from implausible counts: $o"
+# V68 (Ace 6 log): Android's wake history quotes what aborted each suspend; one radio behind half
+# of fifty or more is named. A mix, or too few, leaves the line as it was.
+mkdir -p "$T/bin"; printf '#!/bin/sh\ncat "$T/hist"\n' > "$T/bin/dumpsys"; chmod 755 "$T/bin/dumpsys"
+hist() { awk -v m="$1" -v w="$2" -v o="$3" 'BEGIN { for (i = 0; i < m; i++) print "  +1s wake_reason=0:\"Abort: Pending Wakeup Sources: IPA_CLIENT_APPS_WAN_LOW_LAT_CONS rmnet_ctl \""
+  for (i = 0; i < w; i++) print "  +1s wake_reason=0:\"Abort: Pending Wakeup Sources: qcom_rx_wakelock \""; for (i = 0; i < o; i++) print "  +1s wake_reason=0:\"Abort: Pending Wakeup Sources: [timerfd] \""
+  print "  +1s wake_reason=0:\"191 pmic_rtc_alarm\"" }' > "$T/hist"; }
+hist 97 2 1; o="$(export T; PATH="$T/bin:$PATH"; run)"
+printf '%s\n' "$o" | grep -q "likely culprit (Android's wake history.*): mobile data packets - 97 of 100 aborted suspends" || fail "wake history not used: $o"
+printf '%s\n' "$o" | grep -q -- '-> mobile data' && ! printf '%s\n' "$o" | grep -q 'not named' || fail "wake history hint: $o"
+hist 10 70 20; o="$(export T; PATH="$T/bin:$PATH"; run)"
+printf '%s\n' "$o" | grep -q 'Wi-Fi packets - 70 of 100 aborted' || fail "Wi-Fi history: $o"
+for m in "40 30 30" "40 0 0"; do hist $m; o="$(export T; PATH="$T/bin:$PATH"; run)"
+  printf '%s\n' "$o" | grep -q 'likely culprit: not named - the top source counts 181900' || fail "history $m named a culprit: $o"; done
 # Android's own count of failed attempts is a bound too (the kernel's counter is this boot's).
 printf '%s\n' 'SuspendControl.FailedSuspendDelay|2518000|200000' > "$T/wlt"
 o="$(run)"
@@ -15460,6 +15558,18 @@ o="$(run all.sh)"
 printf '%s\n' "$o" | grep -q '(i) suspend attempts fail, but the night slept (awake 6% of 492 min): 120 of 320' || fail "the kept stretch of this boot no longer clears the warning in the full section: $o"
 printf '%s\n' "$o" | grep -q 'WARN\|before this boot' && fail "the kept stretch of this boot was called an earlier one: $o"
 grep -q '_sf_okn=1' "$ROOT/tools/asb_diag.sh" && grep -q '^_awk_pct=' "$ROOT/tools/asb_diag.sh" || fail "the night outcome does not reach the verdict"
+# 5. V68 (Ace 6 log): the VPN hint looked at the first three lines, and Android's own totals fill them.
+mkdir -p "$T/net/tun0"; echo up > "$T/net/tun0/operstate"
+sed -n '/^_vpn_if=""$/,/^NOTE "wakelock_action/p' "$ROOT/tools/asb_diag.sh" | sed '$d' \
+  | sed -e "s#/sys/class/net#\$T/net#g" -e "s#/data/adb/asb/wakelock_top#\$T/wlt#g" > "$T/vpn.sh"
+agg='SuspendControl.TotalSuspendDelay|9|9
+SuspendControl.FailedSuspendDelay|8|8
+PowerManagerService.WakeLocks|7|7'
+printf '%s\n' "$agg" 'rmnet_ctl|5|15512' > "$T/wlt"; o="$(run vpn.sh)"
+printf '%s\n' "$o" | grep -q 'VPN is up (tun0) and the mobile data path (rmnet/IPA) leads' || fail "VPN hint hidden by the aggregates: $o"
+printf '%s\n' "$agg" 'qcom_rx_wakelock|5|900' 'rmnet_ctl|4|9' > "$T/wlt"; o="$(run vpn.sh)"
+printf '%s\n' "$o" | grep -q 'the Wi-Fi receive path leads' || fail "VPN over Wi-Fi called mobile data: $o"
+printf '%s\n' "$agg" 'com.app|5|900' 'rmnet_ctl|4|9' > "$T/wlt"; [ -z "$(run vpn.sh)" ] || fail "an app led and the VPN was blamed: $(run vpn.sh)"
 # 4. Nothing failing and no back-off: silent.
 echo 0 > "$T/ss/fail"; : > "$T/wlt"
 [ -z "$(run)" ] || fail "spoke with nothing to say: $(run)"
@@ -16438,7 +16548,7 @@ tree() {  # processes, one per uid, nothing frozen
     i=$((i + 1))
   done
 }
-diag() { "$1" -c 'settings() { echo enabled; }; device_config() { :; }; cfg() { echo "$FZ"; }
+diag() { "$1" -c 'settings() { echo "${LIVE:-enabled}"; }; dumpsys() { :; }; timeout() { shift; "$@"; }; device_config() { :; }; cfg() { echo "$FZ"; }
   NOTE() { echo "NOTE $1"; }; P() { echo "$1"; }; . "$1"' x "$T/diag.sh"; }
 rec() { LK_OUT_DIR="$T" ASB_LK_FREEZER_ROOTS="$T/cg $T/cg/apps" "$1" -c '. "$1"
   LK_LAST_SCREEN=unknown; lk_freezer_row 100000; LK_LAST_SCREEN=Awake; lk_freezer_row 101000; lk_freezer_row 102000
@@ -16452,7 +16562,8 @@ for sh in bash dash mksh "busybox sh"; do
   o="$(diag "$sh")"
   case "$o" in *"frozen now: 0 of 50 app processes (cgroup v2 /apps; on the process 0, on its uid 0, by cgroup.events 0)"*) : ;; *) f "$sh none frozen: $o" ;; esac
   case "$o" in *"  [WARN] app_freezer is on, but no frozen app was seen among 50 "*) : ;; *) f "$sh: on with none frozen gave no warning" ;; esac
-  FZ=stock; case "$(diag "$sh")" in *WARN*) f "$sh: stock must not warn" ;; esac
+  FZ=stock; o="$(diag "$sh")"; case "$o" in *WARN*) f "$sh: stock must not warn" ;; *"NOTE no frozen app was seen among 50 "*) : ;; *) f "$sh: stock with none frozen says nothing: $o" ;; esac
+  o="$(LIVE=disabled diag "$sh")"; case "$o" in *"no frozen app"*) f "$sh: a freezer switched off on the phone was called broken" ;; esac
   FZ=on; echo "600.00 1.00" > "$T/uptime"; case "$(diag "$sh")" in *WARN*) f "$sh: warned ten minutes after a boot" ;; esac
   echo "90000.00 1.00" > "$T/uptime"
   echo 1 > "$T/cg/apps/uid_10100/pid_2000/cgroup.freeze"
@@ -16475,7 +16586,7 @@ rm -rf "$T/cg"; rm -f "$T/freezer_trace.tsv"; rec bash
 case "$(diag bash)" in *WARN*) f "warned without a freezer cgroup" ;; *"not exposed"*) : ;; *) f "missing cgroup not named" ;; esac
 grep -q 'lk_freezer_row "$_now"' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "the recorder never counts"
 grep -q 'freezer_trace.tsv' "$ROOT/docs/log_schemas.md" || f "freezer_trace.tsv is not documented"
-[ "$fail" = 0 ] && echo "PASS frozen apps readout: process, uid and cgroup.events freezes counted once each; on with none seen among 40+ warns, stock never; the recorder keeps the count per display state"
+[ "$fail" = 0 ] && echo "PASS frozen apps readout: process, uid and cgroup.events freezes counted once each; on with none seen among 40+ warns, stock gets a note; the recorder keeps the count per display state"
 exit "$fail"
 )
 

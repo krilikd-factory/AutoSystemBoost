@@ -5095,6 +5095,7 @@ lk_io_scheduler_capture() {
     [ -r "$_lkio_dir/queue/scheduler" ] || continue
     IFS= read -r _lkio_opts < "$_lkio_dir/queue/scheduler" || continue
     case "$_lkio_opts" in *[!A-Za-z0-9_\[\]\ -]*) continue ;; esac
+    case "$_lkio_name:$_lkio_opts" in dm-[0-9]*:none) continue ;; esac   # a mapped volume with no scheduler of its own
     _lkio_rows="${_lkio_rows}${_lkio_name}=${_lkio_opts};"
   done
   [ -n "$_lkio_rows" ] || _lkio_rows=unavailable

@@ -438,6 +438,7 @@ static double g_cs_seg_mas = 0;          /* ... and over the open one */
 static int    g_cs_dpct = 0;             /* whole SOC steps fallen over finished segments */
 static long   g_cs_cap_mah = 0;
 
+static int g_cs_last_pct = -1;      /* the percent at the last counted sample: what fell later had no current behind it */
 static void asb_curscale_close_segment(int pct) {
     if (g_cs_seg_pct > 0 && pct > 0 && pct <= g_cs_seg_pct) {
         g_cs_dpct += g_cs_seg_pct - pct;
@@ -465,12 +466,13 @@ static void asb_curscale_track(int screen_on, int pct, int charging, int current
         g_cs_seg_pct = -1; g_cs_seg_mas = 0; g_cs_last_ms = 0; g_cs_mas = 0; g_cs_dpct = 0;
         return;
     }
-    if (!screen_on || current_ma <= 0) { asb_curscale_close_segment(pct); return; }
+    if (!screen_on || current_ma <= 0) { asb_curscale_close_segment(g_cs_last_pct); return; }
     long now = asb_clock_ms(CLOCK_BOOTTIME);
-    if (g_cs_seg_pct < 0) { g_cs_seg_pct = pct; g_cs_last_ms = now; return; }
+    if (g_cs_seg_pct < 0) { g_cs_seg_pct = g_cs_last_pct = pct; g_cs_last_ms = now; return; }
     long dt = now - g_cs_last_ms;
     g_cs_last_ms = now;
-    if (dt <= 0 || dt > 120000L) { asb_curscale_close_segment(pct); return; }   /* a gap is not a sample */
+    if (dt <= 0 || dt > 120000L) { asb_curscale_close_segment(g_cs_last_pct); return; }   /* a gap is not a sample */
+    g_cs_last_pct = pct;
     g_cs_seg_mas += (double)current_ma * (double)dt / 1000.0;
     if (g_cs_dpct + (g_cs_seg_pct - pct) < 5) return;
     asb_curscale_close_segment(pct);
@@ -481,7 +483,10 @@ static void asb_curscale_track(int screen_on, int pct, int charging, int current
     if (soc_mah <= 0) return;
     long r = (long)(meas_mah * 100.0 / soc_mah + 0.5);
     if (r < 15 || r > 400) return;                   /* not a gauge, a broken window */
-    g_curscale_x100 = (g_curscale_x100 > 0) ? (int)((g_curscale_x100 * 3L + r) / 4L) : (int)r;
+    /* V68: after 16 windows one window moves it by a sixteenth - a quarter made the trims' gate wander. */
+    if (g_curscale_x100 <= 0)     g_curscale_x100 = (int)r;
+    else if (g_curscale_n >= 16)  g_curscale_x100 = (int)((g_curscale_x100 * 15L + r + 8) / 16L);
+    else                          g_curscale_x100 = (int)((g_curscale_x100 * 3L + r + 2) / 4L);
     g_curscale_n++;
     FILE *f = fopen(ASB_CURSCALE_FILE ".tmp", "w");
     if (f) {

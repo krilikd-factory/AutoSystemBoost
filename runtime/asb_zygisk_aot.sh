@@ -212,11 +212,20 @@ _launch_scan() {
   esac
   _last="$_since"
   if [ -n "$_new" ]; then
-    { [ -f "$LAUNCH" ] && cat "$LAUNCH"; printf '%s\n' "$_new"; } | tail -n 400 > "$LAUNCH.tmp" 2>/dev/null && mv -f "$LAUNCH.tmp" "$LAUNCH"
+    { [ -f "$LAUNCH" ] && cat "$LAUNCH"; printf '%s\n' "$_new"; } | _launch_trim > "$LAUNCH.tmp" 2>/dev/null && mv -f "$LAUNCH.tmp" "$LAUNCH"
     _last="$(tail -n 1 "$LAUNCH" | cut -d'|' -f1)"
   fi
   case "$_last" in ''|*[!0-9]*) _last="$_since" ;; esac
   { echo "scan=${_last:-0}"; echo "at=$(_now)"; echo "ev=$_evn"; } > "$SCAN" 2>/dev/null
+}
+_launch_trim() {
+  awk -F'|' '
+    { r[NR] = $0; k[NR] = ($4 == 1); if (k[NR]) c++ }
+    END {
+      cm = (c > 300) ? 300 : c; wm = 400 - cm
+      for (i = NR; i > 0; i--) if (k[i] ? cm-- > 0 : wm-- > 0) o[i] = 1
+      for (i = 1; i <= NR; i++) if (i in o) print r[i]
+    }'
 }
 _filter() {
   _fx="$(dumpsys package "$1" 2>/dev/null | sed -n '/^Dexopt state:/,/^[^ ]/p')"
@@ -240,8 +249,18 @@ _strong() {
   case "$1" in speed-profile|speed|everything|everything-profile) return 0 ;; esac
   return 1
 }
+_home() {
+  _hh="$(head -n 1 "${ASB_ZA_LCACHE:-/data/adb/asb/smart_auth/launcher}" 2>/dev/null)"; _hd="${_hh%%\|*}"; _hh="${_hh#*\|}"
+  if [ "$_hd" != $(( $(_now) / 86400 )) ] || ! _pkgok "$_hh"; then
+    _hh="$(_t5 cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null \
+      | tr -d '\r' | sed -n 's#^\([A-Za-z0-9_.]*\)/.*#\1#p' | tail -n 1)"
+    _pkgok "$_hh" || _hh=
+  fi
+  echo "$_hh"
+}
+_t5() { if command -v timeout >/dev/null 2>&1; then timeout 5 "$@"; else "$@"; fi; }
 _ranked() {
-  awk -v cf="$CUM" -v lf="$LAUNCH" -v kf="$CLASSES" -v xf="$EXCL" '
+  awk -v home="$1" -v cf="$CUM" -v lf="$LAUNCH" -v kf="$CLASSES" -v xf="$EXCL" '
     BEGIN {
       while ((getline ln < xf) > 0) x[ln] = 1
       while ((getline ln < cf) > 0) { n = split(ln, f, " "); if (n == 3 && f[1] ~ /^[A-Za-z0-9_.]+$/ && f[1] !~ /_zygote$/) z[f[1]] = f[2] + 0 }
@@ -249,6 +268,7 @@ _ranked() {
       while ((getline ln < kf) > 0) if (ln ~ /^slow=[A-Za-z0-9_.]+$/) sl[substr(ln, 6)] = 1
       for (p in z) sc[p] = z[p]
       for (p in e) if (!(p in sc) || e[p] > sc[p]) sc[p] = e[p]
+      if (home != "") { sl[home] = 1; if (sc[home] + 0 < 2) sc[home] = 2 }
       for (p in sc) if (!(p in x)) print p, sc[p], (p in sl) ? 1 : 0
     }' | awk '$2 >= 2' | sort -k3,3nr -k2,2nr | head -n "$(( TOP + 4 ))" | awk '{ print $1, $2 }'
 }
@@ -261,7 +281,7 @@ _refresh() {
   mkdir -p "$D" 2>/dev/null
   true > "$APPS.new" 2>/dev/null || return 0
   _kn=0; _un=0
-  _ranked | while read -r _rp _rn; do
+  _ranked "$(_home)" | while read -r _rp _rn; do
     _pkgok "$_rp" || continue
     _old="$(grep -m1 "^$_rp|" "$APPS" 2>/dev/null)"
     _fr="$(_filter "$_rp")"

@@ -556,7 +556,7 @@
       "descOpt": {
         "off": "Ancienne méthode de libération. Seulement pour comparer, ou si quelque chose fonctionne mal avec MGLRU.",
         "on": "MGLRU avec toutes ses parties (7). Garde les applis en mémoire de la façon la plus régulière.",
-        "smart": "ASB alterne entre la variante légère (5) et complète (7) selon la charge. Certains noyaux n’acceptent que le mode de base (1) ; On et Smart agissent alors de la même façon.",
+        "smart": "ASB utilise la variante complète (7) et la rétablit si autre chose la modifie. Certains noyaux n’acceptent que le mode de base (1) ; On et Smart agissent alors de la même façon.",
         "stock": "Laisse le réglage propre du noyau."
       },
       "name": "Mode MGLRU"
@@ -2343,7 +2343,7 @@
   "kc_live": "noyau : {v}",
   "kc_lpm_default_off": "Ce noyau est livré avec la prédiction désactivée : On, et Auto dans le profil « Batterie », l’activent.",
   "kc_lpm_default_on": "Ce noyau est livré avec la prédiction active : Stock, Auto et On donnent ici le même résultat ; seul Off change quelque chose.",
-  "kc_mglru_no_nonleaf": "Ce noyau écarte l’indicateur 0x0004 non pris en charge (non-leaf young) : après On (7) il lit 0x0003, après le pas léger de Smart (5) 0x0001. Ce n’est pas une écriture ratée.",
+  "kc_mglru_no_nonleaf": "Ce noyau écarte l’indicateur 0x0004 non pris en charge (non-leaf young) : après On (7) il lit 0x0003. Ce n’est pas une écriture ratée.",
   "kc_verdict_applied": "appliqué",
   "kc_verdict_auto_kernel": "Auto : la valeur propre du noyau pour ce profil",
   "kc_verdict_baseline_failed": "valeur d’origine non sauvegardée ; rien n’a été écrit",

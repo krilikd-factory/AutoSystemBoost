@@ -4836,8 +4836,8 @@ run() {   # $1 dump file, rest = shell
   PATH="$T/bin:$PATH" SVC_LOG="$T/svc.log" SVC_REFUSE="$T/refuse" STATE_DIR="$T/st" DISPLAY_DUMP="$_d" \
     sh -c '. "$1"; shift; eval "$*"' _ "$T/fns.sh" "$@"
 }
-[ "$(run "$T/d15k.txt" _sf_mode)" = "5 165" ] || f "1.5K: wrong mode $(run "$T/d15k.txt" _sf_mode)"
-[ "$(run "$T/dfhd.txt" _sf_mode)" = "11 165" ] || f "FHD: the mode would switch the resolution: $(run "$T/dfhd.txt" _sf_mode)"
+[ "$(run "$T/d15k.txt" _sf_mode)" = "5 165 0" ] || f "1.5K: wrong mode $(run "$T/d15k.txt" _sf_mode)"
+[ "$(run "$T/dfhd.txt" _sf_mode)" = "11 165 0" ] || f "FHD: the mode would switch the resolution: $(run "$T/dfhd.txt" _sf_mode)"
 : > "$T/svc.log"
 # Owner's request 30.11: the order before a18a243d is restored - the Settings peak write first,
 # then the SurfaceFlinger force (only with ltpo_peak_force=1). Whether either order changes the
@@ -4864,7 +4864,20 @@ grep -qx 'on=0' "$T/o.txt" && grep -qx 'call SurfaceFlinger 1035 i32 -1' "$T/svc
 : > "$T/svc.log"
 run "$T/d15k.txt" '_sf_release; echo ok' >/dev/null
 [ -s "$T/svc.log" ] && f "a release without a force called SurfaceFlinger"
-touch "$T/refuse"
+# V68 (13R log): the whole display dump ran before the touch got its rate, every 30 s, though a
+# panel with one resolution always gives the same answer. Two resolutions are still read again.
+grep -v 'width=1080' "$T/d15k.txt" > "$T/done.txt"
+[ "$(run "$T/done.txt" _sf_mode)" = "5 165 1" ] || f "one resolution not seen: $(run "$T/done.txt" _sf_mode)"
+cnt='_sf_mode() { echo d >> "$STATE_DIR/dumps"; cat "$STATE_DIR/ans"; }; NOW=1000; date() { echo "$NOW"; }; PEAK_FORCE=1'
+echo "5 165 1" > "$T/st/ans"; : > "$T/st/dumps"
+run "$T/done.txt" "$cnt; _sf_force; NOW=1031; _sf_force; NOW=1200; _sf_force; echo \"\$SFID \$SFHZ\"" > "$T/o.txt"
+[ "$(grep -c d "$T/st/dumps")" = 1 ] && grep -qx '5 165' "$T/o.txt" || f "one resolution: $(grep -c d "$T/st/dumps") dumps for three touches: $(cat "$T/o.txt")"
+echo "5 165 0" > "$T/st/ans"; : > "$T/st/dumps"
+run "$T/d15k.txt" "$cnt; _sf_force; NOW=1031; _sf_force; NOW=1200; _sf_force" >/dev/null
+[ "$(grep -c d "$T/st/dumps")" = 3 ] || f "two resolutions: $(grep -c d "$T/st/dumps") dumps instead of 3"
+echo "5 165 1" > "$T/st/ans"; : > "$T/st/dumps"; touch "$T/refuse"
+run "$T/done.txt" "$cnt; _sf_force; NOW=1031; _sf_force" >/dev/null
+[ "$(grep -c d "$T/st/dumps")" = 2 ] || f "a refused mode id was not read again"
 run "$T/d15k.txt" 'PEAK_FORCE=1; _sf_force; _sf_force; _sf_force; echo "pf=$PEAK_FORCE"' > "$T/o.txt"
 grep -qx 'pf=0' "$T/o.txt" && [ -f "$T/st/ltpo_peak_force.unsupported" ] || f "a refusing ROM was not marked unsupported: $(cat "$T/o.txt")"
 grep -qx 'state=unsupported' "$T/st/ltpo_peak_force.state" || f "unsupported not published"
@@ -7207,6 +7220,7 @@ cat > "$T/bin/ip" <<'X'
 #!/bin/sh
 fam=4
 [ "${1:-}" = -6 ] && { fam=6; shift; }
+[ "${1:-}" = -4 ] && shift
 [ "$fam" = 4 ] && file="$ROUTES4" || file="$ROUTES6"
 case "${1:-} ${2:-}" in
   "route get") cat "$ACTIVE" ;;
@@ -7322,6 +7336,66 @@ run apply
 grep -q 'dev wlan0 .*initcwnd 16 initrwnd 64' "$ROUTES4" || fail 'Wi-Fi window not applied after the VPN went away'
 
 echo 'PASS net route VPN: no underlying writes with VPN (also per-app/IKEv2), exact handback, reconnect and uninstall restore'
+)
+
+t_net_route_families_runtime() (
+# V68: "ip route show table all" lists both families, so each IPv6 route was changed twice and, saved
+# under the IPv4 key, an already tuned line became its "original": off and uninstall left ASB's windows
+# on it. And a default route learned from a router announcement is never replaced: the kernel would
+# stop refreshing the addresses that came with it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL net route families: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/mod/config"
+for i in wlan0 rmnet_data2; do mkdir -p "$T/net/$i"; echo 1500 > "$T/net/$i/mtu"; echo up > "$T/net/$i/operstate"; done
+echo '4096 87380 6291456' > "$T/tcp_rmem"; printf 'net_route_tune=auto\n' > "$T/mod/config/governor.conf"
+cat > "$T/bin/ip" <<'X'
+#!/bin/sh
+fam=
+case "${1:-}" in -4) fam=4; shift ;; -6) fam=6; shift ;; esac
+case "${1:-} ${2:-}" in
+  "route get") echo '1.1.1.1 via 192.168.1.1 dev wlan0 table wlan0' ;;
+  "route show")
+    if [ "${4:-}" = all ]; then { [ "$fam" = 6 ] || cat "$FT/r4"; [ "$fam" = 4 ] || cat "$FT/r6"; }
+    else grep -E " table ${4:-main}( |$)" "$FT/r${fam:-4}"; fi ;;
+  "route change")
+    shift 2; new="$*"; echo "$new" >> "$FT/calls"
+    case " $new " in *" expires "*sec*) exit 1 ;; esac; f=$FT/r${fam:-4}
+    t="${new##* table }"; t="${t%% *}"
+    awk -v t="$t" -v n="$new" '$0 ~ " table " t "( |$)" && $0 !~ / proto ra / { print n; next } { print }' "$f" > "$f.n"; mv "$f.n" "$f" ;;
+esac
+exit 0
+X
+chmod 755 "$T/bin/ip"
+sed -e "s#/sys/class/net#$T/net#g" -e "s#/proc/sys/net/ipv4/tcp_rmem#$T/tcp_rmem#g" -e "s#/proc/sys/kernel/random/boot_id#$T/boot#g" \
+  "$ROOT/runtime/asb_net_routes.sh" > "$T/r.sh"
+stock4='default via 192.168.1.1 dev wlan0 table wlan0 proto static
+default via 10.0.0.1 dev rmnet_data2 table rmnet_data2 proto static'
+stock6='default via fe80::1 dev wlan0 table wlan0 proto static metric 1024 pref medium
+default via fe80::9 dev rmnet_data2 table ra_t proto ra metric 1024 expires 1700sec pref medium
+default dev rmnet_data2 table rmnet_data2 proto static metric 1024 pref medium'
+export FT="$T"
+for SH in sh $(command -v mksh || true) $(command -v busybox >/dev/null 2>&1 && echo busybox); do
+  case "$SH" in busybox) SH='busybox sh' ;; esac
+  run() { MODDIR="$T/mod" ASB_IP="$T/bin/ip" ASB_NET_STATE_DIR="$T/asb" $SH "$T/r.sh" "$1" >/dev/null; }
+  rm -rf "$T/asb"; echo boot-1 > "$T/boot"; printf '%s\n' "$stock4" > "$T/r4"; printf '%s\n' "$stock6" > "$T/r6"
+  for n in 1 2 3; do
+    : > "$T/calls"; run apply
+    [ "$(grep -c '' "$T/calls")" = 4 ] || fail "$SH, apply $n: $(grep -c '' "$T/calls") changes for four routes: $(cat "$T/calls")"
+  done
+  grep -q 'proto ra' "$T/calls" && fail "$SH: a router-learned route was changed"
+  grep -q 'fe80::1 .*initcwnd' "$T/r6" || fail "$SH: the static IPv6 route got no window"
+  [ "$(grep -c '' "$T/asb/net_routes_orig")" = 4 ] && ! grep -q initcwnd "$T/asb/net_routes_orig" || fail "$SH: saved originals: $(cat "$T/asb/net_routes_orig")"
+  run restore
+  grep -hq initcwnd "$T/r4" "$T/r6" && fail "$SH: windows left after restore: $(cat "$T/r4" "$T/r6")"
+  # A file an older build spoiled, found after the next start.
+  mkdir -p "$T/asb"; echo 'default via fe80::1 dev wlan0 table wlan0 proto static metric 1024 initcwnd 10 initrwnd 64 pref medium' > "$T/asb/net_routes_orig"
+  cp "$T/asb/net_routes_orig" "$T/asb/net_routes_applied"; echo boot-2 > "$T/boot"
+  run apply; run restore
+  grep -hq initcwnd "$T/r4" "$T/r6" && fail "$SH: an old spoiled file came back as the original"
+done
+echo 'PASS net route families: one change a route, exact restore for IPv6, router-learned routes left alone, old saved rows dropped'
 )
 
 t_net_apply_boot_owner() (
@@ -8645,16 +8719,18 @@ tune() {
 : > "$T/kc.log"
 tune 1; tune 1; tune 1
 [ "$(grep -c . "$T/kc.log")" -eq 1 ] || fail "a clamped node was rewritten on every run: $(cat "$T/kc.log")"
-grep -qx 'apply mglru_mode 5' "$T/kc.log" || fail "idle request not 5: $(cat "$T/kc.log")"
-tune 4; tune 4
-[ "$(grep -c . "$T/kc.log")" -eq 2 ] && grep -qx 'apply mglru_mode 7' "$T/kc.log" || fail "heavy request handling wrong: $(cat "$T/kc.log")"
+grep -qx 'apply mglru_mode 7' "$T/kc.log" || fail "light request not 7: $(cat "$T/kc.log")"
+# V68 (owner log): 5 switched the page-table walk off on arm64. One value for every load, so a
+# change of scene writes nothing.
+for _h in 0 2 3 4; do tune "$_h"; done
+[ "$(grep -c . "$T/kc.log")" -eq 1 ] || fail "a change of load wrote MGLRU again: $(cat "$T/kc.log")"
 printf '0x0000\n' > "$T/node"
 tune 1
-[ "$(grep -c . "$T/kc.log")" -eq 3 ] || fail 'an external change was not corrected'
+[ "$(grep -c . "$T/kc.log")" -eq 2 ] || fail 'an external change was not corrected'
 printf 'mglru_mode=off\n' > "$T/mod/config/governor.conf"
 printf '0x0000\n' > "$T/node"
 tune 4
-[ "$(grep -c . "$T/kc.log")" -eq 3 ] || fail 'the tuner touched a manual MGLRU mode'
+[ "$(grep -c . "$T/kc.log")" -eq 2 ] || fail 'the tuner touched a manual MGLRU mode'
 echo 'PASS kernel controls single owner: no direct MGLRU writer, apply_vm/tweaks leave Smart to the tuner, clamped node not rewritten per run, Smart default 7'
 )
 
@@ -8676,8 +8752,8 @@ if [ ! -f "$KC_FAILED_ONCE" ]; then
   printf 'mglru_mode|write_failed|smart|0x0000|0x0000\n'
   exit 1
 fi
-printf '5\n' > "$ASB_MGLRU_ENABLED_NODE"
-printf 'mglru_mode|applied|smart|5|0x0000\n'
+printf '0x0003\n' > "$ASB_MGLRU_ENABLED_NODE"
+printf 'mglru_mode|applied|smart|0x0003|0x0000\n'
 S
 : > "$T/kc.log"
 tune() {
@@ -8690,12 +8766,12 @@ tune() {
     . "$T/block.sh" )
 }
 tune
-[ "$(cat "$T/node")" = 0x0000 ] && [ ! -e "$T/memo/lru_gen_took_5" ] || fail 'failure was memoized'
+[ "$(cat "$T/node")" = 0x0000 ] && [ ! -e "$T/memo/lru_gen_took_7" ] || fail 'failure was memoized'
 tune
-[ "$(cat "$T/node")" = 5 ] && [ "$(cat "$T/memo/lru_gen_took_5")" = 5 ] || fail 'the retry did not apply and memoize 5'
+[ "$(cat "$T/node")" = 0x0003 ] && [ "$(cat "$T/memo/lru_gen_took_7")" = 0x0003 ] || fail 'the retry did not apply and memoize 7'
 tune
 [ "$(grep -c . "$T/kc.log")" -eq 2 ] || fail "a stable success was not memoized: $(cat "$T/kc.log")"
-echo 'PASS MGLRU transient retry: write_failed is not memoized, the second pass applies 5, the third is a no-op'
+echo 'PASS MGLRU transient retry: write_failed is not memoized, the second pass applies 7, the third is a no-op'
 )
 
 t_wakeup_blocker_runtime() (
@@ -13845,6 +13921,25 @@ printf 'L\tcom.game.idle\t20\t5\t0\t0\nL\tcom.shop.rare\t7\t1\t0\t0\nL\tcom.news
 echo '86400.00 1.00' > "$T/up"; echo smart > "$T/mod/current_profile"
 run() { PATH="$T/bin:$PATH" S7_T="$T" MODDIR="$T/mod" ASB_S7_DIR="$T/s7" ASB_ZYGISK_RUN_DIR="$T/run" ASB_S7_UPTIME="$T/up" \
   ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_SYNC=1 sh "$S" "$@"; }
+# V68: Android lifts a budget when the app is used. The same row is renewed while the app stays idle.
+mkdir -p "$T/l"; cp "$T/buckets" "$T/l/buckets"; : > "$T/l/deny"
+lrun() { PATH="$T/bin:$PATH" S7_T="$T/l" MODDIR="$T/mod" ASB_S7_DIR="$T/l/s7" ASB_ZYGISK_RUN_DIR="$T/run" ASB_S7_UPTIME="$T/up" \
+  ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_SYNC=1 sh "$S" "$@"; }
+lrun refresh >/dev/null; lrun auto budget on >/dev/null; lrun tick
+lj() { grep "|budget|$1|" "$T/l/s7/journal"; }
+j0="$(lj com.game.idle)"; case "$j0" in *'|active') ;; *) fail "lifted: no first budget: $j0" ;; esac
+for _i in 1 2 3; do
+  sed -i 's/^com.game.idle 40$/com.game.idle 10/' "$T/l/buckets"; rm -f "$T/l/s7/auto_at"; lrun tick
+  [ "$(lj com.game.idle)" = "$j0" ] && grep -qx 'com.game.idle 40' "$T/l/buckets" || fail "lifted budget not renewed in place: $(lj com.game.idle) $(cat "$T/l/buckets")"
+done
+sed -i 's/^com.shop.rare 40$/com.shop.rare 10/' "$T/l/buckets"; echo com.shop.rare > "$T/keep"; rm -f "$T/l/s7/auto_at"; lrun tick; rm -f "$T/keep"
+lj com.shop.rare | grep -q '|external$' && grep -qx 'com.shop.rare 10' "$T/l/buckets" || fail "a lifted budget that no longer fits: $(lj com.shop.rare)"
+# Opened a minute ago, the evidence still from before: the app is not limited right back.
+sed -i "s/^at=.*/at=$((now - 18000))/" "$T/l/s7/evidence"; cp "$T/bin/dumpsys" "$T/dumpsys.keep"
+sed -i "s/\(package=com.game.idle .*lastTimeUsed=.\{1,2\}\)[0-9][^\"\\\\]*/\1$(ts $((now - 60)))/" "$T/bin/dumpsys"
+sed -i 's/^com.game.idle 40$/com.game.idle 10/' "$T/l/buckets"
+for _i in 1 2; do rm -f "$T/l/s7/auto_at"; lrun tick; grep -qx 'com.game.idle 10' "$T/l/buckets" || fail "an app just opened was limited again on old evidence"; done
+cp "$T/dumpsys.keep" "$T/bin/dumpsys"
 run tick; [ -d "$T/s7" ] && fail "a tick created state without the opt-in or the Battery profile"
 out="$(run refresh)"; [ "$out" = result=started ] || fail "refresh: $out"
 st="$(run status)"
@@ -16835,6 +16930,7 @@ grep -q '^user,com.example.chat,' "$T/st/wl" || fail "step 1 must leave the Doze
 grep -q '^com.example.chat|' "$T/d/notif_fix" || fail "the ledger line went - nothing could be given back later"
 grep -q '^com.example.chat|[0-9][0-9]*$' "$M" && [ "$(wc -l < "$M")" = 1 ] || fail "state file: $(cat "$M" 2>/dev/null)"
 run status | grep -qx 'fix_suspended=com.example.chat' || fail "status does not name the suspended app: $(run status | grep suspended)"
+run status | grep -qx 'fix_suspended_doze=com.example.chat asb' || fail "status does not say whose Doze exemption it is"
 # ... the fitness app and the one with a foreground service keep the whole fix.
 for p in com.example.fitness.steps com.example.player; do
   [ "$(mode "$p" RUN_ANY_IN_BACKGROUND)" = allow/default ] && nfz "$p" && grep -qx "$p" "$T/d/doze_whitelist_keep" || fail "$p lost the fix"
@@ -17256,6 +17352,8 @@ run status | grep '^suggest|' >/dev/null && fail "suggested before 3 days of his
 sed -i "1s/ [0-9]*\$/ $(( $(date +%s) - 4 * 86400 ))/" "$h"; run tick
 out="$(run status)"
 printf '%s\n' "$out" | grep -x 'suggest|com.ghost.app|47|40' >/dev/null || fail "ghost not suggested: $out"
+printf '%s\n' "$out" | grep '^suggest|skip' >/dev/null && fail "a skip row read as a suggestion: $out"
+printf '%s\n' "$out" | grep -x 'skip|com.busy.app|[0-9]*|in_use_by_android' >/dev/null || fail "the reason Android calls it in use is not named: $out"
 # V67: an app Smart moved to "rare" within the history window is not suggested on its older starts.
 mkdir -p "$T/d/smart7"; echo "1|$(( $(date +%s) - 3600 ))|auto|budget|com.ghost.app|10301|10|active" > "$T/d/smart7/journal"
 cp "$T/d/zygisk_guard_ghost_cand" "$T/gc"; sed -i '1s/.*/at 0/' "$T/d/zygisk_guard_ghost_cand"; run tick
@@ -17444,6 +17542,18 @@ $((now-598)).300  1000  1500 I wm_activity_launch_time: [0,114,com.yt.app/.Home,
 $((now-500)).100  1000  1500 I am_proc_start: [0,4004,10203,com.svc.app:push,service,{com.svc.app/.Push}]
 $((now-499)).100  1000  1500 I wm_activity_launch_time: [0,115,com.svc.app/.Main,90000]
 E
+# V68: warm launches no longer push cold ones out, and the launcher is always looked at.
+( eval "$(sed -n '/^_launch_trim() {/,/^}/p' "$S")"
+  { i=0; while [ $i -lt 5 ]; do i=$((i+1)); echo "$i|com.home.app|900|1"; done; while [ $i -lt 405 ]; do i=$((i+1)); echo "$i|com.w.app|90|0"; done; } > "$T/trim"
+  o="$(_launch_trim < "$T/trim")"; [ "$(printf '%s\n' "$o" | grep -c '')" = 400 ] && [ "$(printf '%s\n' "$o" | grep -c '|1$')" = 5 ] && [ "$(printf '%s\n' "$o" | tail -n 1)" = '405|com.w.app|90|0' ] \
+    && printf '%s\n' "$o" | sort -t'|' -k1,1n -c ) || fail "launch log trim"
+( D="$T"; TOP=8; CUM="$T/none"; CLASSES="$T/none"; EXCL="$T/ex"; LAUNCH="$T/rk"; : > "$EXCL"; eval "$(sed -n '/^_ranked() {/,/^}/p' "$S")"
+  for a in a b c d e f g h i j k l m; do for n in 1 2 3; do echo "1|com.$a.app|9|0"; done; done > "$LAUNCH"
+  [ "$(_ranked com.home.app | sed -n 1p)" = 'com.home.app 2' ] && ! _ranked '' | grep -q home || exit 1
+  echo com.home.app > "$EXCL"; ! _ranked com.home.app | grep -q home ) || fail "the launcher is not ranked first, or its exclusion is ignored"
+( eval "$(sed -n '/^_home() {/,/^}/p' "$S")"; _now() { echo 1728000000; }; _pkgok() { case "$1" in *.*) return 0 ;; esac; return 1; }; _t5() { echo com.new.home/.Main; }; ASB_ZA_LCACHE="$T/lc"
+  echo '19999|com.old.home' > "$T/lc"; [ "$(_home)" = com.new.home ] || exit 1
+  echo '20000|com.day.home' > "$T/lc"; [ "$(_home)" = com.day.home ] ) || fail "the saved launcher is good for its own day only"
 led 2 3 2 2
 run tick; [ -e "$T/d/zygisk_aot_apps" ] || [ -e "$T/d/zygisk_aot_launch" ] && fail "a disabled tick collected data"
 printf 'b boot-1\ncom.old.app_zygote 50 50\n' > "$T/d/zygisk_aot_count"
@@ -28881,6 +28991,14 @@ wl -59; [ "$(pass 1)" = 24 ] || f "strong link (-59, leave -80): sleep $(cat "$T
 wl -70; [ "$(pass 1)" = 8 ] || f "medium link (-70): sleep $(cat "$T/sl" 2>/dev/null), want 8"
 wl -59; [ "$(pass 1 'env ASB_WIFI_FALLBACK_INTERVAL_S=2')" = 2 ] || f "the interval override does not set the slow tick too"
 wl -59; [ "$(pass 0)" = 60 ] || f "screen off: sleep $(cat "$T/sl" 2>/dev/null), want 60"
+# V68: a good signal on the rung that acts on signal alone asks Android nothing and the route once.
+cp "$T/bin/ip" "$T/ip0"; printf '#!/bin/sh\necho "ip $*" >> "$CALLS"\nexec "$T/ip0" "$@"\n' > "$T/bin/ip"; chmod +x "$T/bin/ip" "$T/ip0"
+: > "$T/calls"; wl -70; pass 1 >/dev/null
+[ "$(grep -c 'get global' "$T/calls")" = 0 ] && [ "$(grep -c '^ip route get' "$T/calls")" = 1 ] || f "a good link still asks: $(cat "$T/calls")"
+echo 1 > "$T/st/wifi_fallback.confirm_rssi"
+: > "$T/calls"; wl -86; pass 1 >/dev/null
+[ "$(grep -c 'get global' "$T/calls")" = 2 ] || f "a weak link no longer asks whether mobile data may be used: $(cat "$T/calls")"
+rm -f "$T"/st/wifi_fallback.*
 # One pass, two settings reads at most (airplane + mobile data); the screen answer is reused.
 : > "$T/calls"; wl -70; pass 1 >/dev/null
 [ "$(grep -c 'get global' "$T/calls")" -le 2 ] || f "settings asked more than twice in one pass: $(cat "$T/calls")"

@@ -35,6 +35,10 @@ _ios_dev_ok() {
     *) return 1 ;;
   esac
 }
+# A mapped volume without a scheduler of its own answers a bare "none": nothing to choose there.
+# One of them used to end the cheap "already settled" answer and made an explicit choice read
+# "not exposed" on a phone that lists 123 of them (OnePlus 13R, kernel 6.1).
+_ios_fixed() { case "$1:$2" in dm-[0-9]*:none) return 0 ;; esac; return 1; }
 _ios_node() { _ios_dev_ok "$1" || return 1; printf '%s/%s/queue/scheduler\n' "$ROOT" "$1"; }
 _ios_active() {
   _ios_cat "$1" || return 1; _iosa_line="$_ios_f"
@@ -77,6 +81,7 @@ _ios_devices() {
     _iosd_name="${_iosd_dir##*/}"
     _ios_dev_ok "$_iosd_name" || continue
     [ -r "$_iosd_dir/queue/scheduler" ] || continue
+    _ios_cat "$_iosd_dir/queue/scheduler"; _ios_fixed "$_iosd_name" "$_ios_f" && continue
     # Rotational devices are deliberately outside the phone-oriented policy.
     _ios_cat "$_iosd_dir/queue/rotational"; [ "$_ios_f" = 1 ] && continue
     printf '%s\n' "$_iosd_name"
@@ -145,6 +150,8 @@ _ios_baseline() {
   [ -d "$STATE" ] || { printf 'none\n'; return; }
   for _iosb_file in "$STATE"/*.prev; do
     [ -f "$_iosb_file" ] || continue
+    _iosb_dev="${_iosb_file##*/}"; _iosb_dev="${_iosb_dev%.prev}"
+    case "$_iosb_dev" in dm-*) _ios_cat "$ROOT/$_iosb_dev/queue/scheduler"; _ios_fixed "$_iosb_dev" "$_ios_f" && continue ;; esac
     _ios_kid_ok "$_iosb_file" || continue
     _iosb_any=1
     _iosb_val=""; read -r _iosb_val < "$_iosb_file" 2>/dev/null
@@ -264,6 +271,7 @@ _ios_smart_settled() {   # $1 hint, $2 screen
   for _iosq_d in "$ROOT"/*; do
     _iosq_name="${_iosq_d##*/}"; _iosq_node="$_iosq_d/queue/scheduler"
     _ios_dev_ok "$_iosq_name" && [ -r "$_iosq_node" ] || continue
+    _ios_cat "$_iosq_node" || return 1; _ios_fixed "$_iosq_name" "$_ios_f" && continue
     _ios_cat "$_iosq_d/queue/rotational"; [ "$_ios_f" != 1 ] || continue
     [ -w "$_iosq_node" ] || return 1
     _ios_cat "$_iosq_node" || return 1

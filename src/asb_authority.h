@@ -505,7 +505,10 @@ static void asb_au_tick(const asb_au_in_t *in) {
     if (!g_au_read_ts || wall - g_au_read_ts >= ASB_AU_READ_S || wall < g_au_read_ts) {
         g_au_read_ts = wall;
         asb_au_read_desk();
-        asb_au_read_panel();
+        { int o = (int)g_au_owner, m0 = g_au_max, c0 = g_au_cand_cap;
+          asb_au_read_panel();
+          /* the touch watcher starts after the governor: the first summary kept "no owner" for hours */
+          if ((int)g_au_owner != o || g_au_max != m0 || g_au_cand_cap != c0) g_au_sum_dirty = 1; }
         g_au_held_video = access(ASB_AU_VIDEO_HELD, F_OK) == 0;
         long m = asb_au_read_manual();
         /* G3 refresh guard: the user changed the rate while a ceiling was in force (or just was) */

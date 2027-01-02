@@ -237,6 +237,7 @@ PEAK_FORCE=0
 SFID=""
 SFHZ=""
 SFTS=0
+SFONE=0
 SFON=0
 SFFAIL=0
 _sf_mode() {
@@ -252,21 +253,24 @@ _sf_mode() {
       if (aw == "" || aw == "x") exit
       b = 0; bp = 0
       for (i = 1; i <= n; i++) if (whs[i] == aw && pks[i] > bp) { bp = pks[i]; b = i }
-      if (b > 0) printf "%s %d\n", ids[b], int(bp + 0.5)
+      one = 1; for (i = 2; i <= n; i++) if (whs[i] != whs[1]) one = 0
+      if (b > 0) printf "%s %d %d\n", ids[b], int(bp + 0.5), one
     }'
 }
 _sf_force() {
   _now_s="$(date +%s 2>/dev/null || echo 0)"
-  if [ -z "$SFID" ] || [ $(( _now_s - SFTS )) -ge 30 ] 2>/dev/null; then
+  # The id belongs to the resolution in use, so it is read again after 30 s - by a whole display
+  # dump before the touch gets its rate. A panel with one resolution cannot change it.
+  if [ -z "$SFID" ] || { [ "$SFONE" != 1 ] && [ $(( _now_s - SFTS )) -ge 30 ]; } 2>/dev/null; then
     _sm="$(_sf_mode)"
     SFTS="$_now_s"
-    SFID="${_sm%% *}"; SFHZ="${_sm##* }"
+    SFONE="${_sm##* }"; _sm="${_sm% *}"; SFID="${_sm%% *}"; SFHZ="${_sm##* }"
     case "$SFID$SFHZ" in ''|*[!0-9]*) SFID=""; SFHZ="" ;; esac
   fi
   [ -n "$SFID" ] || return 1
   _sr="$(service call SurfaceFlinger 1035 i32 "$SFID" 2>&1)"
   case "$_sr" in
-    *rror*|*xception*|'') SFFAIL=$((SFFAIL + 1))
+    *rror*|*xception*|'') SFFAIL=$((SFFAIL + 1)); SFONE=0
       if [ "$SFFAIL" -ge 3 ]; then
         PEAK_FORCE=0
         printf 'reason=refused\n' > "$SFUNSUP" 2>/dev/null

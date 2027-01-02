@@ -17441,7 +17441,7 @@ const chk = (c, m) => { if (!c) throw Error(m); };
   // What the kernel ships, said once per card.
   chk(/ships 1: stock, on give the same/.test(kernelDefaultFact('kernel_timer_migration')), 'timer fact: ' + kernelDefaultFact('kernel_timer_migration'));
   chk(/ships 2: stock, on give the same/.test(kernelDefaultFact('kernel_usb_autosuspend')), 'usb fact');
-  chk(/0x0004 flag/.test(kernelDefaultFact('mglru_mode')) && /light step \(5\) reads 0x0001/.test(kernelDefaultFact('mglru_mode')), 'mglru fact');
+  chk(/0x0004 flag/.test(kernelDefaultFact('mglru_mode')) && /On \(7\) reads 0x0003/.test(kernelDefaultFact('mglru_mode')) && !/0x0001/.test(kernelDefaultFact('mglru_mode')), 'mglru fact');
   _kernelPanel.controls.mglru_mode.live = '0x0007'; chk(kernelDefaultFact('mglru_mode') === '', 'mglru with all flags kept needs no fact');
   chk(kernelDefaultFact('kernel_sched_autogroup') === '', 'no shipped value, no fact');
   // Extra cards in the hub count.

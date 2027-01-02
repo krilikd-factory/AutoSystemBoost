@@ -158,6 +158,7 @@ _wlan_down() {
   return "$_wl_seen"
 }
 _wifi_default() {
+  [ "${_wd_memo:-}" != 1 ] || return 0
   _wd_rt="$(ip route get 1.1.1.1 2>/dev/null)"
   printf '%s\n' "$_wd_rt" | grep -Eq '(^| )dev wlan[0-9A-Za-z_.-]*([[:space:]]|$)' && return 0
   # Behind a VPN (fix148) the route names the tunnel, never Wi-Fi: CPH2769 ran a proxy app
@@ -332,12 +333,26 @@ _in_cooldown() {
   rm -f "$COOLDOWN" 2>/dev/null
   return 1
 }
+# The leave level of net_wifi_leave_dbm into $_cfg_dbm.
+_leave_dbm() {
+  _cfg_dbm="$(_cfg net_wifi_leave_dbm)"
+  case "$_cfg_dbm" in -[0-9]|-[0-9][0-9]) : ;; *) _cfg_dbm=-80 ;; esac
+  if [ "$_cfg_dbm" -lt -95 ] 2>/dev/null || [ "$_cfg_dbm" -gt -60 ] 2>/dev/null; then _cfg_dbm=-80; fi
+}
 _try_release() {
+  _rs_read=
   _enabled || return 0
   _screen_on || return 0
   # Contract-pinned form: these guards must stay literally as the handover test asserts,
   # so the streak is cleared on the line after rather than folded into the guard.
   _wifi_default || return 0
+  # Signal alone decides on this rung, and it is good: nothing can be released whatever the answer
+  # below is, so Android is not asked (V68: two settings calls a look on a strong link). A count
+  # already begun, or a signal that cannot be read, takes the whole way.
+  if [ -z "${ASB_WIFI_LEAVE_ON_RSSI:-}" ] && [ ! -f "$CONFIRM_RSSI" ] && ! _uses_validation; then
+    _leave_dbm; _leave_rssi="$_cfg_dbm"; _rs_now="$(_wifi_rssi)"; _rs_read=1
+    [ -n "$_rs_now" ] && [ "$_rs_now" -ge "$_leave_rssi" ] 2>/dev/null && return 0
+  fi
   # Mobile data allowed: asked once the route is known to be on Wi-Fi, not on every pass of
   # a phone that is on mobile already (two settings calls each time, fix134).
   _mobile_allowed || return 0
@@ -388,9 +403,7 @@ _try_release() {
     # The level itself is net_wifi_leave_dbm (default -80): an external audit pointed out
     # that a fixed -80 does not fit every antenna or case. Out-of-range or malformed values
     # fall back to -80, so a typo cannot make leaving impossible or permanent.
-    _cfg_dbm="$(_cfg net_wifi_leave_dbm)"
-    case "$_cfg_dbm" in -[0-9]|-[0-9][0-9]) : ;; *) _cfg_dbm=-80 ;; esac
-    if [ "$_cfg_dbm" -lt -95 ] 2>/dev/null || [ "$_cfg_dbm" -gt -60 ] 2>/dev/null; then _cfg_dbm=-80; fi
+    _leave_dbm
     case "$(_cfg net_wifi_leave)" in
       weak|unusable|aggressive) _cfg_rssi="$_cfg_dbm" ;;
       *)                        _cfg_rssi=off ;;
@@ -398,7 +411,7 @@ _try_release() {
     case "$_cfg_rssi" in -[0-9]*) _leave_rssi="$_cfg_rssi" ;; esac
   fi
   if [ -n "$_leave_rssi" ]; then
-    _rs_now="$(_wifi_rssi)"
+    [ -n "$_rs_read" ] || _rs_now="$(_wifi_rssi)"
     _hist_r="$(cat "$CONFIRM_RSSI" 2>/dev/null | tr -dc '01')"
     if [ -n "$_rs_now" ] && [ "$_rs_now" -ge "$_leave_rssi" ] 2>/dev/null; then
       _hist_r="${_hist_r}0"
@@ -653,7 +666,7 @@ _watch() {
   _cfg_stamp="$STATE_DIR/wifi_fallback.cfg_stamp"
   while _cfg_refresh && _enabled; do
     _reconcile_action
-    _scr_memo=""; _rs_now=""; _unv_memo=""; unset _ws
+    _scr_memo=""; _wd_memo=""; _rs_now=""; _unv_memo=""; unset _ws
     # No Wi-Fi link at all: nothing can arm or act whatever the screen says, so neither the
     # screen nor the route is asked, and a minute is often enough to notice Wi-Fi coming back.
     if [ ! -f "$ACTION" ] && _wlan_down; then
@@ -677,7 +690,9 @@ _watch() {
         rm -f "$GW_OK" "$DEAD" "$CONFIRM" "$CONFIRM_RSSI" 2>/dev/null
         # No Wi-Fi route: nothing can arm or act, so idle like screen off (mobile data, Wi-Fi off).
         _fast=0; sleep "$IDLE_INTERVAL_S"; continue
-      elif [ "$_armed" = "0" ]; then
+      fi
+      _wd_memo=1
+      if [ "$_armed" = "0" ]; then
         if ! _uses_validation; then
           # weak acts on signal alone: nothing to prove first (fix134).
           _armed=1

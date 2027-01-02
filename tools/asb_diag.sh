@@ -3530,7 +3530,7 @@ elif [ "$_dsp_on" = "1" ]; then
       elif grep -q "^$_dodm|" /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; then
         NOTE "  $_dodm: a runtime bind is queued, but the live file is stock - the bind did not take this boot (odm_bind lines in vendor_mounts.log)"
       else
-        NOTE "  $_dodm: no ASB entry and no runtime bind queued - check the active SKU and effects configuration before reinstalling"
+        NOTE "  $_dodm: no ASB entry and no runtime bind queued - the last install did not queue this file; install the module again and reboot"
       fi
     done
     if [ -f /data/adb/asb/vendor_overlay_blocked ]; then
@@ -4398,6 +4398,10 @@ if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && sh "$MODDIR/runtime/asb_net_rou
   else
     NOTE "route link watcher: running (event-driven on ip monitor; no polling)"
   fi
+  _nrc=""; { read -r _nrc _nrs < /data/adb/asb/net_routes_watch.count; } 2>/dev/null
+  case "$_nrc$_nrs" in ''|*[!0-9]*) ;; *) NOTE "route changes re-applied: $_nrc in $(( ($(date +%s) - _nrs) / 60 )) min" ;; esac
+  ip -6 route show table all 2>/dev/null | grep '^default' | grep -qE ' proto ra( |$)| expires ' && \
+    NOTE "IPv6 default route learned from the router: left to Android (stock window, system-wide congestion control)"
 else
   _rw_cfg="$(cfg net_route_tune)"
   case "$_rw_cfg" in
@@ -5641,6 +5645,26 @@ if [ "$_sf_bad" = 1 ]; then
   _sf_lim="$_sf_fail"; [ "$_sf_fsd_cur" = 1 ] && [ "$_sf_fsd_n" -gt "$_sf_lim" ] && _sf_lim="$_sf_fsd_n"
   if [ -n "$_sf_who" ] && [ "$_sf_how" = "wake events per source since boot" ] && [ "$_sf_top" -gt "$_sf_lim" ]; then
     NOTE "  $_sf_how: $_sf_who"
+    # These counts do not say it, but Android's wake history quotes the source of every aborted
+    # suspend. Named only when one radio is behind half of fifty or more (Ace 6: 97 % mobile data
+    # over a night awake for 96 %, reported as "not named").
+    _sf_ab="$(dumpsys batterystats 2>/dev/null | awk '
+      match($0, /wake_reason=[0-9]*:"[^"]+"/) { r = substr($0, RSTART, RLENGTH); if (r !~ /Abort: /) next; t++
+        m = (r ~ /IPA_|rmnet/); w = (r ~ /qcom_rx|wlan|mgmt_txrx/); if (m && !w) a++; else if (w && !m) b++ }
+      END { if (t >= 50 && a * 2 >= t) print "mobile " a " " t; else if (t >= 50 && b * 2 >= t) print "wifi " b " " t }')"
+  else _sf_ab=""
+  fi
+  if [ -n "$_sf_ab" ]; then
+    _sf_abn="${_sf_ab#* }"
+    case "$_sf_ab" in
+      mobile*)
+        NOTE "  likely culprit (Android's wake history, may reach back before this boot): mobile data packets - ${_sf_abn% *} of ${_sf_abn#* } aborted suspends"
+        NOTE "  -> mobile data: the modem keeps delivering packets; a VPN or a chatty app over mobile data is the usual cause" ;;
+      *)
+        NOTE "  likely culprit (Android's wake history, may reach back before this boot): Wi-Fi packets - ${_sf_abn% *} of ${_sf_abn#* } aborted suspends"
+        NOTE "  -> Wi-Fi: the radio wakes for traffic; a VPN keep-alive or multicast on the network is the usual cause" ;;
+    esac
+  elif [ -n "$_sf_who" ] && [ "$_sf_how" = "wake events per source since boot" ] && [ "$_sf_top" -gt "$_sf_lim" ]; then
     NOTE "  likely culprit: not named - the top source counts $_sf_top events against $_sf_lim failed suspends, so this counter does not say what broke the sleep"
   elif [ -n "$_sf_who" ]; then
     NOTE "  likely culprit ($_sf_how): $_sf_who"
@@ -6090,9 +6114,17 @@ for _vi in /sys/class/net/tun* /sys/class/net/wg* /sys/class/net/ppp*; do
   [ "$(cat "$_vi/operstate" 2>/dev/null)" = "down" ] && continue
   _vpn_if="${_vi##*/}"; break
 done
-if [ -n "$_vpn_if" ] && [ -s /data/adb/asb/wakelock_top ] && \
-   head -n 3 /data/adb/asb/wakelock_top | grep -qE '^(rmnet|IPA_CLIENT_APPS_WAN|qcom_rx_wakelock)'; then
-  NOTE "VPN is up ($_vpn_if) and the mobile data path (rmnet/IPA) leads the wake sources: the tunnel's keepalives wake the modem and CPU through the night. Not something ASB can change - the VPN app's keepalive / always-on settings, split tunnelling or Wi-Fi at night can."
+# Android's own totals (SuspendControl.*, PowerManagerService.*) fill the top of the list and hid
+# the real leader from a look at the first three lines.
+_vpn_top=""
+[ -n "$_vpn_if" ] && _vpn_top="$(grep -vE '^(SuspendControl|PowerManagerService)\.' /data/adb/asb/wakelock_top 2>/dev/null | head -n 1)"
+case "$_vpn_top" in
+  rmnet*|IPA_*) _vpn_how="the mobile data path (rmnet/IPA)" ;;
+  qcom_rx_wakelock*) _vpn_how="the Wi-Fi receive path" ;;
+  *) _vpn_how="" ;;
+esac
+if [ -n "$_vpn_how" ]; then
+  NOTE "VPN is up ($_vpn_if) and $_vpn_how leads the wake sources: the tunnel's keepalives are the likely cause - compare one night with the VPN off. Not something ASB can change - the VPN app's keepalive / always-on settings, split tunnelling or Wi-Fi at night can."
 fi
 NOTE "wakelock_action = $(cfg wakelock_action)  (0 = report only)"
 NOTE "wakelock_fitness = $(cfg wakelock_fitness)  (protect = fitness/step apps never touched; strict adds the background restriction where the ROM ignores the limit)"
@@ -6794,6 +6826,8 @@ if pm list packages -d 2>/dev/null | grep -q '^package:com.oplus.athena$'; then
     NOTE "com.oplus.athena DISABLED, but NOT by this build - no baseline record. Likely a"
     NOTE "  leftover from an older ASB. Restore with: pm enable com.oplus.athena"
   fi
+elif [ "$(cfg athena_service)" = off ]; then
+  NOTE "com.oplus.athena enabled; its AthenaService component (the background-app killer) is $(dumpsys package com.oplus.athena 2>/dev/null | awk '/disabledComponents:/ { d = 1; next } NF != 1 || /:$/ { d = 0 } d && /AthenaService/ { f = 1 } END { print (f ? "disabled" : "not listed as disabled") }') - athena_service=off"
 else
   NOTE "com.oplus.athena enabled (ASB does not disable it)"
 fi
@@ -7092,6 +7126,12 @@ NOTE "app_freezer = $(cfg app_freezer)  ·  live: ${_fz_live:-null} (null = ROM 
 _fz_up="$(cut -d. -f1 /proc/uptime 2>/dev/null)"; case "$_fz_up" in ''|*[!0-9]*) _fz_up=0 ;; esac
 if [ "$(cfg app_freezer)" = on ] && [ "${_fz_seen:-0}" -ge 40 ] && [ "${_fz_n:-0}" = 0 ] && [ "$_fz_up" -ge 1800 ]; then
   P "  [WARN] app_freezer is on, but no frozen app was seen among $_fz_seen app processes - this ROM may freeze apps in a way the count cannot see, or not at all; to find out, set the freezer back to stock, reboot and compare this line"
+elif [ "$(cfg app_freezer)" != on ] && [ "${_fz_live:-null}" != disabled ] && [ "${_fz_seen:-0}" -ge 40 ] && [ "${_fz_n:-0}" = 0 ] && [ "$_fz_up" -ge 1800 ]; then
+  # Stock is the phone's own setting, so this is a note: on a 13R it read 0 in 88 samples of 2.6
+  # days, and an Ace 6 went from 0 to 76 of 124 over one reboot.
+  NOTE "no frozen app was seen among $_fz_seen app processes: Android's cached-app freezer does not seem to work in this boot, so background apps can keep using the CPU - reboot once and compare this line"
+  _fz_why="$(timeout 10 dumpsys activity 2>/dev/null | grep -iE 'use_freezer=|freezer_[a-z_]*=|Apps frozen:' | head -n 6)"
+  [ -n "$_fz_why" ] && printf '%s\n' "$_fz_why" | while IFS= read -r _fz_l; do P "      $_fz_l"; done
 fi
 if [ -r /proc/sys/kernel/sched_schedstats ]; then
   NOTE "kernel_sched_stats = $(cfg kernel_sched_stats)  ·  live: $(cat /proc/sys/kernel/sched_schedstats 2>/dev/null)  ·  saved baseline: $(head -n 1 /data/adb/asb/kernel_sched_stats.prev 2>/dev/null || echo none)"
@@ -7992,6 +8032,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       printf '%s\n' "$_zg_out" | awk -F'|' '$1 == "active" { printf "       restricted now: %s (%s, restricted after %s starts, %s starts since%s)\n", $2, $5, $4, ($6 == "" ? "?" : $6), ($5 == "loop_on" ? ", held until epoch " $7 : "") }
           $1 == "held" { printf "       unused app restricted by the owner: %s (background starts/day x10 before %s, after %s)\n", $2, $4, ($5 < 0 ? "counting" : $5) }
           $1 == "suggest" { printf "       unused app suggested: %s (%s background starts in %.1f days, never opened)\n", $2, $3, $4 / 10 }
+          $1 == "skip" { printf "       never opened, not suggested: %s (%s background starts; %s)\n", $2, $3, ($4 == "protected" ? "on a keep list" : $4 == "budget_recent" ? "Smart limited it less than 3 days ago" : "Android calls it in use") }
           $1 == "bg" { printf "       background starts since enabled: %s %s (of all starts: screen off %s, screen on %s, minus %s opened by you)\n", $2, $3, $4, $5, $6 }
           $1 == "night" { printf "       screen-off period of %d min: %s process starts, %s app(s) restricted, most: %s\n", int(($3 - $2) / 60), $4, $5, $6 }' \
         | head -n 24 | while IFS= read -r _zg_l; do P "$_zg_l"; done

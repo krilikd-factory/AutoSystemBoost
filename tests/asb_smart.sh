@@ -4092,7 +4092,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL odm bind reinstall: $*" >&2; fail=1; }
 
 : > "$T/fns.sh"
-for fn in asb_reset_odm_binds asb_odm_fingerprint asb_odm_bound_by_asb asb_generate_odm_binds asb_bind_register_odm_effects; do
+for fn in asb_reset_odm_binds asb_odm_fingerprint asb_odm_bound_by_asb asb_odm_rules_drop asb_generate_odm_binds asb_bind_register_odm_effects; do
   awk -v n="$fn" '$0 ~ "^" n "\\(\\) \\{" { f = 1 } f { print } f && /^}/ { exit }' "$I" >> "$T/fns.sh"
   grep -q "^$fn() {" "$T/fns.sh" || { echo "FAIL odm bind reinstall: $fn not found in install.sh" >&2; exit 1; }
 done
@@ -4164,6 +4164,40 @@ run FP1
 queued /odm/etc/mixer_paths.xml || f "pre-fix146 device: mixer bind lost"
 [ "$(cat "$P/odm/etc/mixer_paths.xml")" = "$p1" ] || f "pre-fix146 device: re-patching the bound copy is not idempotent"
 [ -e "$P/odm/etc/mixer_paths.xml.stock" ] && f "pre-fix146 device: the bound copy was saved as the stock snapshot"
+
+# 3b. V68 (Ace 6, V68-test3): NoMount rules instead of binds. mountinfo shows nothing and the
+# installer itself reads through the rule, so a deleted payload made the live file vanish and
+# every /odm audio file was lost on the next install.
+mkdir -p "$T/rules" "$T/real"
+cat > "$T/nm" <<'NM'
+#!/bin/sh
+case "$1 $2" in
+  "version "*) exit 0 ;;
+  "rule del") echo "$5" >> "$NMT/dels"; k="$(echo "$5" | tr / _)"; [ -f "$NMT/real/$k" ] && mv -f "$NMT/real/$k" "$NML$5"; rm -f "$NMT/rules/$k"; exit 0 ;;
+esac
+exit 1
+NM
+chmod 755 "$T/nm"
+export NMT="$T" NML="$L"
+nmboot() {   # the live path is the payload itself: gone when the payload goes
+  : > "$MI"
+  while IFS='|' read -r _t _p; do
+    [ -n "$_t" ] || continue
+    _k="$(echo "$_t" | tr / _)"; mv -f "$L$_t" "$T/real/$_k"; ln -s "$_p" "$L$_t"; : > "$T/rules/$_k"
+  done < "$M"
+}
+nmrun() { ASB_NM="$T/nm" run FP1; }
+stock; : > "$MI"; nmrun; nmboot; : > "$T/dels"; nmrun
+for _q in /odm/etc/audio_effects_config.xml /odm/etc/mixer_paths.xml /odm/etc/audio/audio_policy_configuration.xml; do
+  queued "$_q" || f "reinstall over NoMount rules lost $_q: $(cat "$M" 2>/dev/null)"
+done
+grep -q 'value="84"' "$P/odm/etc/mixer_paths.xml.stock" || f "NoMount: the snapshot is not the partition's file"
+[ "$(cat "$P/odm/etc/mixer_paths.xml")" = "$p1" ] || f "NoMount: mixer payload differs"
+grep -q camera "$T/dels" && f "a camera rule was touched"
+# a phone that already lost its manifest gets its files back too
+nmboot; rm -f "$M"; nmrun; queued /odm/etc/mixer_paths.xml && queued /odm/etc/audio_effects_config.xml || f "a lost manifest is not recovered"
+nmboot; : > "$T/dels"; ASB_ODM_NM=0 nmrun; [ -s "$T/dels" ] && f "ASB_ODM_NM=0 still called nm"
+find "$L" -type l -delete; rm -f "$T"/real/* ; stock; : > "$MI"; run FP1
 
 # 4. A system update with the binds in front: the generator's own files are held back once.
 boot; run FP2
@@ -12451,6 +12485,17 @@ int main(int argc, char **argv) {
         printf("deny champion=%d await=%d last=%s\n", r->champion, x->await, g_lab_verdict_names[r->last_verdict]);
         return 0;
     }
+    if (!strcmp(mode, "lost")) {
+        /* V68: the pair list was lost at 15 pairs: the trial counts afresh and can still win; a canary keeps its pairs. */
+        r->champion = 0; r->challenger = 1; r->tried = 1; r->trials = 1; r->pairs = 15; x->nd = ASB_LABX_D + 1;
+        int n = 0, same = 1;
+        while (n < 200 && x->stage == 0 && !r->converged) { feed(LAB_RADIO, 1000, 850, 0, 1); n++; if (r->pairs < 15 && x->nd != r->pairs) same = 0; }
+        asb_lab_knob_t *m = &g_lab.k[LAB_MEM_ON]; asb_labx_knob_t *y = &g_labx.k[LAB_MEM_ON];
+        m->champion = 0; m->challenger = 1; m->pairs = 2; y->nd = ASB_LABX_D + 1; y->watch = 1;
+        for (int i = 0; i < 2; i++) feed(LAB_MEM_ON, 1000, 850, 0, 1);
+        printf("lost stage=%d quick=%d match=%d canary_pairs=%d\n", x->stage, n < 80, same, (int)m->pairs >= 3 || y->watch == 0);
+        return 0;
+    }
     if (!strcmp(mode, "canary_ok")) {
         r->champion = 0; r->challenger = 1; r->tried = 1; r->trials = 1;
         for (int i = 0; i < 400 && r->champion == 0; i++) feed(LAB_RADIO, 1000, 850, 0, 1);
@@ -12604,6 +12649,9 @@ rm -f "$T/evo_auto" "$T/lab.bin" "$T/labx.bin"
 out="$("$T/st" deny)"
 echo "$out" | grep -q '^deny champion=0 await=0 last=engine_denied$' || fail "deny did not end the trial: $out"
 rm -f "$T/evo_auto" "$T/lab.bin" "$T/labx.bin"
+rm -f "$T"/lab*.bin "$T"/evo_*; out="$("$T/st" lost)"
+echo "$out" | grep -q '^lost stage=1 quick=1 match=1 canary_pairs=1$' || fail "a trial whose pair list was lost: $out"
+rm -f "$T"/lab*.bin
 out="$("$T/st" canary_ok)"
 echo "$out" | grep -q '^canary_ok watch_after_win=1 champion=1 watch=0 last=canary_passed converged=1$' || fail "a canary that held did not keep the new setting: $out"
 "$T/st" mkdefault
@@ -15165,6 +15213,12 @@ int main(void) {
     CHK(A(R1)->state == AU_WANT && A(R1)->cap == 90, "report only: the reader becomes a candidate");
     asb_au_summary_write(W);
     CHK(has(TD "/au.txt", "want|refresh|com.reader.app|reading|90"), "the desk sees the want line");
+    /* V68 (owner log): the watcher starts after the governor - the file follows by itself */
+    { remove(TD "/pid"); W += 61; tick(1, R1, RK_LIGHT, 0); W += 61; tick(1, R1, RK_LIGHT, 0);
+      CHK(has(TD "/au.txt", "owner=no_owner"), "the watcher gone: the file says so");
+      put(TD "/pid", "123\n"); W += 61; tick(1, R1, RK_LIGHT, 0);
+      CHK(has(TD "/au.txt", "owner=live|max=120"), "the watcher back: the file says live without another event");
+      g_au_sum_dirty = 0; W += 61; tick(1, R1, RK_LIGHT, 0); CHK(!g_au_sum_dirty, "an unchanged panel writes nothing"); }
     /* no grant: no test, no choice, also on autopilot */
     for (int k = 0; k < 3; k++) win(3, R1, RK_LIGHT, 0, 1000, 1000, 10, 0, 0);
     CHK(A(R1)->state == AU_WANT && !exists(TD "/choice"), "nothing is tested without the desk's grant");
@@ -15312,7 +15366,7 @@ t_smart_v8_goal_proof_runtime() (
   CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
   [ -n "$CC" ] || { echo "SKIP smart v8 goal and proof: no C compiler"; exit 0; }
   T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-  mkdir -p "$T/proc/4242" "$T/proc/77" "$T/desk"
+  mkdir -p "$T/proc/4242" "$T/proc/77" "$T/proc/4300" "$T/desk"
   cat > "$T/t.c" <<X
 #define ASB_PROOF_FILE "$T/proof.bin"
 #define ASB_HB_FILE "$T/habits.bin"
@@ -15659,6 +15713,34 @@ static void t_unusual(void) {
     asb_s5_summary_write(UW, 1);
     char gd[64]; snprintf(gd, sizeof(gd), "guard|unusual|%u|jank", g_un.day);
     CHK(has(TD "/goal.txt", gd) && !has(TD "/goal.txt", "want|unusual|"), "the guard line, no want");
+    /* V68 (Ace 6 log): the app stops - the day is usual again after as many clean scans as it took
+     * to mark it, and it still stays out of the norms */
+    { asb_un_store_t k0 = g_un; long uw = UW; float nm0 = g_un.norm_offdrain_x100; uint32_t nd0 = g_un.norm_days;
+      for (int s = 0; s < 3; s++) { UW += 1800; un_tick(1, 0, 80, 300, NULL); }
+      CHK(g_un_today && (g_un.why & UNW_HOG), "three clean scans are not enough");
+      UW += 1800; un_tick(1, 0, 80, 300, NULL);
+      CHK(!g_un_today && !(g_un.why & UNW_HOG) && strstr(g_un_event, "over"), "four clean scans give the day back");
+      char wb[48]; asb_un_why(wb, sizeof(wb), g_un.why); CHK(!strcmp(wb, "-"), "the saved mark is not shown as a reason");
+      g_un.off_s = 36000; g_un.off_pts = 90; UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
+      CHK(g_un.norm_offdrain_x100 == nm0 && g_un.norm_days == nd0, "a day an app held the CPU for a while stays out of the norm");
+      /* a restart: the first scan is only a baseline, an older build's file has no mark */
+      g_un = k0; UW = uw; g_un.day = asb_un_day(UW); g_un.why = UNW_HOG; asb_un_save(UW, 1); g_un_loaded = 0; g_un_npid = 0; g_un_scan_ts = 0; asb_un_load();
+      for (int s = 0; s < 4; s++) { UW += 1800; un_tick(1, 0, 80, 300, NULL); }
+      CHK(g_un_today, "after a restart the baseline scan does not count");
+      UW += 1800; un_tick(1, 0, 80, 300, NULL);
+      CHK(!g_un_today && (g_un.why & UNW_HOG_SEEN), "after a restart the day comes back too");
+      g_un = k0; g_un_today = 1; UW = uw; g_un_scan_ts = UW; g_un_prev_soc = -1; }
+    /* the real hog stops while the app in front is busy too: the front app neither holds the day
+     * nor gives its name; while both are busy the background one still counts */
+    { asb_un_store_t k0 = g_un; long uw = UW; unsigned long long fr = 0; char b[256];
+      put(TD "/proc/4300/status", "Name:\tgame\nUid:\t10200\t10200\t10200\t10200\n"); put(TD "/proc/4300/cmdline", "com.front.game");
+#define FRONT_SCAN(h) do { if (h) proc_hog(); fr += 1800ull * 40; snprintf(b, sizeof(b), "4300 (game) S 1 1 1 0 -1 0 0 0 0 0 %llu 0 0 0\n", fr); put(TD "/proc/4300/stat", b); UW += 1800; un_tick(1, 0, 80, 300, "com.front.game"); } while (0)
+      g_un.why = 0; g_un_today = 0; g_un_npid = 0; g_un_hog_clean = 0;
+      for (int s = 0; s < 6; s++) FRONT_SCAN(1);
+      CHK(g_un_today && !strcmp(g_un_hog_pkg, "com.fake.hog"), "a busy app in front hides the background hog, or is named for it");
+      for (int s = 0; s < 4; s++) FRONT_SCAN(0);
+      CHK(!g_un_today && !(g_un.why & UNW_HOG) && !strcmp(g_un_hog_pkg, "com.fake.hog"), "a busy app in front kept the day unusual");
+      remove(TD "/proc/4300/stat"); g_un = k0; g_un_today = 1; UW = uw; g_un_scan_ts = UW; g_un_prev_soc = -1; }
     /* the next day is new; its norms: five ordinary days of screen-off drain, then twice that */
     UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
     CHK(!g_un_today && !g_un_held && !g_un_guarded, "a new day starts usual");

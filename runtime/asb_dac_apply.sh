@@ -62,8 +62,23 @@ _owned_by_other() {
   grep -s "^$1|" "$MAN" | grep -qv "|$DAC/"
 }
 
+# A NoMount rule over a payload about to be deleted makes the live path read as missing, and the
+# build below starts from that path: the rule goes with its line.
+_drop_rules() {
+  [ "${ASB_ODM_NM:-1}" != 0 ] && grep -qs "|$DAC/" "$MAN" || return 0
+  for _nc in "${ASB_NM:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/nm" "${ASB_ADB_DIR:-/data/adb}/ap/bin/nm"; do
+    [ -n "$_nc" ] && [ -x "$_nc" ] && "$_nc" version >/dev/null 2>&1 || continue
+    grep "|$DAC/" "$MAN" | while IFS='|' read -r _nt _np; do
+      "$_nc" rule del --uid-range 0-9999 "$_nt" </dev/null >/dev/null 2>&1
+    done
+    return 0
+  done
+  return 0
+}
+
 _drop_lines() {
   [ -f "$MAN" ] || return 0
+  _drop_rules
   _k="$MAN.dac.$$"
   grep -v "|$DAC/" "$MAN" > "$_k" 2>/dev/null
   if [ -s "$_k" ]; then cat "$_k" > "$MAN"; else rm -f "$MAN"; fi

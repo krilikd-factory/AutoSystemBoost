@@ -21228,7 +21228,7 @@ function kernelDefaultFact(key) {
   if (key === 'mglru_mode') {
     const live = String(c.live || '').toLowerCase();
     if ((c.mode === 'on' || c.mode === 'smart') && (live === '0x0001' || live === '0x0003')) {
-      return T('kc_mglru_no_nonleaf', 'This kernel drops the unsupported 0x0004 flag (non-leaf young): On (7) reads 0x0003, Smart\'s light step (5) reads 0x0001. Not a failed write.');
+      return T('kc_mglru_no_nonleaf', 'This kernel drops the unsupported 0x0004 flag (non-leaf young): On (7) reads 0x0003. Not a failed write.');
     }
     return '';
   }

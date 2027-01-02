@@ -221,10 +221,10 @@ for b in "${ASB_SDT_BLOCK:-/sys/block}"/sd* "${ASB_SDT_BLOCK:-/sys/block}"/mmcbl
 done
 
 if [ "$MODE" != manual ] && [ "$(_cfg mglru_mode)" = smart ]; then
-  case "$HINT" in
-    3|4) _lg=7 ;;
-    *)   _lg=5 ;;
-  esac
+  # Always 7. arm64 has no non-leaf young bit (4), so the former light step of 5 left 0x0001: it
+  # switched the page-table walk (2) off, also on phones whose kernel starts with it on
+  # (OnePlus 15: 0x0003 at boot). 7 reads back 0x0003 there. One value also means one write.
+  _lg=7
   _kc_mod="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
   _lgn="${ASB_MGLRU_ENABLED_NODE:-/sys/kernel/mm/lru_gen/enabled}"
   _lgf="${ASB_MGLRU_MEMO_DIR:-/dev/.asb}/lru_gen_took_$_lg"
@@ -238,7 +238,7 @@ if [ "$MODE" != manual ] && [ "$(_cfg mglru_mode)" = smart ]; then
         cat "$_lgn" > "$_lgf" 2>/dev/null || true
         ;;
       mglru_mode\|readback_mismatch\|*\|0x0001\|*)
-        # OP15's known clamp stays at 0x0001. Memoize that stable answer only;
+        # A kernel that keeps only the core bit answers 0x0001. Memoize that stable answer only;
         # write_failed/baseline_failed/other mismatches must be retried.
         cat "$_lgn" > "$_lgf" 2>/dev/null || true
         ;;

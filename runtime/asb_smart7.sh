@@ -224,10 +224,27 @@ _auto_pass() {
   _apu="$(_upsec)"
   case "$_apu" in ''|*[!0-9]*) _apu=0 ;; esac
   [ "$_apu" -ge "$MIN_UP" ] || return 0
+  if grep -q '|budget|.*|active$' "$JOUR" 2>/dev/null; then
+    _refresh
+    _ea="$(_evid_age)"; [ "$_ea" -ge 0 ] && [ "$_ea" -le 60 ] || return 0
+  fi
+  _lifted=
+  for _x in $(awk -F'|' '$8 == "active" && $4 == "budget" && $3 != "smart" { print $1 "|" $5 }' "$JOUR" 2>/dev/null); do
+    _pkgok "${_x#*\|}" || continue
+    case "$(_bucket "${_x#*\|}")" in 10|20|30) _undo "${_x%%\|*}" && _lifted="$_lifted $_x" ;; esac
+  done
   _ap_list="$(_candidates | awk -F'|' -v db="$(_auto_on data && echo 1 || echo 0)" '$1 == "cand" && $7 == 1 && ($2 == "budget" || db == 1) { print $2 "|" $3 }')"
   [ -n "$_ap_list" ] || { _now > "$D/auto_at"; return 0; }
   _now > "$D/auto_at"
-  for _x in $_ap_list; do _apply "${_x%%\|*}" "${_x#*\|}" auto; done
+  for _x in $_ap_list; do
+    _apply "${_x%%\|*}" "${_x#*\|}" auto || continue
+    [ "${_x%%\|*}" = budget ] || continue
+    for _y in $_lifted; do
+      [ "${_y#*\|}" = "${_x#*\|}" ] || continue
+      awk -F'|' -v OFS='|' -v n="$_jn" -v i="${_y%%\|*}" '$1 == n { next } $1 == i { $8 = "active" } { print }' "$JOUR" > "$JOUR.t" 2>/dev/null && mv -f "$JOUR.t" "$JOUR"
+      break
+    done
+  done
 }
 _status() {
   echo 'version=1'

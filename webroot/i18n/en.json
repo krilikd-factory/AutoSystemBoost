@@ -465,7 +465,7 @@
       "descOpt": {
         "off": "Old reclaim method. Only for comparison, or if something misbehaves with MGLRU.",
         "on": "MGLRU with all its parts (7). Keeps apps in memory most consistently.",
-        "smart": "ASB switches between the lighter (5) and the full (7) variant by load. Some kernels accept only the base mode (1); then On and Smart work the same.",
+        "smart": "ASB uses the full variant (7) and puts it back if something else changes it. Some kernels accept only the base mode (1); then On and Smart work the same.",
         "stock": "Leaves the kernel's own setting."
       },
       "name": "MGLRU Mode"
@@ -2155,7 +2155,7 @@
   "kc_live": "kernel: {v}",
   "kc_lpm_default_off": "This kernel ships prediction off: On, and Auto in the Battery profile, turn it on.",
   "kc_lpm_default_on": "This kernel ships prediction on: Stock, Auto and On give the same result here; only Off changes something.",
-  "kc_mglru_no_nonleaf": "This kernel drops the unsupported 0x0004 flag (non-leaf young): On (7) reads 0x0003, Smart's light step (5) reads 0x0001. Not a failed write.",
+  "kc_mglru_no_nonleaf": "This kernel drops the unsupported 0x0004 flag (non-leaf young): On (7) reads 0x0003. Not a failed write.",
   "kc_verdict_applied": "applied",
   "kc_verdict_auto_kernel": "Auto: kernel value kept for this profile",
   "kc_verdict_baseline_failed": "original value could not be saved; nothing written",

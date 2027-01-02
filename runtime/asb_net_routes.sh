@@ -202,7 +202,7 @@ _window_for() {
 # back to `ip route change` addresses exactly the route it came from.
 _defaults() {
   if [ "$1" = 6 ]; then "$ASB_IP" -6 route show table all 2>/dev/null
-  else "$ASB_IP" route show table all 2>/dev/null; fi | grep '^default'
+  else "$ASB_IP" -4 route show table all 2>/dev/null; fi | grep '^default'
 }
 
 # These interfaces have routes ASB has never owned. In particular, a VPN's tun route is
@@ -218,12 +218,23 @@ _vpn_owns_default() {
   { _defaults 4; _defaults 6; } | grep -qE ' dev (tun|ipsec|ppp)[^ ]*( |$)' && return 0
   return 1
 }
+# The word after the last " $2 " of a route line into $_fv, without a process.
+_fld() {
+  _fv=""
+  case "$1" in *" $2 "*) _fv="${1##* $2 }"; _fv="${_fv%% *}" ;; esac
+}
+# An IPv6 default route learned from a router announcement is the kernel's: a changed copy loses its
+# "learned" mark, and Android then stops refreshing the addresses and DNS that came with it. ip also
+# refuses the "expires Nsec" it prints, so every try failed. These routes keep the stock window.
+_ra_route() { case "$1 " in *" proto ra "*|*" expires "*) return 0 ;; esac; return 1; }
+# The key of a route line into $_rk. A mobile IPv6 default has no gateway and so no colon: ip prints
+# "pref" for IPv6 routes only.
 _route_key() {
   _rk_line="$1"; _rk_fam="$2"
-  _rk_if="$(printf '%s' "$_rk_line" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
-  _rk_tbl="$(printf '%s' "$_rk_line" | sed -n 's/.* table \([^ ]*\).*/\1/p')"
-  [ -n "$_rk_fam" ] || case "$_rk_line" in *:*) _rk_fam=6 ;; *) _rk_fam=4 ;; esac
-  printf '%s|%s|%s\n' "$_rk_fam" "$_rk_if" "${_rk_tbl:-main}"
+  _fld "$_rk_line" dev; _rk_if="$_fv"
+  _fld "$_rk_line" table; _rk_tbl="$_fv"
+  [ -n "$_rk_fam" ] || case "$_rk_line" in *:*|*" pref "*) _rk_fam=6 ;; *) _rk_fam=4 ;; esac
+  _rk="$_rk_fam|$_rk_if|${_rk_tbl:-main}"
 }
 # Windows and per-route congestion are mutable tuning attributes, not route identity. Neither is
 # the lifetime an IPv6 router gave the route: it counts down every second.
@@ -236,7 +247,7 @@ _find_saved_route() {
   [ -f "$_fs_file" ] || return 1
   while IFS= read -r _fs_line; do
     [ -n "$_fs_line" ] || continue
-    [ "$(_route_key "$_fs_line" "")" = "$_fs_key" ] || continue
+    _route_key "$_fs_line" ""; [ "$_rk" = "$_fs_key" ] || continue
     printf '%s\n' "$_fs_line"
     return 0
   done < "$_fs_file"
@@ -245,22 +256,34 @@ _find_saved_route() {
 _find_live_route() {
   _fl_key="$1"; _fl_fam="$2"
   _defaults "$_fl_fam" | while IFS= read -r _fl_line; do
-    [ "$(_route_key "$_fl_line" "$_fl_fam")" = "$_fl_key" ] || continue
+    _route_key "$_fl_line" "$_fl_fam"; [ "$_rk" = "$_fl_key" ] || continue
     printf '%s\n' "$_fl_line"
     break
   done
 }
 
+# The saved originals belong to one boot: every route is new after a restart. Files of builds before
+# V68 may also hold IPv6 rows that were saved after ASB had already changed them.
+_state_boot() {
+  _sb=""; { read -r _sb < /proc/sys/kernel/random/boot_id; } 2>/dev/null
+  _sbo=""; { read -r _sbo < "$STATE.boot"; } 2>/dev/null
+  [ -n "$_sb" ] && [ "$_sb" != "$_sbo" ] || return 0
+  rm -f "$STATE" "$APPLIED" 2>/dev/null
+  mkdir -p "$WATCH_DIR" 2>/dev/null && printf '%s\n' "$_sb" > "$STATE.boot" 2>/dev/null
+  return 0
+}
 _save_orig() {
   mkdir -p "$WATCH_DIR" 2>/dev/null || return 1
+  _state_boot
   _so_tmp="$STATE.new.$$"
   touch "$_so_tmp" 2>/dev/null || return 1
   for _so_fam in 4 6; do
     _defaults "$_so_fam" | while IFS= read -r _so_rt; do
       [ -n "$_so_rt" ] || continue
-      _so_if="$(printf '%s' "$_so_rt" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
-      _owned_if "$_so_if" || continue
-      _so_key="$(_route_key "$_so_rt" "$_so_fam")"
+      _ra_route "$_so_rt" && continue
+      _fld "$_so_rt" dev
+      _owned_if "$_fv" || continue
+      _route_key "$_so_rt" "$_so_fam"; _so_key="$_rk"
       _so_old="$(_find_saved_route "$STATE" "$_so_key")"
       _so_keep="$_so_rt"
       if [ -n "$_so_old" ]; then
@@ -282,17 +305,20 @@ _save_orig() {
 }
 
 _restore() {
+  _state_boot
   [ -f "$STATE" ] || { echo "net_routes: nothing recorded, nothing to restore"; return 0; }
   _rn=0; _rf=0
   while IFS= read -r _rl; do
     [ -n "$_rl" ] || continue
-    _rif="$(printf '%s' "$_rl" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+    _ra_route "$_rl" && continue
+    _fld "$_rl" dev; _rif="$_fv"
     # Legacy state included tun0 even though the apply path never owned it. Never replay it.
     _owned_if "$_rif" || continue
-    case "$_rl" in *:*) _rfam=6; _ipc="$ASB_IP -6" ;; *) _rfam=4; _ipc="$ASB_IP" ;; esac
-    _rkey="$(_route_key "$_rl" "$_rfam")"
+    case "$_rl" in *:*|*" pref "*) _rfam=6; _ipc="$ASB_IP -6" ;; *) _rfam=4; _ipc="$ASB_IP" ;; esac
+    _route_key "$_rl" "$_rfam"; _rkey="$_rk"
     _cur="$(_find_live_route "$_rkey" "$_rfam")"
     [ -n "$_cur" ] || continue   # a vanished route needs no handback
+    _ra_route "$_cur" && continue
     # Restore ONLY our window attributes on the route that exists now. Replaying the whole
     # old line could resurrect a stale gateway and could erase another owner's congctl.
     _clean="$(printf '%s' "$_cur" | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//')"
@@ -351,11 +377,12 @@ _apply() {
   for _fam in 4 6; do
     if [ "$_fam" = "4" ]; then _ipc="$ASB_IP"; else _ipc="$ASB_IP -6"; fi
     _defaults "$_fam" | while IFS= read -r _rt; do
-      _if="$(printf '%s' "$_rt" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+      _ra_route "$_rt" && continue
+      _fld "$_rt" dev; _if="$_fv"
       [ -n "$_if" ] || continue
       # Placeholder and loopback tables carry a default too; none of them moves traffic.
       _owned_if "$_if" || continue
-      _tbl="$(printf '%s' "$_rt" | sed -n 's/.* table \([^ ]*\).*/\1/p')"
+      _fld "$_rt" table; _tbl="$_fv"
       # The interface came FROM a default route, so it is carrying traffic by definition.
       # rmnet reports operstate "unknown" even then (virtual link over the modem IPA
       # path), so requiring "up" skipped every mobile route and net_route_tune silently
@@ -428,8 +455,8 @@ _apply() {
 _route_fp() {
   { _defaults 4; _defaults 6; } \
     | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//' -e 's/ congctl [a-z0-9_]*//' \
-      -e 's/ expires [-0-9]*sec//' \
-    | cksum 2>/dev/null
+      -e 's/ expires [-0-9]*sec//' -e 's/  */ /g' -e 's/ $//' \
+    | sort | cksum 2>/dev/null
 }
 # Windows, then the per-route congestion algorithm: a re-created route has lost both.
 _reapply() {
@@ -469,7 +496,7 @@ _watch() {
   _watch_lock || exit 0
   trap '_watch_mine && rm -rf "$WLOCK" 2>/dev/null' EXIT
   [ -x "$ASB_IP" ] || _has "$ASB_IP" || { _nrw_note "missing_ip"; exit 0; }
-  rm -f $WATCH_DIR/net_routes_watch.exit 2>/dev/null
+  rm -f $WATCH_DIR/net_routes_watch.exit "$WATCH_DIR/net_routes_watch.count" 2>/dev/null
   mkdir -p "$WATCH_DIR" 2>/dev/null
   echo monitor > $WATCH_DIR/net_routes_watch.mode 2>/dev/null
   _w0="$(date +%s 2>/dev/null || echo 0)"
@@ -493,8 +520,11 @@ _watch() {
         _nfp="$(_route_fp)"
         [ "$_nfp" = "$_fp" ] && continue
         rm -rf "$WATCH_DIR/qdisc_cool" 2>/dev/null
-        sleep 2; _reapply
-        _fp="$(_route_fp)" ;;
+        # The set is read before the re-apply: a route that comes while it runs then differs, and
+        # its own event, waiting in the monitor, is not taken for handled.
+        sleep 2; _fp="$(_route_fp)"; _reapply
+        _rcount=$(( ${_rcount:-0} + 1 ))
+        printf '%s %s\n' "$_rcount" "$_w0" > "$WATCH_DIR/net_routes_watch.count" 2>/dev/null ;;
     esac
   done
   _w1="$(date +%s 2>/dev/null || echo 0)"
@@ -525,8 +555,7 @@ _watch() {
     _nfp="$(_route_fp)"
     [ "$_nfp" = "$_fp" ] && continue
     rm -rf "$WATCH_DIR/qdisc_cool" 2>/dev/null
-    sleep 2; _reapply
-    _fp="$(_route_fp)"
+    sleep 2; _fp="$(_route_fp)"; _reapply
   done
   echo dormant > "$WATCH_DIR/net_routes_watch.mode" 2>/dev/null
   _nrw_note "dormant: event monitor unavailable; fallback TTL exhausted after 15 polls"

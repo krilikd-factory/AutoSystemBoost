@@ -556,7 +556,7 @@
       "descOpt": {
         "off": "Eski boşaltma yöntemi. Yalnızca karşılaştırma için ya da bir şey MGLRU ile kötü çalışırsa.",
         "on": "Tüm parçalarıyla MGLRU (7). Uygulamaları bellekte en tutarlı biçimde tutar.",
-        "smart": "ASB yüke göre hafif (5) ve tam (7) sürüm arasında geçiş yapar. Bazı çekirdekler yalnızca temel modu (1) kabul eder; o zaman Açık ve Smart aynı çalışır.",
+        "smart": "ASB tam sürümü (7) kullanır ve başka bir şey değiştirirse geri getirir. Bazı çekirdekler yalnızca temel modu (1) kabul eder; o zaman Açık ve Smart aynı çalışır.",
         "stock": "Çekirdeğin kendi ayarını bırakır."
       },
       "name": "MGLRU Modu"
@@ -2343,7 +2343,7 @@
   "kc_live": "çekirdekte: {v}",
   "kc_lpm_default_off": "Bu çekirdekte tahmin fabrikadan kapalı: Açık ve «Pil» profilindeki Otomatik onu açar.",
   "kc_lpm_default_on": "Bu çekirdekte tahmin fabrikadan açık: Stok, Otomatik ve Açık burada aynı sonucu verir; yalnızca Kapalı bir şeyi değiştirir.",
-  "kc_mglru_no_nonleaf": "Bu çekirdek desteklemediği 0x0004 bayrağını (non-leaf young) atar: Açık (7) sonrası 0x0003, hafif Smart adımı (5) sonrası 0x0001 okunur. Başarısız bir yazma değildir.",
+  "kc_mglru_no_nonleaf": "Bu çekirdek desteklemediği 0x0004 bayrağını (non-leaf young) atar: Açık (7) sonrası 0x0003 okunur. Başarısız bir yazma değildir.",
   "kc_verdict_applied": "uygulandı",
   "kc_verdict_auto_kernel": "Otomatik: bu profil için çekirdeğin kendi değeri",
   "kc_verdict_baseline_failed": "orijinal değer kaydedilemedi; hiçbir şey yazılmadı",

@@ -135,7 +135,9 @@ _resolve_for() {
 # probe that read `ip route show` found nothing, concluded the kernel had no per-route
 # congctl, and every phone got the global switch plus a "NOT SUPPORTED by this kernel"
 # verdict for whichever link wanted a different algorithm. The kernel was never asked.
-_defaults() { "$ASB_IP" route show table all 2>/dev/null | grep '^default'; }
+# A default route learned from an IPv6 router announcement is left to the kernel (asb_net_routes.sh,
+# _ra_route): it keeps the system-wide algorithm.
+_defaults() { "$ASB_IP" route show table all 2>/dev/null | grep '^default' | grep -vE ' proto ra( |$)| expires '; }
 # The interface the phone is using right now: the route the kernel picks for an outside
 # address, through the ip rules. First default in table order is not that.
 _active_dev() {

@@ -556,7 +556,7 @@
       "descOpt": {
         "off": "Método antiguo de liberación. Solo para comparar, o si algo funciona mal con MGLRU.",
         "on": "MGLRU con todas sus partes (7). Mantiene las apps en memoria de la forma más constante.",
-        "smart": "ASB alterna entre la variante ligera (5) y la completa (7) según la carga. Algunos kernels solo aceptan el modo base (1); entonces On y Smart funcionan igual.",
+        "smart": "ASB usa la variante completa (7) y la restablece si algo la cambia. Algunos kernels solo aceptan el modo base (1); entonces On y Smart funcionan igual.",
         "stock": "Deja el ajuste propio del kernel."
       },
       "name": "Modo MGLRU"
@@ -2343,7 +2343,7 @@
   "kc_live": "kernel: {v}",
   "kc_lpm_default_off": "Este kernel trae la predicción desactivada: On, y Auto en el perfil «Batería», la activan.",
   "kc_lpm_default_on": "Este kernel trae la predicción activada: Stock, Auto y On dan aquí el mismo resultado; solo Off cambia algo.",
-  "kc_mglru_no_nonleaf": "Este kernel descarta la marca 0x0004, que no soporta (non-leaf young): tras Sí (7) lee 0x0003 y tras el paso ligero de Smart (5) 0x0001. No es una escritura fallida.",
+  "kc_mglru_no_nonleaf": "Este kernel descarta la marca 0x0004, que no soporta (non-leaf young): tras Sí (7) lee 0x0003. No es una escritura fallida.",
   "kc_verdict_applied": "aplicado",
   "kc_verdict_auto_kernel": "Auto: el valor propio del kernel para este perfil",
   "kc_verdict_baseline_failed": "no se pudo guardar el valor original; no se escribió nada",

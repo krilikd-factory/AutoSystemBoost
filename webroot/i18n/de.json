@@ -556,7 +556,7 @@
       "descOpt": {
         "off": "Altes Verfahren zum Freigeben. Nur zum Vergleich oder wenn etwas mit MGLRU nicht richtig läuft.",
         "on": "MGLRU mit allen Teilen (7). Hält Apps am beständigsten im Speicher.",
-        "smart": "ASB wechselt je nach Last zwischen der leichteren (5) und der vollen (7) Variante. Manche Kernel nehmen nur den Grundmodus (1) an; dann wirken Ein und Smart gleich.",
+        "smart": "ASB nutzt die volle Variante (7) und stellt sie wieder her, wenn etwas anderes sie ändert. Manche Kernel nehmen nur den Grundmodus (1) an; dann wirken Ein und Smart gleich.",
         "stock": "Lässt die eigene Einstellung des Kernels."
       },
       "name": "MGLRU-Modus"
@@ -2343,7 +2343,7 @@
   "kc_live": "Kernel: {v}",
   "kc_lpm_default_off": "Dieser Kernel liefert die Vorhersage ausgeschaltet aus: Ein und Auto im Profil „Akku“ schalten sie ein.",
   "kc_lpm_default_on": "Dieser Kernel liefert die Vorhersage eingeschaltet aus: Standard, Auto und Ein ergeben hier dasselbe; nur Aus ändert etwas.",
-  "kc_mglru_no_nonleaf": "Dieser Kernel verwirft das nicht unterstützte Flag 0x0004 (non-leaf young): nach Ein (7) liest er 0x0003, nach dem leichten Smart-Schritt (5) 0x0001. Kein fehlgeschlagener Schreibvorgang.",
+  "kc_mglru_no_nonleaf": "Dieser Kernel verwirft das nicht unterstützte Flag 0x0004 (non-leaf young): nach Ein (7) liest er 0x0003. Kein fehlgeschlagener Schreibvorgang.",
   "kc_verdict_applied": "angewendet",
   "kc_verdict_auto_kernel": "Auto: der eigene Wert des Kernels für dieses Profil",
   "kc_verdict_baseline_failed": "Originalwert konnte nicht gesichert werden; nichts geschrieben",

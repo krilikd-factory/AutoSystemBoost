@@ -349,6 +349,10 @@ _status() {
   echo "selected=${_sn:-0}"
   [ -s "$LED" ] || return 0
   [ -s "$MUTED" ] && echo "fix_suspended=$(cut -d'|' -f1 "$MUTED" 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')"
+  # Whose Doze exemption a muted app still has: one the phone had before ASB is never taken back.
+  [ -s "$MUTED" ] && cut -d'|' -f1 "$MUTED" 2>/dev/null | while IFS= read -r _sm; do
+    _line "$_sm" | awk -F'|' -v p="$_sm" 'NF { print "fix_suspended_doze=" p " " ($3 == "0" && $13 == "1" && $17 != "0" ? "asb" : "owner") }'
+  done
   _su="$(_users)"
   while IFS='|' read -r _sp _suid _rest; do
     _pkgok "$_sp" || continue

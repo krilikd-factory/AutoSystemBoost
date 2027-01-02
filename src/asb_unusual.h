@@ -66,7 +66,9 @@
 #define ASB_UN_READ_S      60
 #define ASB_UN_SAVE_S      1800
 
-enum { UNW_HOG = 1, UNW_OFFDRAIN = 2, UNW_HOT = 4, UNW_HEAT = 8 };   /* UNW_HEAT: Smart V8 stage 6 (A7), a hot environment */
+/* UNW_HOG_SEEN is saved and is not a reason: an app held the CPU earlier today, so the day stays
+ * out of the norms after the reason itself is gone. */
+enum { UNW_HOG = 1, UNW_OFFDRAIN = 2, UNW_HOT = 4, UNW_HEAT = 8, UNW_HOG_SEEN = 16 };   /* UNW_HEAT: Smart V8 stage 6 (A7), a hot environment */
 
 typedef struct {
     uint32_t magic, version, size, day;
@@ -93,6 +95,8 @@ static long g_un_saved_ts = 0, g_un_tick_wall = 0, g_un_scan_ts = 0, g_un_read_t
 static asb_un_pid_t g_un_pid[ASB_UN_TRACK];
 static int  g_un_npid = 0;
 static char g_un_hog_pkg[64] = "-";
+static const char *g_un_front = NULL;    /* the app in front during a scan: never a hog */
+static int  g_un_hog_clean = -1;         /* scans in a row without a hog; -1 = the next scan is only a baseline */
 static int  g_un_prev_soc = -1;
 static long g_un_hot_since = 0, g_un_cool_since = 0;
 static int  g_un_hot_dc0 = 0;            /* the battery when the hot window began */
@@ -142,6 +146,7 @@ static int asb_un_load(void) {
         fclose(f);
     }
     if (rc) { asb_un_init(); g_un_dirty = 1; }
+    g_un_hog_clean = -1;
     g_un_g3 = asb_g3_lever("unusual_hold", G3C_LIFT);
     return rc;
 }
@@ -201,19 +206,22 @@ static int asb_un_scan_impl(long wall) {
         if (nn < ASB_UN_TRACK) {
             next[nn].pid = pid; next[nn].ticks = t;
             next[nn].streak = busy ? (prev >= 0 ? g_un_pid[prev].streak : 0) + 1 : 0;
-            if (next[nn].streak >= ASB_UN_HOG_SCANS && !hog) hog = pid;
+            if (next[nn].streak >= ASB_UN_HOG_SCANS && !hog) {
+                char c[128];
+                snprintf(p, sizeof(p), ASB_UN_PROC "/%d/cmdline", pid);
+                int named = asb_un_rd(p, c, sizeof(c)) > 0 && c[0];
+                if (!named || !g_un_front || strncmp(c, g_un_front, 63)) {
+                    hog = pid;
+                    if (named) snprintf(g_un_hog_pkg, sizeof(g_un_hog_pkg), "%.63s", c);
+                    else snprintf(g_un_hog_pkg, sizeof(g_un_hog_pkg), "pid%d", pid);
+                }
+            }
             nn++;
         }
     }
     closedir(d);
     memcpy(g_un_pid, next, sizeof(next[0]) * (size_t)nn);
     g_un_npid = nn;
-    if (hog) {
-        char p[96], b[128];
-        snprintf(p, sizeof(p), ASB_UN_PROC "/%d/cmdline", hog);
-        if (asb_un_rd(p, b, sizeof(b)) > 0 && b[0]) snprintf(g_un_hog_pkg, sizeof(g_un_hog_pkg), "%.63s", b);
-        else snprintf(g_un_hog_pkg, sizeof(g_un_hog_pkg), "pid%d", hog);
-    }
     return hog;
 }
 
@@ -258,7 +266,7 @@ static void asb_un_tick(const asb_un_in_t *in) {
          * joins with a capped figure: one odd day barely moves the norm, a lasting change (season,
          * new habit, new ROM) becomes the norm in a few weeks. Left out altogether, such days kept
          * the norm frozen and every next day unusual (owner log 01.01: 19 unusual days beside 17 usual ones). */
-        if (g_un.day && !(g_un.why & UNW_HOG)) {
+        if (g_un.day && !(g_un.why & (UNW_HOG | UNW_HOG_SEEN))) {
             if (g_un.off_s >= ASB_UN_OFF_MIN_S) {
                 float r = g_un.off_pts * 3600.0f * 100.0f / g_un.off_s;
                 if (g_un.why && g_un.norm_days && r * 10.0f > ASB_UN_OVER_X10 * g_un.norm_offdrain_x100) r = ASB_UN_OVER_X10 * g_un.norm_offdrain_x100 / 10.0f;
@@ -321,8 +329,17 @@ static void asb_un_tick(const asb_un_in_t *in) {
     } else g_un_cool_since = 0;
     if (!g_un_scan_ts || wall - g_un_scan_ts >= ASB_UN_SCAN_S || wall < g_un_scan_ts) {
         g_un_scan_ts = wall;
+        g_un_front = in->screen_on ? in->front_pkg : NULL;
         int hog = (g_un_scan_fn ? g_un_scan_fn : asb_un_scan_impl)(wall);
-        if (hog && !(in->screen_on && in->front_pkg && !strcmp(in->front_pkg, g_un_hog_pkg))) why |= UNW_HOG;
+        g_un_front = NULL;
+        if (hog) why |= UNW_HOG;
+        /* The way back: as many scans without one as it takes to call an app a hog, the baseline
+         * scan of a fresh start not counted. Without it a saved bit held until midnight: a phone
+         * restarted at 03:10 ran no experiment until at least 13:43 though the app was gone. */
+        if (why & UNW_HOG) why |= UNW_HOG_SEEN;
+        if (hog) g_un_hog_clean = 0;
+        else if (g_un_hog_clean < 0) g_un_hog_clean = 0;
+        else if (++g_un_hog_clean >= ASB_UN_HOG_SCANS) { g_un_hog_clean = ASB_UN_HOG_SCANS; why &= ~(uint32_t)UNW_HOG; }
     }
     if (why != g_un.why) {
         if (!g_un.why) asb_un_count(&g_un.unusual_days, g_un.day);
@@ -331,10 +348,10 @@ static void asb_un_tick(const asb_un_in_t *in) {
                  (why & UNW_HOG) ? g_un_hog_pkg : "", (why & UNW_HOG) ? ")" : "",
                  (why & UNW_OFFDRAIN) ? " screen-off drain twice its norm" : "", (why & UNW_HOT) ? " hot at rest" : "",
                  (why & UNW_HEAT) ? " hot environment" : "");
-        if (!why) snprintf(g_un_event, sizeof(g_un_event), "unusual day: over, the phone rests as usual again");
+        if (!(why & ~(uint32_t)UNW_HOG_SEEN)) snprintf(g_un_event, sizeof(g_un_event), "unusual day: over, the phone rests as usual again");
         g_un_event_new = 1;
     }
-    g_un_today = g_un.why != 0;
+    g_un_today = (g_un.why & ~(uint32_t)UNW_HOG_SEEN) != 0;
     if (g_un_today) asb_un_read_desk(wall); else g_un_held = 0;
     /* G3 while holding back: janky frames against before */
     if (g_un_held && !g_un_guarded && g_un_g3 >= 0 && g_un_fr >= ASB_G3_MIN_FR && g_un_fr0 >= ASB_G3_MIN_FR) {

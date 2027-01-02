@@ -308,9 +308,9 @@ _ghost_scan() {
           grep -q "^$_gp|" "$GHOST" 2>/dev/null && continue
           # Smart already moved it to "rare": the starts counted here are from before that until
           # a whole history window has passed, so there is nothing to suggest yet.
-          awk -F'|' -v p="$_gp" -v from="$(( $(_now) - GDAYS * 86400 ))" '$5 == p && $4 == "budget" && $8 == "active" && $2 + 0 > from { f = 1 } END { exit !f }' "$D/smart7/journal" 2>/dev/null && continue
-          _protected "$_gp" && continue
-          case "$(am get-inactive "$_gp" 2>/dev/null)" in *Idle=true*) ;; *) continue ;; esac
+          awk -F'|' -v p="$_gp" -v from="$(( $(_now) - GDAYS * 86400 ))" '$5 == p && $4 == "budget" && $8 == "active" && $2 + 0 > from { f = 1 } END { exit !f }' "$D/smart7/journal" 2>/dev/null && { echo "skip|$_gp|$_gb|budget_recent"; continue; }
+          _protected "$_gp" && { echo "skip|$_gp|$_gb|protected"; continue; }
+          case "$(am get-inactive "$_gp" 2>/dev/null)" in *Idle=true*) ;; *) echo "skip|$_gp|$_gb|in_use_by_android"; continue ;; esac
           printf '%s|%s|%s\n' "$_gp" "$_gb" "$_gd"
         done
     fi
@@ -500,7 +500,11 @@ _status() {
         printf 'bg|%s|%s|%s|%s|%s\n' "$_xp" "$_xb" "$_xo" "$_xn" "$_xt"
       done
   fi
-  [ -s "$GHC" ] && sed 1d "$GHC" | while IFS='|' read -r _cp _cb _cd; do
+  [ -s "$GHC" ] && sed 1d "$GHC" | while IFS='|' read -r _cp _cb _cd _cw; do
+    if [ "$_cp" = skip ]; then
+      _pkgok "$_cb" && case "$_cw" in budget_recent|protected|in_use_by_android) printf 'skip|%s|%s|%s\n' "$_cb" "$_cd" "$_cw" ;; esac
+      continue
+    fi
     _pkgok "$_cp" && printf 'suggest|%s|%s|%s\n' "$_cp" "$_cb" "$_cd"
   done
   if [ -s "$GHOST" ]; then
