@@ -6,7 +6,8 @@ on:
     - cron: '37 5 * * *'
   workflow_dispatch:
   push:
-    # Branches only: a tag push (a release) skips the paths filter.
+    # Branches only: GitHub ignores the paths filter for tags, so without this line every
+    # release tag would start the check too.
     branches: ['**']
     paths:
       - 'runtime/krilikd_stack.sh'

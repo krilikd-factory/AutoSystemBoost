@@ -90,7 +90,7 @@ um="$o"
 # kernel_umount as a whole word of managedFeatures, as KriSUSFS feature_owner() reads it.
 if [ "$zs" = enabled ]; then
   while IFS= read -r l || [ -n "$l" ]; do
-    case "$l" in managedFeatures=kernel_umount|managedFeatures=kernel_umount[!a-z_]*|managedFeatures=*[!a-z_]kernel_umount|managedFeatures=*[!a-z_]kernel_umount[!a-z_]*) um=krizygisk ;; esac
+    case "$l" in managedFeatures=kernel_umount|managedFeatures=kernel_umount[!a-z0-9_]*|managedFeatures=*[!a-z0-9_]kernel_umount|managedFeatures=*[!a-z0-9_]kernel_umount[!a-z0-9_]*) um=krizygisk ;; esac
   done < "$M/$kz/module.prop"
 fi
 echo "owner.unmount=$um"
