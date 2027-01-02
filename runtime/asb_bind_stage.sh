@@ -148,7 +148,24 @@ asb_bind_restage() { # $1 = state dir, $2 = kind
   esac
 }
 
+# The NoMount rule of a bind owner with bind_scope=1 goes before its payload: root reads through
+# it as well, and a payload deleted under the rule reads as a missing file. $3 = target, when the
+# manifest may already be gone.
+asb_bind_rule_drop() { # $1 = state dir, $2 = kind [, $3 = target]
+  [ -f "$1/${2}_bind.scoped" ] || return 0
+  _rr_t="${3:-}"
+  [ -n "$_rr_t" ] || IFS='|' read -r _rr_t _rr_p < "$1/${2}_bind_manifest.txt" 2>/dev/null
+  for _rr_c in "${ASB_NM:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/nm" "${ASB_ADB_DIR:-/data/adb}/ap/bin/nm"; do
+    [ -n "$_rr_t" ] && [ -n "$_rr_c" ] && [ -x "$_rr_c" ] && "$_rr_c" version >/dev/null 2>&1 || continue
+    "$_rr_c" rule del --uid-range 0-9999 "$_rr_t" >/dev/null 2>&1
+    break
+  done
+  rm -f "$1/${2}_bind.scoped" 2>/dev/null
+  return 0
+}
+
 asb_bind_drop() { # $1 = state dir, $2 = kind, $3 = state word
+  asb_bind_rule_drop "$1" "$2"
   rm -f "$1/${2}_bind_manifest.txt" "$1/${2}_bind.base" 2>/dev/null
   rm -rf "$1/${2}_patched" 2>/dev/null
   echo "$3" > "$1/${2}_state" 2>/dev/null

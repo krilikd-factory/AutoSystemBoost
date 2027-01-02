@@ -292,6 +292,7 @@ ltpo_video|user|webui_standard|shell
 ltpo_peak_force|user|webui_standard|shell
 ltpo_idle_speed|user|webui_standard|shell
 mmfeed_off|user|webui_standard|shell
+bind_scope|internal|engine_or_derived|shell
 battery_jank_guard|internal|engine_or_derived|native
 battery_hold_learn|internal|engine_or_derived|native
 ltpo_idle_s|internal|engine_or_derived|shell

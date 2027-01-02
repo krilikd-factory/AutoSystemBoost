@@ -1408,6 +1408,9 @@ if [ -f /data/adb/asb/ltpo_bind_manifest.txt ]; then
     else
       V "LTPO patch live (bound, but live content differs from payload)" "match" "differs"
     fi
+  elif [ -f /data/adb/asb/ltpo_bind.scoped ] && _ns_same "$_lt_t" "$_lt_p"; then
+    # bind_scope=1: a NoMount rule serves the payload to uids below 10000, so there is no mount.
+    V "LTPO patch live (NoMount rule for system uids, live content matches payload)" "match" "match"
   elif grep 'action=ltpo_bind ' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 1 | grep -q 'result=restaged'; then
     NOTE "the ROM's own file changed: it is in use for this boot, a new patched copy is ready for the next one"
   elif [ "$_lt_force" = "1" ]; then
@@ -1477,6 +1480,8 @@ if [ -f /data/adb/asb/mmfeed_bind_manifest.txt ]; then
         *)       V "isOpen through the bind is false" "false" "${_mf_open:-<unreadable>}" ;;
       esac
     fi
+  elif [ -f /data/adb/asb/mmfeed_bind.scoped ] && _ns_same "$_mf_t" "$_mf_p"; then
+    V "MMFEED patch live (NoMount rule for system uids, live content matches payload)" "match" "match"
   elif grep 'action=mmfeed_bind ' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 1 | grep -q 'result=restaged'; then
     NOTE "the ROM's own file changed: it is in use for this boot, a new patched copy is ready for the next one"
   elif [ "$_mf_off" = "1" ]; then

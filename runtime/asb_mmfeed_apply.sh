@@ -148,8 +148,59 @@ _sus_kstat_post() {   # $1 = target, after a successful bind
   return 0
 }
 
+# bind_scope=1 (off by default): after the early bind, a NoMount rule serves the payload to uids
+# below 10000 and apps read the genuine file, with its own mount id, birth time and EROFS answer.
+# Off by default because a reader of this file with an app uid is not ruled out: it would read the
+# stock file. Early passes (post-fs-data) always bind; ASB_MMFEED_NM=0 turns the rule off.
+_scope=0
+[ "$(_cfg bind_scope)" = 1 ] && [ "${2:-}" != early ] && [ "${ASB_MMFEED_NM:-1}" != 0 ] && _scope=1
+SCOPED="$STATE_DIR/mmfeed_bind.scoped"
+_NM=""
+_nm_cli() {
+  [ -n "$_NM" ] && { [ "$_NM" = off ] && return 1; return 0; }
+  for _nc in "${ASB_NM:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/nm" "${ASB_ADB_DIR:-/data/adb}/ap/bin/nm"; do
+    [ -n "$_nc" ] && [ -x "$_nc" ] && "$_nc" version >/dev/null 2>&1 && { _NM="$_nc"; return 0; }
+  done
+  _NM=off
+  return 1
+}
+_nm_drop() { _nm_cli && "$_NM" rule del --uid-range 0-9999 "$1" >/dev/null 2>&1; return 0; }
+# Only a mount whose root (mountinfo field 4) is the tail of our payload path is ours to take down,
+# and only while it is the top one (the last line for the path): umount takes the top one.
+_own_bind() {   # $1 target $2 payload
+  awk -v t="$1" -v p="$2" '$5 == t { f = ($4 != "/" && substr(p, length(p) - length($4) + 1) == $4) } END { exit !f }' \
+    "${ASB_MMFEED_MOUNTINFO:-/proc/1/mountinfo}" 2>/dev/null
+}
+_nm_scope() {   # $1 target $2 payload -> 0 when the payload is served through the rule, unmounted
+  _nm_cli || return 1
+  if _is_bound "$1"; then
+    _own_bind "$1" "$2" || return 1
+    _unbind_one "$1"
+    _is_bound "$1" && return 1
+  fi
+  if "$_NM" rule add --uid-range 0-9999 "$1" "$2" >/dev/null 2>&1 && cmp -s "$2" "$1" 2>/dev/null; then
+    true > "$SCOPED" 2>/dev/null
+    return 0
+  fi
+  _nm_drop "$1"
+  return 1
+}
+
+# bind_scope switched off: the rules go first, so the bind can come back.
+_scope_off() {
+  { [ "$(_cfg bind_scope)" != 1 ] && [ -f "$SCOPED" ]; } || return 0
+  while IFS='|' read -r _so_t _so_p; do
+    case "$_so_t" in ''|'#'*) continue ;; esac
+    _nm_drop "$_so_t"
+  done < "$MAN"
+  rm -f "$SCOPED" 2>/dev/null
+}
+
 _bind_one() {
   _b_t="$1"; _b_p="$2"
+  # Already served without a mount (our rule): a bind over it would bring the mount back.
+  _is_bound "$_b_t" || ! cmp -s "$_b_t" "$_b_p" 2>/dev/null || return 0
+  [ "$_scope" = 1 ] && _nm_scope "$_b_t" "$_b_p" && return 0
   _is_bound "$_b_t" && { cmp -s "$_b_t" "$_b_p" 2>/dev/null && return 0; }
   # Snapshot the original kstat only while the path is not yet bound this boot.
   _is_bound "$_b_t" || _sus_kstat_pre "$_b_t"
@@ -189,14 +240,17 @@ _mmfeed_unbind_all() {
   while IFS='|' read -r _r_t _r_p; do
     case "$_r_t" in ''|'#'*) continue ;; esac
     _unbind_one "$_r_t" && _r_any=1
+    # Nothing is mounted under a rule, so it goes even then.
+    _nm_drop "$_r_t"
   done < "$MAN"
-  rm -f "$ACTIVE" 2>/dev/null
+  rm -f "$ACTIVE" "$SCOPED" 2>/dev/null
   [ "$_r_any" = "1" ]
 }
 
 case "${1:-apply}" in
   apply)
     if [ "$(_cfg mmfeed_off)" = "1" ] && [ ! -f "$BLOCK" ] && _mmfeed_guard && _mmfeed_base; then
+      _scope_off
       if _mmfeed_bind_all; then
         _log 'action=mmfeed_bind result=applied'
       fi

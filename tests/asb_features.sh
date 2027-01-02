@@ -7150,6 +7150,153 @@ printf '30 20 254:50 /adb/asb/odm_patched%s %s rw - f2fs /dev/block/dm-50 rw\n' 
 echo 'PASS: multimedia-telemetry contract'
 )
 
+t_bind_scope_runtime() (
+# bind_scope=1: the LTPO table and the feedback list go from ASB's early bind to a NoMount rule
+# for uids below 10000 in every later pass, and stay there: a plain apply (post-boot, WebUI) or
+# another early pass must not bind again (the rule serves the payload with no mount). Only ASB's
+# own bind is taken down; a refused rule brings the bind back; toggle off, remove and switching
+# bind_scope off drop the rule even though nothing is mounted. bind_scope=0 is the old bind.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL bind scope: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/adb/ksu/bin" "$T/mod/config" "$T/mod/runtime"
+printf 'name=AutoSystemBoost\n' > "$T/mod/module.prop"
+cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+# mount/umount/nsenter/nm stand-ins: a bind or a rule copies the payload over the target (the
+# stock file is kept beside it); the bind is listed in the mounts table and in init's mountinfo,
+# whose field 4 is the payload path, as the kernel shows the root of a bind from /data.
+cat > "$T/bin/nsenter" <<'X'
+#!/bin/sh
+while [ "$1" != -- ]; do shift; done; shift; exec "$@"
+X
+cat > "$T/bin/mount" <<'X'
+#!/bin/sh
+[ "$1" = --bind ] || exit 1
+[ -f "$3.stock" ] || cp "$3" "$3.stock"; cp "$2" "$3"
+echo "$2 $3 f2fs rw 0 0" >> "$PM"; echo "9 1 254:40 ${ROOTF:-$2} $3 rw - f2fs /dev/block/dm-40 rw" >> "$MI"
+echo "bind $3" >> "$CALLS"
+X
+cat > "$T/bin/umount" <<'X'
+#!/bin/sh
+mv "$1.stock" "$1"; grep -v " $1 " "$PM" > "$PM.t"; mv "$PM.t" "$PM"; grep -v " $1 " "$MI" > "$MI.t"; mv "$MI.t" "$MI"
+echo "umount $1" >> "$CALLS"
+X
+cat > "$T/adb/ksu/bin/nm" <<'X'
+#!/bin/sh
+[ "$1" = version ] && exit 0
+echo "nm $*" >> "$CALLS"
+case "$1 $2 $3" in
+  "rule add --uid-range") [ -f "$NMBAD" ] && exit 1; [ -f "$5.nm" ] || cp "$5" "$5.nm"; cp "$6" "$5" ;;
+  "rule del --uid-range") [ -f "$5.nm" ] && mv "$5.nm" "$5" ;;
+esac
+exit 0
+X
+chmod +x "$T/bin/"* "$T/adb/ksu/bin/nm"
+export PATH="$T/bin:$PATH" PM="$T/mounts" MI="$T/mi" CALLS="$T/calls" NMBAD="$T/bad" ASB_ADB_DIR="$T/adb"
+
+for K in mmfeed ltpo; do
+  case "$K" in
+    mmfeed) U=MMFEED; TG="$T/live/$K/my_product/etc/Multimedia_Feedback_List.xml"; TOG=mmfeed_off
+            OLD='<filter-conf>
+<isOpen>true</isOpen>
+</filter-conf>'; NEW='<filter-conf>
+<isOpen>false</isOpen>
+</filter-conf>' ;;
+    ltpo) U=LTPO; TG="$T/live/$K/my_product/etc/oplus_vrr_config.json"; TOG=ltpo_force
+          OLD='{ "idle": false }'; NEW='{ "idle": true }' ;;
+  esac
+  S="$T/state/$K"; P="$S/${K}_patched$TG"
+  export ASB_${U}_STATE_DIR="$S" ASB_${U}_PROC_MOUNTS="$PM" ASB_${U}_MOUNTINFO="$MI" ASB_${U}_LIVE_ROOT="$T/live/$K"
+  reset() { rm -rf "$S" "${TG%/*}"; mkdir -p "${P%/*}" "${TG%/*}"; printf '%s\n' "$OLD" > "$TG"; printf '%s\n' "$NEW" > "$P"
+    printf '%s|%s\n' "$TG" "$P" > "$S/${K}_bind_manifest.txt"; : > "$PM"; : > "$MI"; : > "$CALLS"; rm -f "$NMBAD"; unset ROOTF
+    printf '%s=1\nbind_scope=%s\n' "$TOG" "$1" > "$T/mod/config/governor.conf"; }
+  run() { MODDIR="$T/mod" sh "$ROOT/runtime/asb_${K}_apply.sh" "$@"; }
+  mounted() { grep -c " $TG " "$PM"; }
+  served() { cmp -s "$TG" "$P"; }
+
+  # Default: the bind, in every pass, and NoMount is never asked.
+  reset 0; run apply early; run apply; run apply
+  [ "$(mounted)" = 1 ] && served || f "$K default: not bound once ($(mounted))"
+  grep -q '^nm rule' "$CALLS" && f "$K default asked NoMount: $(cat "$CALLS")"
+
+  # bind_scope=1: early bind, the rule from the first later pass on, and no bind after that.
+  reset 1; run apply early
+  [ "$(mounted)" = 1 ] || f "$K early pass did not bind"
+  n=0; for m in apply apply early apply; do
+    n=$((n + 1)); run "$m"
+    [ "$(mounted)" = 0 ] && served || f "$K pass $n ($m): mounted=$(mounted), served=$(served && echo yes || echo no)"
+  done
+  grep -qx "nm rule add --uid-range 0-9999 $TG $P" "$CALLS" || f "$K no scoped rule: $(cat "$CALLS")"
+  [ "$(grep -c '^bind ' "$CALLS")" = 1 ] || f "$K bound again under the rule: $(cat "$CALLS")"
+  [ -f "$S/${K}_bind.scoped" ] && [ -f "$S/${K}_bind.active" ] || f "$K scoped/active markers missing"
+  # Toggle off: the rule goes although nothing is mounted, and the stock file is back.
+  printf '%s=0\nbind_scope=1\n' "$TOG" > "$T/mod/config/governor.conf"; run apply
+  grep -qx "nm rule del --uid-range 0-9999 $TG" "$CALLS" || f "$K toggle off kept the rule"
+  [ "$(cat "$TG")" = "$OLD" ] && [ ! -f "$S/${K}_bind.scoped" ] || f "$K toggle off: not stock"
+
+  # remove (uninstall) with the rule active and no mount.
+  reset 1; run apply early; run apply; : > "$CALLS"; run remove
+  grep -qx "nm rule del --uid-range 0-9999 $TG" "$CALLS" && [ "$(cat "$TG")" = "$OLD" ] || f "$K remove kept the rule"
+
+  # bind_scope switched off again: the rule goes and the bind comes back.
+  reset 1; run apply early; run apply
+  printf '%s=1\nbind_scope=0\n' "$TOG" > "$T/mod/config/governor.conf"; run apply
+  [ "$(mounted)" = 1 ] && served && [ ! -f "$S/${K}_bind.scoped" ] || f "$K switch off: mounted=$(mounted)"
+  [ ! -f "$TG.nm" ] || f "$K switch off left the rule"
+
+  # NoMount refuses: the bind is back, the half rule deleted.
+  reset 1; run apply early; : > "$NMBAD"; run apply; run apply
+  [ "$(mounted)" = 1 ] && served || f "$K refused rule: mounted=$(mounted)"
+  grep -qx "nm rule del --uid-range 0-9999 $TG" "$CALLS" || f "$K refused rule not deleted"
+  [ -f "$S/${K}_bind.scoped" ] && f "$K refused rule marked scoped"
+
+  # A bind that is not ASB's (another source root) stays, and no rule goes over it.
+  reset 1; ROOTF=/modules/other/x; export ROOTF; run apply early; run apply
+  grep -q '^umount ' "$CALLS" && f "$K took down a bind that is not ours"
+  grep -q 'rule add' "$CALLS" && f "$K put a rule over a foreign bind"
+  unset ROOTF
+  # Another bind stacked on top of ours: umount would take the top one, so neither goes.
+  reset 1; run apply early; echo "/x $TG f2fs rw 0 0" >> "$PM"; echo "10 1 254:41 /modules/other/x $TG rw - f2fs /dev/block/dm-41 rw" >> "$MI"
+  : > "$CALLS"; run apply
+  grep -q '^umount ' "$CALLS" && f "$K took down the bind on top of ours"
+  unset ASB_${U}_STATE_DIR ASB_${U}_PROC_MOUNTS ASB_${U}_MOUNTINFO ASB_${U}_LIVE_ROOT
+done
+
+# Early boot binds, every later pass may scope; the payload loses its rule before it is deleted.
+grep -q 'asb_ltpo_apply.sh" apply early' "$ROOT/post-fs-data.sh" && grep -q 'asb_mmfeed_apply.sh" apply early' "$ROOT/post-fs-data.sh" \
+  || f 'post-fs-data does not mark its pass early'
+M="$T/drop"; mkdir -p "$M"; printf '/x/t|%s/p\n' "$M" > "$M/ltpo_bind_manifest.txt"; : > "$M/ltpo_bind.scoped"; : > "$CALLS"
+( . "$ROOT/runtime/asb_bind_stage.sh"; asb_bind_drop "$M" ltpo already )
+grep -qx 'nm rule del --uid-range 0-9999 /x/t' "$CALLS" && [ ! -f "$M/ltpo_bind.scoped" ] || f "asb_bind_drop kept the rule: $(cat "$CALLS")"
+[ "$(grep -c 'asb_bind_rule_drop /data/adb/asb' "$ROOT/common/install.sh")" = 2 ] || f 'installer reads the live file through the rule'
+grep -q 'asb_bind_rule_drop /data/adb/asb ltpo; asb_bind_rule_drop /data/adb/asb mmfeed' "$ROOT/post-fs-data.sh" || f 'bootloop fuse deletes payloads under the rule'
+grep -q '^bind_scope=0$' "$ROOT/config/governor.conf" && grep -q '^bind_scope|' "$ROOT/config/key_ownership.tsv" || f 'bind_scope is not off by default'
+[ "$(grep -c ' mmfeed_off bind_scope ' "$ROOT/common/install.sh")" = 2 ] || f 'bind_scope is not carried over an update'
+# asbdiag, both sections as shipped: content in front through the rule and no mount is a PASS.
+D="$ROOT/tools/asb_diag.sh"; G="$T/diag"; mkdir -p "$G/asb" "$G/mod/config" "$G/live"
+{ printf 'P() { printf "%%s\\n" "$1"; }\nNOTE() { P "$1"; }\nSEC() { :; }\ncfg() { :; }\n'
+  sed -n '/^_ns_mounted() {$/,/^_ns_log() {$/p' "$D"; sed -n '/^_ns_log() {$/,/^}$/p' "$D" | sed 1d
+  sed -n '/^V() {$/,/^}$/p' "$D"
+  sed -n '/^SEC "0b2. LTPO REFRESH PATCH/,/^elif \[ "\$_lt_state" = "already" \]; then$/p' "$D" | sed '$d'; echo fi
+  sed -n '/^SEC "0b3. MULTIMEDIA TELEMETRY PATCH/,/^elif \[ "\$_mf_state" = "already" \]; then$/p' "$D" | sed '$d'; echo fi
+} | sed "s|/data/adb/asb|$G/asb|g; s|/data/adb/modules/AutoSystemBoost|$G/mod|g" > "$G/d.sh"
+printf 'ltpo_force=1\nmmfeed_off=1\n' > "$G/mod/config/governor.conf"
+for K in ltpo mmfeed; do
+  printf 'asb\n' > "$G/live/$K"; printf 'asb\n' > "$G/asb/$K.p"; printf '%s|%s\n' "$G/live/$K" "$G/asb/$K.p" > "$G/asb/${K}_bind_manifest.txt"
+  : > "$G/asb/${K}_bind.scoped"; : > "$G/asb/${K}_bind.active"
+done
+: > "$G/mi"; : > "$G/self"
+out="$(ASB_DIAG_INIT_MOUNTINFO="$G/mi" ASB_DIAG_SELF_MOUNTS="$G/self" ASB_DIAG_NO_NSENTER=1 sh "$G/d.sh" 2>&1)"
+printf '%s\n' "$out" | grep -q '\[PASS\] LTPO patch live (NoMount rule' && printf '%s\n' "$out" | grep -q '\[PASS\] MMFEED patch live (NoMount rule' \
+  && ! printf '%s\n' "$out" | grep -q '\[FAIL\]' || f "asbdiag with the rule: $out"
+printf 'stock\n' > "$G/live/mmfeed"
+ASB_DIAG_INIT_MOUNTINFO="$G/mi" ASB_DIAG_SELF_MOUNTS="$G/self" ASB_DIAG_NO_NSENTER=1 sh "$G/d.sh" 2>&1 | grep -q '\[FAIL\] MMFEED bind active' \
+  || f 'asbdiag passes a rule whose content is not in front'
+[ "$fail" = 0 ] && echo 'PASS bind scope: off by default; with bind_scope=1 the early bind becomes a rule for uids below 10000 and no later pass binds again; only our bind goes; refused rule, toggle off, remove and switch off handled'
+[ "$fail" = 0 ]
+)
+
 t_mobile_ifs_runtime() (
 # Runtime (fix122): the governor counts mobile data on every rmnet_data* and ccmni* link,
 # not a fixed rmnet_data0..2 + rmnet_ipa0 list - an OP15 moved its internet PDN to
@@ -21152,6 +21299,60 @@ for k in ('inf_gnss_before', 'inf_gnss_now'): assert '%1' in d[k] and '%2' in d[
 P
 done
 echo 'PASS GPS XTRA experiment (plan 4 L3): offered only on Oppo ROMs with a missing CA dir, before numbers recorded, one-line copy bound at post-fs-data, fuse/stale/failed bind, undo + installer give the value back, WebUI + 13 locales'
+)
+
+t_gnss_xtra_nomount_copy() (
+# Field report: /odm/etc/gps.conf showed a synthetic inode and broke the folder order. The
+# module's copy (served by NoMount) already carries the experiment's value, so the extra bind is
+# not made there; booted checks that the copy is in front. Every other case still binds.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_gnss_xtra.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL gnss xtra nomount: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/odm" "$T/root/system/etc/security/cacerts" "$T/d" "$T/meta" "$T/adb/ksu/bin"
+: > "$T/root/system/etc/security/cacerts/a.0"
+OLD='XTRA_CA_PATH=/usr/lib/ssl/certs'; NEW='XTRA_CA_PATH=/system/etc/security/cacerts'
+printf '#!/bin/sh\n[ "$1" = ro.build.version.oplusrom ] && echo V17\nexit 0\n' > "$T/bin/getprop"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/dumpsys"
+printf '#!/bin/sh\necho "mount $*" >> "%s/calls"\ncat "$2" > "$3"\n' "$T" > "$T/bin/fakemount"
+printf '#!/bin/sh\nexit 0\n' > "$T/adb/ksu/bin/nm"
+chmod +x "$T/bin/"* "$T/adb/ksu/bin/nm"
+MC="$T/mod/system$T/odm/gps.conf"; mkdir -p "${MC%/*}"
+run() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GX_DIR="$T/d" ASB_GPS_CONFS="$T/odm/gps.conf" ASB_GNSS_ROOT="$T/root" \
+  ASB_GX_CA_LIST="/system/etc/security/cacerts" ASB_GX_MOUNT="$T/bin/fakemount" ASB_GX_META="$T/meta" ASB_ADB_DIR="$T/adb" sh "$S" "$@"; }
+reset() { printf 'A=1\n%s\nB=2\n' "$OLD" > "$T/odm/gps.conf"; printf 'TUNED=1\n%s\n' "$NEW" > "$MC"; : > "$T/calls"; rm -f "$T/d/pending" "$T/d/copy" "$T/mod/skip_mount"
+  printf 'id=nomount\nname=NoMount\n' > "$T/meta/module.prop"; rm -f "$T/meta/disable"; }
+reset; [ "$(run apply)" = 'result=ok reboot=1' ] || f 'apply'
+reset; run boot
+[ -s "$T/calls" ] && f "bound although NoMount serves an equal copy: $(cat "$T/calls")"
+[ -f "$T/d/copy" ] && [ ! -f "$T/d/pending" ] || f 'copy marker/fuse'
+grep -q "left to the module copy (XTRA_CA_PATH=/system/etc/security/cacerts)" "$T/d/log" || f "not logged: $(tail -n 1 "$T/d/log")"
+grep -q 'gnss_xtra/copy' "$ROOT/service.sh" || f 'service.sh does not run booted for the copy'
+# booted: the copy in front is quiet; the stock value after boot is reported.
+printf 'TUNED=1\n%s\n' "$NEW" > "$T/odm/gps.conf"; run booted
+grep -q 'not in front' "$T/d/log" && f 'a copy in front reported as covered'
+[ ! -f "$T/d/copy" ] || f 'booted left the copy marker'
+reset; run boot; run booted
+tail -n 1 "$T/d/log" | grep -q "booted: the module copy of $T/odm/gps.conf is not in front after boot; the GNSS stack reads XTRA_CA_PATH=/usr/lib/ssl/certs" \
+  || f "uncovered copy not logged: $(tail -n 1 "$T/d/log")"
+# Every other case binds as before.
+for c in nometa disabled othermeta differs skip nonm; do
+  reset
+  case "$c" in
+    nometa) rm -f "$T/meta/module.prop" ;;
+    disabled) : > "$T/meta/disable" ;;
+    othermeta) printf 'id=hybrid_mount\n' > "$T/meta/module.prop" ;;
+    differs) printf 'TUNED=1\n%s\n' "$OLD" > "$MC" ;;
+    skip) : > "$T/mod/skip_mount" ;;
+    nonm) chmod -x "$T/adb/ksu/bin/nm" ;;
+  esac
+  run boot
+  grep -q "^mount --bind $T/d/gps.conf $T/odm/gps.conf" "$T/calls" && [ -f "$T/d/pending" ] || f "$c: no bind"
+  chmod +x "$T/adb/ksu/bin/nm"
+done
+[ "$fail" = 0 ] && echo 'PASS gnss xtra nomount: no bind over an equal NoMount copy, booted checks it, every other case binds'
+[ "$fail" = 0 ]
 )
 
 t_aa_wifi_plan4() (

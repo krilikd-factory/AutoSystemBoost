@@ -736,6 +736,7 @@ Animation speed changes perceived responsiveness; it does not make application c
 | `documentsui_fix` | DocumentsUI / DSU Picker Fix | `0` | One-time user-0 package/component repair with readback and rollback; disables ColorOS File Manager until Off. No ART request and no boot reapply. |
 | `phantom_procs` | Background Process Limit | `relaxed` | Stock/relaxed/strict process-limit policy; strict can affect legitimate background work. |
 | `mmfeed_off` | Multimedia Telemetry Off | `0` | Disables supported multimedia telemetry paths without claiming to remove all ROM telemetry. |
+| `bind_scope` | — (config only) | `0` | 1: after boot the `ltpo_force` and `mmfeed_off` payloads are served by a NoMount rule to uids below 10000 instead of a bind, so apps read the genuine files; the bind returns if NoMount refuses. Off by default: a reader with an app uid would get the stock file. Not tested on a phone. |
 | `ltpo_force` | Force LTPO Refresh | `0` | Patches the device's own VRR table and opens Android's refresh range; a matching bind/payload does not prove an actual 1 Hz panel mode. An external bind on the same file keeps ownership: ASB neither stacks over nor unmounts it. An originally unset min is deleted on handback even if another writer added one meanwhile. |
 | `ltpo_video` | Lowest Refresh for Video | `0` | Requests low refresh for suitable video playback; not every player/route is eligible. |
 | `haptic_strength` | Vibration | `-1` | Stock/default sentinel plus vibration-strength levels. |

@@ -4295,6 +4295,74 @@ grep -q "add_sus_path $L" "$SUSCALLS" || f "no sus_path fallback"
 [ "$fail" = 0 ]
 )
 
+t_nomount_scope_gps() (
+# The module's gps.conf copy: the rule for every uid gave apps a synthetic inode and the name out
+# of order (field report). It becomes a rule for uids below 10000, added before the old one goes;
+# only the XTRA experiment's own bind on the path is taken down first; a copy that is not in front
+# afterwards brings the rule for every uid back; a refused rule changes nothing.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL nomount scope gps: $*" >&2; fail=1; }
+G="$T/odm/etc/gps.conf"; C="$T/m/system$G"
+mkdir -p "$T/bin" "$T/adb/ksu/bin" "${G%/*}" "${C%/*}"
+cat > "$T/adb/ksu/bin/nm" <<'X'
+#!/bin/sh
+echo "$*" >> "$NMCALLS"
+case "$1 $2" in
+  "version ") exit 0 ;;
+  "rule list") printf '[\n  {\n    "virtual": "%s"\n  }\n]\n' "$GP" ;;
+  "rule add") [ -f "$NMBAD" ] && exit 1
+    [ "$3" = --uid-range ] && { [ -f "$NMMISS" ] && echo other > "$5" || cp "$6" "$5"; } ;;
+  "rule del") [ "$3" = --uid-range ] && cp "$GP.stock" "$5" ;;
+esac
+exit 0
+X
+cat > "$T/bin/nsenter" <<'X'
+#!/bin/sh
+while [ "$1" != -- ]; do shift; done; shift; echo "$*" >> "$NMCALLS"
+[ "$1" = umount ] && cp "$GP.copy" "$2"
+X
+chmod +x "$T/bin/"* "$T/adb/ksu/bin/nm"
+export PATH="$T/bin:$PATH" GP="$G" NMCALLS="$T/nm" NMBAD="$T/bad" NMMISS="$T/miss" ASB_ADB_DIR="$T/adb"
+H="$ROOT/runtime/asb_susfs_hide.sh"
+run() { MODDIR="$T/m" ASB_SUSFS_GPS="$G" ASB_SUSFS_MOUNTINFO="$T/mi" ASB_SUSFS_LOG="$T/log" ASB_KSU_SUSFS="$T/none" sh "$H"; }
+# The path reads the module copy through the rule for every uid; gps.conf.stock is the partition's.
+reset() { rm -f "$NMBAD" "$NMMISS"; : > "$T/nm"; : > "$T/log"; : > "$T/mi"
+  printf 'TUNED=1\nXTRA_CA_PATH=/system/etc/security/cacerts\n' > "$C"; cp "$C" "$G.copy"; cp "$C" "$G"
+  printf 'XTRA_CA_PATH=/usr/lib/ssl/certs\n' > "$G.stock"; }
+
+reset; run
+grep -qx "rule add --uid-range 0-9999 $G $C" "$T/nm" || f "no scoped rule: $(cat "$T/nm")"
+grep -qx "rule del $G" "$T/nm" || f 'the rule for every uid stays'
+[ "$(grep -n "rule add" "$T/nm" | cut -d: -f1)" -lt "$(grep -n "rule del" "$T/nm" | cut -d: -f1)" ] || f 'gap between the rules'
+grep -q "target=$G result=system_only" "$T/log" && cmp -s "$C" "$G" || f "not scoped: $(cat "$T/log")"
+grep -q umount "$T/nm" && f 'unmounted without a bind'
+
+# The experiment's bind on top (same XTRA value) goes first; another module's bind stays.
+reset; printf 'XTRA=1\nXTRA_CA_PATH=/system/etc/security/cacerts\n' > "$G"
+echo "9 1 254:40 /adb/asb/gnss_xtra/gps.conf $G rw - f2fs /dev/block/dm-40 rw" > "$T/mi"; run
+[ "$(grep -n "^umount $G" "$T/nm" | cut -d: -f1)" -lt "$(grep -n "rule add" "$T/nm" | cut -d: -f1)" ] || f "experiment bind not taken down first: $(cat "$T/nm")"
+reset; echo "9 1 254:40 /adb/modules/other/gps.conf $G rw - f2fs /dev/block/dm-40 rw" > "$T/mi"; run
+grep -q umount "$T/nm" && f 'took down a bind that is not the experiment'"'"'s'
+reset; printf 'XTRA_CA_PATH=/usr/lib/ssl/certs\n' > "$G"
+echo "9 1 254:40 /adb/asb/gnss_xtra/gps.conf $G rw - f2fs /dev/block/dm-40 rw" > "$T/mi"; run
+grep -q umount "$T/nm" && f 'took down the experiment bind although the copy has another value'
+
+# The copy not in front after the swap: back to the rule for every uid.
+reset; : > "$NMMISS"; run
+tail -n 2 "$T/nm" | head -n 1 | grep -qx "rule del --uid-range 0-9999 $G" && tail -n 1 "$T/nm" | grep -qx "rule add $G $C" \
+  || f "no rollback: $(cat "$T/nm")"
+grep -q "target=$G result=rolled_back" "$T/log" || f 'rollback not logged'
+
+# Refused: the old rule is left alone.
+reset; : > "$NMBAD"; run
+grep -q "rule del" "$T/nm" && f 'the working rule was deleted although the new one failed'
+grep -q "target=$G result=failed" "$T/log" || f 'refusal not logged'
+[ "$fail" = 0 ] && echo 'PASS nomount scope gps'
+[ "$fail" = 0 ]
+)
+
 t_odm_rebind_runtime() (
 # Runtime: the /odm rebind judges every manifest line by what the path reads back after the
 # bind, peels a stale layer in front of it once, and logs a verdict per target - the field

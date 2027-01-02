@@ -811,7 +811,7 @@ case "$(grep -E '^[[:space:]]*bt_ldac_(quality|rate)=' "$MODDIR/config/governor.
     ) &
     ;;
 esac
-if [ -f /data/adb/asb/gnss_xtra/pending ] && [ -f "$MODDIR/runtime/asb_gnss_xtra.sh" ]; then
+if { [ -f /data/adb/asb/gnss_xtra/pending ] || [ -f /data/adb/asb/gnss_xtra/copy ]; } && [ -f "$MODDIR/runtime/asb_gnss_xtra.sh" ]; then
   ( exec </dev/null >/dev/null 2>&1
     _gx_i=0
     while [ "$(getprop sys.boot_completed 2>/dev/null)" != 1 ] && [ "$_gx_i" -lt 120 ]; do sleep 5; _gx_i=$((_gx_i + 1)); done

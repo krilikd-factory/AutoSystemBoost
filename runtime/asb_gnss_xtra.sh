@@ -97,6 +97,18 @@ _sus_kstat_post() {   # $1 = target, after a successful bind
   return 0
 }
 
+# NoMount as the metamodule: it serves the module's own gps.conf copy to every process without a
+# mount, so when that copy carries the new value the bind adds nothing but a mount in front of it.
+_nomount() {
+  _mm="${ASB_GX_META:-/data/adb/metamodule}"
+  [ -f "$_mm/module.prop" ] && [ ! -e "$_mm/disable" ] && [ ! -e "$_mm/remove" ] && [ ! -e "$MODDIR/skip_mount" ] || return 1
+  grep -qi '^id=.*nomount' "$_mm/module.prop" 2>/dev/null || return 1
+  for _nc in "${ASB_NM:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/nm" "${ASB_ADB_DIR:-/data/adb}/ap/bin/nm"; do
+    [ -n "$_nc" ] && [ -x "$_nc" ] && return 0
+  done
+  return 1
+}
+
 # The first gps.conf that sets XTRA_CA_PATH: "file value".
 _source() {
   for _f in $CONFS; do
@@ -215,13 +227,17 @@ _boot() {
     return 0
   fi
   # The fuse skips one boot only; left in place, status said "fused" while this boot bound again.
-  rm -f "$D/fused"
+  rm -f "$D/fused" "$D/copy"
   [ -f "$_t" ] || { true > "$D/stale"; _log "boot: $_t missing; skipped"; return 0; }
   _cur="$(_xval "$_t")"
   [ "$_cur" = "$_n" ] && { _log "boot: $_t already says $_n"; return 0; }
   [ "$_cur" = "$_o" ] || { true > "$D/stale"; _log "boot: $_t now says ${_cur:-nothing}, not $_o; skipped (stale)"; return 0; }
   [ "$(_certs "$_n")" -gt 0 ] 2>/dev/null || { true > "$D/stale"; _log "boot: $_n empty; skipped"; return 0; }
   rm -f "$D/stale"
+  _mc="$MODDIR/system$_t"
+  if [ -f "$_mc" ] && [ "$(_xval "$_mc")" = "$_n" ] && _nomount; then
+    true > "$D/copy"; _log "boot: $_t left to the module copy (XTRA_CA_PATH=$_n)"; return 0
+  fi
   cat "$_t" > "$PAY.t" 2>/dev/null && _swap "$PAY.t" "$_o" "$_n" && mv -f "$PAY.t" "$PAY" || { rm -f "$PAY.t"; _log "boot: copy failed"; return 0; }
   [ "$(_xval "$PAY")" = "$_n" ] || { _log "boot: copy check failed"; return 0; }
   chmod 0644 "$PAY" 2>/dev/null
@@ -248,14 +264,17 @@ case "${1:-status}" in
   booted)
     # PEND survives only a bind that showed; with no bind this boot, stock is the honest read.
     _bd=0; [ -f "$PEND" ] && _bd=1
-    rm -f "$PEND" 2>/dev/null
+    [ -f "$D/copy" ] && _bd=2
+    rm -f "$PEND" "$D/copy" 2>/dev/null
     # A later mount layer (metamodule, KernelSU module mounts) can cover the post-fs-data bind;
     # read the file the way the GNSS HAL sees it (init's namespace) so the log says so.
     _t="$(_sv target)"
-    if [ "$_bd" = 1 ] && [ "$(_sv on)" = 1 ] && [ -f "$_t" ]; then
+    if [ "$_bd" != 0 ] && [ "$(_sv on)" = 1 ] && [ -f "$_t" ]; then
       _v="$( { [ -z "$R" ] && nsenter -t 1 -m -- cat "$_t" 2>/dev/null || cat "$_t" 2>/dev/null; } \
         | sed -n 's/^[[:space:]]*XTRA_CA_PATH[[:space:]]*=[[:space:]]*//p' | head -n 1 | _clean)"
-      [ "$_v" = "$(_sv new)" ] || _log "booted: bind over $_t not in front after boot (another mount layer covers it); the GNSS stack reads XTRA_CA_PATH=${_v:-nothing}"
+      if [ "$_v" = "$(_sv new)" ]; then :
+      elif [ "$_bd" = 2 ]; then _log "booted: the module copy of $_t is not in front after boot; the GNSS stack reads XTRA_CA_PATH=${_v:-nothing}"
+      else _log "booted: bind over $_t not in front after boot (another mount layer covers it); the GNSS stack reads XTRA_CA_PATH=${_v:-nothing}"; fi
     fi ;;
   fixfile)
     [ -n "${2:-}" ] && [ -f "$STATE" ] || exit 0

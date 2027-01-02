@@ -735,6 +735,7 @@ Camera tone tables регенерируются из stock-файлов и ин�
 | `documentsui_fix` | DocumentsUI / DSU Picker Fix | `0` | Одноразовое исправление package/component states для user 0 с readback и rollback; отключает ColorOS File Manager до Off. Не создаёт ART request и не применяется повторно при boot. |
 | `phantom_procs` | Background Process Limit | `relaxed` | Stock/relaxed/strict process-limit; strict может мешать легитимной фоновой работе. |
 | `mmfeed_off` | Multimedia Telemetry Off | `0` | Отключает поддерживаемые multimedia telemetry paths, не заявляя удаление всей ROM telemetry. |
+| `bind_scope` | — (только в конфиге) | `0` | 1: после загрузки копии `ltpo_force` и `mmfeed_off` отдаёт правило NoMount для uid ниже 10000 вместо bind, приложения читают настоящие файлы; если NoMount отказывает, bind возвращается. По умолчанию выключено: читатель с uid приложения получил бы стоковый файл. На телефоне не проверено. |
 | `ltpo_force` | Force LTPO Refresh | `0` | Патчит собственную VRR-таблицу устройства и открывает Android refresh range; совпадение bind/payload не доказывает фактический 1 Hz. Внешний bind того же файла сохраняет ownership: ASB его не перекрывает и не снимает. Исходно отсутствующий min при handback удаляется даже после посторонней записи. |
 | `ltpo_video` | Lowest Refresh for Video | `0` | Запрашивает низкий refresh для подходящего видео; не каждый player/route подходит. |
 | `haptic_strength` | Vibration | `-1` | Stock/default sentinel плюс уровни силы вибрации. |

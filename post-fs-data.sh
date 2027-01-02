@@ -183,6 +183,9 @@ if [ -n "$_fuse_on" ] && [ "$_cur_ctr" -ge "$_fuse_max" ]; then
   # again; it is written at the top of this branch.
   rm -f /data/adb/asb/odm_bind_manifest.txt 2>/dev/null
   rm -rf /data/adb/asb/odm_patched 2>/dev/null
+  # A NoMount rule of the two owners below (bind_scope=1) goes before its payload.
+  [ -r "$MODDIR/runtime/asb_bind_stage.sh" ] && ( . "$MODDIR/runtime/asb_bind_stage.sh"
+    asb_bind_rule_drop /data/adb/asb ltpo; asb_bind_rule_drop /data/adb/asb mmfeed ) 2>/dev/null
   # The LTPO bind is the same class of file-in-front-of-the-system: if we are here, it
   # goes too, or a bad patched refresh table would keep landing on every boot.
   rm -f /data/adb/asb/ltpo_bind_manifest.txt /data/adb/asb/ltpo_bind.active /data/adb/asb/ltpo_bind.base 2>/dev/null
@@ -245,12 +248,12 @@ fi
 # Force-LTPO bind: the script itself gates on the ltpo_force toggle (default off) and on
 # the bootloop fuse, and re-validates its manifest fail-closed before mounting anything.
 if [ -r "$MODDIR/runtime/asb_ltpo_apply.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ltpo_apply.sh" apply >/dev/null 2>&1 || true
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ltpo_apply.sh" apply early >/dev/null 2>&1 || true
 fi
 # Multimedia-telemetry bind: same gating contract as LTPO (mmfeed_off toggle, bootloop
 # fuse, fail-closed manifest re-validation before anything is mounted).
 if [ -r "$MODDIR/runtime/asb_mmfeed_apply.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_mmfeed_apply.sh" apply >/dev/null 2>&1 || true
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_mmfeed_apply.sh" apply early >/dev/null 2>&1 || true
 fi
 # ASB:LOG:BEGIN
 if asb_feature_enabled LOG && command -v asb_device_pack_allows >/dev/null 2>&1 && asb_device_pack_allows properties; then

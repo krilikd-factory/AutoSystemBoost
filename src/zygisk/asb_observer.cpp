@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 #include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -62,12 +63,36 @@ ssize_t read_small(int fd, char *buf, size_t cap) {
     return static_cast<ssize_t>(done);
 }
 
-bool load_policy_fd(int fd, AsbObserverPolicy &policy) {
-    char buf[ASB_OBSERVER_POLICY_MAX_BYTES + 1];
+/* Hands the whole file to parse(text, len) and closes fd. Mapped, not read: each read() is counted
+ * in the app's /proc/self/io, and only ordinary apps load the policies (isolated ones return
+ * before), a difference a detector reads as an injected library. Both policies are replaced by
+ * rename, never truncated in place, so the mapping cannot lose its pages. read_small is the
+ * fallback where fstat or mmap is refused. */
+template <size_t Max, typename Parse>
+bool parse_file(int fd, Parse parse) {
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 &&
+        static_cast<uint64_t>(st.st_size) <= Max) {
+        const size_t len = static_cast<size_t>(st.st_size);
+        void *map = mmap(nullptr, len, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (map != MAP_FAILED) {
+            close(fd);
+            const bool ok = parse(static_cast<const char *>(map), len);
+            munmap(map, len);
+            return ok;
+        }
+    }
+    char buf[Max + 1];
     const ssize_t n = read_small(fd, buf, sizeof(buf));
     close(fd);
-    if (n <= 0 || static_cast<size_t>(n) > ASB_OBSERVER_POLICY_MAX_BYTES) return false;
-    return asb_observer_policy_parse(buf, static_cast<size_t>(n), policy);
+    if (n <= 0 || static_cast<size_t>(n) > Max) return false;
+    return parse(buf, static_cast<size_t>(n));
+}
+
+bool load_policy_fd(int fd, AsbObserverPolicy &policy) {
+    return parse_file<ASB_OBSERVER_POLICY_MAX_BYTES>(fd, [&](const char *text, size_t len) {
+        return asb_observer_policy_parse(text, len, policy);
+    });
 }
 
 /* Root side (companion): the same generated policy, read by absolute path. */
@@ -918,18 +943,17 @@ private:
             errno = 0;
             if (access(path, F_OK) == 0 || (errno != ENOENT && errno != EACCES)) { close(fd); return false; }
         }
-        char buf[asb_screenshot::kMaxBytes + 1];
-        const ssize_t n = read_small(fd, buf, sizeof(buf)); close(fd);
-        if (n <= 0 || static_cast<size_t>(n) > asb_screenshot::kMaxBytes) return false;
-        const char *raw = env_->GetStringUTFChars(args->nice_name, nullptr);
-        if (!raw) { if (env_->ExceptionCheck()) env_->ExceptionClear(); return false; }
-        const bool app_zygote = asb_observer_app_zygote_name(raw);
-        std::string base = asb_observer_base_package(raw);
-        env_->ReleaseStringUTFChars(args->nice_name, raw);
-        // Hooks in a child zygote would be inherited by every process it forks.
-        if (app_zygote) return false;
-        if (!asb_observer_package_valid(base) || asb_observer_package_denied(base)) return false;
-        return asb_screenshot::selected(buf, static_cast<size_t>(n), args->uid, base.c_str());
+        return parse_file<asb_screenshot::kMaxBytes>(fd, [&](const char *text, size_t len) {
+            const char *raw = env_->GetStringUTFChars(args->nice_name, nullptr);
+            if (!raw) { if (env_->ExceptionCheck()) env_->ExceptionClear(); return false; }
+            const bool app_zygote = asb_observer_app_zygote_name(raw);
+            std::string base = asb_observer_base_package(raw);
+            env_->ReleaseStringUTFChars(args->nice_name, raw);
+            // Hooks in a child zygote would be inherited by every process it forks.
+            if (app_zygote) return false;
+            if (!asb_observer_package_valid(base) || asb_observer_package_denied(base)) return false;
+            return asb_screenshot::selected(text, len, args->uid, base.c_str());
+        });
     }
     /* Absent policy = dormant: one failed open, nothing parsed, no IPC. Called from
      * preAppSpecialize, which runs in the freshly forked app process, so anything stored here

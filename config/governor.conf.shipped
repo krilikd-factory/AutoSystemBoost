@@ -269,6 +269,12 @@ ltpo_peak_force=0
 #   No-op on a device without that file (install log says so).
 mmfeed_off=0
 
+# Who reads the LTPO table and the feedback list (no WebUI card). 0 = a bind, seen by every
+#   process (default). 1 = after boot a NoMount rule serves ASB's copy to uids below 10000 and the
+#   bind goes, so apps read the genuine files; the bind comes back if NoMount refuses. Off by
+#   default because a reader of these files with an app uid would read the stock file.
+bind_scope=0
+
 # Call recording, line (native OPlus dialer recording where the OEM region-hides it).
 #   0 = stock behaviour (default). 1 = bind patched copies of THIS device's own
 #   feature XMLs (my_region/my_product/my_stock) over the stock ones at boot - only

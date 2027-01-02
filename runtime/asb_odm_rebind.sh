@@ -130,15 +130,16 @@ _sus_kstat_post() {   # $1 = target, after a successful bind
   return 0
 }
 
-# Make a freshly-made bind read-only, so faccessat(W_OK) on the path returns EROFS like the real
-# read-only /odm (/vendor) partition its siblings sit on. A bind points the path at a payload on
-# /data (f2fs, rw), so without this an unprivileged W_OK check SUCCEEDS where every genuine
-# neighbour returns EROFS - a VFS detector flags exactly that (seen on device: /odm/etc/
-# audio_effects_config.xml read back writable while its mountinfo was hidden). The HAL and the
-# camera provider only READ these files; ASB never writes through the bind (payloads are replaced
-# on /data and re-bound, never written in place), so RO changes nothing functional. Two-step
-# bind-ro remount (bind first, then remount,bind,ro) is the kernel idiom. No-op/logged where the
-# remount is refused; idempotent; never changes the bind's result. ASB_ODM_BINDRO=0 turns it off.
+# Make a freshly-made bind read-only, so a root process cannot write through it into the payload
+# on /data. It does not change what an app sees: the kernel checks the file mode before the mount's
+# read-only flag, so for a non-root app faccessat(W_OK) on the 0644 root-owned payload answers
+# EACCES with or without this remount, where the genuine neighbours on the read-only /odm (/vendor)
+# partition answer EROFS (host check as uid 20000: bind and bind-ro both EACCES). Only a read-only
+# file system, or no mount at all (_nm_scope below), gives EROFS. The HAL and the camera provider
+# only READ these files; ASB never writes through the bind (payloads are replaced on /data and
+# re-bound, never written in place), so RO changes nothing functional. Two-step bind-ro remount
+# (bind first, then remount,bind,ro) is the kernel idiom. No-op/logged where the remount is
+# refused; idempotent; never changes the bind's result. ASB_ODM_BINDRO=0 turns it off.
 _sus_ro() {   # $1 = mountpoint just bound
   [ -n "$1" ] || return 0
   [ "${ASB_ODM_BINDRO:-1}" = 0 ] && return 0

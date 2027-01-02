@@ -439,8 +439,11 @@ t_zygisk_policy_read_runtime() (
   # that process; under Magisk the module is even dlopened and constructed anew in every app
   # process. The cache could never serve the next fork and only added a stat and an fstat, so the
   # simple read is back. This drives the REAL Observer with wrapped libc calls: one open, one
-  # parse, no stat/fstat per read; replacement, removal, malformed and inactive policies; every
+  # parse, no stat per read; replacement, removal, malformed and inactive policies; every
   # failure leaves an empty inactive policy; EACCES falls back to the loader's module dir.
+  # The policy is mapped after one fstat of the open descriptor, so the app's /proc/self/io
+  # counts no read for it (only ordinary apps load it: a read-count detector compares them with
+  # isolated ones); a refused fstat or mmap falls back to read().
   set -eu
   ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
   fail() { echo "FAIL observer policy read: $*" >&2; exit 1; }
@@ -481,6 +484,7 @@ static std::string g_policy_abs, g_policy_rel, g_run_dir, g_classes, g_gov_state
 #include <sstream>
 #include <string>
 #include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -491,7 +495,8 @@ static std::string g_policy_abs, g_policy_rel, g_run_dir, g_classes, g_gov_state
 #include <vector>
 
 static bool g_deny_abs = false, g_fail_stat = false, g_fail_open = false, g_fail_fstat = false;
-static bool g_fail_fstatat = false, g_no_moddir = false;
+static bool g_fail_fstatat = false, g_no_moddir = false, g_fail_mmap = false;
+static int g_mmaps = 0, g_munmaps = 0;
 static int g_moddir = -1;
 static zygisk::internal::module_abi *g_abi = nullptr;
 static bool register_module(zygisk::internal::api_table *, zygisk::internal::module_abi *abi) { g_abi = abi; return true; }
@@ -538,6 +543,11 @@ static bool is_rel(const char *p) { return p && g_policy_rel == p; }
   if (g_policy_fds.count(fd)) { ++g_fstats; if (g_fail_fstat) { errno = EIO; return -1; } }
   return fstat(fd, st);
 }
+[[maybe_unused]] static void *test_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+  if (g_policy_fds.count(fd)) { ++g_mmaps; if (g_fail_mmap) { errno = EACCES; return MAP_FAILED; } }
+  return mmap(addr, len, prot, flags, fd, off);
+}
+[[maybe_unused]] static int test_munmap(void *addr, size_t len) { ++g_munmaps; return munmap(addr, len); }
 static ssize_t test_read(int fd, void *buf, size_t cap) {
   if (g_policy_fds.count(fd)) ++g_reads;
   return read(fd, buf, cap);
@@ -554,11 +564,15 @@ static bool test_parse(const char *text, size_t len, AsbObserverPolicy &out) {
 #define fstatat(dir, path, st, flags) test_fstatat(dir, path, st, flags)
 #define fstat(fd, st) test_fstat(fd, st)
 #define read(fd, buf, cap) test_read(fd, buf, cap)
+#define mmap(...) test_mmap(__VA_ARGS__)
+#define munmap(addr, len) test_munmap(addr, len)
 #define close(fd) test_close(fd)
 #define asb_observer_policy_parse(text, len, out) test_parse(text, len, out)
 #include "asb_observer.cpp"
 #undef asb_observer_policy_parse
 #undef close
+#undef munmap
+#undef mmap
 #undef read
 #undef fstat
 #undef fstatat
@@ -574,7 +588,16 @@ static void put_policy(const std::string &text) {
   assert(rename(tmp.c_str(), g_policy_abs.c_str()) == 0);
 }
 static void reset_counts() {
-  g_opens = g_openats = g_reads = g_parses = g_stats = g_fstatats = g_fstats = 0;
+  g_opens = g_openats = g_reads = g_parses = g_stats = g_fstatats = g_fstats = g_mmaps = g_munmaps = 0;
+}
+// read() calls the kernel counts for this process (syscr), or -1 where /proc/self/io is closed.
+static long syscr() {
+  char b[512]; const int fd = open("/proc/self/io", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  const ssize_t n = read(fd, b, sizeof(b) - 1); close(fd);
+  if (n <= 0) return -1;
+  b[n] = 0; const char *p = std::strstr(b, "syscr: ");
+  return p ? std::strtol(p + 7, nullptr, 10) : -1;
 }
 int main(int argc, char **argv) {
   assert(argc == 2);
@@ -606,10 +629,27 @@ int main(int argc, char **argv) {
   put_policy("v=2\ngen=1\nobserver=1\nhints=0\nlaunch=0\nledger=0\npkg=com.example.aa\n");
   reset_counts();
   assert(rd(observer, p) && p.active() && p.generation == 1 && p.selected("com.example.aa"));
-  assert(g_opens == 1 && g_openats == 0 && g_reads == 2 && g_parses == 1);
-  assert(g_stats == 0 && g_fstats == 0 && g_fstatats == 0);
+  assert(g_opens == 1 && g_openats == 0 && g_reads == 0 && g_parses == 1);
+  assert(g_stats == 0 && g_fstats == 1 && g_fstatats == 0 && g_mmaps == 1 && g_munmaps == 1);
   for (int i = 0; i < 3; ++i) assert(rd(observer, p) && p.generation == 1);
-  assert(g_opens == 4 && g_parses == 4 && g_stats == 0 && g_fstats == 0);
+  assert(g_opens == 4 && g_parses == 4 && g_stats == 0 && g_fstats == 4 && g_reads == 0);
+  assert(g_policy_fds.empty());
+  // What the kernel counts: the two io reads of the probe itself, and nothing for the policy.
+  { const long a = syscr(), b = syscr();
+    if (a >= 0) { const long base = b - a; const long c = syscr(); assert(rd(observer, p)); const long e = syscr();
+      assert(e - c == base); } }
+  // mmap or fstat refused: the same policy through read(), descriptor closed either way.
+  g_fail_mmap = true; reset_counts();
+  assert(rd(observer, p) && p.generation == 1 && g_reads == 2 && g_mmaps == 1 && g_munmaps == 0 && g_parses == 1);
+  g_fail_mmap = false; g_fail_fstat = true; reset_counts();
+  assert(rd(observer, p) && p.generation == 1 && g_reads == 2 && g_mmaps == 0 && g_parses == 1);
+  g_fail_fstat = false;
+  assert(g_policy_fds.empty());
+  // Larger than the limit: refused on both paths, never mapped.
+  put_policy(std::string("v=2\ngen=9\nobserver=1\nhints=0\nlaunch=0\nledger=0\n") + std::string(ASB_OBSERVER_POLICY_MAX_BYTES, '\n'));
+  reset_counts();
+  assert(!rd(observer, p) && !p.valid && g_mmaps == 0 && g_parses == 0);
+  put_policy("v=2\ngen=1\nobserver=1\nhints=0\nlaunch=0\nledger=0\npkg=com.example.aa\n");
 
   put_policy("v=2\ngen=2\nobserver=1\nhints=1\nlaunch=0\nledger=0\npkg=com.example.bb\n");
   assert(rd(observer, p) && p.generation == 2 && p.hints && p.selected("com.example.bb"));
@@ -658,7 +698,7 @@ int main(int argc, char **argv) {
   fallback.onLoad(observer.api_, nullptr);
   reset_counts();
   assert(rd(fallback, p) && p.generation == 5 && p.selected("com.example.dd"));
-  assert(g_opens == 0 && g_openats == 1 && g_reads == 2 && g_parses == 1 && g_stats == 0 && g_fstatats == 0);
+  assert(g_opens == 0 && g_openats == 1 && g_reads == 0 && g_mmaps == 1 && g_parses == 1 && g_stats == 0 && g_fstatats == 0);
   assert(unlink(g_policy_abs.c_str()) == 0);
   assert(!rd(fallback, p) && !p.valid && !p.active() && p.packages == 0);
   // Also on the failure path (file gone after the directory was handed out).
@@ -673,7 +713,7 @@ CPP
   "$T/read" "$T/mod" || fail 'policy read runtime assertions'
   # test32: every module-dir descriptor goes through the one object that closes it.
   [ "$(grep -c 'api_->getModuleDir()' "$ROOT/src/zygisk/asb_observer.cpp")" = 1 ] || fail 'getModuleDir() called outside ModuleDir'
-  echo 'PASS observer policy read: one open and one parse per read, no stat/fstat, replacement, removal, malformed and inactive policies, fail-closed errors, EACCES module-dir fallback, one directory request per app start, its descriptor closed'
+  echo 'PASS observer policy read: one open, one fstat, one mapping and one parse per read, no counted read (read() only where fstat or mmap is refused), replacement, removal, malformed and inactive policies, fail-closed errors, EACCES module-dir fallback, one directory request per app start, its descriptor closed'
 )
 
 t_zygisk_hot_path_runtime() (
@@ -2208,6 +2248,9 @@ static zygisk::internal::module_abi *abi=nullptr;
 static bool reg(zygisk::internal::api_table *,zygisk::internal::module_abi *a){abi=a;return true;}
 static void option(void *,zygisk::Option o){ if(o==zygisk::DLCLOSE_MODULE_LIBRARY) ++unloads; }
 static int moddir(void *){return g_moddir.empty()?-1:open(g_moddir.c_str(),O_RDONLY|O_DIRECTORY);}
+static long syscr(){ char b[512]; const int fd=open("/proc/self/io",O_RDONLY|O_CLOEXEC); if(fd<0) return -1;
+  const ssize_t n=read(fd,b,sizeof(b)-1); close(fd); if(n<=0) return -1; b[n]=0;
+  const char *p=std::strstr(b,"syscr: "); return p?std::strtol(p+7,nullptr,10):-1; }
 int main(int argc,char **argv) {
   assert(argc==2); const std::string d=argv[1]; screen_path=d+"/screen"; safe_path=d+"/safe"; disable_path=d+"/disabled"; observer_path=d+"/observer";
   zygisk::internal::api_table host{};host.registerModule=reg;host.setOption=option;host.getModuleDir=moddir;
@@ -2219,6 +2262,9 @@ int main(int argc,char **argv) {
   g_package="org.example.one";pre();post();assert(unloads==1 && installs==0);
   {std::ofstream f(screen_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n";}
   pre();assert(unloads==1);post();assert(installs==1);
+  // The policy is mapped: a selected app start adds no read() to the app's /proc/self/io.
+  { const long a=syscr(), b=syscr();
+    if(a>=0){ const long c=syscr(); pre(); const long e=syscr(); post(); assert(e-c==b-a && installs==2 && unloads==1); installs=1; } }
   g_package="org.example.one:player"; pre();post();assert(unloads==1 && installs==2);
   g_package="org.example.other:player"; pre();post();assert(unloads==2 && installs==2);
   // An app zygote named after a selected app's process maps to the selected base package, but
@@ -2250,7 +2296,7 @@ CPP
 mkdir -p "$T/mod/zygisk"; printf 'ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n' > "$T/mod/zygisk/screenshot.policy"
 g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -pthread -I"$T/inc" -I"$ROOT/src/zygisk" "$T/test.cpp" -o "$T/test"
 "$T/test" "$T"
-echo 'PASS screenshot observer: opt-in app/user, safe mode, global disable switch (present or unreadable), malformed policy and failed hook'
+echo 'PASS screenshot observer: policy mapped (no counted read), opt-in app/user, safe mode, global disable switch (present or unreadable), malformed policy and failed hook'
 )
 
 t_screenshot_parcel_hook_runtime() (

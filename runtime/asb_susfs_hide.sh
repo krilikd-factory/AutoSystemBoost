@@ -56,6 +56,30 @@ if [ "${ASB_SUSFS_PATH:-1}" != 0 ]; then
         _log "action=nomount_scope target=$_lp result=failed"
       fi
     done
+    # gps.conf, the module's tuned copy: the rule for every uid showed apps a synthetic inode and
+    # the name out of order in /odm/etc. The GNSS HAL and system_server are below 10000. The
+    # experiment's bind on top goes first when the copy carries the same XTRA value; if the copy
+    # is not in front afterwards, the rule for every uid comes back.
+    _gx() { sed -n 's/^[[:space:]]*XTRA_CA_PATH[[:space:]]*=[[:space:]]*//p' "$1" 2>/dev/null | head -n 1; }
+    for _gp in ${ASB_SUSFS_GPS:-/vendor/etc/gps.conf /odm/etc/gps.conf /vendor/odm/etc/gps.conf}; do
+      _gs="${MODDIR:-$ADB/modules/AutoSystemBoost}/system$_gp"
+      [ -f "$_gs" ] || continue
+      case "$_rules" in *"\"$_gp\""*) ;; *) continue ;; esac
+      awk -v t="$_gp" '$5 == t && $4 ~ /\/adb\/asb\/gnss_xtra\// { f = 1 } END { exit !f }' "$MI" 2>/dev/null \
+        && [ "$(_gx "$_gs")" = "$(_gx "$_gp")" ] && nsenter -t 1 -m -- umount "$_gp" 2>/dev/null
+      if ! "$_nc" rule add --uid-range 0-9999 "$_gp" "$_gs" >/dev/null 2>&1; then
+        _log "action=nomount_scope target=$_gp result=failed"
+      elif ! "$_nc" rule del "$_gp" >/dev/null 2>&1; then
+        # Both rules stay: taking the new one back could leave the GNSS HAL with neither.
+        _log "action=nomount_scope target=$_gp result=failed"
+      elif cmp -s "$_gs" "$_gp" 2>/dev/null; then
+        _log "action=nomount_scope target=$_gp result=system_only"
+      else
+        "$_nc" rule del --uid-range 0-9999 "$_gp" >/dev/null 2>&1
+        "$_nc" rule add "$_gp" "$_gs" >/dev/null 2>&1
+        _log "action=nomount_scope target=$_gp result=rolled_back"
+      fi
+    done
     break
   done
 fi
